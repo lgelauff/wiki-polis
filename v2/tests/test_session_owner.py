@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import app as app_module
 from db import Conversation, FeaturedStatement, Participation, db
 from services.explore import ExploreGateway, ParticiapiSessionState
 from tests.conftest import particiapi_state
@@ -61,8 +62,9 @@ def _gateway(state, *, subject='scoped-subject', owner='me'):
 
 @pytest.mark.parametrize('stored_owner', ['someone-else', None], ids=['other', 'unknown'])
 @pytest.mark.parametrize('subject', ['scoped-subject', None], ids=['bound', 'unbound'])
-def test_a_session_not_owned_by_the_participant_is_never_used(stored_owner, subject):
-    state = ParticiapiSessionState('their-cookie', 'their-csrf', bound_at=time.time(),
+@pytest.mark.parametrize('csrf', ['their-csrf', None], ids=['whole', 'cookie-only'])
+def test_a_session_not_owned_by_the_participant_is_never_used(stored_owner, subject, csrf):
+    state = ParticiapiSessionState('their-cookie', csrf, bound_at=time.time(),
                                    owner=stored_owner)
     gateway, transport = _gateway(state, subject=subject)
 
@@ -164,3 +166,8 @@ def test_informed_vote_does_not_use_another_participants_stored_session(
         participant.xid, conversation.id,
     )
     assert put.call_args.kwargs['cookies'] == {'session': 'fresh-cookie'}
+    with auth_client.session_transaction() as browser_session:
+        stored = browser_session['phase6_api_sessions'][str(conversation.id)]
+    assert stored['owner'] == participant.xid
+    cached = app_module._p6_session_cache[(participant.xid, conversation.id)]
+    assert cached['owner'] == participant.xid

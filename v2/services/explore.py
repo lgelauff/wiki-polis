@@ -66,7 +66,9 @@ class ParticiapiSessionState:
     # The xid of the participant this session was bound for (#354). A session whose owner
     # is not the participant asking, or is unknown, is never used: an identity change that
     # left the stored state behind would otherwise cast votes under the previous owner's
-    # Polis uid. Kept only here, in the server-side session state; never logged.
+    # Polis uid. Kept only here, in the server-side session state; never logged. State
+    # stored before this field existed is unowned and re-bound once: a bound (trusted-sub)
+    # session comes back with the same uid, an unbound one with a new anonymous uid.
     owner: str | None = None
 
     @classmethod
@@ -112,10 +114,12 @@ class ExploreGateway:
 
     def rebind_reason(self) -> str | None:
         """Why the cached session cannot be used as it is, or None when it can."""
+        # Before 'missing': a half-stored state (a cookie without its token) of someone
+        # else's must not be re-bound with its cookie sent on.
+        if (self.state.cookie or self.state.csrf_token) and self.state.owner != self.owner:
+            return 'owner'
         if not (self.state.cookie and self.state.csrf_token):
             return 'missing'
-        if self.state.owner != self.owner:
-            return 'owner'
         if self.state.bound_at is None:
             return 'legacy'
         if self.clock() - self.state.bound_at >= SESSION_MAX_AGE_SECONDS:
