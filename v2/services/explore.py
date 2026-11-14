@@ -63,6 +63,11 @@ class ParticiapiSessionState:
     # Epoch seconds of the bind that produced ``cookie``. None for state cached before this
     # field existed: its age is unknown, so it is re-bound on first use.
     bound_at: float | None = None
+    # The xid of the participant this session was bound for (#354). A session whose owner
+    # is not the participant asking, or is unknown, is never used: an identity change that
+    # left the stored state behind would otherwise cast votes under the previous owner's
+    # Polis uid. Kept only here, in the server-side session state; never logged.
+    owner: str | None = None
 
     @classmethod
     def from_dict(cls, value: dict | None):
@@ -70,12 +75,15 @@ class ParticiapiSessionState:
         bound_at = value.get('boundAt')
         if isinstance(bound_at, bool) or not isinstance(bound_at, (int, float)):
             bound_at = None
+        owner = value.get('owner')
+        if not isinstance(owner, str) or not owner:
+            owner = None
         return cls(cookie=value.get('cookie'), csrf_token=value.get('csrfToken'),
-                   bound_at=bound_at)
+                   bound_at=bound_at, owner=owner)
 
     def to_dict(self) -> dict:
         return {'cookie': self.cookie, 'csrfToken': self.csrf_token,
-                'boundAt': self.bound_at}
+                'boundAt': self.bound_at, 'owner': self.owner}
 
 
 def _is_empty_participant(payload: dict) -> bool:
@@ -86,11 +94,12 @@ class ExploreGateway:
     """Translate wiki-polis use cases into private Particiapi HTTP calls."""
 
     def __init__(self, *, base_url: str, transport, state: ParticiapiSessionState,
-                 subject: str | None, subject_secret: str | None,
+                 subject: str | None, subject_secret: str | None, owner: str,
                  log_context: str = '', clock: Callable[[], float] = time.time):
         self.base_url = base_url.rstrip('/')
         self.transport = transport
         self.state = state
+        self.owner = owner
         self.subject = subject
         self.subject_secret = subject_secret
         # "phase=... conversation_id=..." only: never the xid, subject, username or pid.
@@ -105,6 +114,8 @@ class ExploreGateway:
         """Why the cached session cannot be used as it is, or None when it can."""
         if not (self.state.cookie and self.state.csrf_token):
             return 'missing'
+        if self.state.owner != self.owner:
+            return 'owner'
         if self.state.bound_at is None:
             return 'legacy'
         if self.clock() - self.state.bound_at >= SESSION_MAX_AGE_SECONDS:
@@ -143,7 +154,10 @@ class ExploreGateway:
 
     def ensure_session(self) -> None:
         reason = self.rebind_reason()
-        if reason is not None:
+        if reason == 'owner':
+            # Someone else's session: drop it, so an unbound bind cannot send its cookie on.
+            self._rebind(reason)
+        elif reason is not None:
             self._bind(reason)
 
     def _bind(self, reason: str) -> None:
@@ -182,6 +196,7 @@ class ExploreGateway:
         self.state.cookie = cookie
         self.state.csrf_token = csrf_token
         self.state.bound_at = self.clock()
+        self.state.owner = self.owner
         self._bound_in_this_request = True
 
     def read(self, conversation_id: str) -> tuple[dict, dict]:

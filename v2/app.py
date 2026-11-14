@@ -3179,6 +3179,7 @@ def _explore_gateway(conv: Conversation, participant: Participant):
         state=state,
         subject=_conversation_subject(participant.xid, conv) if subject_secret else None,
         subject_secret=subject_secret,
+        owner=participant.xid,
         log_context=f'phase=explore conversation_id={conv.id}',
     )
     return gateway, states
@@ -3369,6 +3370,7 @@ def _phase6_gateway(conv: Conversation, participant: Participant):
         state=state,
         subject=_conversation_subject(participant.xid, conv) if subject_secret else None,
         subject_secret=subject_secret,
+        owner=participant.xid,
         log_context=f'phase=informed_voting conversation_id={conv.id}',
     )
     if gateway.rebind_reason() is not None:
@@ -7343,6 +7345,7 @@ def _register_routes(app: Flask) -> None:
                 db.session.add(participant)
             _claim_invites_at_login(participant)
             db.session.commit()
+            _reset_session()  # one identity per browser session, as at a real login (#354)
             session['username']  = username
             session['xid']       = participant.xid
             session['emailable'] = _is_emailable(username)
@@ -7394,6 +7397,7 @@ def _register_routes(app: Flask) -> None:
                 db.session.add(participant)
             _claim_invites_at_login(participant)
             db.session.commit()
+            _reset_session()  # one identity per browser session, as at a real login (#354)
             session['username']  = username
             session['xid']       = participant.xid
             session['emailable'] = False
