@@ -12,18 +12,55 @@ page's language and wraps a longer translation instead of overflowing (#420). **
 the master.** A change to the diagram's wording goes into `en.json`; a change to its drawing goes
 into the component.
 
-The files below are **English-only exports** for slides, papers and posters. They are not kept in
-sync with the component, and their wording is older than the catalogue's.
+The SVG files below are exports for slides, papers, posters and Commons. They are **generated from
+the same catalogue** and carry every language in `v2/i18n/*.json` (Commons style: a `<switch>` per
+text, a `systemLanguage` child per language including `en`, and English once more without
+`systemLanguage` as the default for any other language). A viewer shows the
+reader's language; on Commons, the page language or `?lang=nl` on the file page picks it. Lines
+wrap to a per-slot character budget; a translation too long for its slot is still written, and the
+build prints a warning naming the language and key.
+
+The layout lives in `templates/` (the same drawings, with `data-slot="flow-…"` where the words go).
+To regenerate after a catalogue or template change, from the repository root:
+
+```
+python3 v2/figures/flowchart/build_translated_svgs.py
+```
+
+Don't edit the four SVGs here by hand: the next build overwrites them.
+
+## Updating Commons
+
+`commons_sync.py` maps local files to their Commons titles (for now only `wiki-polis-flow.svg` →
+[File:Proto flowchart complete.svg](https://commons.wikimedia.org/wiki/File:Proto_flowchart_complete.svg);
+the box files are added once they have titles). To compare (read-only, no login, from the repository root; exit 0 same,
+1 different, 2 error):
+
+```
+python3 v2/figures/flowchart/commons_sync.py check
+```
+
+To upload a new version, **only after Lodewijk's yes for that upload**:
+
+```
+COMMONS_BOTPASSWORD_FILE=/path/to/botpassword python3 v2/figures/flowchart/commons_sync.py upload wiki-polis-flow.svg --summary "what changed" --yes
+```
+
+It refuses without `--yes` or when Commons already has this exact version, and afterwards confirms the
+Commons sha1 equals the local one. It logs in with a bot password of the account **Eiabot**
+(Special:BotPasswords), read from the file named by `COMMONS_BOTPASSWORD_FILE`: line 1 the login
+name (`Eiabot@<botname>`), line 2 the password. Lodewijk creates that file and sets the
+variable; the agent never reads, prints or creates it.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `wiki-polis-flow.svg` | Full 1200×600 vector diagram, English. A copy is still served at `/static/wiki-polis-flow.svg` for links made to it, but no page uses it. |
-| `wiki-polis-flow.png` | Raster export of the full diagram, for places that can't take SVG. |
-| `box-1-explore.svg` | Standalone "Explore the questions" panel (380×326). |
-| `box-2-arguments.svg` | Standalone "Map the arguments" panel (380×326). |
-| `box-3-informed-voting.svg` | Standalone "Express informed opinions" panel (380×326). |
+| `wiki-polis-flow.svg` | Full 1200×600 vector diagram, all languages. An older English-only copy is still served at `/static/wiki-polis-flow.svg` for links made to it, but no page uses it. |
+| `wiki-polis-flow.png` | Raster export of the full diagram in English, for places that can't take SVG. |
+| `box-1-explore.svg` | Standalone "Explore the questions" panel (380×326), all languages. |
+| `box-2-arguments.svg` | Standalone "Map the arguments" panel (380×326), all languages. |
+| `box-3-informed-voting.svg` | Standalone "Express informed opinions" panel (380×326), all languages. |
 
 ## Re-exporting the PNG at any size
 
