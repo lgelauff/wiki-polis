@@ -1,0 +1,184 @@
+import {LegacyShell} from './legacy-shell';
+
+/** The privacy notice (#569). This page is the source of the text; v2/pub_privacy.md is
+ *  kept in step with it by hand. The DRAFT banner stays until legal and comms have
+ *  reviewed it. English only, like the other guidance pages. */
+const TALK_PROTO = 'https://meta.wikimedia.org/wiki/Talk:Proto';
+const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
+
+export function PrivacyPage() {
+  return (
+    <LegacyShell crumb="privacy" title="Privacy & data handling - Proto">
+      <div className="container" style={{maxWidth: 760}}>
+        <div className="landing-section">
+          <h1 style={{fontSize: 28, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.2, margin: '0 0 12px'}}>Privacy &amp; data handling</h1>
+          <p className="muted" id="privacy-draft-banner" role="note">
+            DRAFT — not for publication. Pending legal/comms review. This reflects the agreed
+            design; commitments below (especially retention) are subject to that review.
+            Placeholders marked <code>pending</code> need operator/legal input before publishing.
+          </p>
+          <p>
+            wiki-polis is a deliberation tool for the Wikimedia community. This page explains what
+            we collect, how your participation is kept private, and how long we keep it.
+          </p>
+        </div>
+
+        <div className="landing-section">
+          <h2>What we collect</h2>
+          <ul className="accept-summary-list">
+            <li>Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.</li>
+            <li>If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.</li>
+            <li>If an organizer invited you by username: that username, and your user ID once you have logged in.</li>
+            <li>If a consultation requires your account to meet a condition: at joining, your username is sent to the eligibility service (canivote) to check it. We keep the outcome and which rule was checked.</li>
+            <li>A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.</li>
+            <li>The opinions you submit — your votes, and any statements or arguments. We call these collectively your <em>opinions</em> below.</li>
+            <li>A notification preference, if you set one (see <em>Email and notifications</em>). The two options are wiki-mail and a message on your Wikimedia talk page.</li>
+          </ul>
+          <p>We never see or store your email address.</p>
+        </div>
+
+        <div className="landing-section">
+          <h2>Your browser and this site</h2>
+          <ul className="accept-summary-list">
+            <li>Everything your browser loads comes from this site. There are no third-party scripts, fonts, images or trackers, and we use no analytics. Logging in sends you to Wikimedia and back; that is navigation, not an embedded resource.</li>
+            <li>Details your browser sends, such as your network address and browser type, are used only to run and protect the service, for example to limit the rate of requests. They are not stored with your account, and not used for analytics or profiling. Rate limits use a keyed one-way code of your account or session.</li>
+            <li>We collect no personal data beyond what is listed under <em>What we collect</em>.</li>
+          </ul>
+        </div>
+
+        <div className="landing-section">
+          <h2>What you write, and who may reuse it</h2>
+          <p>
+            Statements and arguments you write are released under <a href={CC0} target="_blank" rel="noopener">CC0 1.0</a>,
+            which places them in the public domain. You agree to this on the join screen for a consultation you take part in directly.
+          </p>
+          <p>
+            This is what makes the results shareable: a consultation only has a point if its outcome can be published,
+            quoted in a community discussion, and reused by anyone who wants to build on it — without having to track
+            down every contributor for permission first.
+          </p>
+          <p>What this does and does not mean:</p>
+          <ul className="accept-summary-list">
+            <li><strong>It covers what you write, not who wrote it.</strong> Published results do not show who wrote a statement or an argument. CC0 waives the requirement to credit you, so nobody has to name even your pseudonym.</li>
+            <li><strong>Votes are not covered.</strong> A vote is a fact rather than a work, and facts are not copyrightable in the first place.</li>
+            <li><strong>It cannot be withdrawn.</strong> CC0 is irrevocable. Deleting your account later does not un-license text that has already been published.</li>
+            <li><strong>It does not change what is public.</strong> Whether a statement is shown at all is governed by moderation and by the sections below; the licence only governs reuse of what does get published.</li>
+          </ul>
+        </div>
+
+        <div className="landing-section">
+          <h2>How your opinions stay private</h2>
+          <p>
+            While a conversation is collecting opinions, no screen shows who voted what on statements — not to other
+            participants, not to the public. Organizers and moderators can see how many statements each participant has
+            voted on, not how.
+          </p>
+          <p>
+            Results are shown only in aggregate. The public view shows whole-number percentages per statement, with no
+            opinion groups. People who took part in a consultation, and its organizers and the site administrators, see a
+            fuller view with exact counts and opinion groups. In the results report, a figure based on fewer than 10
+            responses is left out. The organizer decides when results open and publishes the final report, which closes
+            the consultation; nobody can join after that.
+          </p>
+          <p>Make sure to not give away your identity in the way you phrase your statements and arguments though.</p>
+        </div>
+
+        <div className="landing-section">
+          <h2>Pseudonyms</h2>
+          <p>
+            Each conversation gives you a different pseudonym, picked from a generated list of two-word names such
+            as <code>quiet-otter</code>. A pseudonym is unique across the whole platform and is never reused, so others
+            cannot use it to follow you from one conversation to another.
+          </p>
+        </div>
+
+        <div className="landing-section">
+          <h2>What the pseudonym does — and does not — protect</h2>
+          <p>
+            Your votes are stored in the deliberation engine (Polis) under a one-way code, not your name. The code is
+            made from your Wikimedia user ID and the conversation, with a secret key that only the platform holds, so it
+            is different in every conversation and cannot be worked out from a public user ID alone. This is a
+            separation, not anonymity: whoever holds the key and the databases could connect the two.
+          </p>
+          <p>
+            Our own database keeps your username next to your pseudonym. That link exists mainly for technical reasons —
+            for example, making sure each person participates once (deduplication), and letting you come back. It is
+            never shown to other participants or to the public. It is shown to:
+          </p>
+          <ul className="accept-summary-list">
+            <li>the organizers of a consultation and the site administrators, in that consultation&apos;s list of participants;</li>
+            <li>no one else on the site: a moderator who is not also an organizer sees pseudonyms only.</li>
+          </ul>
+          <p>
+            Organizers and moderators also see each argument next to the pseudonym of the person who wrote it, so they
+            can moderate. People with direct access to the databases and keys could connect more.
+          </p>
+        </div>
+
+        <div className="landing-section">
+          <h2>Moderation</h2>
+          <p>
+            If a moderator bans or unbans someone in a conversation, the conversation&apos;s moderation log records the
+            date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Anyone
+            who can open the conversation can read this log.
+          </p>
+        </div>
+
+        <div className="landing-section">
+          <h2>Email and notifications</h2>
+          <p>
+            If you opt in to email updates we do <strong>not</strong> receive your email address. We only learn from
+            Wikimedia whether your account can be emailed, and any updates would be sent through Wikimedia&apos;s own
+            email system (wiki-mail), from the account Protowikibot, which never reveals your address to us. A message
+            on your talk page is public: anyone can read it. By default it does not name the consultation.
+            Notifications are opt-in and best-effort; today we record your preference but do not yet send any.
+          </p>
+          <p>
+            Replies to a reminder email are not read, and Proto does not collect them. For questions or requests, write
+            on <a href={TALK_PROTO}>Talk:Proto</a> on Meta-Wiki.
+          </p>
+          <p>
+            For each reminder we record whether it was sent to you, not what it said. That record is detached from your
+            account two weeks after the consultation has ended and its last reminder has gone out.
+          </p>
+        </div>
+
+        <div className="landing-section">
+          <h2>Showing your name (optional, after a conversation closes)</h2>
+          <p>
+            Once a conversation has closed there is a waiting period of 30 days. After that, for another 30 days, you may
+            choose to publicly attach your Wikimedia username to your pseudonym for that conversation. After those 30 days
+            you can no longer do it. This is voluntary — and once you do it the connection is permanent: it stays on the
+            record and is not designed to be reversible. If you never choose this, no such public connection is ever made.
+          </p>
+        </div>
+
+        <div className="landing-section">
+          <h2>How long we keep things</h2>
+          <ul className="accept-summary-list">
+            <li>Your opinions (under your pseudonym) are kept forever so results and any published datasets stay valid. Because they are part of a community process, we are unable to delete them unless there are exceptional reasons to do so (e.g. a mistaken copypaste of private data or breach of the Code of Conduct)</li>
+            <li>The internal link between your Wikimedia account and your pseudonym is never public. We intend to remove it 180 days after a conversation closes. That removal is not automated yet; until it is, the link is kept.</li>
+            <li>A public connection you chose to make (above) is permanent, by your choice.</li>
+            <li>You cannot ask us to delete the internal link early: otherwise someone could influence a consultation and then erase the evidence.</li>
+          </ul>
+        </div>
+
+        <div className="landing-section">
+          <h2>Your choices</h2>
+          <ul className="accept-summary-list">
+            <li>Whether to reveal your name after a conversation closes is entirely your choice — and permanent if you do.</li>
+            <li>Email updates are opt-in.</li>
+          </ul>
+        </div>
+
+        <div className="landing-section">
+          <h2>Who runs this, and changes to this notice</h2>
+          <p>
+            Please write on <a href={TALK_PROTO}>Talk:Proto</a> on Meta-Wiki for further questions. You can also
+            contact <a href="https://meta.wikimedia.org/wiki/user:Effeietsanders">https://meta.wikimedia.org/wiki/user:Effeietsanders</a>.
+          </p>
+        </div>
+      </div>
+    </LegacyShell>
+  );
+}

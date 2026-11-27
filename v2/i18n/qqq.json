@@ -1038,6 +1038,7 @@
 	"base-mode-real": "The Consultations option in the header switch between the two spaces, beside {{msg-proto|base-mode-demo}}: the real consultations, where responses count. Short because it is one half of a two-option switch.",
 	"base-lock-real": "Badge in the header of a real consultation, marking that what the participant does here counts. The demo counterpart is {{msg-proto|conv-demo-label}}.",
 	"base-footer-licence": "Licence line in the site footer. $1 is a link to the CC0 deed labelled with {{msg-proto|accept-licence-link}} — e.g. <nowiki><a href=\"...\">CC0</a></nowiki>. Keep the HTML and the text inside it.",
+	"base-privacy-link": "Link to the privacy notice (/privacy), in the site footer and in the privacy summary on the join screen. Text copied from MediaWiki core's {{msg-mw|privacy}} (GPL-2.0-or-later; see i18n/ATTRIBUTION.md); use that message's translation.",
 	"fork-demo-title": "Heading of the card leading to the Practice Environment. Never call it a consultation.",
 	"fork-demo-sub": "Subtitle under {{msg-proto|fork-demo-title}}: what the practice-environment card offers. Never call the practice environment a consultation.",
 	"fork-demo-cta": "Call to action on the practice-environment card. The arrow is decorative.",

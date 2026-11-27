@@ -237,6 +237,7 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
           <div className="accept-section" id="accept-privacy-note">
             <h2>{msg('accept-privacy-heading')}</h2>
             <p>{msg('accept-privacy-summary')}</p>
+            <p><InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink></p>
             <details className="privacy-details">
               <summary className="privacy-summary" aria-controls="privacy-details-body">{msg('accept-privacy-details-summary')}</summary>
               <div className="privacy-body" id="privacy-details-body">

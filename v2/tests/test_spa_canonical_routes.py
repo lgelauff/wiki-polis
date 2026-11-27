@@ -154,3 +154,11 @@ def test_a_path_outside_the_table_is_not_served_the_shell(client):
 
     assert response.status_code == 404
     assert b'<div id="root"></div>' not in response.data
+
+
+def test_privacy_page_serves_the_shell(client):
+    """#569: /privacy is a page of the SPA, reachable by a hard load and from the footer."""
+    response = client.get('/privacy')
+
+    assert response.status_code == 200
+    assert b'<div id="root"></div>' in response.data

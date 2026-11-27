@@ -3,6 +3,7 @@ export const loadConversationReadPages = () => import('./features/legacy/convers
 export const loadGuidancePages = () => import('./features/legacy/guidance-pages');
 export const loadIdentityRevealPage = () => import('./features/legacy/identity-reveal-page');
 export const loadParticipationEntryPage = () => import('./features/legacy/participation-entry-page');
+export const loadPrivacyPage = () => import('./features/legacy/privacy-page');
 export const loadResultsPage = () => import('./features/results/results-page');
 
 export type RouteChunk =
@@ -11,6 +12,7 @@ export type RouteChunk =
   | 'guidance'
   | 'identity-reveal'
   | 'participation-entry'
+  | 'privacy'
   | 'results';
 
 const chunkLoaders: Record<RouteChunk, () => Promise<unknown>> = {
@@ -19,6 +21,7 @@ const chunkLoaders: Record<RouteChunk, () => Promise<unknown>> = {
   guidance: loadGuidancePages,
   'identity-reveal': loadIdentityRevealPage,
   'participation-entry': loadParticipationEntryPage,
+  privacy: loadPrivacyPage,
   results: loadResultsPage,
 };
 
@@ -26,6 +29,7 @@ export function routeChunkForPath(clientPath: string): RouteChunk | null {
   const pathname = clientPath.split(/[?#]/, 1)[0] ?? '';
   if (pathname === '/admin' || pathname === '/site-admin' || pathname.startsWith('/admin/')) return 'admin';
   if (pathname === '/help/statements' || pathname === '/help/arguments') return 'guidance';
+  if (pathname === '/privacy') return 'privacy';
   if (/^\/accept\/[^/]+$/.test(pathname)) return 'participation-entry';
   if (/^\/c\/[^/]+\/report$/.test(pathname)) return 'results';
   if (/^\/c\/[^/]+\/reveal$/.test(pathname)) return 'identity-reveal';
