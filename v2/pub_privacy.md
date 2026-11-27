@@ -16,7 +16,6 @@ we collect, how your participation is kept private, and how long we keep it.
 - A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.
 - The opinions you submit — your votes, and any statements or arguments. We call these collectively your *opinions* below.
 - A notification preference, if you set one (see *Email and notifications*). The two options are wiki-mail and a message on your Wikimedia talk page.
-- A login session: a cookie in your browser, and a record on our server that expires after 30 days.
 
 We never see or store your email address.
 
@@ -64,7 +63,7 @@ Organizers and moderators also see each argument next to the pseudonym of the pe
 
 ## Moderation
 
-If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Anyone who can open the conversation can read this log. Actions by organizers, moderators and site administrators are also kept in an audit log with their account.
+If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Anyone who can open the conversation can read this log.
 
 ## Email and notifications
 
@@ -84,7 +83,6 @@ Once a conversation has closed there is a waiting period of 30 days. After that,
 - The internal link between your Wikimedia account and your pseudonym is never public. We intend to remove it 180 days after a conversation closes. That removal is not automated yet; until it is, the link is kept.
 - A public connection you chose to make (above) is permanent, by your choice.
 - You cannot ask us to delete the internal link early: otherwise someone could influence a consultation and then erase the evidence.
-- Your login session on our server expires after 30 days.
 
 ## Your choices
 
