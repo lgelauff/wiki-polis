@@ -204,6 +204,12 @@ class Participation(db.Model):
     eligibility_status     = db.Column(db.String(16), nullable=True)  # eligible|not_required
     eligibility_checked_at = db.Column(db.DateTime, nullable=True)
     eligibility_detail     = db.Column(db.JSON, nullable=True)
+    # Join consent record (#517): when the participant ticked the join page's consent box
+    # (which also grants the CC0 licence), and to which wording: '<message key>@<first 8
+    # hex of the sha256 of the English text>'. NULL on rows from before #517 and on demo
+    # auto-joins, which show no consent tick.
+    consent_at             = db.Column(db.DateTime, nullable=True)
+    consent_version        = db.Column(db.String(80), nullable=True)
 
     participant  = db.relationship('Participant', back_populates='participations')
     conversation = db.relationship('Conversation', back_populates='participations')

@@ -3180,6 +3180,8 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
         emailable=bool(session.get('emailable')),
         check_eligibility=_check_join_eligibility,
         joining_open=_joining_open(conv),
+        # The API adapter has already refused a join without the tick (#341).
+        consent=body.get('consent') is True,
     )
     participation = result.participation
     return ({

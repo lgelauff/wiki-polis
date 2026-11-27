@@ -1,5 +1,6 @@
 """Participant join command shared by HTML and JSON adapters."""
 
+import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -7,9 +8,24 @@ from datetime import datetime, timezone
 
 from sqlalchemy.exc import IntegrityError
 
+import i18n
 from db import Conversation, Participant, Participation, db
 
 PSEUDONYM_RE = re.compile(r'^[a-z]{2,20}-[a-z]{2,20}$')
+
+# The message the join page shows next to the consent tick (#341, #517).
+CONSENT_MESSAGE_KEY = 'accept-consent'
+
+
+def consent_version(key: str = CONSENT_MESSAGE_KEY) -> str:
+    """'<key>@<first 8 hex of sha256 of the English text>' for the consent message.
+
+    Stored with each join so a later change of wording can be told apart from the text a
+    participant agreed to (#517). The English source is hashed whatever language was
+    shown: translations follow it, and it is the one text the project controls.
+    """
+    text = i18n.resolve(key, i18n.SOURCE_LOCALE)
+    return f'{key}@{hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]}'
 
 
 class InvalidPseudonym(ValueError):
@@ -27,6 +43,10 @@ class JoinClosed(RuntimeError):
     the full report (exact counts, opinion groups; #233). An existing participation still
     replays.
     """
+
+
+class ConsentRequired(ValueError):
+    """The participant did not tick the join consent box (#341, #517)."""
 
 
 class EligibilityDenied(RuntimeError):
@@ -54,12 +74,18 @@ def join_conversation(
     emailable: bool,
     check_eligibility: Callable[[Conversation, Participant], tuple[bool, str, dict]],
     joining_open: bool,
+    consent: bool,
 ) -> JoinResult:
     """Create one participation, returning the existing row on safe replay.
 
     The participant/conversation unique constraint is the idempotency boundary.
     Pseudonyms remain globally unique and therefore produce a distinct conflict.
+    ``consent`` is the join page's tick; it is required, so no caller can create a
+    participation without it, and the new row records when it was given and to which
+    wording (#517). A replay returns the existing row unchanged.
     """
+    if consent is not True:
+        raise ConsentRequired()
     existing = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conversation.id,
@@ -91,6 +117,8 @@ def join_conversation(
             if eligibility_status != 'not_required' else None
         ),
         eligibility_detail=eligibility_detail or None,
+        consent_at=datetime.now(timezone.utc),
+        consent_version=consent_version(),
     )
     db.session.add(participation)
     try:

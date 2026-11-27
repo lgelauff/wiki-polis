@@ -81,7 +81,8 @@ FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_
 bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
 JSON nullable · `eligibility_status` str(16) nullable · `eligibility_checked_at`
-nullable · `eligibility_detail` JSON nullable.
+nullable · `eligibility_detail` JSON nullable · `consent_at` nullable · `consent_version`
+str(80) nullable.
 - **Constraints:** unique `(participant_id, conversation_id)`; unique `pseudonym`
   (platform-wide, never reused/deleted); check `pseudonym = LOWER(pseudonym)`.
 - `public_username` / `revealed_at` record the opt-in reveal. Per D-PRIV, a reveal is
@@ -95,6 +96,11 @@ nullable · `eligibility_detail` JSON nullable.
 - `eligibility_status` (`eligible`|`not_required`), `eligibility_checked_at`,
   `eligibility_detail` cache the join-time eligibility verdict (#146); only set when the
   conversation has an `eligibility_event_id` — actions do not re-check after joining.
+- `consent_at` / `consent_version` record when the participant ticked the join page's
+  consent box (which grants the CC0 licence) and to which wording:
+  `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
+  `accept-consent@1a2b3c4d` (#517). NULL on rows from before #517 (no backfill) and on
+  demo auto-joins, which show no tick.
 
 ### `conversation_bans`
 `id` PK · `conversation_id` FK (CASCADE) · `participant_id` FK (CASCADE) ·
