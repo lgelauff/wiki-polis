@@ -30,9 +30,9 @@ agent, a new identity field.
 
 `tests/test_third_party_urls.py` reads files and fails on any absolute URL whose host is not
 ours (the two exact hosts `wiki-polis.toolforge.org` and `wiki-polis-dev.toolforge.org`; every other `*.toolforge.org` host is someone else's tool and counts as a third party) or Wikimedia's (`wikimedia.org`, `wikipedia.org`, `wikidata.org`,
-`mediawiki.org`). Two narrow exceptions are written into the test with their reason: links the
+`mediawiki.org`). Narrow exceptions are written into the test with their reason: links the
 user follows (the CC0 deed and this project's GitHub issue tracker, allowed only as an
-`<a href>`), and the XML namespace names that SVG and React write into markup but never fetch.
+`<a href>`), and the XML namespace names that SVG and React write into markup but never fetch. A third, for the built bundle only: three exact strings that React and React Router keep in their error messages (`https://react.dev/errors/`, the React Router `picking-a-router` page, and `http://localhost` as a dummy base for URL parsing). They are printed, never requested; a source file naming one is still reported.
 
 It scans:
 

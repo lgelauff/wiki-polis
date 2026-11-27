@@ -64,6 +64,16 @@ XML_NAMESPACES = {
     'http://www.w3.org/2000/xmlns/',
 }
 
+# Strings that React and React Router keep in the built bundle, found by the first scan of
+# a real build. Each is text in an error message or a dummy base for URL parsing; the
+# library prints it, and never requests it. Exact match, and only for the built bundle:
+# a source file naming one of these is still reported.
+BUNDLE_MESSAGE_STRINGS = {
+    'https://react.dev/errors/',
+    'https://reactrouter.com/en/main/routers/picking-a-router',
+    'http://localhost',
+}
+
 # An absolute URL: http(s)://host..., or //host.tld... (a bare `//word` is a comment).
 ABSOLUTE_RE = re.compile(
     r'''(?<![\w:/.-])(?P<url>https?://[A-Za-z0-9][A-Za-z0-9.-]*[^\s"'`<>)\\]*'''
@@ -98,12 +108,12 @@ def _allowed_as_link(url: str) -> bool:
     return any(_on_domain(host, h) and path.startswith(prefix) for h, prefix in LINK_ONLY)
 
 
-def offending_urls(text: str) -> list[str]:
+def offending_urls(text: str, ignore=frozenset()) -> list[str]:
     """Absolute URLs in *text* that are neither ours, Wikimedia's, nor an allowed link."""
     found = []
     for match in ABSOLUTE_RE.finditer(text):
         url = match.group('url').rstrip('.,;')
-        if _allowed_everywhere(url):
+        if _allowed_everywhere(url) or url in ignore:
             continue
         before = text[max(0, match.start('url') - 80):match.start('url')]
         if _allowed_as_link(url) and ANCHOR_LEAD_RE.search(before):
@@ -152,10 +162,10 @@ def _report(per_file: dict) -> str:
     return '\n'.join(f'{path}: {sorted(set(urls))}' for path, urls in per_file.items())
 
 
-def _scan(files) -> dict:
+def _scan(files, ignore=frozenset()) -> dict:
     bad = {}
     for path in files:
-        urls = offending_urls(path.read_text(encoding='utf-8', errors='replace'))
+        urls = offending_urls(path.read_text(encoding='utf-8', errors='replace'), ignore)
         if urls:
             bad[path.relative_to(V2)] = urls
     return bad
@@ -174,8 +184,15 @@ def test_built_bundle_references_no_third_party_url():
         pytest.fail('REQUIRE_SPA_BUILD is set but static/spa has no built files: run `npm run build` first')
     if not files:
         pytest.skip('static/spa is not built (gitignored; build with `npm run build`)')
-    bad = _scan(files)
+    bad = _scan(files, BUNDLE_MESSAGE_STRINGS)
     assert not bad, 'third-party URL in the built bundle:\n' + _report(bad)
+
+
+def test_a_bundle_message_string_is_ignored_only_in_the_bundle_scan():
+    text = 'throw Error("see https://react.dev/errors/")'
+    assert offending_urls(text)
+    assert offending_urls(text, BUNDLE_MESSAGE_STRINGS) == []
+    assert offending_urls('fetch("https://react.dev/errors/x.js")', BUNDLE_MESSAGE_STRINGS)
 
 
 def test_python_modules_that_write_html_load_nothing_from_a_third_party():
