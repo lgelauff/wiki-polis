@@ -5,10 +5,9 @@
 > Every `app.py:<line>` below was checked to point at the `def` it names. Rows changed since
 > then cite the function name alone, since line numbers drift with every edit.
 >
-> **Planned:** a generator that walks `app.url_map` and fails with a non-zero exit on a
-> route it cannot classify, so drift is a red build rather than a stale paragraph. Until it
-> exists, this file is hand-maintained and the stamp above is the only thing that makes it
-> trustworthy.
+> **Checked in CI:** `tests/test_route_access.py` (#551) holds the same rules as a table
+> and fails on a route in `app.url_map` it cannot place, so drift in the routes is a red
+> build. This file is still hand-maintained: keep its rows in step with that table.
 
 This is the security reference for reviewing route additions and authorization
 changes. Which admin page lives at which address, and what each role sees
@@ -289,13 +288,15 @@ routes are gone. They were removed with the Jinja frontend (ADR 0004, #351).
 
 ## Coverage
 
-A one-off probe on 2026-09-28 (not in the repo) called all 36 admin `(method, path)` pairs
-anonymously, as a non-privileged participant and as a global admin, with schema-valid bodies,
-and found every non-privileged call denied; it also found an organizer of conversation A
-denied on conversation B.
+`tests/test_route_access.py` (#551) runs with the rest of pytest. Its `ROUTE_ACCESS` table
+gives every route the app registers one access rule, and a route missing from the table
+fails the suite. It calls every restricted route signed out, as a practice session, logged
+in without a role, as an access-code account of another consultation, as an organizer of
+another consultation, as moderator, organizer and site admin, writes included with
+schema-valid bodies, and asserts the status and error code each one gets. Participant
+routes are called on a gated consultation none of them may enter. A practice session's
+answers on a public consultation are recorded as they are today, not as a decision.
 
-That probe is not in the suite. The 11 `tests/test_admin*.py` files contain 13 lines
-that assert a 403, and two of them (`test_admin_featured_api.py`,
-`test_admin_statements_api.py`) contain none, so a newly added admin route with no guard
-would ship green. Adding the probe to `v2/tests/` is the highest-value follow-up to
-this document.
+A one-off probe on 2026-09-28 (not in the repo) had found the same for the 36 admin routes
+of that time: every non-privileged call denied, and an organizer of conversation A denied
+on conversation B.
