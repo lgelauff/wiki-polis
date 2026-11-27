@@ -2,10 +2,9 @@
 
 > **Class: tracks-code reference.** Verified against `795f42a0` (2026-11-27) by enumerating
 > the live `app.url_map` and reading Flask-Limiter's decorated limits for each view.
-> `tests/test_rate_limit_inventory.py` keeps it honest: a route missing from the tables
-> below, a row for a route that no longer exists, or a **Limit** cell that disagrees with
-> the decorator fails the suite. The reasons in the "no limit" rows are prose and are not
-> checked; reread them when a route's behaviour changes.
+> No test guards it: when a route under `/api/v1` is added, removed, or gains or loses a
+> limit, update its row and the stamp. Reread the reasons in the "no limit" rows when a
+> route's behaviour changes.
 
 Part a of [#350](https://github.com/lgelauff/wiki-polis/issues/350): an endpoint-by-endpoint
 inventory. It changes no limit. Which limits to add is part b.
@@ -94,7 +93,7 @@ Every route here needs a role: site admin, or a moderator or organizer role on t
 consultation (see the authorization matrix). The reason "staff only" below means: the
 caller must hold that role, and the console's traffic is a handful of staff people, so
 volume from normal use is small. It does not cover a staff account that is scripted or
-taken over; R3 and R4 are where that matters most.
+taken over; R3, R4 and R5 are where that matters most.
 
 Many admin writes answer with the consultation's lifecycle payload, which reads Polis
 stats and Particiapi results; "plus a lifecycle read" marks those.
@@ -112,7 +111,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/pause` | no limit, because staff only (site admin), and it is an idempotent flag | local write, plus a lifecycle read |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/schedule` | no limit, because staff only (organizer), and it stores dates | local write, plus a lifecycle read |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/phases` | no limit, because staff only (site admin), and it stores the phase set | local write, plus a lifecycle read |
-| PUT | `/api/v1/admin/conversations/<int:conversation_id>/phase` | no limit, because staff only (organizer), and each call is one deliberate phase move whose preconditions the caller confirms | local write; may set the Polis visualisation type or create the Phase 6 Polis conversation; plus a lifecycle read |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/phase` | no limit, because none was ever set (R5) | local write; may set the Polis visualisation type or create the Phase 6 Polis conversation; plus a lifecycle read |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/phase6-initialization` | no limit, because none was ever set (R4) | creates a Polis conversation and seeds it; refused once initialised |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/publication` | no limit, because staff only (site admin), and it publishes one report | local write, plus a lifecycle read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/report-preview` | limit: 60 per minute | Polis and Particiapi reads |
@@ -171,11 +170,17 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
   failure leaves the new Polis conversation orphaned (logged for manual cleanup), so a
   client retrying a failing call creates one orphan per try. Do: a small limit (for
   example 3 per minute), or drop because organizers retry by hand.
+- **R5 — `PUT /api/v1/admin/conversations/<id>/phase`.** The phase move into Phase 6 runs
+  the same Phase 6 init as R4 (`advance_conversation_phase` calls `_init_phase6` when no
+  Phase 6 Polis conversation exists yet), with the same organizer role. A failed init rolls
+  back and leaves the new Polis conversation orphaned, so a retry loop leaves one orphan
+  per try. The confirmed preconditions travel in the request body, so a scripted client
+  resends them with every call. Do: the same small limit as R4, or drop with R4.
 
 Open for part b, not decided here:
 
 - Whether a `default_limits` value plus per-route overrides should replace opt-in. Under
-  opt-in, a new route is unlimited unless someone remembers; the test guarding this file
-  now makes the author write a row, which is a weaker form of the same safety.
+  opt-in, a new route is unlimited unless someone remembers, and nothing yet forces a
+  row in this file for a new route.
 - Per-participant keying is already in place on Toolforge (see "Who a bucket belongs
   to"); off Toolforge the key stays the client address.
