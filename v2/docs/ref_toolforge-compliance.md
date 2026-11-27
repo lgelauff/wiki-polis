@@ -17,7 +17,7 @@ agent, a new identity field.
 
 | # | Requirement | How the app meets it | Enforced by |
 |---|---|---|---|
-| R1 | **All end-user traffic goes through Toolforge's front proxy; the browser calls no third party.** No CDN script, hosted font, analytics, remote image. | The SPA, its CSS and its fonts are served from `/static` (fonts are self-hosted under `static/fonts`). The browser talks only to the Toolforge origin; the Particiapi/Polis backend is reached server to server. The CSP is `default-src 'self'` with `script-src 'self'` plus a per-request nonce, `connect-src 'self'`, `font-src 'self'`, `img-src 'self' data:` (see `_security_headers` in `app.py`). | `tests/test_security.py::test_security_headers_on_every_response` (CSP present, `default-src 'self'`, `frame-ancestors 'none'`). `tests/test_third_party_urls.py`: fails if the frontend source, the stylesheets, the built bundle, the server-written HTML or the rendered shell and error page name any host other than ours or Wikimedia's. |
+| R1 | **All end-user traffic goes through Toolforge's front proxy; the browser calls no third party.** No CDN script, hosted font, analytics, remote image. | The SPA, its CSS and its fonts are served from `/static` (fonts are self-hosted under `static/fonts`). The browser talks only to the Toolforge origin; the Particiapi/Polis backend is reached server to server. The CSP is `default-src 'self'` with `script-src 'self'` plus a per-request nonce, `connect-src 'self'`, `font-src 'self'`, `img-src 'self' data:` (see `_security_headers` in `app.py`). | `tests/test_security.py::test_security_headers_on_every_response` (CSP present, `default-src 'self'`, `frame-ancestors 'none'`). `tests/test_third_party_urls.py`: fails if the frontend source, the stylesheets, the built bundle (in the CI `frontend` job), the server-written HTML or the rendered shell and error page name any host other than ours or Wikimedia's. |
 | R2 | **No tracking or analytics.** | None is installed, and R1 keeps a tracker from being added unnoticed. The only cookies are the Flask session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` outside debug) and the `uselang` language choice. The server-side Polis session jar never keeps response cookies. | R1 tests above. `tests/test_http_pool.py::test_shared_session_jar_never_stores_response_cookies`. No test covers "no new cookie": gap. |
 | R3 | **User agent and forwarded metadata are used only for maintenance** (debugging, security, rate limiting), never for profiling or sharing, and kept minimal. | The app stores no user agent and no IP address in its database (none of the models in `db.py` has such a column). The rate limiter keys on a keyed hash of the account or session identity, not on the raw value. Logs go through a redaction formatter before they reach `uwsgi.log` or Loki. Loki keeps 30 days (`loki-config.yaml`); see `guide_logging.md`. The outbound `User-Agent` on calls to the MediaWiki API names the tool and its address, as the Wikimedia User-Agent policy asks. | `tests/test_security.py::test_ratelimit_identity_key_hashes_forwarded_client_identity` and `::test_ratelimit_identity_key_ignores_untrusted_forwarded_client`. `tests/test_identity_access.py::test_limiter_hashes_account_xid_without_dedicated_secret`. `tests/test_logging.py` (redaction and the JSON formatter). No test checks that a new column is not a user agent or IP: gap. No test pins retention; `uwsgi.log` retention is Toolforge's. |
 | R4 | **No collection of other personal data or Wikimedia usernames** beyond what the user agent and the OAuth login provide. | Identity is the OAuth username and user id, a per-conversation pseudonym, and a derived `xid`. No email address is read or stored; reminders go through MediaWiki's email-user and talk-page routes. | `tests/test_auth.py` covers the OAuth callback (what it creates). `tests/test_privacy_boundary.py` keeps opinion content out of the identity tables. No test asserts "no email column": gap. |
@@ -29,7 +29,7 @@ agent, a new identity field.
 ## What the R1 third-party test checks, and what it cannot
 
 `tests/test_third_party_urls.py` reads files and fails on any absolute URL whose host is not
-ours (`toolforge.org`) or Wikimedia's (`wikimedia.org`, `wikipedia.org`, `wikidata.org`,
+ours (the two exact hosts `wiki-polis.toolforge.org` and `wiki-polis-dev.toolforge.org`; every other `*.toolforge.org` host is someone else's tool and counts as a third party) or Wikimedia's (`wikimedia.org`, `wikipedia.org`, `wikidata.org`,
 `mediawiki.org`). Two narrow exceptions are written into the test with their reason: links the
 user follows (the CC0 deed and this project's GitHub issue tracker, allowed only as an
 `<a href>`), and the XML namespace names that SVG and React write into markup but never fetch.
@@ -37,7 +37,7 @@ user follows (the CC0 deed and this project's GitHub issue tracker, allowed only
 It scans:
 
 - `frontend/index.html`, the frontend source (not its tests or the generated API types), and the stylesheets and SVGs under `static/`;
-- the built bundle in `static/spa/`. It is gitignored, so a plain `pytest` before `npm run build` skips this part; the pre-merge gate builds first so the part runs there;
+- the built bundle in `static/spa/`. It is gitignored, so a plain `pytest` before `npm run build` skips this part. The CI `frontend` job runs this test file with `REQUIRE_SPA_BUILD=1` right after `npm run build`, and with that variable set a missing bundle fails instead of skipping. The CI `test` job and the gate's default step order (pytest before build) do not build, so there the part skips; to run it in the gate, put `build` before `pytest`;
 - resource attributes (`src`, `href`, `action`, CSS `url()` and `@import`) in the Python modules that write HTML (`app.py`, `error_pages.py`, `maintenance.py`);
 - the rendered SPA shell and the 404 page.
 
@@ -45,7 +45,7 @@ It cannot see a URL assembled at run time (`'https://' + host`), data fetched fr
 origin that itself contains a URL, or a dependency that loads a third party only when it runs.
 The CSP is the backstop for those: the browser refuses the load. That is why both exist.
 
-To allow a new host, add it to `OWN_AND_WIKIMEDIA_DOMAINS` or `LINK_ONLY` in the test, and add
+To allow a new host, add it to `OWN_HOSTS`, `OWN_AND_WIKIMEDIA_DOMAINS` or `LINK_ONLY` in the test, and add
 a row here saying why. A third-party host that loads in the browser also needs the CSP to change,
 and that is a Toolforge-terms decision, not a code tidy-up.
 

@@ -35,6 +35,25 @@ jobs:
       - name: Production build
         run: npm run build
 
+      # The built bundle is gitignored, so only this job has it. Check it for
+      # third-party URLs (#292): a dependency can bring one in. Fails, not skips,
+      # if the bundle is missing.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.0.1
+
+      - name: Install Python dependencies
+        working-directory: v2
+        run: uv sync --locked
+
+      - name: Built bundle names no third-party host
+        working-directory: v2
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          SECRET_KEY: "0000000000000000000000000000000000000000"
+          FLASK_DEBUG: "1"
+          REQUIRE_SPA_BUILD: "1"
+        run: uv run pytest -q tests/test_third_party_urls.py
+
   test:
     runs-on: ubuntu-latest
     defaults:

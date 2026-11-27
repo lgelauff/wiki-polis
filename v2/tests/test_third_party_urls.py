@@ -10,9 +10,11 @@ What is scanned (see v2/docs/ref_toolforge-compliance.md, requirement R1):
 
 * the SPA shell source, the frontend source (not its tests, not the generated API
   types), the stylesheets and SVGs under ``static/``;
-* the built bundle in ``static/spa/`` when it exists. It is gitignored and built at
-  deploy time, so a plain ``pytest`` run before ``npm run build`` scans sources only;
-  the gate runs the build step first so this part runs there;
+* the built bundle in ``static/spa/``. It is gitignored and built at deploy time, so a
+  plain ``pytest`` run before ``npm run build`` skips this part. Set
+  ``REQUIRE_SPA_BUILD=1`` and a missing bundle fails instead of skipping; the CI
+  ``frontend`` job does that right after ``npm run build``, which is where a third-party
+  URL arriving through an npm dependency would show up;
 * the HTML the server writes itself: any absolute URL in a resource attribute
   (``src``, ``href``, ``action`` ...) in the Python modules that emit pages, and the
   rendered 404 page and SPA shell.
@@ -22,6 +24,7 @@ exceptions, each pinned to how the URL is used: a few link-only hosts, allowed o
 the target of an ``<a href>`` (the user follows it; the browser loads nothing), and XML
 namespace identifiers, which are names, not addresses that are fetched.
 """
+import os
 import re
 from pathlib import Path
 
@@ -29,10 +32,15 @@ import pytest
 
 V2 = Path(__file__).resolve().parent.parent
 
-# Hosts the browser may be pointed at for any purpose: this tool, and Wikimedia.
-# Matched as the host itself or a subdomain of it.
+# Hosts that are this tool: matched exactly. Every other *.toolforge.org host is another
+# person's tool, so it is a third party here.
+OWN_HOSTS = (
+    'wiki-polis.toolforge.org',
+    'wiki-polis-dev.toolforge.org',
+)
+
+# Wikimedia's domains, for any purpose. Matched as the host itself or a subdomain of it.
 OWN_AND_WIKIMEDIA_DOMAINS = (
-    'toolforge.org',          # wiki-polis.toolforge.org and wiki-polis-dev.toolforge.org
     'wikimedia.org',
     'wikipedia.org',
     'wikidata.org',
@@ -81,7 +89,7 @@ def _on_domain(host: str, domain: str) -> bool:
 
 def _allowed_everywhere(url: str) -> bool:
     host = _host(url)
-    return any(_on_domain(host, d) for d in OWN_AND_WIKIMEDIA_DOMAINS)
+    return host in OWN_HOSTS or any(_on_domain(host, d) for d in OWN_AND_WIKIMEDIA_DOMAINS)
 
 
 def _allowed_as_link(url: str) -> bool:
@@ -162,6 +170,8 @@ def test_served_sources_reference_no_third_party_url():
 
 def test_built_bundle_references_no_third_party_url():
     files = _built_files()
+    if not files and os.environ.get('REQUIRE_SPA_BUILD'):
+        pytest.fail('REQUIRE_SPA_BUILD is set but static/spa has no built files: run `npm run build` first')
     if not files:
         pytest.skip('static/spa is not built (gitignored; build with `npm run build`)')
     bad = _scan(files)
@@ -196,6 +206,9 @@ def test_rendered_pages_reference_no_third_party_url(client):
     '<a href="https://example.com/">x</a>',
     '<a href="https://github.com/someone-else/repo">x</a>',
     '<link rel="stylesheet" href="https://evilwikimedia.org/a.css">',
+    '<script src="https://other-tool.toolforge.org/x.js"></script>',
+    '<script src="https://evil-tool.toolforge.org/x.js"></script>',
+    '<script src="https://toolforge.org/x.js"></script>',
 ])
 def test_the_scanner_catches_third_party_references(text):
     assert offending_urls(text) or resource_urls_in_markup(text)
@@ -204,6 +217,7 @@ def test_the_scanner_catches_third_party_references(text):
 @pytest.mark.parametrize('text', [
     '<link rel="stylesheet" href="/static/fonts/fonts.css">',
     '<script src="https://wiki-polis.toolforge.org/static/a.js"></script>',
+    '<script src="https://wiki-polis-dev.toolforge.org/static/a.js"></script>',
     '<img src="https://upload.wikimedia.org/x.png">',
     '<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>',
     '<a href="https://github.com/lgelauff/wiki-polis/issues/new">issue</a>',
