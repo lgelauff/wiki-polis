@@ -154,3 +154,36 @@ def test_a_path_outside_the_table_is_not_served_the_shell(client):
 
     assert response.status_code == 404
     assert b'<div id="root"></div>' not in response.data
+
+
+# Headers that differ on every request by design: the CSP carries a fresh nonce and
+# X-Request-Id names the request.
+_PER_REQUEST_HEADERS = {'Content-Security-Policy', 'X-Request-Id'}
+
+
+def _stable_headers(response) -> dict[str, str]:
+    return {k: v for k, v in response.headers.items() if k not in _PER_REQUEST_HEADERS}
+
+
+@pytest.mark.parametrize('path', [
+    '/',
+    '/c/{slug}',
+    '/consultations',
+    '/admin/conversations/{id}/settings',
+])
+def test_head_on_an_app_page_answers_like_get(client, conversation, path):
+    """#636: uptime checks and link checkers use HEAD; it used to fall through to 404."""
+    path = path.format(slug=conversation.slug, id=conversation.id)
+
+    get = client.get(path)
+    head = client.head(path)
+
+    assert get.status_code == 200
+    assert head.status_code == get.status_code
+    assert _stable_headers(head) == _stable_headers(get)
+    assert head.data == b''
+
+
+def test_head_outside_the_table_still_404s(client):
+    """HEAD gets no wider reach than GET: an unknown path stays 404."""
+    assert client.head('/c/some-slug/not-a-real-tab').status_code == 404
