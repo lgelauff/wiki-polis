@@ -30,6 +30,10 @@ def consent_message_key(participant: Participant) -> str:
         return CONSENT_MESSAGE_KEY_VOUCHER
     return CONSENT_MESSAGE_KEY
 
+# The same consent without the Wikimedia-username clause, for a practice participant who
+# has no Wikimedia account behind them: a guest, or a code account (#518).
+GUEST_CONSENT_MESSAGE_KEY = 'accept-consent-guest'
+
 
 def consent_version(key: str = CONSENT_MESSAGE_KEY) -> str:
     """'<key>@<first 8 hex of sha256 of the English text>' for the consent message.
@@ -61,6 +65,14 @@ class JoinClosed(RuntimeError):
 
 class ConsentRequired(ValueError):
     """The participant did not tick the join consent box (#341, #517)."""
+
+
+class PracticeConsentRequired(RuntimeError):
+    """A practice participation has not ticked the consent yet (#518).
+
+    Practice conversations skip the join page, so the tick is asked in the conversation,
+    once, before the first contribution; every contribution write is refused until then.
+    """
 
 
 class EligibilityDenied(RuntimeError):
@@ -147,3 +159,54 @@ def join_conversation(
             return JoinResult(participation=existing, created=False)
         raise PseudonymUnavailable(pseudonym) from exc
     return JoinResult(participation=participation, created=True)
+
+
+def practice_consent_key(participant: Participant) -> str:
+    """The consent message a practice participant is shown, and recorded against (#518).
+
+    The join page's text says Proto keeps a link to the participant's Wikimedia username,
+    which is untrue for a practice guest or a code account, so they see the variant without
+    that clause.
+    """
+    if participant.is_demo or participant.account_kind == ACCOUNT_KIND_VOUCHER:
+        return GUEST_CONSENT_MESSAGE_KEY
+    return CONSENT_MESSAGE_KEY
+
+
+def practice_consent_needed(conversation: Conversation, participation: Participation | None) -> bool:
+    """Whether this practice participation still has to tick the consent (#518)."""
+    return (
+        conversation.access_policy == 'demo'
+        and participation is not None
+        and participation.consent_at is None
+    )
+
+
+def require_practice_consent(conversation: Conversation, participation: Participation) -> None:
+    """Refuse a contribution from a practice participation without the tick (#518).
+
+    Real conversations already require the tick to join; their rows from before #517 stay
+    NULL and are not asked again here.
+    """
+    if practice_consent_needed(conversation, participation):
+        raise PracticeConsentRequired()
+
+
+def record_practice_consent(
+    *, conversation: Conversation, participation: Participation, consent: bool,
+) -> bool:
+    """Record the practice consent tick once; return whether this call recorded it.
+
+    The version names the key actually shown (see practice_consent_key). A repeat keeps
+    the first record, so the tick is asked, and stored, once per conversation.
+    """
+    if consent is not True:
+        raise ConsentRequired()
+    if conversation.access_policy != 'demo' or participation.consent_at is not None:
+        return False
+    participation.consent_at = datetime.now(timezone.utc)
+    participation.consent_version = consent_version(
+        practice_consent_key(participation.participant),
+    )
+    db.session.commit()
+    return True

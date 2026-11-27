@@ -101,8 +101,13 @@ str(80) nullable.
   `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
   `accept-consent@1a2b3c4d` (#517). The key is the one the account kind is shown, chosen
   on the server: `accept-consent` for a Wikimedia account, `accept-consent-voucher` for a
-  code account (#454b). NULL on rows from before #517 (no backfill) and on
-  demo auto-joins, which show no tick.
+  code account (#454b). NULL on rows from before #517 (no backfill).
+  A practice (demo) auto-join stays NULL until the participant ticks the consent in the
+  conversation, which is asked once, before the first contribution; until then every
+  contribution write is refused (`consent_required`, #518). A practice guest or code
+  account is recorded against `accept-consent-voucher`, which has no Wikimedia-username
+  clause. A site admin cannot switch a practice conversation to a real one while any of
+  its participations has `consent_at` NULL (#518).
 
 ### `conversation_bans`
 `id` PK · `conversation_id` FK (CASCADE) · `participant_id` FK (CASCADE) ·

@@ -628,6 +628,24 @@
         }
       }
     },
+    "/conversations/{slug}/practice-consent": {
+      "post": {
+        "operationId": "createPracticeConsent",
+        "summary": "Record the consent tick in a practice conversation",
+        "description": "Practice conversations skip the join page, so the consent is ticked in the conversation, once, before the first contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.",
+        "parameters": [
+          {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PracticeConsentRequest"}}}},
+        "responses": {
+          "200": {"description": "Consent recorded, or already recorded", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PracticeConsentResponse"}}}},
+          "400": {"description": "The tick is missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "No practice identity in this session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No practice conversation with this slug", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "The practice conversation was not opened in this session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/flags": {
       "post": {
         "operationId": "createContentFlag",
@@ -2041,9 +2059,24 @@
               {"type": "null"}
             ]
           },
+          "practiceConsent": {
+            "description": "Set while a practice participation has not ticked the consent (#518): the message key to show next to the tick. Null otherwise.",
+            "oneOf": [
+              {"$ref": "#/components/schemas/PracticeConsentPrompt"},
+              {"type": "null"}
+            ]
+          },
           "statementContribution": {"$ref": "#/components/schemas/ConversationWorkspaceStatementContribution"},
           "capabilities": {"$ref": "#/components/schemas/ConversationWorkspaceCapabilities"},
           "links": {"$ref": "#/components/schemas/ConversationWorkspaceLinks"}
+        }
+      },
+      "PracticeConsentPrompt": {
+        "type": "object",
+        "required": ["messageKey"],
+        "additionalProperties": false,
+        "properties": {
+          "messageKey": {"type": "string", "enum": ["accept-consent", "accept-consent-guest"]}
         }
       },
       "ConversationWorkspaceViewer": {
@@ -3035,6 +3068,33 @@
           "targetId": {"type": "integer", "minimum": 0},
           "category": {"type": "string", "enum": ["personal_attack", "privacy", "off_topic", "other"]},
           "detail": {"type": ["string", "null"], "maxLength": 1000}
+        }
+      },
+      "PracticeConsentRequest": {
+        "type": "object",
+        "required": ["consent"],
+        "additionalProperties": false,
+        "properties": {"consent": {"type": "boolean", "const": true}}
+      },
+      "PracticeConsentResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/PracticeConsentReceipt"}}
+      },
+      "PracticeConsentReceipt": {
+        "type": "object",
+        "required": ["slug", "recorded", "links"],
+        "additionalProperties": false,
+        "properties": {
+          "slug": {"type": "string", "minLength": 1},
+          "recorded": {"type": "boolean", "description": "False when the consent was already recorded."},
+          "links": {
+            "type": "object",
+            "required": ["conversation"],
+            "additionalProperties": false,
+            "properties": {"conversation": {"type": "string"}}
+          }
         }
       },
       "ContentFlagResponse": {

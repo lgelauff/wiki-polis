@@ -206,8 +206,8 @@ class Participation(db.Model):
     eligibility_detail     = db.Column(db.JSON, nullable=True)
     # Join consent record (#517): when the participant ticked the join page's consent box
     # (which also grants the CC0 licence), and to which wording: '<message key>@<first 8
-    # hex of the sha256 of the English text>'. NULL on rows from before #517 and on demo
-    # auto-joins, which show no consent tick.
+    # hex of the sha256 of the English text>'. NULL on rows from before #517. A demo
+    # auto-join stays NULL until the tick asked in the practice conversation (#518).
     consent_at             = db.Column(db.DateTime, nullable=True)
     consent_version        = db.Column(db.String(80), nullable=True)
 
