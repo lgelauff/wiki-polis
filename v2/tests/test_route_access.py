@@ -116,6 +116,12 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/moderation-log'): READER,
     ('GET', f'{_PART}/results'): READER,
     ('GET', f'{_PART}/intermediate-results'): READER,
+    # These two rows record today's answer, not the matrix row. The matrix
+    # says "conversation access policy + logged-in participant"; the code
+    # answers any signed-in caller, also on a gated consultation (for
+    # participation-entry: the invite_denied state with the consultation's
+    # id, slug and title). Whether that title may be shown is an open
+    # question for review (#551).
     ('GET', f'{_PART}/participation-entry'): SIGNED_IN,
     ('GET', f'{_PART}/pseudonym-suggestions'): SIGNED_IN,
     ('GET', f'{_PART}/workspace'): PARTICIPANT,
