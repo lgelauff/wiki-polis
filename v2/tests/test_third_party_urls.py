@@ -1,0 +1,215 @@
+"""No third-party URL in anything the browser is served (#292).
+
+Toolforge's terms promise that every end-user request reaches the tool through its
+anonymising front proxy, so the browser must not call out to a third party: no CDN
+script, hosted font, analytics beacon or remote image. The CSP in
+``app._security_headers`` already makes the browser refuse such loads; this test is the
+second line, and fails in CI before a reference like that is ever deployed.
+
+What is scanned (see v2/docs/ref_toolforge-compliance.md, requirement R1):
+
+* the SPA shell source, the frontend source (not its tests, not the generated API
+  types), the stylesheets and SVGs under ``static/``;
+* the built bundle in ``static/spa/`` when it exists. It is gitignored and built at
+  deploy time, so a plain ``pytest`` run before ``npm run build`` scans sources only;
+  the gate runs the build step first so this part runs there;
+* the HTML the server writes itself: any absolute URL in a resource attribute
+  (``src``, ``href``, ``action`` ...) in the Python modules that emit pages, and the
+  rendered 404 page and SPA shell.
+
+Rule: every absolute URL must be on a host we serve or Wikimedia runs. Two narrow
+exceptions, each pinned to how the URL is used: a few link-only hosts, allowed only as
+the target of an ``<a href>`` (the user follows it; the browser loads nothing), and XML
+namespace identifiers, which are names, not addresses that are fetched.
+"""
+import re
+from pathlib import Path
+
+import pytest
+
+V2 = Path(__file__).resolve().parent.parent
+
+# Hosts the browser may be pointed at for any purpose: this tool, and Wikimedia.
+# Matched as the host itself or a subdomain of it.
+OWN_AND_WIKIMEDIA_DOMAINS = (
+    'toolforge.org',          # wiki-polis.toolforge.org and wiki-polis-dev.toolforge.org
+    'wikimedia.org',
+    'wikipedia.org',
+    'wikidata.org',
+    'mediawiki.org',
+)
+
+# Hosts that may appear only as the target of a link the user chooses to follow.
+# creativecommons.org: the licence link. github.com/lgelauff/: the issue tracker link.
+LINK_ONLY = (
+    ('creativecommons.org', '/'),
+    ('github.com', '/lgelauff/'),
+)
+
+# XML namespace names. Written into markup as identifiers, never requested.
+XML_NAMESPACES = {
+    'http://www.w3.org/1999/xhtml',
+    'http://www.w3.org/2000/svg',
+    'http://www.w3.org/1999/xlink',
+    'http://www.w3.org/1998/Math/MathML',
+    'http://www.w3.org/XML/1998/namespace',
+    'http://www.w3.org/2000/xmlns/',
+}
+
+# An absolute URL: http(s)://host..., or //host.tld... (a bare `//word` is a comment).
+ABSOLUTE_RE = re.compile(
+    r'''(?<![\w:/.-])(?P<url>https?://[A-Za-z0-9][A-Za-z0-9.-]*[^\s"'`<>)\\]*'''
+    r'''|//[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[^\s"'`<>)\\]*)''')
+ANCHOR_LEAD_RE = re.compile(r'''<a\s[^>]*\bhref=["']$''', re.I)
+NAMESPACE_LEAD_RE = re.compile(r'''xmlns(?::\w+)?\s*=\s*["']$''', re.I)
+# A resource attribute whose value is absolute, in a Python module that writes HTML.
+RESOURCE_ATTR_RE = re.compile(
+    r'''<(?:script|img|iframe|link|source|embed|object|video|audio|form|input)\b[^>]*?'''
+    r'''\b(?:src|href|action|data|poster|srcset)\s*=\s*["']?(?P<url>(?:https?:)?//[^\s"'>]+)''',
+    re.I)
+CSS_REF_RE = re.compile(r'''(?:url\(\s*["']?|@import\s+["']?)(?P<url>(?:https?:)?//[^\s"')]+)''', re.I)
+
+
+def _host(url: str) -> str:
+    rest = url.split('//', 1)[1]
+    return re.split(r'[/:?#]', rest, maxsplit=1)[0].lower()
+
+
+def _on_domain(host: str, domain: str) -> bool:
+    return host == domain or host.endswith('.' + domain)
+
+
+def _allowed_everywhere(url: str) -> bool:
+    host = _host(url)
+    return any(_on_domain(host, d) for d in OWN_AND_WIKIMEDIA_DOMAINS)
+
+
+def _allowed_as_link(url: str) -> bool:
+    host = _host(url)
+    path = '/' + url.split('//', 1)[1].partition('/')[2]
+    return any(_on_domain(host, h) and path.startswith(prefix) for h, prefix in LINK_ONLY)
+
+
+def offending_urls(text: str) -> list[str]:
+    """Absolute URLs in *text* that are neither ours, Wikimedia's, nor an allowed link."""
+    found = []
+    for match in ABSOLUTE_RE.finditer(text):
+        url = match.group('url').rstrip('.,;')
+        if _allowed_everywhere(url):
+            continue
+        before = text[max(0, match.start('url') - 80):match.start('url')]
+        if _allowed_as_link(url) and ANCHOR_LEAD_RE.search(before):
+            continue
+        # The exact namespace strings are names, never fetched; a bundler keeps them as
+        # constants without an xmlns= in front, so the lead is not required.
+        if url in XML_NAMESPACES or (NAMESPACE_LEAD_RE.search(before) and url.startswith('http://www.w3.org/')):
+            continue
+        found.append(url)
+    return found
+
+
+def resource_urls_in_markup(text: str) -> list[str]:
+    """Absolute URLs in resource attributes or CSS references, minus the allowed hosts."""
+    urls = [m.group('url') for m in RESOURCE_ATTR_RE.finditer(text)]
+    urls += [m.group('url') for m in CSS_REF_RE.finditer(text)]
+    return [u for u in urls if not _allowed_everywhere(u)]
+
+
+def _is_test_source(path: Path) -> bool:
+    name = path.name
+    return (
+        '.test.' in name or '.spec.' in name or name == 'schema.ts'
+        or '__tests__' in path.parts or name.startswith('setup')
+    )
+
+
+def _served_source_files() -> list[Path]:
+    files = [V2 / 'frontend' / 'index.html']
+    for pattern in ('*.ts', '*.tsx', '*.css', '*.html'):
+        files += [p for p in (V2 / 'frontend' / 'src').rglob(pattern) if not _is_test_source(p)]
+    static = V2 / 'static'
+    for pattern in ('*.css', '*.svg', '*.html', '*.js'):
+        files += [p for p in static.rglob(pattern) if 'spa' not in p.relative_to(static).parts]
+    return sorted(set(files))
+
+
+def _built_files() -> list[Path]:
+    built = V2 / 'static' / 'spa'
+    if not built.is_dir():
+        return []
+    return sorted(p for ext in ('*.html', '*.js', '*.css', '*.svg') for p in built.rglob(ext))
+
+
+def _report(per_file: dict) -> str:
+    return '\n'.join(f'{path}: {sorted(set(urls))}' for path, urls in per_file.items())
+
+
+def _scan(files) -> dict:
+    bad = {}
+    for path in files:
+        urls = offending_urls(path.read_text(encoding='utf-8', errors='replace'))
+        if urls:
+            bad[path.relative_to(V2)] = urls
+    return bad
+
+
+def test_served_sources_reference_no_third_party_url():
+    files = _served_source_files()
+    assert V2 / 'frontend' / 'index.html' in files and len(files) > 10, 'scan found nothing: wrong root?'
+    bad = _scan(files)
+    assert not bad, 'third-party URL in a served source:\n' + _report(bad)
+
+
+def test_built_bundle_references_no_third_party_url():
+    files = _built_files()
+    if not files:
+        pytest.skip('static/spa is not built (gitignored; build with `npm run build`)')
+    bad = _scan(files)
+    assert not bad, 'third-party URL in the built bundle:\n' + _report(bad)
+
+
+def test_python_modules_that_write_html_load_nothing_from_a_third_party():
+    bad = {}
+    for name in ('app.py', 'error_pages.py', 'maintenance.py'):
+        path = V2 / name
+        if not path.exists():
+            continue
+        urls = resource_urls_in_markup(path.read_text(encoding='utf-8'))
+        if urls:
+            bad[name] = urls
+    assert not bad, 'third-party resource in server-written HTML:\n' + _report(bad)
+
+
+def test_rendered_pages_reference_no_third_party_url(client):
+    for path in ('/', '/no-such-page-292'):
+        body = client.get(path).get_data(as_text=True)
+        assert offending_urls(body) == [], f'{path} references a third-party URL'
+        assert resource_urls_in_markup(body) == [], f'{path} loads a third-party resource'
+
+
+@pytest.mark.parametrize('text', [
+    '<script src="https://cdn.example.com/x.js"></script>',
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+    '<img src="//tracker.example.net/p.gif">',
+    "@import url('https://fonts.example.org/a.css');",
+    "fetch('https://api.analytics.example/collect')",
+    '<a href="https://example.com/">x</a>',
+    '<a href="https://github.com/someone-else/repo">x</a>',
+    '<link rel="stylesheet" href="https://evilwikimedia.org/a.css">',
+])
+def test_the_scanner_catches_third_party_references(text):
+    assert offending_urls(text) or resource_urls_in_markup(text)
+
+
+@pytest.mark.parametrize('text', [
+    '<link rel="stylesheet" href="/static/fonts/fonts.css">',
+    '<script src="https://wiki-polis.toolforge.org/static/a.js"></script>',
+    '<img src="https://upload.wikimedia.org/x.png">',
+    '<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>',
+    '<a href="https://github.com/lgelauff/wiki-polis/issues/new">issue</a>',
+    '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    '// a comment with no address',
+])
+def test_the_scanner_accepts_our_own_wikimedia_and_allowed_links(text):
+    assert offending_urls(text) == []
+    assert resource_urls_in_markup(text) == []
