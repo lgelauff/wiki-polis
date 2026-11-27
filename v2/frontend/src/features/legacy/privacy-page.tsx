@@ -3,8 +3,6 @@ import {LegacyShell} from './legacy-shell';
 /** The privacy notice (#569). This page is the source of the text; v2/pub_privacy.md is
  *  kept in step with it by hand. The DRAFT banner stays until legal and comms have
  *  reviewed it. English only, like the other guidance pages. */
-const TALK_PROTO = 'https://meta.wikimedia.org/wiki/Talk:Proto';
-const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 
 export function PrivacyPage() {
   return (
@@ -49,7 +47,7 @@ export function PrivacyPage() {
         <div className="landing-section">
           <h2>What you write, and who may reuse it</h2>
           <p>
-            Statements and arguments you write are released under <a href={CC0} target="_blank" rel="noopener">CC0 1.0</a>,
+            Statements and arguments you write are released under <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>,
             which places them in the public domain. You agree to this on the join screen for a consultation you take part in directly.
           </p>
           <p>
@@ -135,7 +133,7 @@ export function PrivacyPage() {
           </p>
           <p>
             Replies to a reminder email are not read, and Proto does not collect them. For questions or requests, write
-            on <a href={TALK_PROTO}>Talk:Proto</a> on Meta-Wiki.
+            on <a href="https://meta.wikimedia.org/wiki/Talk:Proto">Talk:Proto</a> on Meta-Wiki.
           </p>
           <p>
             For each reminder we record whether it was sent to you, not what it said. That record is detached from your
@@ -174,7 +172,7 @@ export function PrivacyPage() {
         <div className="landing-section">
           <h2>Who runs this, and changes to this notice</h2>
           <p>
-            Please write on <a href={TALK_PROTO}>Talk:Proto</a> on Meta-Wiki for further questions. You can also
+            Please write on <a href="https://meta.wikimedia.org/wiki/Talk:Proto">Talk:Proto</a> on Meta-Wiki for further questions. You can also
             contact <a href="https://meta.wikimedia.org/wiki/user:Effeietsanders">https://meta.wikimedia.org/wiki/user:Effeietsanders</a>.
           </p>
         </div>
