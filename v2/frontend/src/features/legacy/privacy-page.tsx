@@ -39,7 +39,7 @@ export function PrivacyPage() {
           <h2>Your browser and this site</h2>
           <ul className="accept-summary-list">
             <li>Everything your browser loads comes from this site. There are no third-party scripts, fonts, images or trackers, and we use no analytics. Logging in sends you to Wikimedia and back; that is navigation, not an embedded resource.</li>
-            <li>Details your browser sends, such as your network address and browser type, are used only to run and protect the service, for example to limit the rate of requests. They are not stored with your account, and not used for analytics or profiling. Rate limits use a keyed one-way code of your account or session.</li>
+            <li>Details your browser sends, such as your network address and browser type, are used only to run and protect the service. They are not stored with your account, and not used for analytics or profiling. Rate limits use a keyed one-way code of your account or session.</li>
             <li>We collect no personal data beyond what is listed under <em>What we collect</em>.</li>
           </ul>
         </div>
@@ -93,13 +93,13 @@ export function PrivacyPage() {
         <div className="landing-section">
           <h2>What the pseudonym does — and does not — protect</h2>
           <p>
-            Your votes are stored in the deliberation engine (Polis) under a one-way code, not your name. The code is
-            made from your Wikimedia user ID and the conversation, with a secret key that only the platform holds, so it
+            Your votes are stored in the deliberation engine (Polis) under a one-way code, not your name.
+            If you joined with a Wikimedia account, the code is made from your Wikimedia user ID and the conversation, with a secret key that only the platform holds, so it
             is different in every conversation and cannot be worked out from a public user ID alone. This is a
             separation, not anonymity: whoever holds the key and the databases could connect the two.
           </p>
           <p>
-            Our own database keeps your username next to your pseudonym. That link exists mainly for technical reasons —
+            For Wikimedia accounts, our own database keeps your username next to your pseudonym. That link exists mainly for technical reasons —
             for example, making sure each person participates once (deduplication), and letting you come back. It is
             never shown to other participants or to the public. It is shown to:
           </p>
