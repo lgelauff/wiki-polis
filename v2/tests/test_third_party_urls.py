@@ -19,14 +19,17 @@ What is scanned (see v2/docs/ref_toolforge-compliance.md, requirement R1):
   (``src``, ``href``, ``action`` ...) in the Python modules that emit pages, and the
   rendered 404 page and SPA shell.
 
-Rule: every absolute URL must be on a host we serve or Wikimedia runs. Two narrow
-exceptions, each pinned to how the URL is used: a few link-only hosts, allowed only as
-the target of an ``<a href>`` (the user follows it; the browser loads nothing), and XML
-namespace identifiers, which are names, not addresses that are fetched.
+Rule: every absolute URL (http, https, ws, wss or scheme-relative) must be on a host we
+serve or Wikimedia runs. Two narrow exceptions, each pinned to how the URL is used: a few
+link-only hosts, allowed only as the target of an ``<a href>`` (the user follows it; the
+browser loads nothing), and XML namespace identifiers, which are names, not addresses
+that are fetched. In the built bundle a JSX ``<a href>`` is a compiled call,
+``jsx("a",{href:"..."})``, so that form counts as an anchor too.
 """
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -74,23 +77,43 @@ BUNDLE_MESSAGE_STRINGS = {
     'http://localhost',
 }
 
-# An absolute URL: http(s)://host..., or //host.tld... (a bare `//word` is a comment).
+# An absolute URL: http(s)://host..., ws(s)://host..., or //host.tld... (a bare `//word` is
+# a comment).
 ABSOLUTE_RE = re.compile(
-    r'''(?<![\w:/.-])(?P<url>https?://[A-Za-z0-9][A-Za-z0-9.-]*[^\s"'`<>)\\]*'''
+    r'''(?<![\w:/.-])(?P<url>(?:https?|wss?)://[A-Za-z0-9][A-Za-z0-9.-]*[^\s"'`<>)\\]*'''
     r'''|//[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[^\s"'`<>)\\]*)''')
 ANCHOR_LEAD_RE = re.compile(r'''<a\s[^>]*\bhref=["']$''', re.I)
+# The same anchor after the JSX compiler: jsx("a",{href:"..."}), React.createElement("a",
+# {...}) or a minified alias. Earlier props (style:{...}, className:...) may come first, but
+# no parenthesis may sit in between, so the window cannot reach back into another call
+# such as jsx("a",{...}),jsx("link",{href:"...
+COMPILED_ANCHOR_LEAD_RE = re.compile(
+    r'''\(\s*["'`]a["'`]\s*,\s*\{[^()]{0,200}?(?<![\w$])["']?href["']?\s*:\s*["'`]$''')
+ANCHOR_WINDOW = 240
 NAMESPACE_LEAD_RE = re.compile(r'''xmlns(?::\w+)?\s*=\s*["']$''', re.I)
 # A resource attribute whose value is absolute, in a Python module that writes HTML.
 RESOURCE_ATTR_RE = re.compile(
     r'''<(?:script|img|iframe|link|source|embed|object|video|audio|form|input)\b[^>]*?'''
-    r'''\b(?:src|href|action|data|poster|srcset)\s*=\s*["']?(?P<url>(?:https?:)?//[^\s"'>]+)''',
+    r'''\b(?:src|href|action|data|poster|srcset)\s*=\s*["']?(?P<url>(?:(?:https?|wss?):)?//[^\s"'>]+)''',
     re.I)
-CSS_REF_RE = re.compile(r'''(?:url\(\s*["']?|@import\s+["']?)(?P<url>(?:https?:)?//[^\s"')]+)''', re.I)
+# A srcset lists several candidates ("a.png 1x, https://x/b.png 2x"); every one is a load.
+SRCSET_RE = re.compile(r'''\bsrcset\s*=\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)')''', re.I)
+CSS_REF_RE = re.compile(
+    r'''(?:url\(\s*["']?|@import\s+["']?)(?P<url>(?:(?:https?|wss?):)?//[^\s"')]+)''', re.I)
+
+
+def _split(url: str):
+    """urlsplit, with a scheme supplied for a scheme-relative URL; None if unparseable."""
+    try:
+        return urlsplit(url if '://' in url else 'https:' + url)
+    except ValueError:
+        return None
 
 
 def _host(url: str) -> str:
-    rest = url.split('//', 1)[1]
-    return re.split(r'[/:?#]', rest, maxsplit=1)[0].lower()
+    # urlsplit drops userinfo, so https://en.wikipedia.org:x@evil.example/ is evil.example.
+    parts = _split(url)
+    return (parts.hostname or '') if parts else ''
 
 
 def _on_domain(host: str, domain: str) -> bool:
@@ -103,8 +126,10 @@ def _allowed_everywhere(url: str) -> bool:
 
 
 def _allowed_as_link(url: str) -> bool:
-    host = _host(url)
-    path = '/' + url.split('//', 1)[1].partition('/')[2]
+    parts = _split(url)
+    if parts is None or parts.scheme not in ('http', 'https'):
+        return False
+    host, path = parts.hostname or '', parts.path or '/'
     return any(_on_domain(host, h) and path.startswith(prefix) for h, prefix in LINK_ONLY)
 
 
@@ -115,8 +140,9 @@ def offending_urls(text: str, ignore=frozenset()) -> list[str]:
         url = match.group('url').rstrip('.,;')
         if _allowed_everywhere(url) or url in ignore:
             continue
-        before = text[max(0, match.start('url') - 80):match.start('url')]
-        if _allowed_as_link(url) and ANCHOR_LEAD_RE.search(before):
+        before = text[max(0, match.start('url') - ANCHOR_WINDOW):match.start('url')]
+        if _allowed_as_link(url) and (
+                ANCHOR_LEAD_RE.search(before[-80:]) or COMPILED_ANCHOR_LEAD_RE.search(before)):
             continue
         # The exact namespace strings are names, never fetched; a bundler keeps them as
         # constants without an xmlns= in front, so the lead is not required.
@@ -129,6 +155,11 @@ def offending_urls(text: str, ignore=frozenset()) -> list[str]:
 def resource_urls_in_markup(text: str) -> list[str]:
     """Absolute URLs in resource attributes or CSS references, minus the allowed hosts."""
     urls = [m.group('url') for m in RESOURCE_ATTR_RE.finditer(text)]
+    for m in SRCSET_RE.finditer(text):
+        for candidate in (m.group('dq') if m.group('dq') is not None else m.group('sq')).split(','):
+            ref = candidate.strip().split(' ', 1)[0]
+            if re.match(r'(?:(?:https?|wss?):)?//', ref, re.I):
+                urls.append(ref)
     urls += [m.group('url') for m in CSS_REF_RE.finditer(text)]
     return [u for u in urls if not _allowed_everywhere(u)]
 
@@ -199,8 +230,7 @@ def test_python_modules_that_write_html_load_nothing_from_a_third_party():
     bad = {}
     for name in ('app.py', 'error_pages.py', 'maintenance.py'):
         path = V2 / name
-        if not path.exists():
-            continue
+        assert path.is_file(), f'{name} is listed for the scan but missing: update the list'
         urls = resource_urls_in_markup(path.read_text(encoding='utf-8'))
         if urls:
             bad[name] = urls
@@ -226,9 +256,32 @@ def test_rendered_pages_reference_no_third_party_url(client):
     '<script src="https://other-tool.toolforge.org/x.js"></script>',
     '<script src="https://evil-tool.toolforge.org/x.js"></script>',
     '<script src="https://toolforge.org/x.js"></script>',
+    # Compiled JSX: a link-only host is not allowed outside an anchor, nor any other host in one.
+    'jsx("link",{rel:"stylesheet",href:"https://creativecommons.org/x.css"})',
+    'jsx("a",{href:"https://example.com/",children:"x"})',
+    'jsx("a",{children:"x"}),jsx("link",{href:"https://creativecommons.org/x.css"})',
+    'jsx("a",{children:"x"}),jsx("img",{src:"https://github.com/lgelauff/p.png"})',
+    'jsx("img",{src:"https://creativecommons.org/i/cc0.png"})',
+    # WebSocket URLs, and userinfo that puts an allowed name in front of another host.
+    'new WebSocket("wss://socket.example.net/s")',
+    'new WebSocket("ws://socket.example.net/s")',
+    '<script src="https://en.wikipedia.org:x@evil.example/a.js"></script>',
+    '<a href="https://creativecommons.org:x@evil.example/">x</a>',
 ])
 def test_the_scanner_catches_third_party_references(text):
     assert offending_urls(text) or resource_urls_in_markup(text)
+
+
+@pytest.mark.parametrize('text', [
+    '<img srcset="/a.png 1x, https://cdn.example.com/b.png 2x">',
+    "<img srcset='/a.png 1x,//cdn.example.com/b.png 2x'>",
+    '<script src="https://en.wikipedia.org:x@evil.example/a.js"></script>',
+    '<script src="wss://socket.example.net/s"></script>',
+])
+def test_the_markup_scan_reads_every_resource_reference(text):
+    # The Python-module scan uses only this function, so it must see past the first
+    # srcset candidate and past userinfo on its own.
+    assert resource_urls_in_markup(text)
 
 
 @pytest.mark.parametrize('text', [
@@ -240,6 +293,12 @@ def test_the_scanner_catches_third_party_references(text):
     '<a href="https://github.com/lgelauff/wiki-polis/issues/new">issue</a>',
     '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
     '// a comment with no address',
+    # A JSX anchor as the bundler compiles it, with and without earlier props.
+    'jsx("a",{href:"https://creativecommons.org/publicdomain/zero/1.0/",target:"_blank",children:"CC0"})',
+    'e.jsx("a",{style:{color:"inherit"},className:"x",href:"https://creativecommons.org/publicdomain/zero/1.0/"})',
+    'React.createElement("a",{"href":"https://github.com/lgelauff/wiki-polis/issues/new"},"issue")',
+    '<img srcset="/a.png 1x, /b.png 2x">',
+    'new WebSocket("wss://wiki-polis.toolforge.org/s")',
 ])
 def test_the_scanner_accepts_our_own_wikimedia_and_allowed_links(text):
     assert offending_urls(text) == []
