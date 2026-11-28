@@ -1,6 +1,6 @@
 # Rate limits on `/api/v1`
 
-> **Class: tracks-code reference.** Verified against `795f42a0` (2026-11-27) by enumerating
+> **Class: tracks-code reference.** Snapshot, verified against `795f42a0` (2026-11-27) by enumerating
 > the live `app.url_map` and reading Flask-Limiter's decorated limits for each view.
 > No test guards it: when a route under `/api/v1` is added, removed, or gains or loses a
 > limit, update its row and the stamp. Reread the reasons in the "no limit" rows when a
@@ -38,11 +38,13 @@ this file does not restate it beyond the few words a reason needs.
   (`create_app`), so a larger body is refused before `request.get_json()` buffers it
   (`tests/test_request_size_limit.py`). The issue text predates that setting.
 - **Outside `/api/v1`** (not inventoried here): `/login`, `/oauth-callback` and the
-  voucher entry route share a site-wide `600 per minute` ceiling for unauthenticated
+  voucher entry route share a site-wide `600 per minute` ceiling (the default; the
+  `UNAUTHENTICATED_SITE_RATE_LIMIT` setting overrides it, `app.py`) for unauthenticated
   entry, plus their own per-route limits.
 
-Counted on `795f42a0`: **69** method + path pairs under `/api/v1` (3 bootstrap, 22
-participant, 44 admin). **19** carry a limit; **50** do not. HEAD and OPTIONS are left
+Counted on `795f42a0` (a snapshot, 2026-11-27; the counts drift when a route changes):
+**69** method + path pairs under `/api/v1` (4 bootstrap and public, 21 participant, 44
+admin). **19** carry a limit; **50** do not. HEAD and OPTIONS are left
 out: Flask answers HEAD with the GET view.
 
 How to read the **Limit** column: `limit: <value>` is the decorator's value.
@@ -59,7 +61,7 @@ gap looks risky; the R lines at the end are do-or-drop decisions for part b.
 | GET | `/api/v1/session` | no limit, because every SPA page load calls it, and during maintenance every open tab rechecks it every 30 s; it reads the session and a few local rows, with no upstream call | local |
 | GET | `/api/v1/openapi.json` | no limit, because it returns a JSON document already held in memory | none |
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
-| GET | `/api/v1/conversations` | no limit, because none was ever set (R2) | public; local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
+| GET | `/api/v1/conversations` | no limit, because none was ever set (R2) | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
 ## Participant — `/api/v1/conversations/<slug>/*`
 
@@ -75,7 +77,7 @@ gap looks risky; the R lines at the end are do-or-drop decisions for part b.
 | GET | `/api/v1/conversations/<slug>/pseudonym-suggestions` | limit: 30 per minute | local |
 | POST | `/api/v1/conversations/<slug>/participation` | limit: 10 per minute | local write; canivote eligibility check |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
-| PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | no limit, because none was ever set, also not under the old Jinja pages (R1) | two Particiapi calls (statement list, then the vote) |
+| PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | no limit, because none was ever set (R1) | two Particiapi calls (statement list, then the vote) |
 | POST | `/api/v1/conversations/<slug>/statements` | limit: 20 per minute | Particiapi write; may call Polis moderation |
 | GET | `/api/v1/conversations/<slug>/arguments` | limit: 120 per minute | Particiapi read |
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
@@ -150,7 +152,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 ## Gaps that look risky (do or drop, for part b)
 
 - **R1 — `PUT …/statements/<id>/vote`.** The highest-volume write in the product, and each
-  call makes two Particiapi requests. Never limited, also not under Jinja. A scripted
+  call makes two Particiapi requests. Never limited. A scripted
   participant can push Particiapi as fast as the app answers. Do: a per-participant limit
   sized well above human voting speed (the explore read next to it allows 180 per minute),
   or drop with a written reason.
