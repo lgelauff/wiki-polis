@@ -51,10 +51,10 @@ def test_a_mail_names_the_consultation_links_to_it_and_ends_with_the_footer(app)
     message = build_email([_rem()], SETTINGS)
     assert 'Library hours' in message.subject
     assert 'https://proto.example/c/library-hours' in message.body
-    assert 'Explore' in message.body                       # the phase name, reused
-    assert 'asked for reminders' in message.body
+    assert i18n.resolve('phase-label-submission', 'en') in message.body   # the phase name, reused
+    footer = i18n.resolve('reminder-mail-footer', 'en', (1, CONTACT_URL))
+    assert message.body.endswith(footer)                     # the footer key, not its wording
     assert 'run by' not in message.body                      # no operator is named
-    assert 'Replies to this email are not read.' in message.body
     assert message.body.rstrip().endswith(CONTACT_URL)       # the one contact link
     assert 'User_talk:Protowikibot' not in message.body
 
