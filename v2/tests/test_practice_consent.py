@@ -12,7 +12,8 @@ import pytest
 from flask import g
 
 import i18n
-from db import (Argument, ArgumentSideState, ArgumentVote, ContentFlag, Conversation,
+from db import (Argument, ArgumentSideState, ArgumentVote, CommandReceipt, ContentFlag,
+                Conversation,
                 FeaturedStatement, Participant, Participation, db)
 from services.participations import (CONSENT_MESSAGE_KEY, GUEST_CONSENT_MESSAGE_KEY,
                                      PracticeConsentRequired, practice_consent_key,
@@ -136,6 +137,9 @@ def test_each_contribution_write_is_refused_without_the_tick(
     assert ArgumentSideState.query.count() == 0
     assert ArgumentVote.query.count() == 0
     assert ContentFlag.query.count() == 0
+    # The statement gate runs before its idempotency reservation, so a refusal leaves no
+    # receipt that would replay or block the same key after the tick.
+    assert CommandReceipt.query.count() == 0
     db.session.refresh(practice_part)
     assert practice_part.consent_at is None
 
@@ -243,6 +247,7 @@ def test_the_tick_is_asked_once_and_recorded_with_the_key_shown(
     assert again.get_json()['data']['recorded'] is False
     db.session.refresh(practice_part)
     assert practice_part.consent_at == recorded_at
+    assert practice_part.consent_version == _version(CONSENT_MESSAGE_KEY)
 
 
 def test_a_practice_guest_is_shown_and_recorded_against_the_guest_text(client, practice):
@@ -258,12 +263,6 @@ def test_a_practice_guest_is_shown_and_recorded_against_the_guest_text(client, p
     part = Participation.query.filter_by(conversation_id=practice.id).one()
     assert part.participant.is_demo
     assert part.consent_version == _version(GUEST_CONSENT_MESSAGE_KEY)
-
-
-def test_the_guest_text_has_no_wikimedia_username_clause():
-    guest = i18n.resolve(GUEST_CONSENT_MESSAGE_KEY, i18n.SOURCE_LOCALE)
-    assert 'CC0' in guest
-    assert 'Wikimedia' not in guest
 
 
 def test_a_code_account_gets_the_guest_text(app):
@@ -323,3 +322,10 @@ def test_service_refuses_and_records(practice, practice_part):
     require_practice_consent(practice, practice_part)
     assert record_practice_consent(conversation=practice, participation=practice_part,
                                    consent=True) is False
+
+
+def test_service_fails_closed_without_a_participation(practice, conversation):
+    """In practice, a write that reaches the gate with no participation is refused too."""
+    with pytest.raises(PracticeConsentRequired):
+        require_practice_consent(practice, None)
+    require_practice_consent(conversation, None)

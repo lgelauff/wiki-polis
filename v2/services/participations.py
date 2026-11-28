@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 import i18n
 from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, Participation, db
+from services.access import is_demo_conversation
 
 PSEUDONYM_RE = re.compile(r'^[a-z]{2,20}-[a-z]{2,20}$')
 
@@ -176,19 +177,23 @@ def practice_consent_key(participant: Participant) -> str:
 def practice_consent_needed(conversation: Conversation, participation: Participation | None) -> bool:
     """Whether this practice participation still has to tick the consent (#518)."""
     return (
-        conversation.access_policy == 'demo'
+        is_demo_conversation(conversation)
         and participation is not None
         and participation.consent_at is None
     )
 
 
-def require_practice_consent(conversation: Conversation, participation: Participation) -> None:
+def require_practice_consent(conversation: Conversation, participation: Participation | None) -> None:
     """Refuse a contribution from a practice participation without the tick (#518).
 
+    Fails closed: in a practice conversation a contribution without a participation is
+    refused too, so no write path can skip the tick by reaching here without one.
     Real conversations already require the tick to join; their rows from before #517 stay
     NULL and are not asked again here.
     """
-    if practice_consent_needed(conversation, participation):
+    if not is_demo_conversation(conversation):
+        return
+    if participation is None or participation.consent_at is None:
         raise PracticeConsentRequired()
 
 
@@ -202,7 +207,7 @@ def record_practice_consent(
     """
     if consent is not True:
         raise ConsentRequired()
-    if conversation.access_policy != 'demo' or participation.consent_at is not None:
+    if not is_demo_conversation(conversation) or participation.consent_at is not None:
         return False
     participation.consent_at = datetime.now(timezone.utc)
     participation.consent_version = consent_version(
