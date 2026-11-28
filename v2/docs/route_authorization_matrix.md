@@ -289,13 +289,42 @@ routes are gone. They were removed with the Jinja frontend (ADR 0004, #351).
 ## Coverage
 
 `tests/test_route_access.py` (#551) runs with the rest of pytest. Its `ROUTE_ACCESS` table
-gives every route the app registers one access rule, and a route missing from the table
-fails the suite. It calls every restricted route signed out, as a practice session, logged
-in without a role, as an access-code account of another consultation, as an organizer of
-another consultation, as moderator, organizer and site admin, writes included with
-schema-valid bodies, and asserts the status and error code each one gets. Participant
-routes are called on a gated consultation none of them may enter. A practice session's
-answers on a public consultation are recorded as they are today, not as a decision.
+gives every route the app registers one access rule. A route the app registers that the
+table does not place fails the suite, and so does a row for a route the app no longer has.
+Every restricted route is then called; what is checked differs per half.
+
+**Admin routes** (`/api/v1/admin/...`) are called on consultation A by eight callers:
+signed out, a practice session, logged in without a role, an access-code account of
+consultation B, an organizer of B, the moderator of A, the organizer of A, and a site admin.
+Writes are sent schema-valid bodies. A refusal must match the status and error code exactly
+(401 `unauthorized` or 403 `forbidden`). A caller the rule lets through is only checked for
+"not 401 and not 403".
+
+**Participant routes** (`/api/v1/conversations/<slug>/...`) are called on gated consultation
+G (access-code gate) by the callers who may not enter it: signed out, a practice session,
+logged in without a role, an access-code account of B, and a site admin. Those refusals must
+match exactly (401 `unauthorized` or 403 `access_required`). On public consultation A, one
+allowed caller per rule (the joined participant, a signed-in caller without a role, or a
+signed-out reader) is checked for "not 401 and not 403", and a practice session is checked
+against its answer as recorded today. Three of these answers are recorded as answered today,
+with the owner question still open (#551): a practice session on a public consultation, a
+site admin refused on G's participant routes, and a signed-out visitor of G's workspace
+getting `access_required` rather than 401.
+
+**Not covered:**
+- the participation, phase and ban parts of the participant guard (no non-joined, banned or
+  phase-closed caller on an open consultation);
+- an existing participation on a gated consultation without access;
+- gate types other than the access code (`invite_only`, and the legacy
+  `access_policy='invite_only'` row);
+- object ids from another consultation (every `<int:...>` id in the path is 1);
+- what an allowed caller gets past the guard (a 404, 409 or 500 passes);
+- moderators and organizers as callers on participant routes;
+- the dev-only routes (never registered in the test app), and the `PUBLIC` and
+  `LOGIN_REQUIRED` routes (placed in the table, not called);
+- a new admin or participant route placed as `PUBLIC`, `LOGIN_REQUIRED` or `SIGNED_IN`
+  (placed, so the suite passes, and not called as a restricted route);
+- CSRF and rate limiting, which are off in the test app.
 
 A one-off probe on 2026-09-28 (not in the repo) had found the same for the 36 admin routes
 of that time: every non-privileged call denied, and an organizer of conversation A denied

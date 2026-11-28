@@ -4,20 +4,40 @@
 from `docs/route_authorization_matrix.md` and checked against the code. Two tests use it:
 
 * `test_every_route_has_an_access_rule` fails when the app registers a route the table
-  does not place (or the table names a route the app no longer has), so a new route
+  does not place, or the table names a route the app no longer has, so a new route
   needs an access decision before it ships.
-* `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route
-  as each kind of caller and asserts the status and error code: 401 ``unauthorized``
-  when signed out, 403 ``forbidden`` for a signed-in caller without the role, 403
-  ``access_required`` when the consultation's access policy refuses the caller. A caller
-  the rule lets through must not get a 401 or 403; what the route does next (404 for a
-  missing row, 409 for a closed phase, 502 without Polis) is not this test's business.
+* `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
+  What it checks differs per half:
+
+  - Admin routes are called on consultation A by eight callers: signed out, practice
+    session, logged in without a role, access-code account of B, organizer of B,
+    moderator of A, organizer of A, site admin. A refusal must be exactly 401
+    ``unauthorized`` or 403 ``forbidden``, as the rule says.
+  - Participant routes are called on gated consultation G (access-code gate) by the
+    callers who may not enter it: signed out, practice session, logged in without a
+    role, access-code account of B, site admin. A refusal must be exactly 401
+    ``unauthorized`` or 403 ``access_required``. On public consultation A, one allowed
+    caller per rule and a practice session are called.
+
+  A caller the rule lets through is only checked for "not 401 and not 403"; what the
+  route does next (404 for a missing row, 409 for a closed phase, 502 without Polis) is
+  not checked.
+
+Not covered: the participation, phase and ban parts of the participant guard; an
+existing participation on a gated consultation without access; gate types other than
+the access code; object ids from another consultation (every ``<int:...>`` id is 1);
+moderators and organizers on participant routes; the dev-only, PUBLIC and
+LOGIN_REQUIRED routes (placed, not called); a new admin or participant route placed as
+PUBLIC, LOGIN_REQUIRED or SIGNED_IN (placed, so not swept); CSRF and rate limiting (off
+in the test app).
 
 Write routes validate their body before the access check (the matrix's ordering
 caveat), so every write is sent a schema-valid body from `BODIES`.
 
-A practice session's answers on a public consultation are recorded as they are today
-(`PRACTICE_ON_PUBLIC`), not as a decision: whether they are right is open (#551).
+Answers marked "recorded as answered today; open question (#551)" are what the code
+does now, not a decision: a practice session on a public consultation
+(`PRACTICE_ON_PUBLIC`), the two SIGNED_IN rows, a site admin on a gated consultation,
+and a signed-out visitor of a gated workspace (`OVERRIDES`).
 """
 
 import re
@@ -116,12 +136,11 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/moderation-log'): READER,
     ('GET', f'{_PART}/results'): READER,
     ('GET', f'{_PART}/intermediate-results'): READER,
-    # These two rows record today's answer, not the matrix row. The matrix
-    # says "conversation access policy + logged-in participant"; the code
-    # answers any signed-in caller, also on a gated consultation (for
+    # These two rows: recorded as answered today; open question (#551). The
+    # matrix says "conversation access policy + logged-in participant"; the
+    # code answers any signed-in caller, also on a gated consultation (for
     # participation-entry: the invite_denied state with the consultation's
-    # id, slug and title). Whether that title may be shown is an open
-    # question for review (#551).
+    # id, slug and title). Whether that title may be shown is the owner's call.
     ('GET', f'{_PART}/participation-entry'): SIGNED_IN,
     ('GET', f'{_PART}/pseudonym-suggestions'): SIGNED_IN,
     ('GET', f'{_PART}/workspace'): PARTICIPANT,
@@ -226,8 +245,9 @@ _ADMIN_EXPECTED = {
 }
 
 # Participant routes are refused on a gated consultation G that no caller has access
-# to (roles elsewhere grant none), and let through on public consultation A, which the
-# joined participant has joined.
+# to, and let through on public consultation A, which the joined participant has joined.
+# The site admin's ACCESS_REQUIRED on G (a role grants no participant access): recorded
+# as answered today; open question (#551).
 _PARTICIPANT_REFUSED = {
     PARTICIPANT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
                   CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
@@ -237,15 +257,16 @@ _PARTICIPANT_REFUSED = {
 }
 _PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT}
 
-# A practice session on public consultation A, as answered today (open question, #551):
-# the session is bound to its practice consultation (`access-demo-scope`).
+# A practice session on public consultation A: recorded as answered today; open
+# question (#551). The session is bound to its practice consultation (`access-demo-scope`).
 PRACTICE_ON_PUBLIC = {PARTICIPANT: ACCESS_REQUIRED, SIGNED_IN: ALLOW, READER: ACCESS_REQUIRED}
 
 # Where today's answer differs from the route's rule, per (caller, consultation slug).
 OVERRIDES = {
     ('GET', f'{_PART}/workspace'): {
         # The workspace decides access before sign-in: a signed-out visitor of a gated
-        # consultation gets the join flow (`access_required`), not the login.
+        # consultation gets the join flow (`access_required`), not the login. Recorded
+        # as answered today; open question (#551).
         (SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED,
         # It ends a practice session that opens a real consultation (#293), and the
         # visitor is then signed out.
