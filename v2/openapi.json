@@ -2076,7 +2076,7 @@
         "required": ["messageKey"],
         "additionalProperties": false,
         "properties": {
-          "messageKey": {"type": "string", "enum": ["accept-consent", "accept-consent-guest"]}
+          "messageKey": {"type": "string", "enum": ["accept-consent", "accept-consent-voucher"]}
         }
       },
       "ConversationWorkspaceViewer": {

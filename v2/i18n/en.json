@@ -216,7 +216,6 @@
     "accept-voucher-credential": "Keep the link or access code you used to yourself: anyone who has it can take part as you.",
     "accept-consent": "I release everything I write here into the public domain (CC0). I understand that my responses and arguments are recorded with this pseudonym. Proto keeps an internal link to my Wikimedia username while this consultation is active.",
     "accept-consent-voucher": "I release everything I write here into the public domain (CC0). I understand that my responses and arguments are recorded with this pseudonym.",
-    "accept-consent-guest": "I release everything I write here into the public domain (CC0). I understand that my responses and arguments are recorded under a pseudonym.",
     "accept-submit": "Join consultation as $1 →",
     "accept-not-now": "Not now",
     "accept-js-selected": "Selected pseudonym $1.",

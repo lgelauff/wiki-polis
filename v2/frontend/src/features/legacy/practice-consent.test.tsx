@@ -32,7 +32,7 @@ const workspace: Workspace = {
   tabs: [{key: 'vote', label: 'Vote', dataHref: `${base}/explore`}],
   defaultTab: 'vote',
   reveal: null,
-  practiceConsent: {messageKey: 'accept-consent-guest'},
+  practiceConsent: {messageKey: 'accept-consent-voucher'},
   statementContribution: {unlockAfter: 0, quota: 3, used: 0},
   capabilities: {participate: true, moderate: false},
   links: {self: `${base}/workspace`, conversation: '/c/practice', about: '/c/practice/about', join: '/accept/practice', explore: `${base}/explore`},
@@ -81,9 +81,9 @@ test('a practice vote refused for the missing tick moves the focus to the tick; 
   );
   renderPage();
 
-  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-guest']!}, {timeout: 10_000});
+  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: 10_000});
   expect(tick).not.toBeChecked();
-  const section = screen.getByRole('region', {name: testMessages['accept-licence-heading']!});
+  const section = screen.getByRole('region', {name: testMessages['accept-privacy-heading']!});
   expect(section).toContainElement(tick);
   expect(within(section).getByRole('link')).toHaveAttribute('href', 'https://creativecommons.org/publicdomain/zero/1.0/');
 
@@ -93,7 +93,7 @@ test('a practice vote refused for the missing tick moves the focus to the tick; 
   await waitFor(() => expect(tick).toHaveFocus());
 
   fireEvent.click(tick);
-  await waitFor(() => expect(screen.queryByRole('checkbox', {name: testMessages['accept-consent-guest']!})).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('checkbox', {name: testMessages['accept-consent-voucher']!})).toBeNull());
   expect(consentPosts).toBe(1);
   // Once the tick is saved, the focus goes back to the vote that was refused, not to the page.
   await waitFor(() => expect(screen.getByRole('button', {name: 'Agree'})).toHaveFocus());
@@ -128,7 +128,7 @@ test('a failed save leaves the box unticked with an error', async () => {
     http.post(url('/practice-consent'), () => HttpResponse.json({error: {code: 'server_error', message: 'x'}}, {status: 500})),
   );
   renderPage();
-  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-guest']!}, {timeout: 10_000});
+  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: 10_000});
   fireEvent.click(tick);
   expect(await screen.findByText(testMessages['conv-practice-consent-error']!)).toBeVisible();
   expect(tick).not.toBeChecked();

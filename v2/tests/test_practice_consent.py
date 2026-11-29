@@ -15,7 +15,7 @@ import i18n
 from db import (Argument, ArgumentSideState, ArgumentVote, CommandReceipt, ContentFlag,
                 Conversation,
                 FeaturedStatement, Participant, Participation, db)
-from services.participations import (CONSENT_MESSAGE_KEY, GUEST_CONSENT_MESSAGE_KEY,
+from services.participations import (CONSENT_MESSAGE_KEY, CONSENT_MESSAGE_KEY_VOUCHER,
                                      PracticeConsentRequired, practice_consent_key,
                                      record_practice_consent, require_practice_consent)
 from tests.conftest import particiapi_state
@@ -250,11 +250,11 @@ def test_the_tick_is_asked_once_and_recorded_with_the_key_shown(
     assert practice_part.consent_version == _version(CONSENT_MESSAGE_KEY)
 
 
-def test_a_practice_guest_is_shown_and_recorded_against_the_guest_text(client, practice):
+def test_a_practice_guest_is_shown_and_recorded_against_the_code_account_text(client, practice):
     workspace = client.get(f'/api/v1/conversations/{SLUG}/workspace')
     assert workspace.status_code == 200
     assert workspace.get_json()['data']['practiceConsent'] == {
-        'messageKey': GUEST_CONSENT_MESSAGE_KEY,
+        'messageKey': CONSENT_MESSAGE_KEY_VOUCHER,
     }
     # The fixture's app context outlives one request, so drop the identity the first
     # request cached in g (production has a fresh g per request).
@@ -262,15 +262,15 @@ def test_a_practice_guest_is_shown_and_recorded_against_the_guest_text(client, p
     assert _tick(client).status_code == 200
     part = Participation.query.filter_by(conversation_id=practice.id).one()
     assert part.participant.is_demo
-    assert part.consent_version == _version(GUEST_CONSENT_MESSAGE_KEY)
+    assert part.consent_version == _version(CONSENT_MESSAGE_KEY_VOUCHER)
 
 
-def test_a_code_account_gets_the_guest_text(app):
+def test_a_code_account_gets_the_code_account_text(app):
     from db import ACCOUNT_KIND_VOUCHER
     voucher = Participant(mw_user_id=None, mw_username=None, xid='v' * 64,
                           account_kind=ACCOUNT_KIND_VOUCHER)
     wikimedia = Participant(mw_user_id=4242, mw_username='Someone', xid='w' * 64)
-    assert practice_consent_key(voucher) == GUEST_CONSENT_MESSAGE_KEY
+    assert practice_consent_key(voucher) == CONSENT_MESSAGE_KEY_VOUCHER
     assert practice_consent_key(wikimedia) == CONSENT_MESSAGE_KEY
 
 

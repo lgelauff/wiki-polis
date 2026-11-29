@@ -2423,7 +2423,7 @@ export interface components {
         };
         PracticeConsentPrompt: {
             /** @enum {string} */
-            messageKey: "accept-consent" | "accept-consent-guest";
+            messageKey: "accept-consent" | "accept-consent-voucher";
         };
         ConversationWorkspaceViewer: {
             /** @enum {string} */

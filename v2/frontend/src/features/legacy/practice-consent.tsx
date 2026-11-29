@@ -15,7 +15,7 @@ type Prompt = components['schemas']['PracticeConsentPrompt'];
  *  the server records. One literal key per entry, so the message scanner sees each call site. */
 const CONSENT_LABELS = {
   'accept-consent': (msg) => msg('accept-consent'),
-  'accept-consent-guest': (msg) => msg('accept-consent-guest'),
+  'accept-consent-voucher': (msg) => msg('accept-consent-voucher'),
 } satisfies Record<Prompt['messageKey'], (msg: Message) => string>;
 
 /** Whether a failed request is the server asking for the practice consent tick (#518). */
@@ -29,7 +29,7 @@ function focusedControl(box: HTMLElement | null): HTMLElement | null {
 }
 
 /** The consent tick of a practice conversation (#518). Practice skips the join page, so the
- *  tick is asked here, once, before the first contribution, with the same licence heading
+ *  tick is asked here, once, before the first contribution, with the same privacy heading
  *  and CC0 link as the join page: the visitor can look around, but every contribution is
  *  refused with `consent_required` until it is ticked. A refusal moves the focus to the
  *  tick; once the tick is saved, the focus goes back to the control that was refused. The
@@ -62,7 +62,7 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
   const busy = record.isPending || record.isSuccess;
   return (
     <section className="landing-section" id="practice-consent" aria-labelledby="practice-consent-heading" style={{marginBottom: '1rem'}}>
-      <h2 id="practice-consent-heading">{msg('accept-licence-heading')}</h2>
+      <h2 id="practice-consent-heading">{msg('accept-privacy-heading')}</h2>
       <p dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
         `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
         + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />

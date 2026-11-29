@@ -31,10 +31,6 @@ def consent_message_key(participant: Participant) -> str:
         return CONSENT_MESSAGE_KEY_VOUCHER
     return CONSENT_MESSAGE_KEY
 
-# The same consent without the Wikimedia-username clause, for a practice participant who
-# has no Wikimedia account behind them: a guest, or a code account (#518).
-GUEST_CONSENT_MESSAGE_KEY = 'accept-consent-guest'
-
 
 def consent_version(key: str = CONSENT_MESSAGE_KEY) -> str:
     """'<key>@<first 8 hex of sha256 of the English text>' for the consent message.
@@ -165,13 +161,13 @@ def join_conversation(
 def practice_consent_key(participant: Participant) -> str:
     """The consent message a practice participant is shown, and recorded against (#518).
 
-    The join page's text says Proto keeps a link to the participant's Wikimedia username,
-    which is untrue for a practice guest or a code account, so they see the variant without
-    that clause.
+    The join page's choice by account kind (consent_message_key): accept-consent for a
+    Wikimedia account, accept-consent-voucher for a code account. A practice guest has no
+    Wikimedia username either, so it gets the code-account text, without that clause.
     """
-    if participant.is_demo or participant.account_kind == ACCOUNT_KIND_VOUCHER:
-        return GUEST_CONSENT_MESSAGE_KEY
-    return CONSENT_MESSAGE_KEY
+    if participant.is_demo:
+        return CONSENT_MESSAGE_KEY_VOUCHER
+    return consent_message_key(participant)
 
 
 def practice_consent_needed(conversation: Conversation, participation: Participation | None) -> bool:
