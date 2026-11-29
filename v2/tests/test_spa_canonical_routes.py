@@ -208,7 +208,7 @@ def test_head_with_an_untrusted_host_is_refused_like_get(tmp_path):
 
     from db import db
 
-    session_dir = tmp_path / 'sessions'
+    session_dir = tmp_path / 'sessions-trusted-hosts'
     session_dir.mkdir()
     a = app_module.create_app({
         'TESTING': True,
