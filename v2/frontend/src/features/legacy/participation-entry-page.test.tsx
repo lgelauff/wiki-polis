@@ -114,9 +114,9 @@ test('the join screen renders its copy from the catalogue', async () => {
   expect(document.getElementById('consent-check')).toBeRequired();
   // Catches a key that is renamed, missing from en.json, or wired to the wrong element: the
   // page then shows the raw key or other text. The form still submits in that state, so the
-  // consent text and licence heading, which the participant agrees to, are checked by name.
+  // consent text and the privacy heading, which the participant agrees under, are checked by name.
   expect(screen.getByText(testMessages['accept-consent']!)).toBeVisible();
-  expect(screen.getByRole('heading', {name: testMessages['accept-licence-heading']!})).toBeVisible();
+  expect(screen.getByRole('heading', {name: testMessages['accept-privacy-heading']!})).toBeVisible();
   expect(screen.getByText(testMessages['accept-privacy-summary']!)).toBeVisible();
   expect(screen.getByRole('button', {name: testMessages['accept-reroll-aria']!})).toBeVisible();
 });
@@ -125,8 +125,8 @@ test('the licence sentence keeps its link inside one message', async () => {
   renderJoin();
   // Catches the link leaving the sentence or turning into visible markup: the message losing
   // its $1 (easy in a translation), or richHtml being swapped for plain text rendering. Scoped
-  // to this section because the shell footer renders a second CC0 link.
-  await screen.findByText(testMessages['accept-licence-heading']!);
+  // to this paragraph because the shell footer renders a second CC0 link.
+  await screen.findByRole('heading', {name: testMessages['accept-privacy-heading']!});
   const section = document.getElementById('accept-licence-note');
   expect(section).not.toBeNull();
   const link = within(section!).getByRole('link', {name: /CC0/});
@@ -134,16 +134,36 @@ test('the licence sentence keeps its link inside one message', async () => {
   expect(link.closest('p')?.textContent).toContain('released into the public domain (CC0');
 });
 
-test('the identity-reveal window reads as one sentence with both numbers', async () => {
+test('the privacy block is one short section with one link to the privacy policy', async () => {
   renderJoin();
-  // Catches a parameter that is dropped or passed in the wrong position, and a plural unit
-  // that fails to resolve. The sentence still renders in each case; only the numbers show it.
-  const details = await screen.findByText(testMessages['accept-privacy-details-summary']!);
-  const body = details.closest('details')?.textContent ?? '';
-  expect(body).toContain('From');
-  expect(body).toContain('30');
-  expect(body).toContain('60 days');
-  expect(body).toContain('link your Wikimedia username');
+  await joinForm();
+  const block = document.getElementById('accept-privacy-note')!;
+  // Catches the "Privacy & data handling" fold-out coming back (#569c): the details live on
+  // /privacy now, so the join page carries no disclosure widget of its own.
+  expect(document.querySelector('#accept-form details')).toBeNull();
+  expect(document.querySelector('#accept-form summary')).toBeNull();
+  // Catches the CC0 sentence splitting back out into a section with its own heading.
+  expect(within(block).getAllByRole('heading')).toHaveLength(1);
+  expect(document.getElementById('accept-licence-note')!.closest('#accept-privacy-note')).toBe(block);
+  // Catches the privacy link going missing or being duplicated inside the join form; the
+  // shell footer has its own, outside the form.
+  const form = document.getElementById('accept-form')!;
+  const privacyLinks = within(form).getAllByRole('link').filter((link) => link.getAttribute('href') === '/privacy');
+  expect(privacyLinks).toHaveLength(1);
+  expect(block).toContainElement(privacyLinks[0]!);
+});
+
+test('the privacy block and the consent label render the keys they are wired to', async () => {
+  renderAsQqx();
+  renderJoin();
+  await joinForm();
+  // Catches the consent label being rewired to another key: #517 records consent_version from
+  // accept-consent's English, so the key the participant ticks must stay accept-consent.
+  expect(document.getElementById('consent-label')!.textContent).toBe('(accept-consent)');
+  const block = document.getElementById('accept-privacy-note')!;
+  const link = within(block).getByRole('link', {name: '(base-privacy-link)'});
+  expect(link).toHaveAttribute('href', '/privacy');
+  expect(within(block).getByRole('heading').textContent).toBe('(accept-privacy-heading)');
 });
 
 test('the invite-only page names the consultation inside one sentence', async () => {
@@ -178,22 +198,6 @@ test('the licence link lands where the message puts it, not where the code does'
   const section = document.getElementById('accept-licence-note')!;
   const link = within(section).getByRole('link', {name: /CC0/});
   expect(link.closest('p')!.textContent).toBe(`BEFORE ${testMessages['accept-licence-link']} ${testMessages['common-opens-in-new-tab']} AFTER`);
-});
-
-test('the reveal window puts its two day counts where the message asks for them', async () => {
-  server.use(http.get(I18N_URL, () => HttpResponse.json({
-    ...testMessages,
-    'accept-privacy-reveal-window': 'WINDOW <strong>$2</strong> COOLDOWN <strong>$1</strong>',
-  })));
-  renderJoin();
-  await joinForm();
-
-  // Catches the cooldown and the window end being swapped, and either being concatenated in
-  // code instead of substituted. Both are bare numbers, so in the shipped order a swap still
-  // reads as a sentence while misstating when the identity-reveal window opens and closes.
-  const sentence = document.querySelectorAll('.privacy-body p')[2]!;
-  expect(sentence.textContent).toBe('WINDOW 60 COOLDOWN 30');
-  expect([...sentence.querySelectorAll('strong')].map((node) => node.textContent)).toEqual(['60', '30']);
 });
 
 test('the submit button puts the pseudonym where the message asks for it', async () => {

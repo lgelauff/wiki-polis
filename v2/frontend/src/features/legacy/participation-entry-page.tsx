@@ -182,7 +182,7 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
           {msg('accept-pick-name')}
         </p>
 
-        <form id="accept-form" aria-labelledby="accept-title" aria-describedby={`pseudonym-help accept-privacy-note accept-licence-note${formError ? ' accept-error' : ''}`} onSubmit={submit}>
+        <form id="accept-form" aria-labelledby="accept-title" aria-describedby={`pseudonym-help accept-privacy-note${formError ? ' accept-error' : ''}`} onSubmit={submit}>
           <input type="hidden" name="csrf_token" value={csrfToken} />
           <div className="pseudonym-card" role="radiogroup" aria-labelledby="pseudonym-title" aria-describedby="pseudonym-help pseudonym-status">
             <div className="pseudonym-card-header">
@@ -234,29 +234,15 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
             </label>
           </div>}
 
+          {/* One short block (#569c): the summary, the CC0 sentence and one link to the privacy
+              policy, which carries the details. */}
           <div className="accept-section" id="accept-privacy-note">
             <h2>{msg('accept-privacy-heading')}</h2>
             <p>{msg('accept-privacy-summary')}</p>
-            <p><InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink></p>
-            <details className="privacy-details">
-              <summary className="privacy-summary" aria-controls="privacy-details-body">{msg('accept-privacy-details-summary')}</summary>
-              <div className="privacy-body" id="privacy-details-body">
-                <p>{msg('accept-privacy-body1')}</p>
-                <p>{msg('accept-privacy-body2')}</p>
-                <p dangerouslySetInnerHTML={richHtml(msg('accept-privacy-reveal-window',
-                  data.reveal.cooldownDays, data.reveal.windowEndDays))} />
-              </div>
-            </details>
-          </div>
-
-          <div className="accept-section" id="accept-licence-note">
-            <h2>{msg('accept-licence-heading')}</h2>
-            <p dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
+            <p id="accept-licence-note" dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
               `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
               + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
-            <p className="muted">
-              {msg('accept-licence-scope')}
-            </p>
+            <p><InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink></p>
           </div>
 
           <label className="consent-label" id="consent-label" htmlFor="consent-check" style={{marginTop: '1.25rem'}}>
