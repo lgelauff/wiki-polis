@@ -322,8 +322,10 @@ getting `access_required` rather than 401.
 - moderators and organizers as callers on participant routes;
 - the dev-only routes (never registered in the test app), and the `PUBLIC` and
   `LOGIN_REQUIRED` routes (placed in the table, not called);
-- a new admin or participant route placed as `PUBLIC`, `LOGIN_REQUIRED` or `SIGNED_IN`
-  (placed, so the suite passes, and not called as a restricted route);
+- a new admin or participant route placed as `SIGNED_IN` is refused by a check on the set
+  (it is fixed at the two routes it has today), and one placed as `PUBLIC` or
+  `LOGIN_REQUIRED` is refused by a check on the route prefix; neither is called as a
+  restricted route;
 - CSRF and rate limiting, which are off in the test app.
 
 A one-off probe on 2026-09-28 (not in the repo) had found the same for the 36 admin routes

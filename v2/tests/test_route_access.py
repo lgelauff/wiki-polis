@@ -31,8 +31,9 @@ Not covered: the participation, phase and ban parts of the participant guard; an
 existing participation on a gated consultation without access; gate types other than
 the access code; object ids from another consultation (every ``<int:...>`` id is 1);
 moderators and organizers on participant routes; the dev-only, PUBLIC and
-LOGIN_REQUIRED routes (placed, not called); a new admin or participant route placed as
-PUBLIC, LOGIN_REQUIRED or SIGNED_IN (placed, so not swept); CSRF and rate limiting (off
+LOGIN_REQUIRED routes (placed, not called); a new SIGNED_IN, PUBLIC or LOGIN_REQUIRED
+route outside the admin and participant prefixes (a SIGNED_IN one is refused by the set
+check, the others are placed and not called); CSRF and rate limiting (off
 in the test app).
 
 Write routes validate their body before the access check (the matrix's ordering
