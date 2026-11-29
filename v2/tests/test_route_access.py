@@ -1,11 +1,15 @@
 """Who may call which route: one table, checked against the app's url_map (#551).
 
 `ROUTE_ACCESS` gives every ``(method, rule)`` the app registers one access rule, taken
-from `docs/route_authorization_matrix.md` and checked against the code. Two tests use it:
+from `docs/route_authorization_matrix.md` and checked against the code. Four tests use it:
 
 * `test_every_route_has_an_access_rule` fails when the app registers a route the table
   does not place, or the table names a route the app no longer has, so a new route
   needs an access decision before it ships.
+* `test_no_admin_or_participant_route_is_public_or_login_only` fails when a route under
+  the admin or participant prefix is placed as PUBLIC or LOGIN_REQUIRED.
+* `test_signed_in_routes_are_the_two_known_ones` fixes the SIGNED_IN set at the two routes
+  it has today; a new SIGNED_IN route fails until the owner decides.
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
   What it checks differs per half:
 
@@ -304,6 +308,26 @@ def test_every_route_has_an_access_rule(app):
         key for key in RESTRICTED
         if key[0] in ('POST', 'PUT') and key not in BODIES and key not in NO_BODY)
     assert not missing_bodies, f'Writes without a schema-valid body in BODIES: {missing_bodies}'
+
+
+def test_no_admin_or_participant_route_is_public_or_login_only():
+    """A route under an admin or participant prefix always gets a real access rule."""
+    unguarded = sorted(
+        (m, r) for (m, r), rule in {**ROUTE_ACCESS, **CONDITIONAL_ROUTES}.items()
+        if (r.startswith(_ADMIN) or r.startswith(_PART + '/')) and not _restricted(rule))
+    assert not unguarded, (
+        'Admin or participant routes placed as PUBLIC or LOGIN_REQUIRED: '
+        + ', '.join(f'{m} {r}' for m, r in unguarded))
+
+
+def test_signed_in_routes_are_the_two_known_ones():
+    """SIGNED_IN is a recorded open question (#551): a new route must not join it quietly."""
+    signed_in = sorted(
+        key for key, rule in {**ROUTE_ACCESS, **CONDITIONAL_ROUTES}.items() if rule == SIGNED_IN)
+    assert signed_in == sorted([
+        ('GET', f'{_PART}/participation-entry'),
+        ('GET', f'{_PART}/pseudonym-suggestions'),
+    ]), f'The SIGNED_IN set changed: {signed_in}'
 
 
 @pytest.fixture
