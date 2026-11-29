@@ -187,3 +187,41 @@ def test_head_on_an_app_page_answers_like_get(client, conversation, path):
 def test_head_outside_the_table_still_404s(client):
     """HEAD gets no wider reach than GET: an unknown path stays 404."""
     assert client.head('/c/some-slug/not-a-real-tab').status_code == 404
+
+
+def test_head_on_a_linked_voucher_url_redirects_like_get(client, conversation):
+    """#636: the ?v= link redirect is the same answer to HEAD as to GET, status and Location."""
+    path = f'/c/{conversation.slug}?v=CODE-1234'
+
+    get = client.get(path)
+    head = client.head(path)
+
+    assert get.status_code in (301, 302, 303, 307, 308)
+    assert head.status_code == get.status_code
+    assert head.headers['Location'] == get.headers['Location']
+    assert head.data == b''
+
+
+def test_head_with_an_untrusted_host_is_refused_like_get(tmp_path):
+    """#636: Host validation applies to HEAD exactly as to GET."""
+    from cachelib.file import FileSystemCache
+
+    from db import db
+
+    session_dir = tmp_path / 'sessions'
+    session_dir.mkdir()
+    a = app_module.create_app({
+        'TESTING': True,
+        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{tmp_path}/trusted-hosts.db',
+        'SECRET_KEY': 'test-secret',
+        'SESSION_TYPE': 'cachelib',
+        'SESSION_CACHELIB': FileSystemCache(str(session_dir)),
+        'TRUSTED_HOSTS': ['wiki-polis.test'],
+    })
+    with a.app_context():
+        db.create_all()
+    client = a.test_client()
+    headers = {'Host': 'evil.test'}
+
+    assert client.get('/', headers=headers).status_code == 400
+    assert client.head('/', headers=headers).status_code == 400
