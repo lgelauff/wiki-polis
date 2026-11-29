@@ -99,7 +99,9 @@ str(80) nullable.
 - `consent_at` / `consent_version` record when the participant ticked the join page's
   consent box (which grants the CC0 licence) and to which wording:
   `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
-  `accept-consent@1a2b3c4d` (#517). NULL on rows from before #517 (no backfill) and on
+  `accept-consent@1a2b3c4d` (#517). The key is the one the account kind is shown, chosen
+  on the server: `accept-consent` for a Wikimedia account, `accept-consent-voucher` for a
+  code account (#454b). NULL on rows from before #517 (no backfill) and on
   demo auto-joins, which show no tick.
 
 ### `conversation_bans`

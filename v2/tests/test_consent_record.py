@@ -16,10 +16,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 import i18n
-from db import Participant, Participation, db
+from db import Participant, Participation, VoucherBatch, VoucherCode, db
 from services.participations import (
     CONSENT_MESSAGE_KEY, ConsentRequired, consent_version, join_conversation,
 )
+from services.vouchers import voucher_code_hmac
 
 JOIN_URL = '/api/v1/conversations/test-conv/participation'
 MIGRATION_PATH = (
@@ -83,6 +84,43 @@ def test_join_with_consent_records_time_and_version(auth_client, conversation):
     assert row.consent_at is not None, '#517: the join must record when consent was given'
     assert started <= row.consent_at.replace(tzinfo=None) <= _naive_utc_now()
     assert row.consent_version == _expected_version(i18n.resolve('accept-consent', 'en'))
+
+
+def _version_of(key: str) -> str:
+    text = i18n.resolve(key, 'en')
+    return f'{key}@{hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]}'
+
+
+def test_a_wikimedia_account_join_records_the_key_it_is_shown(auth_client, conversation):
+    """#454b: a Wikimedia account ticks accept-consent, so its row names that key."""
+    response = auth_client.post(JOIN_URL, json={'pseudonym': 'wiki-otter', 'consent': True})
+    assert response.status_code == 201, response.get_data(as_text=True)
+
+    row = Participation.query.filter_by(pseudonym='wiki-otter').one()
+    assert row.consent_version == _version_of('accept-consent')
+
+
+def test_a_code_account_join_records_the_key_it_is_shown(app, client, conversation):
+    """#454b: a code (voucher) account ticks accept-consent-voucher, which has no Wikimedia
+    username clause, so its row names that key and not accept-consent."""
+    conversation.gated = True
+    conversation.gating_type = 'voucher'
+    batch = VoucherBatch(conversation_id=conversation.id)
+    db.session.add(batch)
+    db.session.flush()
+    code = 'X7F3K9M2ABCD'
+    db.session.add(VoucherCode(batch_id=batch.id, code_hmac=voucher_code_hmac(code, conversation.id)))
+    db.session.commit()
+    redeemed = client.post(f'/c/{conversation.slug}/v', data={'code': code})
+    assert redeemed.status_code == 302, redeemed.get_data(as_text=True)
+
+    response = client.post(JOIN_URL, json={'pseudonym': 'code-otter', 'consent': True})
+    assert response.status_code == 201, response.get_data(as_text=True)
+
+    row = Participation.query.filter_by(pseudonym='code-otter').one()
+    assert row.participant.account_kind == 'voucher'
+    assert row.consent_version == _version_of('accept-consent-voucher')
+    assert row.consent_version != _version_of('accept-consent')
 
 
 def test_join_records_the_wording_in_force_at_the_time(auth_client, conversation, monkeypatch):

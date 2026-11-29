@@ -158,7 +158,8 @@ test('the privacy block and the consent label render the keys they are wired to'
   renderJoin();
   await joinForm();
   // Catches the consent label being rewired to another key: #517 records consent_version from
-  // accept-consent's English, so the key the participant ticks must stay accept-consent.
+  // accept-consent's English for a Wikimedia account, so the key it ticks must stay
+  // accept-consent (a code account's variant is checked below).
   expect(document.getElementById('consent-label')!.textContent).toBe('(accept-consent)');
   const block = document.getElementById('accept-privacy-note')!;
   const link = within(block).getByRole('link', {name: '(base-privacy-link)'});
@@ -486,6 +487,50 @@ test('a code account is told on the join step that the link or code is its crede
   renderJoin();
   await joinForm();
   expect(document.getElementById('accept-voucher-credential')).toHaveTextContent(testMessages['accept-voucher-credential']!);
+});
+
+test('a code account gets the code-account variants of the join text, not the Wikimedia wording', async () => {
+  serveVoucherSession();
+  serveJoinEntry({emailable: false});
+  renderJoin();
+  await joinForm();
+  expect(screen.getByText(testMessages['accept-privacy-summary-voucher']!)).toBeVisible();
+  expect(screen.getByText(testMessages['accept-consent-voucher']!)).toBeVisible();
+  expect(screen.getByText(testMessages['accept-pseudonym-help-voucher']!)).toBeVisible();
+  expect(screen.queryByText(testMessages['accept-privacy-summary']!)).toBeNull();
+  expect(screen.queryByText(testMessages['accept-consent']!)).toBeNull();
+  expect(screen.queryByText(testMessages['accept-pseudonym-help']!)).toBeNull();
+});
+
+test('a Wikimedia account gets the Wikimedia join text, not the code-account variants', async () => {
+  serveJoinEntry({emailable: true});
+  renderJoin();
+  await joinForm();
+  expect(screen.getByText(testMessages['accept-privacy-summary']!)).toBeVisible();
+  expect(screen.getByText(testMessages['accept-consent']!)).toBeVisible();
+  expect(screen.getByText(testMessages['accept-pseudonym-help']!)).toBeVisible();
+  expect(screen.queryByText(testMessages['accept-privacy-summary-voucher']!)).toBeNull();
+  expect(screen.queryByText(testMessages['accept-consent-voucher']!)).toBeNull();
+  expect(screen.queryByText(testMessages['accept-pseudonym-help-voucher']!)).toBeNull();
+});
+
+test('under qqx, nothing on the join screen is English for a code account, and it shows the code-account keys', async () => {
+  renderAsQqx();
+  serveVoucherSession();
+  serveJoinEntry({emailable: false});
+  renderJoin();
+  await joinForm();
+
+  // Catches copy hardcoded in a branch only a code account reaches, and a code account being
+  // given a base key where its variant exists. The consent label must name the key the server
+  // records for a code account (#517, services/participations.py).
+  const content = [TITLE, DESCRIPTION, PSEUDONYM, 'bright-fox', 'steady-heron'];
+  expect(untranslatedCopy([document.querySelector('.container'), document.querySelector('.header-crumb')], content)).toEqual([]);
+  expect(document.getElementById('consent-label')!.textContent).toBe('(accept-consent-voucher)');
+  expect(document.getElementById('pseudonym-help')!.textContent).toBe('(accept-pseudonym-help-voucher)');
+  const text = document.getElementById('accept-privacy-note')!.textContent!;
+  expect(text).toContain('(accept-privacy-summary-voucher)');
+  expect(text).not.toContain('(accept-privacy-summary)');
 });
 
 test('a Wikimedia account gets no code-credential line on the join step', async () => {

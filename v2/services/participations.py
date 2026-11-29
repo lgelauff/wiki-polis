@@ -9,12 +9,26 @@ from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
 
 import i18n
-from db import Conversation, Participant, Participation, db
+from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, Participation, db
 
 PSEUDONYM_RE = re.compile(r'^[a-z]{2,20}-[a-z]{2,20}$')
 
-# The message the join page shows next to the consent tick (#341, #517).
+# The message the join page shows next to the consent tick (#341, #517): accept-consent for a
+# Wikimedia account, and for a code (voucher) account, which has no Wikimedia username, the
+# variant without the username clause (#454b).
 CONSENT_MESSAGE_KEY = 'accept-consent'
+CONSENT_MESSAGE_KEY_VOUCHER = 'accept-consent-voucher'
+
+
+def consent_message_key(participant: Participant) -> str:
+    """The consent message this participant's account kind is shown on the join page.
+
+    Chosen on the server from the account, never from the request, so the recorded version
+    names the text the participant actually ticked (#454b).
+    """
+    if participant.account_kind == ACCOUNT_KIND_VOUCHER:
+        return CONSENT_MESSAGE_KEY_VOUCHER
+    return CONSENT_MESSAGE_KEY
 
 
 def consent_version(key: str = CONSENT_MESSAGE_KEY) -> str:
@@ -118,7 +132,7 @@ def join_conversation(
         ),
         eligibility_detail=eligibility_detail or None,
         consent_at=datetime.now(timezone.utc),
-        consent_version=consent_version(),
+        consent_version=consent_version(consent_message_key(participant)),
     )
     db.session.add(participation)
     try:
