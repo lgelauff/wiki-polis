@@ -20,10 +20,12 @@ What is scanned (see v2/docs/ref_toolforge-compliance.md, requirement R1):
   rendered 404 page and SPA shell.
 
 Rule: every absolute URL (http, https, ws, wss or scheme-relative) must be on a host we
-serve or Wikimedia runs. Two narrow exceptions, each pinned to how the URL is used: a few
-link-only hosts, allowed only as the target of an ``<a href>`` (the user follows it; the
-browser loads nothing), and XML namespace identifiers, which are names, not addresses
-that are fetched. In the built bundle a JSX ``<a href>`` is a compiled call,
+serve. Two narrow exceptions, each pinned to how the URL is used: link-only hosts, allowed
+only as the target of an ``<a href>`` (the user follows it; the browser loads nothing), and
+XML namespace identifiers, which are names, not addresses that are fetched. Wikimedia's
+domains are link-only too: the CSP (``default-src 'self'``) blocks a load from them like
+from any other host, so a script, stylesheet or image from Wikimedia would break in
+production. In the built bundle a JSX ``<a href>`` is a compiled call,
 ``jsx("a",{href:"..."})``, so that form counts as an anchor too.
 """
 import os
@@ -42,17 +44,16 @@ OWN_HOSTS = (
     'wiki-polis-dev.toolforge.org',
 )
 
-# Wikimedia's domains, for any purpose. Matched as the host itself or a subdomain of it.
-OWN_AND_WIKIMEDIA_DOMAINS = (
-    'wikimedia.org',
-    'wikipedia.org',
-    'wikidata.org',
-    'mediawiki.org',
-)
-
-# Hosts that may appear only as the target of a link the user chooses to follow.
+# Hosts that may appear only as the target of a link the user chooses to follow. Matched as
+# the host itself or a subdomain of it, with a path prefix.
+# Wikimedia's domains: links to wiki pages (Special:Preferences, the privacy policy). The
+# CSP blocks loads from them, so they are never allowed as a resource.
 # creativecommons.org: the licence link. github.com/lgelauff/: the issue tracker link.
 LINK_ONLY = (
+    ('wikimedia.org', '/'),
+    ('wikipedia.org', '/'),
+    ('wikidata.org', '/'),
+    ('mediawiki.org', '/'),
     ('creativecommons.org', '/'),
     ('github.com', '/lgelauff/'),
 )
@@ -121,8 +122,7 @@ def _on_domain(host: str, domain: str) -> bool:
 
 
 def _allowed_everywhere(url: str) -> bool:
-    host = _host(url)
-    return host in OWN_HOSTS or any(_on_domain(host, d) for d in OWN_AND_WIKIMEDIA_DOMAINS)
+    return _host(url) in OWN_HOSTS
 
 
 def _allowed_as_link(url: str) -> bool:
@@ -134,7 +134,7 @@ def _allowed_as_link(url: str) -> bool:
 
 
 def offending_urls(text: str, ignore=frozenset()) -> list[str]:
-    """Absolute URLs in *text* that are neither ours, Wikimedia's, nor an allowed link."""
+    """Absolute URLs in *text* that are neither ours nor an allowed link."""
     found = []
     for match in ABSOLUTE_RE.finditer(text):
         url = match.group('url').rstrip('.,;')
@@ -153,7 +153,7 @@ def offending_urls(text: str, ignore=frozenset()) -> list[str]:
 
 
 def resource_urls_in_markup(text: str) -> list[str]:
-    """Absolute URLs in resource attributes or CSS references, minus the allowed hosts."""
+    """Absolute URLs in resource attributes or CSS references, minus our own hosts."""
     urls = [m.group('url') for m in RESOURCE_ATTR_RE.finditer(text)]
     for m in SRCSET_RE.finditer(text):
         for candidate in (m.group('dq') if m.group('dq') is not None else m.group('sq')).split(','):
@@ -267,6 +267,14 @@ def test_rendered_pages_reference_no_third_party_url(client):
     'new WebSocket("ws://socket.example.net/s")',
     '<script src="https://en.wikipedia.org:x@evil.example/a.js"></script>',
     '<a href="https://creativecommons.org:x@evil.example/">x</a>',
+    # Wikimedia is link-only: the CSP blocks every load from it (owner Q17, 2026-11-30).
+    '<img src="https://upload.wikimedia.org/x.png">',
+    '<script src="https://en.wikipedia.org/w/index.php?title=X&action=raw"></script>',
+    '<link rel="stylesheet" href="https://meta.wikimedia.org/w/load.php?only=styles">',
+    "@import url('https://www.mediawiki.org/a.css');",
+    "fetch('https://www.wikidata.org/w/api.php')",
+    'jsx("img",{src:"https://upload.wikimedia.org/x.png"})',
+    'jsx("a",{children:"x"}),jsx("link",{href:"https://en.wikipedia.org/x.css"})',
 ])
 def test_the_scanner_catches_third_party_references(text):
     assert offending_urls(text) or resource_urls_in_markup(text)
@@ -277,6 +285,8 @@ def test_the_scanner_catches_third_party_references(text):
     "<img srcset='/a.png 1x,//cdn.example.com/b.png 2x'>",
     '<script src="https://en.wikipedia.org:x@evil.example/a.js"></script>',
     '<script src="wss://socket.example.net/s"></script>',
+    '<img src="https://upload.wikimedia.org/x.png">',
+    '<link rel="stylesheet" href="//en.wikipedia.org/x.css">',
 ])
 def test_the_markup_scan_reads_every_resource_reference(text):
     # The Python-module scan uses only this function, so it must see past the first
@@ -288,8 +298,10 @@ def test_the_markup_scan_reads_every_resource_reference(text):
     '<link rel="stylesheet" href="/static/fonts/fonts.css">',
     '<script src="https://wiki-polis.toolforge.org/static/a.js"></script>',
     '<script src="https://wiki-polis-dev.toolforge.org/static/a.js"></script>',
-    '<img src="https://upload.wikimedia.org/x.png">',
     '<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>',
+    '<a href="https://meta.wikimedia.org/wiki/Special:Preferences#mw-prefsection-personal" target="_blank">x</a>',
+    '<a href="https://nl.wikipedia.org/wiki/Wikipedia:Stemprocedure">x</a>',
+    'jsx("a",{href:"https://www.wikidata.org/wiki/Q1",children:"Q1"})',
     '<a href="https://github.com/lgelauff/wiki-polis/issues/new">issue</a>',
     '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
     '// a comment with no address',
