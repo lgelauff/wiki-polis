@@ -86,11 +86,10 @@ def build_results_report(
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
-    Only for a preview: before the informed opinion round has results, ``phase6_results``
-    may hold the Explore round's (``'informed_round': False``, #598), and the payload says
-    which rounds it uses (``context.sources``, ``dataAvailability.informedRound``) and
-    carries each statement's arguments. ``informed_in_route`` says whether the process
-    has that round at all. Without ``preview`` the payload is as before #598.
+    ``phase6_results`` may hold Explore results in a preview or a published report for
+    a route that skips informed voting. Previews also identify the phases used and carry
+    each statement's arguments. ``informed_in_route`` says whether the route includes
+    informed voting.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
@@ -212,5 +211,6 @@ def build_results_report(
         if initial_opinion_groups and 'submission' not in sources:
             sources.insert(0, 'submission')
         payload['context']['sources'] = sources
+    if preview or (conversation.closed_at and not informed_in_route):
         payload['dataAvailability']['informedRound'] = informed_round
     return payload

@@ -14,8 +14,7 @@ type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
 
-/** Whether the results include the informed opinion round. Only a site admin's preview says
- *  (#598); the published report and the preliminary results always include it. */
+/** Previews report the round's status. Published reports specify when the route skipped it. */
 function informedRound(report: Report): InformedRound {
   return report.dataAvailability.informedRound ?? 'included';
 }
@@ -259,7 +258,7 @@ function ReportOpinionGroups({report}: {report: Report}) {
   </>;
 }
 
-function Methodology() {
+function Methodology({informed}: {informed: InformedRound}) {
   const msg = useMessage();
   return <div className="report-section" id="methodology">
     <h2 className="report-section-heading">{msg('report-methodology-heading')}</h2>
@@ -267,11 +266,13 @@ function Methodology() {
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-disclosure')}</p>
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-live-counts')}</p>
-    <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
-    <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
-    <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
+    {informed !== 'skipped' && <>
+      <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
+      <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
+      <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>
+      <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
+      <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
+    </>}
     <h3 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h3>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
   </div>;
@@ -304,7 +305,7 @@ function ResultsBody({report}: {report: Report}) {
       <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
       <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>
     </div>}
-    <Methodology />
+    <Methodology informed={informed} />
   </>;
 }
 
@@ -314,6 +315,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
   // A site admin's preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
+  const exploreOnly = report.publication === 'final' && informedRound(report) === 'skipped';
   // A preview has the report's full shape, so it is read as the report is.
   const contextOutput = preview || report.publication === 'final' ? 'report' : 'preliminary-results';
   // The preview's tab title says it is a preview; the published report keeps the shell's.
@@ -350,6 +352,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           <div><dt>{msg('output-status-label')}</dt><dd>{msg(preview ? 'report-status-preview' : 'report-status-final')}</dd></div>
           <div><dt>{msg('output-method-label')}</dt><dd>{preview
             ? previewMethod(msg, report)
+            : exploreOnly ? msg('report-method-final-explore')
             : outputMethod(msg, contextOutput, report.context.method)}</dd></div>
         </dl>
       </div>

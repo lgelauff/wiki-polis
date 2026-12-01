@@ -2,13 +2,15 @@
 
 Before Phase 6 has results, the preview shows the Explore round's tallies for the featured
 statements once Explore is over, and their arguments once the Arguments phase is over; the
-informed-round sections know that round is missing. None of this reaches the public
-results route, which has no audience gate for it yet (#568).
+informed-round sections know that round is missing. The final report for routes without
+informed voting also uses the Explore round.
 """
 
 import json
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from app import _current_phase6_results_filter
 from tests.test_results_report_api import _results
@@ -26,6 +28,7 @@ def _server(*, counts, hidden=(), participants=30):
         lambda _zinvite, tids, _pids: {tid: counts[tid] for tid in tids if tid in counts}
     )
     server.get_phase6_participant_count.return_value = participants
+    server.get_polis_stats.return_value = None
     server.get_statements.return_value = (
         [], [], [{'tid': tid, 'txt': 'hidden'} for tid in hidden],
     )
@@ -216,32 +219,137 @@ _PUBLIC_STATEMENT = {
 }
 
 
-def _assert_public_shape(data):
+def _assert_public_shape(data, *, explore_only=False):
     assert set(data['context']) == _PUBLIC_CONTEXT
-    assert set(data['dataAvailability']) == _PUBLIC_AVAILABILITY
+    expected_availability = _PUBLIC_AVAILABILITY | ({'informedRound'} if explore_only else set())
+    assert set(data['dataAvailability']) == expected_availability
     for row in data['statements']:
         assert set(row) == _PUBLIC_STATEMENT
 
 
-def test_public_report_without_the_informed_round_is_unchanged(client, conversation):
-    """No Explore fallback and no arguments on /results, even for a closed process that
-    the preview would show results for: that route has no audience gate yet (#568)."""
+@pytest.mark.parametrize('snapshot', [None, {'excluded_tids': [1], 'excluded_pids': []}])
+def test_legacy_explore_report_recovers_current_moderation(client, conversation, snapshot):
     conversation.phase_route = 'no_informed_vote'
     conversation.active = False
     conversation.phase_public_results = True
     conversation.closed_at = datetime.now(timezone.utc)
+    conversation.report_filter_snapshot = snapshot
     db.session.commit()
-    _with_arguments(_featured(conversation)[0])
+    one, *_ = _featured(conversation)
+    _with_arguments(one)
+    server = _server(counts={1: _counts(12, 5, 3)}, hidden={2, 3})
+
+    with patch('app._polis_server_client', return_value=server):
+        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['resultsAvailable'] is True
+    assert data['dataAvailability']['informedRound'] == 'skipped'
+    assert 'Explore round' in data['context']['method']
+    assert data['participation']['initialRound'] == 30
+    assert data['participation']['informedRound'] is None
+    assert data['participation']['matchedRounds'] is None
+    _assert_public_shape(data, explore_only=True)
+    assert len(data['statements']) == 1
+    row = data['statements'][0]
+    assert row['featuredStatementId'] == one.id
+    assert row['initial'] == {
+        'counts': None,
+        'percentages': {'agree': 60, 'pass': 15, 'disagree': 25},
+        'belowFloor': False,
+    }
+    assert row['informed'] is None
+    assert row['agreementShift'] is None
+    assert 'Strong reason for' not in json.dumps(data)
+    server.get_statements.assert_called_once_with(conversation.polis_id)
+    server.get_phase6_vote_counts.assert_called_once_with(conversation.polis_id, [1], [])
+    db.session.refresh(conversation)
+    assert conversation.report_filter_snapshot == snapshot
+
+
+def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(
+    client, conversation,
+):
+    conversation.phase_route = 'short_results'
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+    _featured(conversation)
     server = _server(counts={1: _counts(12, 5, 3)})
+    server.get_statements.return_value = None
 
     with patch('app._polis_server_client', return_value=server):
         data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
     assert data['resultsAvailable'] is False
     assert data['statements'] == []
-    _assert_public_shape(data)
-    assert 'Statement 1' not in json.dumps(data)
     server.get_phase6_vote_counts.assert_not_called()
+
+
+_PUBLICATION_CHECKS = {
+    'confirmedPreconditionIds': [
+        'cleanup_reviewed_results', 'cleanup_moderated_flagged',
+        'cleanup_reviewed_exclusions', 'cleanup_report_intro',
+    ],
+}
+
+
+@pytest.mark.parametrize('route', ['no_informed_vote', 'short_results'])
+def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
+    admin_client, conversation, route,
+):
+    conversation.phase_route = route
+    conversation.phase_public_results = True
+    db.session.commit()
+    one, two, _, _ = _featured(conversation)
+    server = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={3})
+
+    with patch('app._polis_server_client', return_value=server):
+        response = admin_client.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication',
+            json=_PUBLICATION_CHECKS,
+        )
+    assert response.status_code == 201
+    db.session.refresh(conversation)
+    assert conversation.report_filter_snapshot == {
+        'round': 'submission', 'excluded_tids': [3], 'excluded_pids': [],
+    }
+    assert conversation.closed_at is not None
+    server.get_statements.assert_any_call(conversation.polis_id)
+
+    changed = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={1})
+    with patch('app._polis_server_client', return_value=changed):
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    changed.get_statements.assert_not_called()
+    assert data['dataAvailability']['informedRound'] == 'skipped'
+    assert data['moderation']['excludedStatements'] == 1
+    rows = {row['featuredStatementId']: row for row in data['statements']}
+    assert set(rows) == {one.id, two.id}
+    assert rows[one.id]['initial']['counts']['voters'] == 20
+    assert rows[two.id]['initial'] == {'counts': None, 'percentages': None, 'belowFloor': True}
+
+
+def test_explore_publication_can_be_retried_when_moderation_is_unavailable(
+    admin_client, conversation,
+):
+    conversation.phase_route = 'short_results'
+    conversation.phase_public_results = True
+    db.session.commit()
+    server = _server(counts={})
+    server.get_statements.return_value = None
+    url = f'/api/v1/admin/conversations/{conversation.id}/publication'
+
+    with patch('app._polis_server_client', return_value=server):
+        response = admin_client.post(url, json=_PUBLICATION_CHECKS)
+        assert response.status_code == 503
+        db.session.refresh(conversation)
+        assert conversation.active is True
+        assert conversation.closed_at is None
+        assert conversation.report_filter_snapshot is None
+
+        server.get_statements.return_value = ([], [], [])
+        assert admin_client.post(url, json=_PUBLICATION_CHECKS).status_code == 201
 
 
 def test_preliminary_results_wait_for_an_informed_round(auth_client, participant, conversation):

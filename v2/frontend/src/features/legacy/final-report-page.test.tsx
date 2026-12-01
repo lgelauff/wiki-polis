@@ -270,6 +270,22 @@ function stripTags(html: string) {
   return html.replace(/<[^>]+>/g, '');
 }
 
+test('a published Explore-only report omits the informed-round sections', async () => {
+  renderReport({
+    ...reportFixture,
+    participation: {...reportFixture.participation, informedRound: null},
+    dataAvailability: {...reportFixture.dataAvailability, informedRound: 'skipped', opinionGroups: false},
+    statements: [{...reportFixture.statements[0]!, informed: null, agreementShift: null}],
+    opinionGroups: [],
+  });
+
+  expect(await screen.findByText(testMessages['report-method-final-explore']!)).toBeVisible();
+  expect(screen.getAllByText(reportFixture.statements[0]!.statement).length).toBeGreaterThan(0);
+  expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
+  expect(screen.queryByText(testMessages['report-methodology-shift-heading']!)).toBeNull();
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
 /** A preview before the informed opinion round (#598): Explore tallies and arguments only. */
 const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
   ...previewFixture,
