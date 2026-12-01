@@ -169,6 +169,9 @@ def _is_test_source(path: Path) -> bool:
     return (
         '.test.' in name or '.spec.' in name or name == 'schema.ts'
         or '__tests__' in path.parts or name.startswith('setup')
+        # Vitest's fixtures and mock server. If served code imported one, the bundle scan
+        # would still see its URLs.
+        or (V2 / 'frontend' / 'src' / 'test') in path.parents
     )
 
 
