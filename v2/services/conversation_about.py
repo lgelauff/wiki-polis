@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from db import (Argument, ArgumentVote, AuditEvent, Conversation, FeaturedStatement,
                 Participant, Participation, db)
+from services.reporting_rules import participant_count
 from services.conversation_lanes import participant_can_act, scheduled_transition
 
 
@@ -130,10 +131,11 @@ def build_conversation_about(
                 return {}
 
         initial = polis_stats(conversation.polis_id)
-        statistics = {'participants': initial.get('n_participants')}
+        exact = conversation.closed_at is not None
+        statistics = {'participants': participant_count(initial.get('n_participants'), exact=exact)}
         if conversation.phase6_polis_conversation_id:
             informed = polis_stats(conversation.phase6_polis_conversation_id)
-            statistics['informedParticipants'] = informed.get('n_participants')
+            statistics['informedParticipants'] = participant_count(informed.get('n_participants'), exact=exact)
         if participation:
             argument_counts = (
                 db.session.query(

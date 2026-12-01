@@ -122,3 +122,11 @@ def agreement(agree: int, disagree: int, *, floor: int | None = None,
     if position < floor:
         return None, False
     return percent(agree, position), Fraction(agree, position) >= Fraction(str(mark_share))
+
+
+def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int] | None:
+    """D9: counts in live participant views use ranges of five."""
+    if count is None or exact:
+        return count
+    lower = count // 5 * 5
+    return {'lower': lower, 'upper': lower + 4}

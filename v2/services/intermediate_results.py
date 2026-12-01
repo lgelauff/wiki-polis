@@ -1,5 +1,7 @@
 """Participant-safe Phase 2 clustering presentation contract."""
 
+from services import reporting_rules
+
 
 def _positions(items: list | None, choice: str) -> list[dict]:
     projected = []
@@ -37,7 +39,7 @@ def build_intermediate_results(
         'slug': conversation.slug,
         'title': conversation.title,
         'state': state,
-        'participantCount': participant_count,
+        'participantCount': reporting_rules.participant_count(participant_count, exact=False),
         'smallSample': bool(
             results and participant_count is not None and participant_count < 25
         ),

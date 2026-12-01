@@ -70,7 +70,7 @@ def test_about_api_combines_public_record_and_personal_contributions(
     assert data['phases'] == [{'key': 'submission', 'label': 'Explore'}]
     assert data['pseudonym'] == 'about-otter'
     assert data['statistics'] == {
-        'participants': 14,
+        'participants': {'lower': 10, 'upper': 14},
         'statementVotes': 86,
         'statements': 12,
         'arguments': 1,

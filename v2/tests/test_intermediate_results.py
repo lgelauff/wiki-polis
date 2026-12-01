@@ -30,7 +30,7 @@ def test_projects_consensus_and_small_sample_without_upstream_ids():
     }, {'n_participants': 12, 'n_votes': 40})
 
     assert data['state'] == 'ready'
-    assert data['participantCount'] == 12
+    assert data['participantCount'] == {'lower': 10, 'upper': 14}
     assert data['smallSample'] is True
     assert data['consensus'] == [
         {'choice': 'agree', 'statement': 'Shared maintenance', 'percentage': 82},

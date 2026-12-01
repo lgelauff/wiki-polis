@@ -3,7 +3,7 @@ import {useSuspenseQuery} from '@tanstack/react-query';
 import type {components} from '../../api/schema';
 import {intermediateResultsQuery} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
-import {usePercentFormat} from '../../i18n/numbers';
+import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
 import {richHtml} from '../../i18n/rich-html';
 
 type Position = components['schemas']['IntermediateResultPosition'];
@@ -20,11 +20,14 @@ function ResultRow({position}: {position: Position}) {
 
 export function LegacyIntermediateResultsPanel({slug}: {slug: string}) {
   const msg = useMessage();
+  const formatCount = useParticipantCountFormat();
   const {data} = useSuspenseQuery(intermediateResultsQuery(slug));
   return <div className="landing-section results-section">
-    <h2>{msg('conv-results-heading')}{!!data.participantCount && <>{' '}<span className="muted" style={{fontSize: 13, fontWeight: 400, marginLeft: '.75rem'}}>{msg('conv-participant-count', data.participantCount)}</span></>}</h2>
+    <h2>{msg('conv-results-heading')}{data.participantCount !== null && <>{' '}<span className="muted" style={{fontSize: 13, fontWeight: 400, marginLeft: '.75rem'}}>{typeof data.participantCount === 'number'
+          ? msg('conv-participant-count', data.participantCount)
+          : msg('results-participant-range', formatCount(data.participantCount))}</span></>}</h2>
     {data.state === 'ready' ? <>
-      {data.smallSample && data.participantCount !== null && <div className="notice-low-n" dangerouslySetInnerHTML={richHtml(msg('conv-small-sample', data.participantCount))} />}
+      {data.smallSample && <div className="notice-low-n" dangerouslySetInnerHTML={richHtml(msg('results-small-sample-notice'))} />}
       {data.consensus.length > 0 && <div className="results-block">
         <p className="results-label">{msg('conv-consensus-label')}</p>
         {data.consensus.map((position, index) => <ResultRow position={position} key={`${position.choice}-${index}`} />)}

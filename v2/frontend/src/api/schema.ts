@@ -2690,6 +2690,11 @@ export interface components {
                 informedVoting: string;
             };
         };
+        /** @description A live participant range, an exact count in admin or post-close views, or null when unavailable. */
+        ReportedParticipantCount: number | {
+            lower: number;
+            upper: number;
+        } | null;
         IntermediateResultsResponse: {
             data: components["schemas"]["IntermediateResults"];
         };
@@ -2698,7 +2703,7 @@ export interface components {
             title: string;
             /** @enum {string} */
             state: "ready" | "recomputing" | "pending";
-            participantCount: number | null;
+            participantCount: components["schemas"]["ReportedParticipantCount"];
             smallSample: boolean;
             consensus: components["schemas"]["IntermediateResultPosition"][];
             groups: components["schemas"]["IntermediateResultGroup"][];
@@ -2743,8 +2748,8 @@ export interface components {
                 sources?: ("submission" | "argument_mapping" | "informed_voting")[];
             };
             participation: {
-                initialRound: number | null;
-                informedRound: number | null;
+                initialRound: components["schemas"]["ReportedParticipantCount"];
+                informedRound: components["schemas"]["ReportedParticipantCount"];
                 matchedRounds: number | null;
             };
             dataAvailability: {
@@ -3045,8 +3050,8 @@ export interface components {
         };
         /** @description Joined participants receive the full figures. After close, the public receives participant counts per round. */
         ConversationStatistics: {
-            participants: number | null;
-            informedParticipants?: number | null;
+            participants: components["schemas"]["ReportedParticipantCount"];
+            informedParticipants?: components["schemas"]["ReportedParticipantCount"];
             statementVotes?: number | null;
             statements?: number | null;
             arguments?: number;

@@ -42,7 +42,7 @@ def test_intermediate_results_api_projects_ready_state(auth_client, conversation
     assert response.headers['Cache-Control'] == 'no-store'
     data = response.get_json()['data']
     assert data['state'] == 'ready'
-    assert data['participantCount'] == 12
+    assert data['participantCount'] == {'lower': 10, 'upper': 14}
     assert data['smallSample'] is True
     assert data['consensus'][0] == {
         'choice': 'agree', 'statement': 'Shared maintenance matters',

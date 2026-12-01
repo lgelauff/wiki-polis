@@ -1,3 +1,4 @@
+import {useParticipantCountFormat} from '../../i18n/numbers';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
 
@@ -94,7 +95,7 @@ export function ConversationAboutLegacyPage() {
           <div className="stat-row" style={{display: 'flex', gap: '2rem', flexWrap: 'wrap'}}>
             {/* The unit follows the number's plural form. */}
             <AboutStatistic value={data.statistics.participants} label={data.statistics.informedParticipants === undefined
-              ? msg('about-stat-participants', data.statistics.participants ?? UNKNOWN_COUNT)
+              ? msg('about-stat-participants', typeof data.statistics.participants === 'number' ? data.statistics.participants : UNKNOWN_COUNT)
               : msg('about-stat-explore-participants')} />
             {data.statistics.informedParticipants !== undefined && <AboutStatistic value={data.statistics.informedParticipants} label={msg('about-stat-informed-participants')} />}
             {data.statistics.statementVotes !== undefined && <AboutStatistic value={data.statistics.statementVotes} label={msg('about-stat-statement-votes', data.statistics.statementVotes ?? UNKNOWN_COUNT)} />}
@@ -142,9 +143,10 @@ export function ConversationAboutLegacyPage() {
   );
 }
 
-function AboutStatistic({value, label}: {value: number | null; label: string}) {
+function AboutStatistic({value, label}: {value: components['schemas']['ReportedParticipantCount']; label: string}) {
   const msg = useMessage();
-  return <span><strong>{value ?? <><span aria-hidden="true">—</span><span className="sr-only">{msg('about-stat-unknown')}</span></>}</strong><br /><span className="muted">{label}</span></span>;
+  const format = useParticipantCountFormat();
+  return <span><strong>{value === null ? <><span aria-hidden="true">—</span><span className="sr-only">{msg('about-stat-unknown')}</span></> : format(value)}</strong><br /><span className="muted">{label}</span></span>;
 }
 
 export function ModerationLogPage() {
