@@ -46,7 +46,7 @@ OWN_HOSTS = (
 
 # Hosts that may appear only as the target of a link the user chooses to follow. Matched as
 # the host itself or a subdomain of it, with a path prefix.
-# Wikimedia's domains: links to wiki pages (Special:Preferences, the privacy policy). The
+# Wikimedia's domains: links to wiki pages, such as Special:Preferences. The
 # CSP blocks loads from them, so they are never allowed as a resource.
 # creativecommons.org: the licence link. github.com/lgelauff/: the issue tracker link.
 LINK_ONLY = (
@@ -256,6 +256,7 @@ def test_rendered_pages_reference_no_third_party_url(client):
     '<a href="https://example.com/">x</a>',
     '<a href="https://github.com/someone-else/repo">x</a>',
     '<link rel="stylesheet" href="https://evilwikimedia.org/a.css">',
+    '<a href="https://evilwikimedia.org/">x</a>',
     '<script src="https://other-tool.toolforge.org/x.js"></script>',
     '<script src="https://evil-tool.toolforge.org/x.js"></script>',
     '<script src="https://toolforge.org/x.js"></script>',
@@ -269,6 +270,7 @@ def test_rendered_pages_reference_no_third_party_url(client):
     'new WebSocket("wss://socket.example.net/s")',
     'new WebSocket("ws://socket.example.net/s")',
     '<script src="https://en.wikipedia.org:x@evil.example/a.js"></script>',
+    '<script src="https://wiki-polis.toolforge.org:x@evil.example/a.js"></script>',
     '<a href="https://creativecommons.org:x@evil.example/">x</a>',
     # Wikimedia is link-only: the CSP blocks every load from it (owner Q17, 2026-11-30).
     '<img src="https://upload.wikimedia.org/x.png">',
@@ -287,6 +289,7 @@ def test_the_scanner_catches_third_party_references(text):
     '<img srcset="/a.png 1x, https://cdn.example.com/b.png 2x">',
     "<img srcset='/a.png 1x,//cdn.example.com/b.png 2x'>",
     '<script src="https://en.wikipedia.org:x@evil.example/a.js"></script>',
+    '<script src="https://wiki-polis.toolforge.org:x@evil.example/a.js"></script>',
     '<script src="wss://socket.example.net/s"></script>',
     '<img src="https://upload.wikimedia.org/x.png">',
     '<link rel="stylesheet" href="//en.wikipedia.org/x.css">',
@@ -304,6 +307,7 @@ def test_the_markup_scan_reads_every_resource_reference(text):
     '<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>',
     '<a href="https://meta.wikimedia.org/wiki/Special:Preferences#mw-prefsection-personal" target="_blank">x</a>',
     '<a href="https://nl.wikipedia.org/wiki/Wikipedia:Stemprocedure">x</a>',
+    '<a href="https://www.mediawiki.org/wiki/Help:Contents">x</a>',
     'jsx("a",{href:"https://www.wikidata.org/wiki/Q1",children:"Q1"})',
     '<a href="https://github.com/lgelauff/wiki-polis/issues/new">issue</a>',
     '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
