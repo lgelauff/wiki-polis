@@ -264,7 +264,9 @@ function Methodology() {
   return <div className="report-section" id="methodology">
     <h2 className="report-section-heading">{msg('report-methodology-heading')}</h2>
     <h3 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-sources-body'))} />
+    <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
+    <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-disclosure')}</p>
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-live-counts')}</p>
     <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
     <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>

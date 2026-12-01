@@ -178,7 +178,9 @@ test('the public view shows percentages without the number of responses', async 
   });
 
   expect((await screen.findAllByText('60% agree · 15% pass', {}, {timeout: 5000}))[0]).toBeVisible();
-  expect(document.body.textContent).not.toMatch(/\d+ responses/);
+  for (const label of document.querySelectorAll('.p6-bar-label')) {
+    expect(label).not.toHaveTextContent(/\d+ responses/);
+  }
 });
 
 const previewFixture: components['schemas']['ResultsReport'] = {

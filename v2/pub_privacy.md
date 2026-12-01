@@ -31,7 +31,13 @@ What this does and does not mean:
 
 ## How your opinions stay private
 
-While a conversation is collecting opinions, no one can see who voted what — not other participants, not the public. Results are shown only in aggregate (opinion groups), and your opinions appear under your pseudonym, never your name. Make sure to not give away your identity in the way you phrase your statements and arguments though.
+Results combine multiple people's responses. Individual votes stay private in the app. Statements and arguments can appear under your consultation pseudonym.
+
+Before a consultation closes, participants who joined can see results from voting rounds that have ended. Authorized staff can read finished-round results in their admin views. Participant-facing counts are shown in ranges while the consultation is open.
+
+After close, anyone can read the public report and the participant totals for each round. The public report shows eligible percentages and comparisons between rounds. Joined participants, consultation organizers and site admins can also see eligible response counts and opinion groups in the full report.
+
+We withhold opinion figures with fewer than 10 responses in their base. Intermediate opinion groups appear only when at least 25 people took part and every group has at least 10 members. The moderation log is public after close, with participant pseudonyms and event times removed.
 
 ## Pseudonyms
 
