@@ -2770,6 +2770,8 @@ export interface components {
             };
             statements: components["schemas"]["ResultsStatement"][];
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
+            /** @description Finished Explore groups in the site-admin preview. */
+            initialOpinionGroups?: components["schemas"]["ResultsOpinionGroup"][];
             viewer: {
                 participating: boolean;
                 pseudonym: string | null;
@@ -2839,7 +2841,9 @@ export interface components {
         };
         ResultsOpinionGroup: {
             label: string;
-            memberCount: number | null;
+            memberCount: components["schemas"]["ReportedParticipantCount"];
+            /** @description Small group shown in the admin preview without its size or positions. */
+            belowFloor?: boolean;
             positions: components["schemas"]["ResultsGroupPosition"][];
         };
         ResultsGroupPosition: {

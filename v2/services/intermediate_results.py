@@ -3,32 +3,12 @@
 from services import reporting_rules
 
 
-def _positions(items: list | None, choice: str) -> list[dict]:
-    projected = []
-    for item in items or []:
-        statement = str(item.get('statement_text') or '').strip()
-        value = item.get('value')
-        if not statement or not isinstance(value, (int, float)):
-            continue
-        projected.append({
-            'choice': choice,
-            'statement': statement,
-            'percentage': int(float(value) * 100),
-        })
-    return projected
-
-
 def build_intermediate_results(
     *, conversation, results: dict | None, polis_stats: dict | None,
     recomputing: bool, self_link: str, conversation_link: str,
     about_link: str,
 ) -> dict:
     """Project the live initial-round results without upstream identifiers."""
-    majority = (results or {}).get('majority') or {}
-    consensus = (
-        _positions(majority.get('agree'), 'agree')
-        + _positions(majority.get('disagree'), 'disagree')
-    )
     participant_count = (
         int(polis_stats['n_participants'])
         if polis_stats and isinstance(polis_stats.get('n_participants'), int)
@@ -41,10 +21,10 @@ def build_intermediate_results(
         'state': state,
         'participantCount': reporting_rules.participant_count(participant_count, exact=False),
         'smallSample': bool(
-            results and participant_count is not None and participant_count < 25
+            results and results.get('smallSample')
         ),
-        'consensus': consensus,
-        'groups': [],
+        'consensus': (results or {}).get('consensus', []),
+        'groups': (results or {}).get('groups', []),
         'links': {
             'self': self_link,
             'conversation': conversation_link,

@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 import requests
 
 from http_pool import session as _http
+from services.polis_math import RoundOpinionMath, parse_round_opinion_math
 
 logger = logging.getLogger(__name__)
 
@@ -403,6 +404,14 @@ _VALID_VOTE_COUNT_SQL = """
     SELECT COUNT(*)::int
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
+"""
+
+# Read only the aggregate fields from the same math environment as the Polis server.
+_ROUND_OPINION_MATH_SQL = """
+    SELECT m.data -> 'n', m.data -> 'group-clusters', m.data -> 'group-votes',
+           m.data -> 'repness', m.data -> 'consensus'
+    FROM math_main m JOIN zinvites z ON z.zid = m.zid
+    WHERE z.zinvite = %s AND m.math_env = 'prod'
 """
 
 
@@ -928,6 +937,13 @@ class PolisServerClient:
              'n_agree': r[3], 'n_disagree': r[4], 'n_pass': r[5], 'n_votes': r[6]}
             for r in rows
         ]
+
+    def get_round_opinion_math(self, zinvite: str) -> RoundOpinionMath | None:
+        """Return server-internal opinion aggregates for a Polis round."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        rows = self._pg_query(_ROUND_OPINION_MATH_SQL, (zinvite,), 'get_round_opinion_math')
+        return parse_round_opinion_math(*rows[0]) if rows else None
 
     def get_polis_stats(self, zinvite: str) -> dict | None:
         """Return conversation stats from Polis Postgres, or None if unavailable."""

@@ -219,22 +219,44 @@ function OpinionShift({statements, floor}: {statements: Statement[]; floor: numb
   </div>;
 }
 
-function OpinionGroups({report}: {report: Report}) {
+function OpinionGroups({groups, heading, preview}: {
+  groups: Report['opinionGroups']; heading: string; preview: boolean;
+}) {
   const msg = useMessage();
   const percentage = usePercentFormat();
-  if (report.opinionGroups.length === 0) return null;
+  const formatCount = useParticipantCountFormat();
+  if (groups.length === 0) return null;
   return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-groups-heading')} <span className="report-section-sub">{msg('report-groups-sub', report.opinionGroups.length)}</span></h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>
-    {report.opinionGroups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
-      <p className="results-group-heading">{`\n        ${msg('report-group-label', groupIndex + 1)}\n        `}{!!group.memberCount && <span className="muted" style={{fontWeight: 400, fontSize: 12}}>{msg('report-group-members', group.memberCount)}</span>}{'\n      '}</p>
+    <h2 className="report-section-heading">{heading} <span className="report-section-sub">{msg('report-groups-sub', groups.length)}</span></h2>
+    {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>}
+    {groups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
+      <p className="results-group-heading">
+        {msg('report-group-label', groupIndex + 1)}{' '}
+        {group.belowFloor && <span className="muted">{msg('report-group-below-floor')}</span>}
+        {group.memberCount !== null && <span className="muted" style={{fontWeight: 400, fontSize: 12}}>
+          {typeof group.memberCount === 'number' ? msg('report-group-members', group.memberCount)
+            : msg('results-participant-range', formatCount(group.memberCount))}
+        </span>}
+      </p>
       {group.positions.map((position, index) => <div className="results-row" key={`${position.choice}-${index}`}>
         <span className={`results-badge results-${position.choice}`}>{position.choice === 'agree' ? msg('report-badge-agree') : msg('report-badge-disagree')}</span>
-        {!!position.percentage && <span className="results-pct">{percentage(Math.trunc(position.percentage), {digits: 0})}</span>}
+        {position.percentage !== null && <span className="results-pct">{percentage(position.percentage, {digits: 0})}</span>}
         <span className="results-text">{msg('conv-results-quoted', position.statement)}</span>
       </div>)}
     </div>)}
   </div>;
+}
+
+function ReportOpinionGroups({report}: {report: Report}) {
+  const msg = useMessage();
+  const preview = report.publication === 'preview';
+  const initial = report.initialOpinionGroups ?? [];
+  if (!initial.length && !report.opinionGroups.length) return null;
+  return <>
+    {preview && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
+    <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
+    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
+  </>;
 }
 
 function Methodology() {
@@ -255,7 +277,10 @@ function Methodology() {
 
 function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
-  if (!report.resultsAvailable) return <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>;
+  if (!report.resultsAvailable) return <>
+    <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
+    <ReportOpinionGroups report={report} />
+  </>;
   // Before the informed opinion round, the results are the Explore round's and the
   // arguments (#598); the sections built on the informed round say it has not happened.
   const informed = informedRound(report);
@@ -275,7 +300,7 @@ function ResultsBody({report}: {report: Report}) {
       <p className="report-placeholder"><em>{msg('report-matched-placeholder')}</em></p>
       <p className="muted" style={{fontSize: 13}}>{msg('report-matched-note')}</p>
     </div>}
-    <OpinionGroups report={report} />
+    <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}
     {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">
       <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>

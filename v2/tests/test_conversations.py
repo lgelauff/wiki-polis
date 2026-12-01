@@ -882,15 +882,12 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
     conv.phase_public_results = False
     db.session.commit()
 
-    fake_results = {
-        'majority': {
-            'agree': [{'statement_text': 'Cats make excellent companions', 'value': 0.82}],
-            'disagree': [],
-        },
-        'groups': [],
-    }
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: fake_results)
+    from services.polis_math import ConsensusPosition, RoundOpinionMath
+    math = RoundOpinionMath(12, (), (ConsensusPosition(7, 'agree', 9, 11),))
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
+                        lambda self, cid: math)
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_statements',
+                        lambda self, cid: ([], [{'tid': 7, 'txt': 'Cats make excellent companions'}], []))
     monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
                         lambda self, cid: None)
 
@@ -908,16 +905,15 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
 
 def test_empty_polis_results_shows_not_enough_votes(auth_client, conv, participation,
                                                     monkeypatch):
-    """Particiapi returns all-empty arrays when there aren't enough votes for
-    clustering. The payload must report the pending state rather than a
+    """Polis has no saved math when there are too few votes for clustering. The payload must report the pending state rather than a
     half-built 'ready' projection."""
     import polis_admin
     import app as app_module
     conv.phase_public_results = True
     db.session.commit()
 
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: {'groups': [], 'majority': {'agree': [], 'disagree': []}})
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
+                        lambda self, cid: None)
     monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
                         lambda self, cid: None)
     monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
@@ -937,14 +933,14 @@ def test_empty_polis_results_shows_not_enough_votes(auth_client, conv, participa
 
 def test_none_polis_results_shows_not_enough_votes(auth_client, conv, participation,
                                                    monkeypatch):
-    """When Particiapi errors or returns None (e.g. math hasn't run), the payload
+    """When the Polis math read fails or returns None (e.g. math hasn't run), the payload
     must report the pending state rather than a blank 'ready' projection."""
     import polis_admin
     import app as app_module
     conv.phase_public_results = True
     db.session.commit()
 
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
                         lambda self, cid: None)
     monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
                         lambda self, cid: None)
@@ -968,8 +964,8 @@ def test_empty_results_triggers_recompute_and_shows_computing_message(
     conv.phase_public_results = True
     db.session.commit()
 
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: {'groups': [], 'majority': {'agree': [], 'disagree': []}})
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
+                        lambda self, cid: None)
     monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
                         lambda self, cid: None)
     recompute_called = []
@@ -1000,8 +996,8 @@ def test_recompute_rate_limited_within_cooldown(auth_client, conv, participation
     conv.phase_public_results = True
     db.session.commit()
 
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: {'groups': [], 'majority': {'agree': [], 'disagree': []}})
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
+                        lambda self, cid: None)
     monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
                         lambda self, cid: None)
     recompute_called = []
