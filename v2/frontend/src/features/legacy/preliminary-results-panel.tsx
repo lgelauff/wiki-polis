@@ -53,6 +53,7 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
           : msg('results-participant-range', formatCount(data.participation.informedRound))}</span>}
       </div>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('conv-preliminary-results-intro')}</p>
+      <p className="muted" style={{fontSize: 13}}>{msg('conv-preliminary-methodology')}</p>
       {!data.dataAvailability.detailedCounts ? (
         <p className="muted" style={{fontSize: 13}}>{msg('conv-p6-counts-unavailable')}</p>
       ) : !hasRankedResults ? (

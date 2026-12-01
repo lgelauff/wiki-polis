@@ -27,6 +27,7 @@ export function LegacyIntermediateResultsPanel({slug}: {slug: string}) {
           ? msg('conv-participant-count', data.participantCount)
           : msg('results-participant-range', formatCount(data.participantCount))}</span></>}</h2>
     {data.state === 'ready' ? <>
+      <p className="muted" style={{fontSize: 13}}>{msg('conv-intermediate-methodology')}</p>
       {data.smallSample && <div className="notice-low-n" dangerouslySetInnerHTML={richHtml(msg('results-small-sample-notice'))} />}
       {data.consensus.length > 0 && <div className="results-block">
         <p className="results-label">{msg('conv-consensus-label')}</p>
