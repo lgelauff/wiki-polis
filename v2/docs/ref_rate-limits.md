@@ -178,8 +178,8 @@ Why each gap mattered, kept from the inventory:
   import next to it is limited to 5 per minute, so the single add was the unlimited way to
   write many statements.
 - **R4.** Creates and seeds a Polis conversation. An attempt that fails after the Polis
-  conversation is created (a seed is refused, or a statement has no text) leaves it behind,
-  so retrying such a failure leaves one per try. An attempt refused earlier leaves none.
+  conversation is created (for example a seed is refused, or the save fails) leaves it behind,
+  so retrying such a failure leaves one per try. An attempt refused before that leaves none.
 - **R5.** The phase move into Phase 6 runs the same init as R4
   (`advance_conversation_phase` calls `_init_phase6` when no Phase 6 Polis conversation
   exists yet), so the same failure leaves the same orphan.
