@@ -6,8 +6,8 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
 * `test_every_route_has_an_access_rule` fails when the app registers a route the table
   does not place, or the table names a route the app no longer has, so a new route
   needs an access decision before it ships.
-* `test_no_admin_or_participant_route_is_public_or_login_only` fails when a route under
-  the admin or participant prefix is placed as PUBLIC or LOGIN_REQUIRED.
+* `test_only_the_listed_api_routes_are_open` fails when a route under ``/api/`` is placed
+  as PUBLIC or LOGIN_REQUIRED and is not one of the four in `OPEN_API_ROUTES`.
 * `test_signed_in_routes_are_the_two_known_ones` fixes the SIGNED_IN set at the two routes
   it has today; a new SIGNED_IN route fails until the owner decides.
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
@@ -19,7 +19,8 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
   - Participant routes are called on gated consultation G (access-code gate) by the
     callers who may not enter it: signed out, practice session, logged in without a
-    role, access-code account of B, site admin. A refusal must be exactly 401
+    role, access-code account of B, site admin. The two SIGNED_IN routes are called on
+    G by the signed-out caller only. A refusal must be exactly 401
     ``unauthorized`` or 403 ``access_required``. On public consultation A, one allowed
     caller per rule and a practice session are called.
 
@@ -31,10 +32,9 @@ Not covered: the participation, phase and ban parts of the participant guard; an
 existing participation on a gated consultation without access; gate types other than
 the access code; object ids from another consultation (every ``<int:...>`` id is 1);
 moderators and organizers on participant routes; the dev-only, PUBLIC and
-LOGIN_REQUIRED routes (placed, not called); a new SIGNED_IN, PUBLIC or LOGIN_REQUIRED
-route outside the admin and participant prefixes (a SIGNED_IN one is refused by the set
-check, the others are placed and not called); CSRF and rate limiting (off
-in the test app).
+LOGIN_REQUIRED routes (placed, not called); signed-in callers on the two SIGNED_IN routes
+of G; a new PUBLIC or LOGIN_REQUIRED route outside ``/api/`` (placed, not called); CSRF
+and rate limiting (off in the test app).
 
 Write routes validate their body before the access check (the matrix's ordering
 caveat), so every write is sent a schema-valid body from `BODIES`.
@@ -311,14 +311,24 @@ def test_every_route_has_an_access_rule(app):
     assert not missing_bodies, f'Writes without a schema-valid body in BODIES: {missing_bodies}'
 
 
-def test_no_admin_or_participant_route_is_public_or_login_only():
-    """A route under an admin or participant prefix always gets a real access rule."""
-    unguarded = sorted(
+# The only API routes without an access decision. Listed one by one, not by prefix, so a
+# new route fails the check however its path is spelled.
+OPEN_API_ROUTES = {
+    ('GET', '/api/v1/session'),
+    ('GET', '/api/v1/i18n/<locale>'),
+    ('GET', '/api/v1/openapi.json'),
+    ('GET', '/api/v1/conversations'),
+}
+
+
+def test_only_the_listed_api_routes_are_open():
+    """An API route gets a real access rule unless it is one of the listed open ones."""
+    open_routes = {
         (m, r) for (m, r), rule in {**ROUTE_ACCESS, **CONDITIONAL_ROUTES}.items()
-        if (r.startswith(_ADMIN) or r.startswith(_PART + '/')) and not _restricted(rule))
-    assert not unguarded, (
-        'Admin or participant routes placed as PUBLIC or LOGIN_REQUIRED: '
-        + ', '.join(f'{m} {r}' for m, r in unguarded))
+        if r.startswith('/api/') and not _restricted(rule)}
+    assert open_routes == OPEN_API_ROUTES, (
+        f'Open but not listed: {sorted(open_routes - OPEN_API_ROUTES)}; '
+        f'listed but not open: {sorted(OPEN_API_ROUTES - open_routes)}')
 
 
 def test_signed_in_routes_are_the_two_known_ones():

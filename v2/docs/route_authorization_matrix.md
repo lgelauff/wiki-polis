@@ -105,8 +105,8 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/workspace` | GET | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py:2421) |
 | `/api/v1/conversations/<slug>/moderation-log` | GET | conversation access policy; no login check of its own. Returns ban/unban events with pseudonym and moderator name, never the private reason | `_moderation_log_api_payload` (app.py:2542) |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py:2574) |
-| `/api/v1/conversations/<slug>/participation-entry` | GET | conversation access policy + logged-in participant | `_participation_entry_api_payload` (app.py:2694) |
-| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | conversation access policy + logged-in participant | `_pseudonym_suggestions_api_payload` (app.py:2703) |
+| `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py:2694) |
+| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
 | `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check. Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
 | `/api/v1/conversations/<slug>/results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_results_report_api_payload` (app.py:3023) |
 | `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_intermediate_results_api_payload` (app.py:3065) |
@@ -302,14 +302,17 @@ Writes are sent schema-valid bodies. A refusal must match the status and error c
 
 **Participant routes** (`/api/v1/conversations/<slug>/...`) are called on gated consultation
 G (access-code gate) by the callers who may not enter it: signed out, a practice session,
-logged in without a role, an access-code account of B, and a site admin. Those refusals must
-match exactly (401 `unauthorized` or 403 `access_required`). On public consultation A, one
+logged in without a role, an access-code account of B, and a site admin. The two signed-in
+routes (`participation-entry`, `pseudonym-suggestions`) are called on G by the signed-out
+caller only. Refusals must match exactly (401 `unauthorized` or 403 `access_required`). On public consultation A, one
 allowed caller per rule (the joined participant, a signed-in caller without a role, or a
 signed-out reader) is checked for "not 401 and not 403", and a practice session is checked
-against its answer as recorded today. Three of these answers are recorded as answered today,
-with the owner question still open (#551): a practice session on a public consultation, a
-site admin refused on G's participant routes, and a signed-out visitor of G's workspace
-getting `access_required` rather than 401.
+against its answer as recorded today. Four answers are recorded as answered today, with the
+owner question still open (#551): the two signed-in routes answering any signed-in caller, a
+practice session on a public consultation, a site admin refused on G's participant routes,
+and a signed-out visitor of G's workspace getting `access_required` rather than 401. An API
+route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the four listed in
+`OPEN_API_ROUTES`, and the `SIGNED_IN` set is fixed at the two routes it has today.
 
 **Not covered:**
 - the participation, phase and ban parts of the participant guard (no non-joined, banned or
@@ -322,10 +325,8 @@ getting `access_required` rather than 401.
 - moderators and organizers as callers on participant routes;
 - the dev-only routes (never registered in the test app), and the `PUBLIC` and
   `LOGIN_REQUIRED` routes (placed in the table, not called);
-- a new admin or participant route placed as `SIGNED_IN` is refused by a check on the set
-  (it is fixed at the two routes it has today), and one placed as `PUBLIC` or
-  `LOGIN_REQUIRED` is refused by a check on the route prefix; neither is called as a
-  restricted route;
+- signed-in callers on the two signed-in routes of gated consultation G;
+- a new `PUBLIC` or `LOGIN_REQUIRED` route outside `/api/` (placed in the table, not called);
 - CSRF and rate limiting, which are off in the test app.
 
 A one-off probe on 2026-09-28 (not in the repo) had found the same for the 36 admin routes
