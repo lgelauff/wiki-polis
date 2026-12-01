@@ -36,7 +36,7 @@ def _no_publication():
 
 
 def test_preview_works_before_results_are_published(admin_client, conversation):
-    """The public endpoint refuses here (409); the preview does not."""
+    """An unjoined site admin can use the separate admin preview."""
     conversation.phase_informed_voting = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
@@ -56,7 +56,7 @@ def test_preview_works_before_results_are_published(admin_client, conversation):
         public = admin_client.get('/api/v1/conversations/test-conv/results')
         response = admin_client.get(_url(conversation))
 
-    assert public.status_code == 409
+    assert public.status_code == 403
     assert response.status_code == 200
     assert response.headers['Cache-Control'].startswith('no-store')
     data = response.get_json()['data']
@@ -248,7 +248,7 @@ def test_preview_has_the_full_report_shape_while_informed_voting_is_open(
         public = admin_client.get('/api/v1/conversations/test-conv/results')
         data = admin_client.get(_url(conversation)).get_json()['data']
 
-    assert public.status_code == 409
+    assert public.status_code == 403
     assert data['publication'] == 'preview'
     assert data['statements'][0]['initial'] is not None
     assert data['statements'][0]['agreementShift'] == 10.0

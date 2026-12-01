@@ -216,8 +216,8 @@ def build_results_report(
             'responseFloor': reporting_rules.min_total(),
         },
         'moderation': {
-            'excludedStatements': len(result_filter.excluded_tids) if result_filter else 0,
-            'excludedParticipants': len(result_filter.excluded_pids) if result_filter else 0,
+            'excludedStatements': (len(result_filter.excluded_tids) if result_filter else 0) if full_view else None,
+            'excludedParticipants': (len(result_filter.excluded_pids) if result_filter else 0) if full_view else None,
         },
         'statements': statements,
         'opinionGroups': (

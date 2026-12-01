@@ -1,0 +1,112 @@
+"""Results access uses actual membership, round completion and permanent close."""
+
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import pytest
+
+from db import AuditEvent, Participation, db
+from tests.conftest import login
+from tests.test_results_report_api import _results
+
+
+@pytest.mark.parametrize('phase', [2, 3, 6, 7, 'closed'])
+@pytest.mark.parametrize('viewer', ['visitor', 'outsider', 'joined', 'admin'])
+def test_results_access_by_phase_and_viewer(app, conversation, participant, admin_participant,
+                                            phase, viewer):
+    browser = app.test_client()
+    if viewer == 'admin':
+        login(browser, admin_participant.mw_username)
+    elif viewer != 'visitor':
+        login(browser, participant.mw_username)
+    if viewer == 'joined':
+        db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                     pseudonym='steady-otter'))
+    conversation.phase6_polis_conversation_id = 'phase6test'
+    conversation.phase_submission = phase == 2
+    conversation.phase_personal_results = phase == 3
+    conversation.phase_informed_voting = phase == 6
+    conversation.phase_public_results = phase in (7, 'closed')
+    closed = phase == 'closed'
+    if closed:
+        conversation.closed_at = datetime.now(timezone.utc)
+        conversation.active = False
+    db.session.commit()
+
+    base = '/api/v1/conversations/test-conv/'
+    with (
+        patch('app._build_phase6_results', return_value=_results()) as report_builder,
+        patch('app._load_intermediate_results', return_value=(None, None, False)) as intermediate,
+        patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 22}) as stats,
+    ):
+        report_response = browser.get(base + 'results')
+        intermediate_response = browser.get(base + 'intermediate-results')
+        about_response = browser.get(base + 'about')
+        log_response = browser.get(base + 'moderation-log')
+
+    joined = viewer == 'joined'
+    denied = 401 if viewer == 'visitor' else 403
+    assert report_response.status_code == (200 if closed or joined and phase == 7 else
+                                           409 if joined else denied)
+    assert intermediate_response.status_code == (200 if joined and phase in (3, 6, 7) else
+                                                  409 if joined else denied)
+    assert log_response.status_code == (200 if closed or joined else denied)
+    assert about_response.status_code == 200
+    assert report_builder.called == (closed or joined and phase == 7)
+    assert intermediate.called == (joined and phase in (3, 6, 7))
+    assert stats.called == (joined or closed)
+    about = about_response.get_json()['data']
+    if joined:
+        assert 'statementVotes' in about['statistics']
+        assert about['moderation']['eventCount'] == 0
+    elif closed:
+        assert about['statistics'] == {'participants': 22, 'informedParticipants': 22}
+        assert about['moderation']['eventCount'] is None
+    else:
+        assert about['statistics'] is None
+        assert about['moderation'] is None
+    if closed:
+        report = report_response.get_json()['data']
+        assert (report['statements'][0]['informed']['counts'] is not None) == (
+            viewer in ('joined', 'admin')
+        )
+
+
+def test_closed_gated_conversation_only_shares_public_projection(client, conversation, participant):
+    conversation.access_policy = 'invite_only'
+    conversation.active = False
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.intro_text = '<p>Private description</p>'
+    db.session.add_all([
+        Participation(conversation_id=conversation.id, participant_id=participant.id,
+                      pseudonym='steady-otter'),
+        AuditEvent(ts=datetime(2026, 8, 14, 9, 30, tzinfo=timezone.utc),
+                   conversation_id=conversation.id, operation='participant.ban',
+                   target_type='participant', target_id=str(participant.id)),
+    ])
+    db.session.commit()
+
+    base = '/api/v1/conversations/test-conv/'
+    assert client.get(base + 'results').status_code == 200
+    assert client.get(base + 'about').get_json()['data']['descriptionHtml'] is None
+    log = client.get(base + 'moderation-log').get_json()['data']
+    assert log['anonymized'] is True
+    assert log['events'][0]['occurredAt'] is None
+    assert log['events'][0]['pseudonym'] is None
+
+
+def test_results_flags_cannot_publish_an_unfinished_round(auth_client, conversation, participant):
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
+    conversation.phase_submission = True
+    conversation.phase_public_results = True
+    conversation.phase6_polis_conversation_id = 'phase6test'
+    db.session.add(AuditEvent(
+        conversation_id=conversation.id, operation='phase.set', outcome='ok',
+        detail={'active_keys': ['submission', 'public_results']},
+    ))
+    db.session.commit()
+
+    base = '/api/v1/conversations/test-conv/'
+    assert auth_client.get(base + 'results').status_code == 409
+    assert auth_client.get(base + 'intermediate-results').status_code == 409

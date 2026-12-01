@@ -16,7 +16,7 @@ def _build(results, stats=None, recomputing=False):
     )
 
 
-def test_projects_consensus_groups_and_small_sample_without_upstream_ids():
+def test_projects_consensus_and_small_sample_without_upstream_ids():
     data = _build({
         'majority': {
             'agree': [{'statement_text': 'Shared maintenance', 'value': .829}],
@@ -36,12 +36,7 @@ def test_projects_consensus_groups_and_small_sample_without_upstream_ids():
         {'choice': 'agree', 'statement': 'Shared maintenance', 'percentage': 82},
         {'choice': 'disagree', 'statement': 'Centralize everything', 'percentage': 64},
     ]
-    assert data['groups'] == [{
-        'label': 'Group 1',
-        'positions': [
-            {'choice': 'agree', 'statement': 'Local autonomy', 'percentage': 76},
-        ],
-    }]
+    assert data['groups'] == []
     assert 'private-group-id' not in str(data)
 
 

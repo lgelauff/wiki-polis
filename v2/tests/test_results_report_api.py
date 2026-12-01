@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import g
 
 from app import Phase6ResultsFilter
 from db import FeaturedStatement, Participation, db
@@ -66,7 +67,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     assert data['resultsAvailable'] is True
     assert data['context']['status'] == 'final'
     assert data['moderation'] == {
-        'excludedStatements': 1, 'excludedParticipants': 2,
+        'excludedStatements': None, 'excludedParticipants': None,
     }
     # A logged-out reader gets the public view (decision 4, D8): whole percentages and the
     # shift, but no exact counts and no opinion groups.
@@ -97,15 +98,17 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
 
 
 def test_results_api_does_not_turn_database_outage_into_zero_tallies(
-    client, conversation,
+    auth_client, conversation, participant,
 ):
     conversation.phase_public_results = True
     conversation.phase_informed_voting = False  # report phase: the informed round has ended
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
 
     with patch('app._build_phase6_results', return_value=_results(pg_available=False)):
-        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+        data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
     assert data['publication'] == 'preliminary'
     assert data['dataAvailability']['detailedCounts'] is False
@@ -114,8 +117,11 @@ def test_results_api_does_not_turn_database_outage_into_zero_tallies(
     assert data['statements'][0]['agreementShift'] is None
 
 
-def test_results_api_rejects_unpublished_results(client, conversation):
-    response = client.get('/api/v1/conversations/test-conv/results')
+def test_results_api_rejects_unpublished_results(auth_client, conversation, participant):
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
+    db.session.commit()
+    response = auth_client.get('/api/v1/conversations/test-conv/results')
 
     assert response.status_code == 409
     assert response.get_json()['error']['code'] == 'conflict'
@@ -287,23 +293,24 @@ def test_row_keys_the_report_reads_are_keys_the_producer_emits():
         )
 
 
-def test_preliminary_results_exposes_only_the_informed_round_publicly(
-    client, conversation,
+def test_preliminary_results_exposes_only_the_informed_round_to_joined_participants(
+    auth_client, conversation, participant,
 ):
     conversation.phase_public_results = True
     conversation.phase_informed_voting = False  # report phase: the informed round has ended
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
 
     with patch('app._build_phase6_results', return_value=_results()):
-        data = client.get(
+        data = auth_client.get(
             '/api/v1/conversations/test-conv/results',
         ).get_json()['data']
 
     statement = data['statements'][0]
     assert statement['initial'] is None
-    # A logged-out reader: percentages, no exact counts (D8).
-    assert statement['informed']['counts'] is None
+    assert statement['informed']['counts']['voters'] == 20
     assert statement['informed']['percentages']['agree'] == 70
     assert statement['agreementShift'] is None
     assert data['participation']['initialRound'] is None
@@ -321,7 +328,7 @@ def test_preliminary_results_exposes_only_the_informed_round_publicly(
     (False, False), (True, False), (False, True), (True, True),
 ])
 def test_no_results_while_the_informed_round_is_open(
-    client, auth_client, conversation, participant, public_results, featured_selection,
+    app, auth_client, conversation, participant, public_results, featured_selection,
 ):
     """No live informed-round results (owner, 2026-10-13). An organizer can set Results or
     Featured selection (phase_personal_results) alongside informed voting; while that round
@@ -333,7 +340,8 @@ def test_no_results_while_the_informed_round_is_open(
     db.session.commit()
 
     with patch('app._build_phase6_results', return_value=_results()) as build:
-        anonymous = client.get('/api/v1/conversations/test-conv/results')
+        anonymous = app.test_client().get('/api/v1/conversations/test-conv/results')
+        g.pop('participant', None)
         not_joined = auth_client.get('/api/v1/conversations/test-conv/results')
         db.session.add(Participation(
             participant_id=participant.id,
@@ -343,7 +351,7 @@ def test_no_results_while_the_informed_round_is_open(
         db.session.commit()
         joined = auth_client.get('/api/v1/conversations/test-conv/results')
 
-    assert [anonymous.status_code, not_joined.status_code, joined.status_code] == [409] * 3
+    assert [anonymous.status_code, not_joined.status_code, joined.status_code] == [401, 403, 409]
     build.assert_not_called()
 
 
@@ -579,11 +587,13 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
                for row in data['statements'])
 
 
-def test_an_archived_consultation_keeps_its_results(admin_client, conversation):
+def test_an_archived_consultation_keeps_its_results(admin_client, conversation, admin_participant):
     """Archiving leaves the results settings alone (owner, 2026-10-17 and 2026-11-07, #258)."""
     conversation.phase_public_results = True
     conversation.phase_informed_voting = False  # report phase: the informed round has ended
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=admin_participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
 
     archived = admin_client.put(

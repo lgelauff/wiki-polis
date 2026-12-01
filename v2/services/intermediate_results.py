@@ -27,15 +27,6 @@ def build_intermediate_results(
         _positions(majority.get('agree'), 'agree')
         + _positions(majority.get('disagree'), 'disagree')
     )
-    groups = []
-    for index, group in enumerate((results or {}).get('groups') or [], start=1):
-        groups.append({
-            'label': f'Group {index}',
-            'positions': (
-                _positions(group.get('agree'), 'agree')
-                + _positions(group.get('disagree'), 'disagree')
-            ),
-        })
     participant_count = (
         int(polis_stats['n_participants'])
         if polis_stats and isinstance(polis_stats.get('n_participants'), int)
@@ -51,7 +42,7 @@ def build_intermediate_results(
             results and participant_count is not None and participant_count < 25
         ),
         'consensus': consensus,
-        'groups': groups,
+        'groups': [],
         'links': {
             'self': self_link,
             'conversation': conversation_link,
