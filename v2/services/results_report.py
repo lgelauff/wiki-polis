@@ -206,8 +206,12 @@ def build_results_report(
         },
         'participation': {
             # Preliminary results are a single-round surface, not a partial Report.
-            'initialRound': results.get('p2_participants') if report_shape else None,
-            'informedRound': results.get('p6_participants'),
+            'initialRound': reporting_rules.participant_count(
+                results.get('p2_participants') if report_shape else None, exact=report_shape,
+            ),
+            'informedRound': reporting_rules.participant_count(
+                results.get('p6_participants'), exact=report_shape,
+            ),
             'matchedRounds': results.get('matched_participants') if report_shape else None,
         },
         'dataAvailability': {

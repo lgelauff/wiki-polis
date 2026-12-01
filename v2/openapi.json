@@ -2578,6 +2578,15 @@
           }
         }
       },
+      "ReportedParticipantCount": {
+        "description": "A live participant range, an exact count in admin or post-close views, or null when unavailable.",
+        "oneOf": [
+          {"type": "integer", "minimum": 0},
+          {"type": "object", "required": ["lower", "upper"], "additionalProperties": false,
+           "properties": {"lower": {"type": "integer", "minimum": 0}, "upper": {"type": "integer", "minimum": 0}}},
+          {"type": "null"}
+        ]
+      },
       "IntermediateResultsResponse": {
         "type": "object",
         "required": ["data"],
@@ -2592,7 +2601,7 @@
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "state": {"type": "string", "enum": ["ready", "recomputing", "pending"]},
-          "participantCount": {"type": ["integer", "null"], "minimum": 0},
+          "participantCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "smallSample": {"type": "boolean"},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},
           "groups": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultGroup"}},
@@ -2666,8 +2675,8 @@
             "required": ["initialRound", "informedRound", "matchedRounds"],
             "additionalProperties": false,
             "properties": {
-              "initialRound": {"type": ["integer", "null"], "minimum": 0},
-              "informedRound": {"type": ["integer", "null"], "minimum": 0},
+              "initialRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+              "informedRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
               "matchedRounds": {"type": ["integer", "null"], "minimum": 0}
             }
           },
@@ -3144,8 +3153,8 @@
         "required": ["participants"],
         "additionalProperties": false,
         "properties": {
-          "participants": {"type": ["integer", "null"], "minimum": 0},
-          "informedParticipants": {"type": ["integer", "null"], "minimum": 0},
+          "participants": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+          "informedParticipants": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "statementVotes": {"type": ["integer", "null"], "minimum": 0},
           "statements": {"type": ["integer", "null"], "minimum": 0},
           "arguments": {"type": "integer", "minimum": 0},

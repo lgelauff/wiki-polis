@@ -1,7 +1,8 @@
 import {useMemo} from 'react';
 
 import {intlLocale} from './dates';
-import {useLocale} from './messages';
+import {useLocale, useMessage} from './messages';
+import type {components} from '../api/schema';
 
 /** Percentages follow the interface language the reader chose, as dates do (see dates.ts for
  *  why `en` and `qqx` are pinned). `toFixed` always writes an English decimal point, so Dutch
@@ -34,4 +35,17 @@ export function usePercentFormat() {
   const locale = useLocale();
   return useMemo(() => (value: number, options?: {digits?: number; signed?: boolean}) =>
     formatPercent(locale, value, options), [locale]);
+}
+
+
+export function useParticipantCountFormat() {
+  const locale = useLocale();
+  const msg = useMessage();
+  return (value: NonNullable<components['schemas']['ReportedParticipantCount']>) => {
+    const number = formatter(locale, {maximumFractionDigits: 0});
+    if (typeof value === 'number') return number.format(value);
+    return value.lower === 0
+      ? msg('results-count-under', number.format(value.upper + 1))
+      : msg('results-count-range', number.format(value.lower), number.format(value.upper));
+  };
 }

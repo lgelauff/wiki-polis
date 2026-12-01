@@ -16,7 +16,7 @@ const STATEMENTS = ['Shared maintenance matters.', 'Centralize every budget.', '
 
 function results(overrides: Partial<Results> = {}): Results {
   return {
-    slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: 1, smallSample: true,
+    slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: {lower: 0, upper: 4}, smallSample: true,
     consensus: [{choice: 'agree', statement: STATEMENTS[0]!, percentage: 82}, {choice: 'disagree', statement: STATEMENTS[1]!, percentage: 64}],
     // The server's own labels, deliberately not what the catalogue says.
     groups: [
@@ -63,9 +63,9 @@ test('groups are numbered from the catalogue, and the sample warning is one sent
   await screen.findByText('Areas of broad consensus');
 
   // Catches the heading and the participant count running together in the accessible name
-  // ("Results1 participant"): the gap between them on screen is a CSS margin, which a screen
+  // ("Resultsfewer than 5 participants"): the gap between them on screen is a CSS margin, which a screen
   // reader does not hear.
-  expect(screen.getByRole('heading', {name: 'Results 1 participant'})).toBeVisible();
+  expect(screen.getByRole('heading', {name: 'Results fewer than 5 participants'})).toBeVisible();
 
   // Catches the server's label rendering instead of the catalogue's, and a group numbered
   // off by one.
@@ -74,6 +74,6 @@ test('groups are numbered from the catalogue, and the sample warning is one sent
   expect(screen.getByText('2 opinion groups found')).toBeVisible();
   // Catches the count falling out of the sentence, or the plural ignoring it.
   expect(document.querySelector('.notice-low-n')?.textContent)
-    .toBe('Small sample: these results are based on 1 participant. Opinion groups from small samples can change a lot as more people take part, so read the groups with care.');
+    .toBe('Small sample: relatively few people took part in this round.');
   expect(screen.getByText('"Shared maintenance matters."')).toBeVisible();
 });

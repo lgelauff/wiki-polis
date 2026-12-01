@@ -4,7 +4,7 @@ import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
-import {usePercentFormat} from '../../i18n/numbers';
+import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {rankOpinionStatements} from './statement-rankings';
@@ -107,18 +107,19 @@ function ProcessTimeline({report}: {report: Report}) {
 
 function ParticipationSummary({report}: {report: Report}) {
   const msg = useMessage();
+  const formatCount = useParticipantCountFormat();
   const statements = report.moderation.excludedStatements ?? 0;
   const participants = report.moderation.excludedParticipants ?? 0;
   const moderationSummary = `${msg('report-moderation-applied')} ${statements > 0 ? msg('report-moderation-stmts', statements) : ''}${participants > 0 ? ` ${msg('report-moderation-parts', participants)}` : ''}`;
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-participation-heading')}</h2>
     <div className="report-stats-row">
-      {!!report.participation.initialRound && <div className="report-stat">
-        <span className="report-stat-value">{report.participation.initialRound}</span>
+      {report.participation.initialRound !== null && <div className="report-stat">
+        <span className="report-stat-value">{formatCount(report.participation.initialRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p2')}</span>
       </div>}
-      {!!report.participation.informedRound && <div className="report-stat">
-        <span className="report-stat-value">{report.participation.informedRound}</span>
+      {report.participation.informedRound !== null && <div className="report-stat">
+        <span className="report-stat-value">{formatCount(report.participation.informedRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p6')}</span>
       </div>}
       {informedRound(report) !== 'skipped' && <div className="report-stat report-stat--placeholder">

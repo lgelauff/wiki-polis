@@ -3,7 +3,7 @@ import {useSuspenseQuery} from '@tanstack/react-query';
 import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
-import {usePercentFormat} from '../../i18n/numbers';
+import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
 import {rankOpinionStatements} from './statement-rankings';
 
 type Statement = components['schemas']['ResultsStatement'];
@@ -38,6 +38,7 @@ function OpinionRows({statements, msg}: {statements: Statement[]; msg: Message})
 export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   const {data} = useSuspenseQuery(resultsReportQuery(slug));
   const msg = useMessage();
+  const formatCount = useParticipantCountFormat();
   const {consensus, divisive} = rankOpinionStatements(data.statements, 'informed');
   const hasRankedResults = consensus.length > 0 || divisive.length > 0;
   // Responses exist but every statement is still below the floor: say so, not "no votes".
@@ -47,7 +48,9 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
       <div className="p6-results-header">
         <p className="results-label">{msg('conv-tab-preliminary')}</p>
         {data.publication === 'preliminary' && <span className="p6-results-badge p6-results-badge--preliminary">{msg('conv-p6-badge-prelim')}</span>}
-        {!!data.participation.informedRound && <span className="muted" style={{fontSize: 12}}>{msg('conv-participant-count', data.participation.informedRound)}</span>}
+        {data.participation.informedRound !== null && <span className="muted" style={{fontSize: 12}}>{typeof data.participation.informedRound === 'number'
+          ? msg('conv-participant-count', data.participation.informedRound)
+          : msg('results-participant-range', formatCount(data.participation.informedRound))}</span>}
       </div>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('conv-preliminary-results-intro')}</p>
       {!data.dataAvailability.detailedCounts ? (
