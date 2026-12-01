@@ -310,7 +310,7 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
 
     statement = data['statements'][0]
     assert statement['initial'] is None
-    assert statement['informed']['counts']['voters'] == 20
+    assert statement['informed']['counts'] is None
     assert statement['informed']['percentages']['agree'] == 70
     assert statement['agreementShift'] is None
     assert data['participation']['initialRound'] is None

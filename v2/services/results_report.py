@@ -153,7 +153,7 @@ def build_results_report(
                 _tally(row.get('p2'), exact_counts=full_view)
                 if detailed and report_shape else None
             ),
-            'informed': _tally(row.get('p6'), exact_counts=full_view) if detailed else None,
+            'informed': _tally(row.get('p6'), exact_counts=full_view and report_shape) if detailed else None,
             'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
