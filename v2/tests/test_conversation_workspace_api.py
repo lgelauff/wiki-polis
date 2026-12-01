@@ -50,16 +50,13 @@ def test_workspace_contract_owns_legacy_tab_composition(
     assert data['defaultTab'] == 'vote'
     assert [(tab['key'], tab['label']) for tab in data['tabs']] == [
         ('vote', 'Vote'),
-        ('results', 'Intermediate results'),
         ('arguments', 'Arguments'),
         ('informed-voting', 'Informed vote'),
     ]
     assert data['tabs'][0]['dataHref'] == (
         '/api/v1/conversations/test-conv/explore'
     )
-    assert data['tabs'][1]['dataHref'] == (
-        '/api/v1/conversations/test-conv/intermediate-results'
-    )
+    assert 'intermediateResults' not in data['links']
     assert data['statementContribution'] == {
         'unlockAfter': 7, 'quota': 4, 'used': 0,
     }
@@ -140,6 +137,7 @@ def test_workspace_closed_state_projects_reveal_timeline(
     assert data['status'] == 'closed'
     assert data['tabs'] == []
     assert data['defaultTab'] is None
+    assert data['links']['results'] == '/api/v1/conversations/test-conv/results'
     assert data['reveal']['state'] == 'open'
     assert data['reveal']['pseudonym'] == participation.pseudonym
     assert data['reveal']['closedAt'].endswith('Z')
@@ -160,7 +158,7 @@ def test_workspace_marks_the_cleanup_pause(auth_client, participant, conversatio
     db.session.commit()
     data = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
     assert data['status'] == 'open'
-    assert data['tabs'] == []
+    assert [tab['key'] for tab in data['tabs']] == ['results']
     assert data['cleanup'] is True
 
     # A paused or closed consultation says so instead; the marker is for an open one only.
@@ -168,6 +166,7 @@ def test_workspace_marks_the_cleanup_pause(auth_client, participant, conversatio
     db.session.commit()
     paused = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
     assert paused['cleanup'] is False
+    assert [tab['key'] for tab in paused['tabs']] == ['results']
 
     conversation.paused = False
     conversation.active = False
@@ -262,3 +261,26 @@ def test_openapi_describes_conversation_workspace(client):
         operation['responses']['200']['content']['application/json']['schema']['$ref']
         == '#/components/schemas/ConversationWorkspaceResponse'
     )
+
+
+def test_scheduled_transition_releases_preliminary_tab(auth_client, participant, conversation):
+    from app import _process_due_scheduled_transitions
+
+    _join(participant, conversation)
+    now = datetime.now(timezone.utc)
+    conversation.phase_informed_voting = True
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    conversation.scheduled_transition_target = 'public_results'
+    conversation.scheduled_transition_at = now - timedelta(minutes=1)
+    db.session.commit()
+
+    endpoint = '/api/v1/conversations/test-conv/workspace'
+    before = auth_client.get(endpoint).get_json()['data']
+    assert 'p6-results' not in {tab['key'] for tab in before['tabs']}
+
+    with patch('app._sync_vis_type', return_value=True):
+        assert _process_due_scheduled_transitions(now)['fired'] == 1
+
+    after = auth_client.get(endpoint).get_json()['data']
+    assert 'p6-results' in {tab['key'] for tab in after['tabs']}
+    assert after['links']['results'] == '/api/v1/conversations/test-conv/results'

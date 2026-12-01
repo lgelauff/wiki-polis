@@ -478,12 +478,13 @@ function scheduledTime(msg: Message, dateTime: (value: string) => string, at: st
   return `<time datetime="${escapeHtml(at)}" title="${escapeHtml(msg('conv-scheduled-tz-title'))}">${escapeHtml(dateTime(at))}</time>`;
 }
 
-function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken: string; routeTab?: WorkspaceTab}) {
+function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken: string; routeTab: WorkspaceTab | undefined}) {
   const msg = useMessage();
   const dates = useDateFormat();
   const hashTab = useLocation().hash.replace(/^#tab-/, '') as WorkspaceTab;
   const requestedTab = routeTab ?? hashTab;
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(data.tabs.some((tab) => tab.key === requestedTab) ? requestedTab : data.defaultTab ?? 'vote');
+  const [selectedTab, setActiveTab] = useState<WorkspaceTab>(requestedTab);
+  const activeTab = data.tabs.some((tab) => tab.key === selectedTab) ? selectedTab : data.defaultTab;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -508,7 +509,10 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
       {data.space === 'demo' && <div className="mode-lock mode-lock--demo" style={{marginBottom: '1rem'}}><span className="mode-lock-dot" aria-hidden="true" />{msg('conv-demo-mode-lock')}</div>}
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
       {data.scheduledTransition && <div className="landing-section output-context"><p className="muted" style={{margin: 0}} dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition', escapeHtml(phaseLabel(msg, data.scheduledTransition.target, data.scheduledTransition.targetLabel)), scheduledTime(msg, dates.dateTime, data.scheduledTransition.at)))} /></div>}
-      {data.status === 'closed' ? <ClosedWorkspace data={data} /> : data.status === 'paused' ? <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div> : data.tabs.length === 0 ? <div className="landing-section"><p className="muted">{data.cleanup ? msg('conv-cleanup') : msg('conv-nothing-available')}</p></div> : (
+      {data.status === 'closed' && <ClosedWorkspace data={data} />}
+      {data.status === 'paused' && <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div>}
+      {data.status === 'open' && data.tabs.length === 0 && <div className="landing-section"><p className="muted">{data.cleanup ? msg('conv-cleanup') : msg('conv-nothing-available')}</p></div>}
+      {data.tabs.length > 0 && (
         <>
           {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}>{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
           {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
@@ -519,7 +523,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   );
 }
 
-export function ConversationWorkspacePage() {
+export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceTab} = {}) {
   const msg = useMessage();
   const slug = requiredSlug(useParams().slug);
   const location = useLocation();
@@ -543,10 +547,15 @@ export function ConversationWorkspacePage() {
     return <LegacyShell title={msg('conv-unavailable-doc-title')}><div className="container"><div className="landing-section"><h1>{workspace.error instanceof ApiContractError && workspace.error.code === 'not_found' ? msg('errorpage-404-title') : isMaintenance(workspace.error) ? msg('errorpage-503-title') : msg('conv-unavailable-heading')}</h1><p className="muted">{workspaceErrorCopy(msg, workspace.error)}</p></div></div></LegacyShell>;
   }
   const data = workspace.data;
+  const routeTab = initialTab ?? (
+    location.pathname.endsWith('/arguments') ? 'arguments'
+      : location.pathname.endsWith('/informed-voting') ? 'informed-voting'
+      : location.pathname.endsWith('/results') ? 'p6-results' : undefined
+  );
   if (data.viewer.state === 'join_required') return <NavigationRedirect href={data.links.join} />;
   return (
     <LegacyShell headerMode={data.space === 'demo' ? 'conversation-demo' : 'conversation-real'} headerCrumb={<ConversationCrumb data={data} />} title={msg('conv-doc-title', data.title)}>
-      <WorkspaceBody data={data} csrfToken={session.csrfToken} {...(location.pathname.endsWith('/arguments') ? {routeTab: 'arguments' as const} : location.pathname.endsWith('/informed-voting') ? {routeTab: 'informed-voting' as const} : location.pathname.endsWith('/results') ? {routeTab: 'p6-results' as const} : {})} />
+      <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} />
     </LegacyShell>
   );
 }

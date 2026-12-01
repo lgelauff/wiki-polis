@@ -1928,19 +1928,14 @@ OUTPUT_DEFINITIONS = [
 ]
 
 
-def _output_ready(conv, key: str) -> bool:
-    phases = _active_phases(conv)
+def _output_ready(conv, key: str, *, joined: bool, phases: list[dict]) -> bool:
     if key == 'initial-clustering':
-        return bool(phases & {
-            'featured_selection', 'argument_mapping', 'cleanup', 'informed_voting',
-            'public_results', 'cleanup_window', 'closed',
-        })
+        return joined and _intermediate_results_available(conv, phases)
     if key == 'argument-map':
-        return bool(phases & {'argument_mapping', 'cleanup', 'informed_voting',
-                              'public_results', 'cleanup_window', 'closed'})
+        return bool(_active_phases(conv) & {'argument_mapping', 'cleanup', 'informed_voting',
+                                            'public_results', 'cleanup_window', 'closed'})
     if key == 'preliminary-results':
-        return bool(conv.phase6_polis_conversation_id and not conv.closed_at
-                    and _round_finished(conv, _report_phase_timeline(conv), 'informed_voting'))
+        return joined and _preliminary_results_available(conv, phases)
     if key == 'report':
         return bool(conv.closed_at)
     if key == 'dataset':
@@ -1955,10 +1950,11 @@ def _output_href(conv, key: str) -> str:
     return _path_conversation_output(conv.slug, key)
 
 
-def _output_items(conv) -> list[dict]:
+def _output_items(conv, *, joined: bool = True) -> list[dict]:
+    phases = _report_phase_timeline(conv) if joined and not conv.closed_at else []
     items = []
     for definition in OUTPUT_DEFINITIONS:
-        ready = _output_ready(conv, definition['key'])
+        ready = _output_ready(conv, definition['key'], joined=joined, phases=phases)
         status = definition['status']
         if definition['key'] == 'dataset' and ready:
             status = 'final'
@@ -2911,14 +2907,7 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
     if participation is not None:
         session['space'] = conv_space
 
-    phase6_results_available = False
-    if (conv.phase_public_results and conv.phase6_polis_conversation_id
-            and participation is not None and not _informed_round_open(conv)):
-        phase6_results = _build_phase6_results(conv, participation)
-        phase6_results_available = bool(
-            phase6_results and phase6_results.get('statements')
-        )
-
+    phases = _report_phase_timeline(conv) if participation and not conv.closed_at else []
     links = {
         'self': url_for('api_v1.get_conversation_workspace', slug=slug),
         'conversation': _path_conversation(slug),
@@ -2933,12 +2922,10 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         links['informedVoting'] = url_for(
             'api_v1.get_informed_voting', slug=slug,
         )
-    if conv.phase_public_results or conv.phase_personal_results:
-        links['intermediateResults'] = url_for(
-            'api_v1.get_intermediate_results', slug=slug,
-        )
-        if not _informed_round_open(conv):
-            links['results'] = url_for('api_v1.get_results_report', slug=slug)
+    if participation and _intermediate_results_available(conv, phases):
+        links['intermediateResults'] = url_for('api_v1.get_intermediate_results', slug=slug)
+    if conv.closed_at or (participation and _preliminary_results_available(conv, phases)):
+        links['results'] = url_for('api_v1.get_results_report', slug=slug)
     if can_moderate:
         links['manage'] = _path_admin_conversation(conv.id)
 
@@ -2949,7 +2936,6 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         can_moderate=can_moderate,
         space_warning=space_warning,
         reveal=reveal,
-        phase6_results_available=phase6_results_available,
         links=links,
     )
 
@@ -2964,7 +2950,7 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
         participation=participation,
         active_phases=_active_phases,
         phase_labels=phase_labels,
-        output_items=_output_items,
+        output_items=lambda conv: _output_items(conv, joined=participation is not None),
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         can_moderate=_can_moderate(conv, participant),
@@ -3502,11 +3488,6 @@ def _informed_vote_api_payload(
         _save_phase6_gateway(conv, gateway, key, states)
 
 
-def _informed_round_open(conv: Conversation) -> bool:
-    """True while the informed-vote round still takes responses: no results may show."""
-    return bool(conv.phase_informed_voting and not conv.closed_at)
-
-
 def _report_phase_timeline(conv: Conversation) -> list[dict]:
     """The report's Process timeline (#599): each route phase's dates, from the audit log."""
     events = (
@@ -3550,6 +3531,15 @@ def _round_finished(conv, phases, key):
     return any(phase['key'] == key and phase['state'] == 'ended' for phase in phases)
 
 
+def _intermediate_results_available(conv, phases):
+    return not conv.closed_at and _round_finished(conv, phases, 'submission')
+
+
+def _preliminary_results_available(conv, phases):
+    return (not conv.closed_at and bool(conv.phase6_polis_conversation_id)
+            and _round_finished(conv, phases, 'informed_voting'))
+
+
 def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     if not zinvite or (filt and filt.excluded_pids):
         return []
@@ -3572,8 +3562,7 @@ def _results_report_api_payload(slug: str) -> dict:
     else:
         _check_conversation_access(conv, participant)
         participation = _require_results_participation(conv, participant)
-        if (not conv.phase6_polis_conversation_id
-                or not _round_finished(conv, phases, 'informed_voting')):
+        if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
     result_filter = (
         Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
@@ -3616,7 +3605,7 @@ def _intermediate_results_api_payload(slug: str) -> dict:
     participant = _current_participant()
     _check_conversation_access(conv, participant)
     _require_results_participation(conv, participant)
-    if conv.closed_at or not _round_finished(conv, _report_phase_timeline(conv), 'submission'):
+    if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
         abort(409, description='Intermediate results are available from the end of Explore until close.')
     results, polis_stats, recomputing = _load_intermediate_results(conv)
     return build_intermediate_results(

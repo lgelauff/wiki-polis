@@ -52,7 +52,7 @@ def _reveal_projection(reveal: dict | None, pseudonym: str | None) -> dict | Non
 def build_conversation_workspace(
     *, conversation, participation, can_moderate: bool,
     space_warning: str | None, reveal: dict | None,
-    phase6_results_available: bool, links: dict,
+    links: dict,
 ) -> dict:
     """Project the page-level state without duplicating phase payloads.
 
@@ -65,20 +65,17 @@ def build_conversation_workspace(
         'paused' if conversation.paused else
         'open'
     )
-    tab_keys = []
-    if status == 'open':
-        if conversation.phase_submission:
-            tab_keys.append('vote')
-        if conversation.phase_personal_results or conversation.phase_public_results:
-            tab_keys.append('results')
-        if conversation.phase_argument_mapping:
-            tab_keys.append('arguments')
-        if (conversation.phase_informed_voting
-                and conversation.phase6_polis_conversation_id):
-            tab_keys.append('informed-voting')
-        if (conversation.phase_public_results and phase6_results_available
-                and not (conversation.phase_informed_voting and not conversation.closed_at)):
-            tab_keys.append('p6-results')
+    actions_open = status == 'open'
+    tab_keys = [
+        tab for tab, available in (
+            ('vote', actions_open and conversation.phase_submission),
+            ('results', 'intermediateResults' in links),
+            ('arguments', actions_open and conversation.phase_argument_mapping),
+            ('informed-voting', actions_open and conversation.phase_informed_voting
+             and conversation.phase6_polis_conversation_id),
+            ('p6-results', not conversation.closed_at and 'results' in links),
+        ) if available
+    ]
 
     phases = {
         'vote': 'explore',
