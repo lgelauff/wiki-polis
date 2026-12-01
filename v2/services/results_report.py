@@ -173,7 +173,8 @@ def build_results_report(
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:
-        sources.append('submission')
+        if results.get('initial_round', True):
+            sources.append('submission')
         if any(item['arguments']['for'] or item['arguments']['against'] for item in statements):
             sources.append('argument_mapping')
         if informed_held:

@@ -36,14 +36,14 @@ def _no_publication():
 
 
 def test_preview_works_before_results_are_published(admin_client, conversation):
-    """An unjoined site admin can use the separate admin preview."""
-    conversation.phase_informed_voting = True
+    """An unjoined site admin can inspect a finished round in the preview."""
+    conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
     before = _state(conversation)
     seen = {}
 
-    def build(_conversation, participation, results_filter=None):
+    def build(_conversation, participation, results_filter=None, *, include_initial=True):
         seen['participation'] = participation
         seen['filter'] = results_filter
         return _results()
@@ -106,7 +106,7 @@ def test_preview_of_a_published_report_points_to_it(admin_client, conversation):
 
 def test_preview_rows_are_sorted_by_shift_like_the_report(admin_client, conversation):
     """The builder orders an open process's rows by id; the preview orders them as the report."""
-    conversation.phase_informed_voting = True
+    conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
     base = _results()
@@ -236,11 +236,11 @@ def test_openapi_documents_the_report_preview(client):
     assert 'previewReport' in capabilities['required']
 
 
-def test_preview_has_the_full_report_shape_while_informed_voting_is_open(
+def test_preview_has_the_full_report_shape_after_informed_voting_ends(
     admin_client, conversation,
 ):
-    """The public endpoint shows nothing in this phase; the preview shows the whole report."""
-    conversation.phase_informed_voting = True
+    """An unjoined site admin can see finished opinions in the preview."""
+    conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
 
@@ -253,6 +253,4 @@ def test_preview_has_the_full_report_shape_while_informed_voting_is_open(
     assert data['statements'][0]['initial'] is not None
     assert data['statements'][0]['agreementShift'] == 10.0
     assert data['participation']['initialRound'] == 25
-    assert data['dataAvailability']['opinionGroups'] is True
-    assert len(data['opinionGroups']) == 1
     assert data['dataAvailability']['personalLens'] is False

@@ -282,7 +282,7 @@ def test_public_report_filter_is_still_the_informed_round_alone(app, conversatio
 
 
 def test_preview_with_the_informed_round_includes_it(admin_client, conversation):
-    conversation.phase_informed_voting = True
+    conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
 
@@ -291,3 +291,23 @@ def test_preview_with_the_informed_round_includes_it(admin_client, conversation)
 
     assert data['dataAvailability']['informedRound'] == 'included'
     assert data['context']['sources'] == ['submission', 'informed_voting']
+
+
+def test_preview_while_informed_voting_is_open_keeps_only_finished_rounds(admin_client, conversation):
+    conversation.phase_informed_voting = True
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.commit()
+    _featured(conversation)
+    server = _server(counts={1: _counts(12, 5, 3)})
+
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app._build_phase6_results') as informed,
+    ):
+        data = admin_client.get(_url(conversation)).get_json()['data']
+
+    informed.assert_not_called()
+    assert data['dataAvailability']['informedRound'] == 'pending'
+    assert data['context']['sources'] == ['submission']
+    assert all(row['informed'] is None and row['agreementShift'] is None
+               for row in data['statements'])
