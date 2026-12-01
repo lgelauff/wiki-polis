@@ -141,11 +141,11 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/moderation-log'): READER,
     ('GET', f'{_PART}/results'): READER,
     ('GET', f'{_PART}/intermediate-results'): READER,
-    # These two rows: recorded as answered today; open question (#551). The
-    # matrix says "conversation access policy + logged-in participant"; the
-    # code answers any signed-in caller, also on a gated consultation (for
-    # participation-entry: the invite_denied state with the consultation's
-    # id, slug and title). Whether that title may be shown is the owner's call.
+    # These two rows: recorded as answered today; open question (#551). The code refuses
+    # no signed-in caller with 401 or 403, also on a gated consultation:
+    # participation-entry answers the invite_denied state with the consultation's id, slug
+    # and title; pseudonym-suggestions answers 409 unless the caller can join. Whether that
+    # title may be shown is the owner's call.
     ('GET', f'{_PART}/participation-entry'): SIGNED_IN,
     ('GET', f'{_PART}/pseudonym-suggestions'): SIGNED_IN,
     ('GET', f'{_PART}/workspace'): PARTICIPANT,
@@ -312,7 +312,7 @@ def test_every_route_has_an_access_rule(app):
 
 
 # The only API routes without an access decision. Listed one by one, not by prefix, so a
-# new route fails the check however its path is spelled.
+# new route under /api/ fails the check however the rest of its path is spelled.
 OPEN_API_ROUTES = {
     ('GET', '/api/v1/session'),
     ('GET', '/api/v1/i18n/<locale>'),
@@ -323,6 +323,9 @@ OPEN_API_ROUTES = {
 
 def test_only_the_listed_api_routes_are_open():
     """An API route gets a real access rule unless it is one of the listed open ones."""
+    # A conditional row is never called, so an API route may not hide there.
+    conditional_api = sorted(key for key in CONDITIONAL_ROUTES if key[1].startswith('/api/'))
+    assert not conditional_api, f'API routes belong in ROUTE_ACCESS: {conditional_api}'
     open_routes = {
         (m, r) for (m, r), rule in {**ROUTE_ACCESS, **CONDITIONAL_ROUTES}.items()
         if r.startswith('/api/') and not _restricted(rule)}

@@ -106,7 +106,7 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/moderation-log` | GET | conversation access policy; no login check of its own. Returns ban/unban events with pseudonym and moderator name, never the private reason | `_moderation_log_api_payload` (app.py:2542) |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py:2574) |
 | `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py:2694) |
-| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
+| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
 | `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check. Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
 | `/api/v1/conversations/<slug>/results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_results_report_api_payload` (app.py:3023) |
 | `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_intermediate_results_api_payload` (app.py:3065) |
@@ -308,7 +308,7 @@ caller only. Refusals must match exactly (401 `unauthorized` or 403 `access_requ
 allowed caller per rule (the joined participant, a signed-in caller without a role, or a
 signed-out reader) is checked for "not 401 and not 403", and a practice session is checked
 against its answer as recorded today. Four answers are recorded as answered today, with the
-owner question still open (#551): the two signed-in routes answering any signed-in caller, a
+owner question still open (#551): the two signed-in routes refusing no signed-in caller, a
 practice session on a public consultation, a site admin refused on G's participant routes,
 and a signed-out visitor of G's workspace getting `access_required` rather than 401. An API
 route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the four listed in
