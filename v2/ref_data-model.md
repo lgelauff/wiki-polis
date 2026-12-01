@@ -55,7 +55,10 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 - `phase_route` str(32)='default_7' · `recommended_quantities` JSON nullable, default `{}`.
 - `scheduled_transition_at` (nullable) · `scheduled_transition_target` str(32) nullable ·
   `scheduled_transition_frozen` bool=F.
-- `report_filter_snapshot` JSON nullable.
+- `report_filter_snapshot` JSON nullable. Stores `excluded_tids` and `excluded_pids` for the
+  reported Polis round. Explore-only publications add `round: "submission"`. For older
+  Explore-only publications without that marker, the report reads the current moderation
+  decisions from Explore, since the original snapshot only covered informed voting.
 - **Join-time eligibility gate (#146):** `eligibility_event_id` str(80) nullable ·
   `eligibility_label` str(255) nullable. Empty event id = open to any logged-in user
   allowed by `access_policy`. Since #530 the id is a canivote policy id chosen from

@@ -2760,7 +2760,7 @@ export interface components {
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
                 /**
-                 * @description Site-admin preview only. Whether the results include the informed opinion round: included; pending (not held yet; the results are the Explore round's so far); skipped (the process does not hold it, or closed without it).
+                 * @description Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it.
                  * @enum {string}
                  */
                 informedRound?: "included" | "pending" | "skipped";
@@ -6968,6 +6968,15 @@ export interface operations {
             };
             /** @description Publication state or readiness conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Explore moderation data unavailable for an Explore-only report; publication can be retried */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
