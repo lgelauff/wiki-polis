@@ -10,10 +10,10 @@ class Conversation:
     title = 'Initial round'
 
 
-def _build(results, stats=None, recomputing=False):
+def _build(results, stats=None):
     return build_intermediate_results(
         conversation=Conversation(), results=results, polis_stats=stats,
-        recomputing=recomputing, self_link='/self',
+        self_link='/self',
         conversation_link='/conversation', about_link='/about',
     )
 
@@ -68,8 +68,7 @@ def test_preview_shows_only_rough_sizes_and_three_eligible_positions():
     }
 
 
-def test_distinguishes_recomputing_pending_and_unknown_sample_size():
-    assert _build(None, recomputing=True)['state'] == 'recomputing'
+def test_pending_results_with_unknown_sample_size():
     pending = _build(None)
     assert pending['state'] == 'pending'
     assert pending['participantCount'] is None

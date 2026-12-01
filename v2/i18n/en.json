@@ -441,6 +441,7 @@
     "conv-groups-found": "$1 {{PLURAL:$1|opinion group|opinion groups}} found",
     "conv-results-computing": "The results are being worked out. Check back later.",
     "conv-results-pending": "Results will appear here once enough people have responded.",
+    "conv-results-unavailable": "Intermediate results are currently unavailable.",
     "conv-results-unpublished": "Results haven't been published yet. Check back soon.",
     "conv-arg-none": "No statements are open for arguments yet.",
     "conv-orient-full": "<strong>Let's collect the most important arguments.</strong> These statements were selected for further investigation. For each one, add one argument <em>in favour</em> and one <em>against</em>, or skip either.",

@@ -440,6 +440,7 @@
 	"conv-groups-found": "Label above the opinion groups on the intermediate results tab. $1 is the number of opinion groups found, e.g. 2 or 3; each group follows under its own {{msg-proto|report-group-label}}. Rendered in capitals by CSS; write it in sentence case.",
 	"conv-results-computing": "Shown while results recompute.",
 	"conv-results-pending": "Shown before enough votes exist for results.",
+	"conv-results-unavailable": "Shown when there are no intermediate results available to display.",
 	"conv-results-unpublished": "Shown when results are not published.",
 	"conv-arg-none": "Shown when no featured statements exist for argument mapping.",
 	"conv-orient-full": "Orientation banner at the top of the Arguments tab, first paragraph, followed by {{msg-proto|conv-orient-then}}. Keep the <nowiki><strong></nowiki> and <nowiki><em></nowiki> tags; no other markup is allowed, and a <nowiki><br></nowiki> in particular makes the whole message unreadable.",

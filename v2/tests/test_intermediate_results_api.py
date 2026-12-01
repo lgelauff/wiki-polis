@@ -28,7 +28,7 @@ def test_intermediate_results_api_projects_ready_state(auth_client, conversation
 
     with patch(
         'app._load_intermediate_results',
-        return_value=(_results(), {'n_participants': 12}, False),
+        return_value=(_results(), {'n_participants': 12}),
     ):
         response = auth_client.get(
             '/api/v1/conversations/test-conv/intermediate-results',
@@ -50,18 +50,18 @@ def test_intermediate_results_api_projects_ready_state(auth_client, conversation
     assert 'private-upstream-id' not in serialized
 
 
-def test_intermediate_results_api_projects_recomputing_state(auth_client, conversation, participant):
+def test_intermediate_results_api_projects_pending_state(auth_client, conversation, participant):
     _join(conversation, participant)
     conversation.phase_public_results = True
     db.session.commit()
     with patch(
-        'app._load_intermediate_results', return_value=(None, None, True),
+        'app._load_intermediate_results', return_value=(None, None),
     ):
         data = auth_client.get(
             '/api/v1/conversations/test-conv/intermediate-results',
         ).get_json()['data']
 
-    assert data['state'] == 'recomputing'
+    assert data['state'] == 'pending'
     assert data['consensus'] == []
     assert data['groups'] == []
 
@@ -80,6 +80,9 @@ def test_openapi_documents_intermediate_results(client):
     operation = spec['paths'][
         '/conversations/{slug}/intermediate-results'
     ]['get']
+    assert spec['components']['schemas']['IntermediateResults']['properties']['state']['enum'] == [
+        'ready', 'pending',
+    ]
     assert operation['operationId'] == 'getIntermediateResults'
     assert operation['responses']['200']['content']['application/json'][
         'schema'

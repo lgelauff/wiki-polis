@@ -888,7 +888,6 @@ ADMIN_USERS = [u.strip() for u in _read_secret('admin-users').split(',') if u.st
 
 _REVEAL_COOLDOWN_DAYS = REVEAL_COOLDOWN_DAYS
 _REVEAL_WINDOW_DAYS = REVEAL_WINDOW_DAYS
-_MATH_RECOMPUTE_COOLDOWN = 600  # seconds between auto-triggered recomputes per conversation
 _DEMO_MW_ID_MIN = -2_000_000_000
 _DEMO_MW_ID_MAX = -1_000_000_000
 _LAST_ENGAGEMENT_THROTTLE = timedelta(minutes=5)
@@ -1356,11 +1355,8 @@ def _published_explore_results(conv) -> dict | None:
     return _build_explore_results(conv, filt) if filt is not None else None
 
 
-_math_recompute_last: dict[int, float] = {}  # conv.id → epoch of last trigger
-
-
-def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
-    """Load the Phase 2 result surfaces with the legacy recompute throttle."""
+def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
+    """Read the Phase 2 snapshot and its participation statistics."""
     client = _polis_server_client()
     math = client.get_round_opinion_math(conv.polis_id)
     polis_stats = client.get_polis_stats(conv.polis_id)
@@ -1376,23 +1372,7 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
                            for group in groups],
                 'smallSample': math.participant_count < opinion_results.MIN_INTERMEDIATE_PARTICIPANTS,
             }
-    recomputing = False
-    if results is None:
-        import time
-        now = time.monotonic()
-        last = _math_recompute_last.get(conv.id, 0)
-        if now - last > _MATH_RECOMPUTE_COOLDOWN:
-            # NOTE: this reports "recomputing" on the strength of the row being written,
-            # which is not the same as a recompute happening — our math container runs
-            # polismath's `full` mode, and only `tasks` mode consumes worker_tasks (see
-            # queue_math_recompute). The banner is shown on this response only, at most
-            # once per cooldown per worker, and only on a results-page load with empty
-            # results. So it is a message that is untrue when it appears, not a stuck
-            # state; and an empty results tab has other, more likely causes.
-            if _polis_server_client().queue_math_recompute(conv.polis_id):
-                _math_recompute_last[conv.id] = now
-                recomputing = True
-    return results, polis_stats, recomputing
+    return results, polis_stats
 
 
 # Canonical consultation phase sequence. One flag per stage; preparation = all off.
@@ -3632,12 +3612,11 @@ def _intermediate_results_api_payload(slug: str) -> dict:
     _require_results_participation(conv, participant)
     if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
         abort(409, description='Intermediate results are available from the end of Explore until close.')
-    results, polis_stats, recomputing = _load_intermediate_results(conv)
+    results, polis_stats = _load_intermediate_results(conv)
     return build_intermediate_results(
         conversation=conv,
         results=results,
         polis_stats=polis_stats,
-        recomputing=recomputing,
         self_link=url_for('api_v1.get_intermediate_results', slug=slug),
         conversation_link=_path_conversation(slug),
         about_link=_path_conversation(slug, page='about'),
