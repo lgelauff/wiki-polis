@@ -70,7 +70,7 @@ from services.identity_reveal import (
     reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
-from services import reporting_rules
+from services import opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
@@ -1349,17 +1349,21 @@ _math_recompute_last: dict[int, float] = {}  # conv.id → epoch of last trigger
 
 def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
     """Load the Phase 2 result surfaces with the legacy recompute throttle."""
-    raw = PolisParticipantClient(
-        current_app.config['PARTICIAPI_BASE'],
-    ).get_results(conv.polis_id)
-    results = raw if (
-        raw and (
-            raw.get('groups')
-            or raw.get('majority', {}).get('agree')
-            or raw.get('majority', {}).get('disagree')
-        )
-    ) else None
-    polis_stats = _polis_server_client().get_polis_stats(conv.polis_id)
+    client = _polis_server_client()
+    math = client.get_round_opinion_math(conv.polis_id)
+    polis_stats = client.get_polis_stats(conv.polis_id)
+    results = None
+    if math is not None:
+        texts = opinion_results.visible_statement_texts(client, conv.polis_id)
+        consensus = opinion_results.consensus(math, texts)
+        groups = opinion_results.opinion_groups(math, texts, intermediate=True)
+        if consensus or groups:
+            results = {
+                'consensus': consensus,
+                'groups': [{'label': group['label'], 'positions': group['positions']}
+                           for group in groups],
+                'smallSample': math.participant_count < opinion_results.MIN_INTERMEDIATE_PARTICIPANTS,
+            }
     recomputing = False
     if results is None:
         import time
@@ -3546,6 +3550,19 @@ def _round_finished(conv, phases, key):
     return any(phase['key'] == key and phase['state'] == 'ended' for phase in phases)
 
 
+def _report_opinion_groups(zinvite, *, preview=False, filt=None):
+    if not zinvite or (filt and filt.excluded_pids):
+        return []
+    client = _polis_server_client()
+    math = client.get_round_opinion_math(zinvite)
+    if math is None:
+        return []
+    texts = opinion_results.visible_statement_texts(
+        client, zinvite, excluded_tids=filt.excluded_tids if filt else (),
+    )
+    return opinion_results.opinion_groups(math, texts, preview=preview)
+
+
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
@@ -3570,6 +3587,11 @@ def _results_report_api_payload(slug: str) -> dict:
         item for item in _output_items(conv) if item['key'] == output_key
     )
     reveal = _reveal_context(conv, participation)
+    full_view = participation is not None or _can_organize(conv, participant)
+    groups = (
+        _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+        if conv.closed_at and full_view else []
+    )
     return build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -3583,10 +3605,8 @@ def _results_report_api_payload(slug: str) -> dict:
             _path_conversation(slug, page='reveal')
             if reveal else None
         ),
-        # Participants, the process's organizers and site admins see the full report (exact
-        # counts, groups); everyone else the public one (owner, 2026-10-31). No one gets a
-        # personalised view of someone else's.
-        full_view=participation is not None or _can_organize(conv, participant),
+        full_view=full_view,
+        opinion_groups=groups,
         phases=phases,
     )
 
@@ -5337,6 +5357,14 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         item for item in _output_items(conv) if item['key'] == 'report'
     )
     reveal = _reveal_context(conv, participation=None)
+    initial_groups = (
+        _report_opinion_groups(conv.polis_id, preview=True)
+        if _round_finished(conv, phases, 'submission') else []
+    )
+    informed_groups = (
+        _report_opinion_groups(conv.phase6_polis_conversation_id, preview=True)
+        if _round_finished(conv, phases, 'informed_voting') else []
+    )
     payload = build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -5351,6 +5379,8 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         about_link=_path_conversation(conv.slug, page='about'),
         identity_reveal_link=None,
         full_view=True,
+        opinion_groups=informed_groups,
+        initial_opinion_groups=initial_groups,
         phases=phases,
         preview=True,
         informed_in_route=_route_has_phase(conv, 'informed_voting'),

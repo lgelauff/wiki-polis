@@ -2703,6 +2703,7 @@
           },
           "statements": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsStatement"}},
           "opinionGroups": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsOpinionGroup"}},
+          "initialOpinionGroups": {"type": "array", "description": "Finished Explore groups in the site-admin preview.", "items": {"$ref": "#/components/schemas/ResultsOpinionGroup"}},
           "viewer": {
             "type": "object",
             "required": ["participating", "pseudonym", "revealState"],
@@ -2800,7 +2801,8 @@
         "additionalProperties": false,
         "properties": {
           "label": {"type": "string"},
-          "memberCount": {"type": ["integer", "null"], "minimum": 0},
+          "memberCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+          "belowFloor": {"type": "boolean", "description": "Small group shown in the admin preview without its size or positions."},
           "positions": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsGroupPosition"}}
         }
       },

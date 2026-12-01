@@ -193,7 +193,8 @@ const previewFixture: components['schemas']['ResultsReport'] = {
 test('a site admin preview is marked as unpublished and never as final', async () => {
   renderReport(previewFixture);
 
-  const banner = await screen.findByRole('note', {}, {timeout: 5000});
+  const notes = await screen.findAllByRole('note', {}, {timeout: 5000});
+  const banner = notes.find(note => note.classList.contains('report-preview-banner'));
   expect(banner).toHaveTextContent(stripTags(testMessages['report-preview-banner']!));
   expect(document.querySelector('.report-badge--preview')).toHaveTextContent(testMessages['report-badge-preview']!);
   expect(screen.getByText(testMessages['report-subtitle-preview']!)).toBeVisible();

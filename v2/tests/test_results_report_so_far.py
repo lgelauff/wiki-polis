@@ -311,3 +311,30 @@ def test_preview_while_informed_voting_is_open_keeps_only_finished_rounds(admin_
     assert data['context']['sources'] == ['submission']
     assert all(row['informed'] is None and row['agreementShift'] is None
                for row in data['statements'])
+
+
+def test_preview_can_show_finished_explore_groups_without_featured_statements(admin_client, conversation):
+    from services.polis_math import OpinionGroup, OpinionPosition, RoundOpinionMath
+
+    conversation.phase_personal_results = True
+    db.session.commit()
+    server = _server(counts={})
+    server.get_statements.return_value = ([], [{'tid': 7, 'txt': 'Visible statement'}], [])
+    server.get_round_opinion_math.return_value = RoundOpinionMath(24, (
+        OpinionGroup(17, {7: {'n_agree': 9, 'n_voters': 12}}, (OpinionPosition(7, 'agree'),)),
+        OpinionGroup(7, {}, ()),
+    ), ())
+
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get(_url(conversation)).get_json()['data']
+
+    assert data['resultsAvailable'] is False
+    assert data['context']['sources'] == ['submission']
+    assert data['opinionGroups'] == []
+    assert data['initialOpinionGroups'] == [
+        {
+            'label': 'Group 1', 'memberCount': {'lower': 15, 'upper': 19}, 'belowFloor': False,
+            'positions': [{'choice': 'agree', 'statement': 'Visible statement', 'percentage': 75}],
+        },
+        {'label': 'Group 2', 'memberCount': None, 'belowFloor': True, 'positions': []},
+    ]

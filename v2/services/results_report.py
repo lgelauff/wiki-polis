@@ -64,36 +64,6 @@ def _personal_delta(row: dict) -> dict | None:
     }
 
 
-def _opinion_groups(groups: list | None) -> list[dict]:
-    projected = []
-    for index, group in enumerate(groups or [], start=1):
-        positions = []
-        for choice in ('agree', 'disagree'):
-            for item in group.get(choice, []) or []:
-                text = str(item.get('statement_text') or '').strip()
-                if not text:
-                    continue
-                raw_value = item.get('value')
-                positions.append({
-                    'choice': choice,
-                    'statement': text,
-                    'percentage': (
-                        round(float(raw_value) * 100, 1)
-                        if isinstance(raw_value, (int, float)) else None
-                    ),
-                })
-        projected.append({
-            'label': f'Group {index}',
-            'memberCount': (
-                int(group['n_members'])
-                if isinstance(group.get('n_members'), int) else None
-            ),
-            'positions': positions,
-        })
-    return projected
-
-
-
 class ReportPublished(RuntimeError):
     """A preview was asked for after publication; the published report replaces it."""
 
@@ -108,6 +78,8 @@ def build_results_report(
     identity_reveal_link: str | None,
     full_view: bool,
     phases: list[dict],
+    opinion_groups: list[dict] | None = None,
+    initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
 ) -> dict:
@@ -179,6 +151,7 @@ def build_results_report(
             sources.append('argument_mapping')
         if informed_held:
             sources.append('informed_voting')
+    groups = (opinion_groups or []) if report_shape and full_view else []
     result_filter = results.get('filter')
     links = {
         'self': self_link,
@@ -216,7 +189,7 @@ def build_results_report(
         },
         'dataAvailability': {
             'detailedCounts': detailed,
-            'opinionGroups': bool(report_shape and full_view and results.get('clusters')),
+            'opinionGroups': bool(groups or (preview and initial_opinion_groups)),
             'personalLens': personal_lens,
             'responseFloor': reporting_rules.min_total(),
         },
@@ -225,9 +198,7 @@ def build_results_report(
             'excludedParticipants': (len(result_filter.excluded_pids) if result_filter else 0) if full_view else None,
         },
         'statements': statements,
-        'opinionGroups': (
-            _opinion_groups(results.get('clusters')) if report_shape and full_view else []
-        ),
+        'opinionGroups': groups,
         'viewer': {
             'participating': participation is not None,
             'pseudonym': participation.pseudonym if participation else None,
@@ -236,6 +207,9 @@ def build_results_report(
         'links': links,
     }
     if preview:
+        payload['initialOpinionGroups'] = initial_opinion_groups or []
+        if initial_opinion_groups and 'submission' not in sources:
+            sources.insert(0, 'submission')
         payload['context']['sources'] = sources
         payload['dataAvailability']['informedRound'] = informed_round
     return payload

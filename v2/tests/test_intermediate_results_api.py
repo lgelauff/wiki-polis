@@ -8,15 +8,11 @@ from db import Participation, db
 
 def _results():
     return {
-        'majority': {
-            'agree': [{'statement_text': 'Shared maintenance matters', 'value': .82}],
-            'disagree': [{'statement_text': 'Centralize every budget', 'value': .64}],
-        },
-        'groups': [{
-            'agree': [{'statement_text': 'Local autonomy matters', 'value': .76}],
-            'disagree': [],
-        }],
-        'conversation_id': 'private-upstream-id',
+        'consensus': [
+            {'statement': 'Shared maintenance matters', 'choice': 'agree', 'percentage': 82},
+        ],
+        'groups': [],
+        'smallSample': True,
     }
 
 
