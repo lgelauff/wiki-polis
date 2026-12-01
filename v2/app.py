@@ -7066,7 +7066,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.before_request
     def _serve_canonical_spa_request():
-        if request.method != 'GET' or not _is_canonical_spa_path(request.path):
+        # HEAD is answered exactly like GET (#636): Werkzeug drops the body and keeps the
+        # status and headers, so uptime checks and link checkers see the page that is there.
+        if request.method not in ('GET', 'HEAD') or not _is_canonical_spa_path(request.path):
             return None
         linked = _linked_voucher_redirect()
         if linked is not None:
