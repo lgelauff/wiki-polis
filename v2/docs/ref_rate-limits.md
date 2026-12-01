@@ -41,8 +41,9 @@ this file does not restate it beyond the few words a reason needs.
   (`create_app`), so a larger body is refused before `request.get_json()` buffers it
   (`tests/test_request_size_limit.py`). The issue text predates that setting.
 - **Outside `/api/v1`** (not inventoried here): `/login`, `/oauth-callback` and the
-  voucher entry route share a site-wide `600 per minute` ceiling (the default; the
-  `UNAUTHENTICATED_SITE_RATE_LIMIT` setting overrides it, `app.py`) for unauthenticated
+  voucher entry route share a site-wide `600 per minute` ceiling (the default; an
+  `UNAUTHENTICATED_SITE_RATE_LIMIT` app-config key overrides it, but nothing in `app.py`
+  reads it from the environment) for unauthenticated
   entry, plus their own per-route limits.
 
 Counted on `795f42a0` (a snapshot, 2026-11-27; the counts drift when a route changes):
@@ -53,7 +54,7 @@ out: Flask answers HEAD with the GET view.
 How to read the **Limit** column: `limit: <value>` is the decorator's value.
 `no limit, because <reason>` is either a reason that holds today, or, where it says
 **none was ever set**, a route nobody decided about. Those carry an `R` number when the
-gap looks risky; the R lines at the end are do-or-drop decisions for part b.
+gap looks risky; the owner's decisions on them are at the end.
 
 ---
 
@@ -176,11 +177,12 @@ Why each gap mattered, kept from the inventory:
 - **R3.** Adds one seed statement to Polis per call, and moderators can call it. The bulk
   import next to it is limited to 5 per minute, so the single add was the unlimited way to
   write many statements.
-- **R4.** Creates and seeds a Polis conversation. A failed attempt leaves an orphan Polis
-  conversation, so a retry loop leaves one per try.
+- **R4.** Creates and seeds a Polis conversation. An attempt that fails after the Polis
+  conversation is created (a seed is refused, or a statement has no text) leaves it behind,
+  so retrying such a failure leaves one per try. An attempt refused earlier leaves none.
 - **R5.** The phase move into Phase 6 runs the same init as R4
   (`advance_conversation_phase` calls `_init_phase6` when no Phase 6 Polis conversation
-  exists yet), with the same orphan per failed try.
+  exists yet), so the same failure leaves the same orphan.
 
 Also decided for part b:
 
