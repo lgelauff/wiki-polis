@@ -122,8 +122,8 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-value">{formatCount(report.participation.informedRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p6')}</span>
       </div>}
-      {informedRound(report) !== 'skipped' && <div className="report-stat report-stat--placeholder">
-        <span className="report-stat-value">—</span>
+      {report.participation.matchedRounds !== null && <div className="report-stat">
+        <span className="report-stat-value">{formatCount(report.participation.matchedRounds)}</span>
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
@@ -280,6 +280,7 @@ function Methodology() {
 function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
+    {report.participation.matchedRounds !== null && <ParticipationSummary report={report} />}
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
     <ReportOpinionGroups report={report} />
   </>;
@@ -297,11 +298,6 @@ function ResultsBody({report}: {report: Report}) {
     <ArgumentMap statements={report.statements} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <OpinionShift statements={report.statements} floor={report.dataAvailability.responseFloor} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
-    {informed !== 'skipped' && <div className="report-section">
-      <h2 className="report-section-heading">{msg('report-matched-heading')}</h2>
-      <p className="report-placeholder"><em>{msg('report-matched-placeholder')}</em></p>
-      <p className="muted" style={{fontSize: 13}}>{msg('report-matched-note')}</p>
-    </div>}
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}
     {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">

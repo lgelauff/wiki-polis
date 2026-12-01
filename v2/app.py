@@ -1036,13 +1036,12 @@ def _build_phase6_results(
                                      #   services.results_report applies the reporting rules
           'shift': int | None,       # aggregate: P6 minus P2 agree share in whole points, None
                                      #   below the floor in either round (population comparison,
-                                     #   NOT individual-level delta — see 'matched_participants')
+                                     #   rather than individual-level change)
           'my_p2_vote': int | None,  # raw Polis vote; None if participation absent or PG unavail
           'my_p6_vote': int | None,
         }],
         'p6_participants': int | None,
         'p2_participants': int | None,
-        'matched_participants': None,  # Report-only matched-round aggregate; not computed here.
         'filter': Phase6ResultsFilter,
         'source_divergence': float | None,  # abs diff between PG count and Particiapi count
         'is_preliminary': bool,   # True while conversation is still active
@@ -1191,7 +1190,6 @@ def _build_phase6_results(
         'p6_participants':       p6_total_participants,
         'p2_participants':       p2_total_participants,
         'initial_round':         include_initial,
-        'matched_participants': None,  # report-only aggregate, not computed in this slice.
         'personal_lens_available': personal_lens_available,
         'filter':                filt,
         'source_divergence':     source_divergence,
@@ -1252,7 +1250,6 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         } for fs in confirmed],
         'p6_participants': None,
         'p2_participants': agg['total'],
-        'matched_participants': None,
         'personal_lens_available': False,
         'filter': filt,
         'source_divergence': None,
@@ -3577,6 +3574,13 @@ def _results_report_api_payload(slug: str) -> dict:
     )
     reveal = _reveal_context(conv, participation)
     full_view = participation is not None or _can_organize(conv, participant)
+    matched_rounds = None
+    if (conv.closed_at and full_view and conv.phase6_polis_conversation_id
+            and _route_has_phase(conv, 'informed_voting')):
+        matched_rounds = _polis_server_client().get_matched_round_participant_count(
+            conv.polis_id, conv.phase6_polis_conversation_id,
+            p6_excluded_pids=sorted(result_filter.excluded_pids),
+        )
     groups = (
         _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
         if conv.closed_at and full_view else []
@@ -3596,6 +3600,7 @@ def _results_report_api_payload(slug: str) -> dict:
         ),
         full_view=full_view,
         opinion_groups=groups,
+        matched_rounds=matched_rounds,
         phases=phases,
     )
 

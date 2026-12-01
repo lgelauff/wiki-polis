@@ -256,6 +256,31 @@ _PHASE6_PARTICIPANT_COUNT_SQL = """
       AND NOT (v.pid = ANY(%s))
 """
 
+# A pid is scoped to its zid. Match the shared Polis uid and count only people
+# with a recorded response in both rounds, as in the per-round participant counts.
+_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = """
+    WITH rounds AS (
+        SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
+        FROM zinvites z2 CROSS JOIN zinvites z6
+        WHERE z2.zinvite = %s AND z6.zinvite = %s AND z2.zid <> z6.zid
+    )
+    SELECT (
+        SELECT COUNT(DISTINCT p2.uid)
+        FROM participants p2
+        JOIN participants p6 ON p6.zid = rounds.p6_zid AND p6.uid = p2.uid
+        WHERE p2.zid = rounds.p2_zid
+          AND NOT (p2.pid = ANY(%s))
+          AND NOT (p6.pid = ANY(%s))
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
+          )
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p6.zid AND v.pid = p6.pid
+          )
+    )
+    FROM rounds
+"""
+
 # Participant identity in Polis Postgres: wiki-polis binds each participant to Particiapi
 # with a per-conversation SUBJECT (``_conversation_subject`` in app.py). Particiapi records
 # that in ``particiapi_users(subject, issid, uid)`` + ``particiapi_issuers(issid, issuer)``,
@@ -1045,6 +1070,30 @@ class PolisServerClient:
         if rows is None:
             return None
         return int(rows[0][0]) if rows else 0
+
+    def get_matched_round_participant_count(
+        self,
+        p2_zinvite: str,
+        p6_zinvite: str,
+        *,
+        p2_excluded_pids: list[int] | None = None,
+        p6_excluded_pids: list[int] | None = None,
+    ) -> int | None:
+        """Count shared Polis users who responded in both rounds.
+
+        Each exclusion list contains pids from its own round. Only the count
+        leaves Postgres. Return None if either round or Postgres is unavailable.
+        """
+        if (not self._db_url or p2_zinvite == p6_zinvite
+                or not _SAFE_ZINVITE.fullmatch(p2_zinvite or '')
+                or not _SAFE_ZINVITE.fullmatch(p6_zinvite or '')):
+            return None
+        rows = self._pg_query(
+            _MATCHED_ROUND_PARTICIPANT_COUNT_SQL,
+            (p2_zinvite, p6_zinvite, list(p2_excluded_pids or []), list(p6_excluded_pids or [])),
+            'get_matched_round_participant_count',
+        )
+        return int(rows[0][0]) if rows else None
 
     def get_statements_remaining_bulk(
         self,

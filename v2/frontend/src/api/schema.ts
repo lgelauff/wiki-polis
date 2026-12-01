@@ -2750,6 +2750,7 @@ export interface components {
             participation: {
                 initialRound: components["schemas"]["ReportedParticipantCount"];
                 informedRound: components["schemas"]["ReportedParticipantCount"];
+                /** @description Count of people who responded in both rounds. Available only in the full report after close. */
                 matchedRounds: number | null;
             };
             dataAvailability: {

@@ -185,9 +185,10 @@ WHERE p2.zid = <phase 2 zid> AND p6.zid = <phase 6 zid>
 
 Verified on staging 2026-09-06: one participant voting in both rounds appeared once in
 `particiapi_users` with participant rows in both zids, as did four earlier participants.
-This is what `matched_participants` (`app.py`, currently hardcoded `None`) and the
-change-of-opinion figures in #230/#231 need, and **it requires no stored mapping on the
-Toolforge side** — see the boundary below.
+The full report's `matchedRounds` count uses this join inside Polis, restricted to people
+with a recorded response in each round. The report's informed-round moderation exclusions
+apply to that round's pids. No participant IDs or mapping leave Polis, and the count appears
+only in the full report after close (#230).
 
 **Keeping opinions away from identity — a direction, with known exceptions.** The Phase-6
 subject mechanism is designed so that no single store links a person to a vote:

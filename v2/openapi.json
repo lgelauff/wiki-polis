@@ -2677,7 +2677,7 @@
             "properties": {
               "initialRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
               "informedRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
-              "matchedRounds": {"type": ["integer", "null"], "minimum": 0}
+              "matchedRounds": {"type": ["integer", "null"], "minimum": 0, "description": "Count of people who responded in both rounds. Available only in the full report after close."}
             }
           },
           "dataAvailability": {

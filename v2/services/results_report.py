@@ -79,6 +79,7 @@ def build_results_report(
     full_view: bool,
     phases: list[dict],
     opinion_groups: list[dict] | None = None,
+    matched_rounds: int | None = None,
     initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
@@ -185,7 +186,7 @@ def build_results_report(
             'informedRound': reporting_rules.participant_count(
                 results.get('p6_participants'), exact=report_shape,
             ),
-            'matchedRounds': results.get('matched_participants') if report_shape else None,
+            'matchedRounds': matched_rounds if conversation.closed_at and full_view and not preview else None,
         },
         'dataAvailability': {
             'detailedCounts': detailed,
