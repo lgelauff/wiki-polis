@@ -851,7 +851,7 @@ test('completes informed voting through the legacy workspace panel', async () =>
   expect(screen.getByText(/responses are recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });
 
-test('routes preliminary results through the legacy workspace tab', async () => {
+test('opens the preliminary tab from the canonical report link', async () => {
   server.use(
     http.get(
       new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
@@ -887,18 +887,18 @@ test('routes preliminary results through the legacy workspace tab', async () => 
         viewer: {state: 'participant', pseudonym: 'quiet-otter'},
         spaceWarning: null, scheduledTransition: null, cleanup: false,
         tabs: [
-          {key: 'informed-voting', label: 'Informed vote', dataHref: '/api/v1/conversations/community-strategy/informed-voting'},
+          {key: 'results', label: 'Intermediate results', dataHref: '/api/v1/conversations/community-strategy/intermediate-results'},
           {key: 'p6-results', label: 'Preliminary results', dataHref: '/api/v1/conversations/community-strategy/results'},
         ],
-        defaultTab: 'informed-voting', reveal: null,
+        defaultTab: 'results', reveal: null,
         statementContribution: {unlockAfter: 10, quota: 3, used: 0},
         capabilities: {participate: true, moderate: false},
-        links: {self: '/api/v1/conversations/community-strategy/workspace', conversation: '/c/community-strategy', about: '/c/community-strategy/about', join: '/accept/community-strategy', informedVoting: '/api/v1/conversations/community-strategy/informed-voting', results: '/api/v1/conversations/community-strategy/results'},
+        links: {self: '/api/v1/conversations/community-strategy/workspace', conversation: '/c/community-strategy', about: '/c/community-strategy/about', join: '/accept/community-strategy', intermediateResults: '/api/v1/conversations/community-strategy/intermediate-results', results: '/api/v1/conversations/community-strategy/results'},
       }}),
     ),
   );
 
-  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/app/conversations/community-strategy/results']}><App /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/report']}><App /></MemoryRouter></QueryClientProvider>);
 
   expect(await screen.findByRole('tab', {name: 'Preliminary results'})).toHaveAttribute('aria-selected', 'true');
   expect(await screen.findByRole('heading', {name: 'Highest agreement'})).toBeVisible();

@@ -191,7 +191,7 @@ def build_conversation_lane(
     participant: Participant | None,
     global_admin: bool,
     active_phases: Callable[[Conversation], set[str]],
-    output_items: Callable[[Conversation], list[dict]],
+    output_items: Callable[..., list[dict]],
     reveal_context: Callable[[Conversation, Participation | None], dict | None],
     polis_client,
     participant_subject: Callable[[Participant, Conversation], str | None],
@@ -206,7 +206,7 @@ def build_conversation_lane(
         lane.signals_map = {
             conv.id: {
                 'phases': active_phases(conv),
-                'outputs': output_items(conv),
+                'outputs': output_items(conv, joined=False),
                 'scheduled_transition': scheduled_transition(conv),
             }
             for conv in lane.public_conversations
@@ -286,7 +286,7 @@ def build_conversation_lane(
         participation = lane.pseudonym_map.get(conv.id)
         lane.signals_map[conv.id] = {
             'phases': active_phases(conv),
-            'outputs': output_items(conv),
+            'outputs': output_items(conv, joined=participation is not None),
             'statements_remaining': remaining_by_zinvite.get(conv.polis_id),
             'reveal': reveal_context(conv, participation) if conv.closed_at else None,
             'scheduled_transition': scheduled_transition(conv),

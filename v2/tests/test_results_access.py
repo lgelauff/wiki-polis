@@ -44,6 +44,13 @@ def test_results_access_by_phase_and_viewer(app, conversation, participant, admi
         about_response = browser.get(base + 'about')
         log_response = browser.get(base + 'moderation-log')
 
+    if viewer != 'visitor':
+        workspace = browser.get(base + 'workspace').get_json()['data']
+        tabs = {tab['key'] for tab in workspace['tabs']}
+        assert ('results' in tabs) == (viewer == 'joined' and phase in (3, 6, 7))
+        assert ('p6-results' in tabs) == (viewer == 'joined' and phase == 7)
+        assert ('results' in workspace['links']) == (closed or viewer == 'joined' and phase == 7)
+
     joined = viewer == 'joined'
     denied = 401 if viewer == 'visitor' else 403
     assert report_response.status_code == (200 if closed or joined and phase == 7 else
