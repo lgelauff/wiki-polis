@@ -13,7 +13,7 @@ What is scanned (see v2/docs/ref_toolforge-compliance.md, requirement R1):
 * the built bundle in ``static/spa/``. It is gitignored and built at deploy time, so a
   plain ``pytest`` run before ``npm run build`` skips this part. Set
   ``REQUIRE_SPA_BUILD=1`` and a missing bundle fails instead of skipping; the CI
-  ``frontend`` job does that right after ``npm run build``, which is where a third-party
+  ``frontend`` and ``test`` jobs do that after ``npm run build``, which is where a third-party
   URL arriving through an npm dependency would show up;
 * the HTML the server writes itself: any absolute URL in a resource attribute
   (``src``, ``href``, ``action`` ...) in the Python modules that emit pages, and the

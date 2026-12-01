@@ -35,7 +35,7 @@ jobs:
       - name: Production build
         run: npm run build
 
-      # The built bundle is gitignored, so only this job has it. Check it for
+      # The built bundle is gitignored; this job and `test` each build it. Check it for
       # third-party URLs (#292): a dependency can bring one in. Fails, not skips,
       # if the bundle is missing.
       - name: Set up uv
