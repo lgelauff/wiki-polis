@@ -45,7 +45,6 @@ async function openResultsTab(name: string | RegExp) {
 
 test.each([
   ['ready, small sample', results()],
-  ['recomputing', results({state: 'recomputing'})],
   ['pending', results({state: 'pending', participantCount: null})],
 ])('under qqx, the intermediate results carry no English: %s', async (_name, data) => {
   renderAsQqx();
@@ -55,6 +54,12 @@ test.each([
 
   // Catches hardcoded copy, the raw vote choice, and the server's group labels.
   expect(untranslatedCopy([document.querySelector('.results-section')], STATEMENTS)).toEqual([]);
+});
+
+test('pending results use a neutral availability message', async () => {
+  renderResults(results({state: 'pending', consensus: [], groups: []}));
+  await openResultsTab('Intermediate results');
+  expect(await screen.findByText('Intermediate results are currently unavailable.')).toBeVisible();
 });
 
 test('groups are numbered from the catalogue, and the sample warning is one sentence', async () => {

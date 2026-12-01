@@ -2701,8 +2701,11 @@ export interface components {
         IntermediateResults: {
             slug: string;
             title: string;
-            /** @enum {string} */
-            state: "ready" | "recomputing" | "pending";
+            /**
+             * @description Pending when there are no intermediate results available to show.
+             * @enum {string}
+             */
+            state: "ready" | "pending";
             participantCount: components["schemas"]["ReportedParticipantCount"];
             smallSample: boolean;
             consensus: components["schemas"]["IntermediateResultPosition"][];

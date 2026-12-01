@@ -5,7 +5,7 @@ from services import reporting_rules
 
 def build_intermediate_results(
     *, conversation, results: dict | None, polis_stats: dict | None,
-    recomputing: bool, self_link: str, conversation_link: str,
+    self_link: str, conversation_link: str,
     about_link: str,
 ) -> dict:
     """Project the live initial-round results without upstream identifiers."""
@@ -14,11 +14,10 @@ def build_intermediate_results(
         if polis_stats and isinstance(polis_stats.get('n_participants'), int)
         else None
     )
-    state = 'ready' if results else 'recomputing' if recomputing else 'pending'
     return {
         'slug': conversation.slug,
         'title': conversation.title,
-        'state': state,
+        'state': 'ready' if results else 'pending',
         'participantCount': reporting_rules.participant_count(participant_count, exact=False),
         'smallSample': bool(
             results and results.get('smallSample')

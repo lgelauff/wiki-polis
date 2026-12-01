@@ -2601,7 +2601,7 @@
         "properties": {
           "slug": {"type": "string"},
           "title": {"type": "string"},
-          "state": {"type": "string", "enum": ["ready", "recomputing", "pending"]},
+          "state": {"type": "string", "enum": ["ready", "pending"], "description": "Pending when there are no intermediate results available to show."},
           "participantCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "smallSample": {"type": "boolean"},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},

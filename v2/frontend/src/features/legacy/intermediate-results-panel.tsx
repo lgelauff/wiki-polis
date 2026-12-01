@@ -42,6 +42,6 @@ export function LegacyIntermediateResultsPanel({slug}: {slug: string}) {
           {group.positions.map((position, index) => <ResultRow position={position} key={`${position.choice}-${index}`} />)}
         </div>)}
       </div>}
-    </> : <p className="muted">{data.state === 'recomputing' ? msg('conv-results-computing') : msg('conv-results-pending')}</p>}
+    </> : <p className="muted">{msg('conv-results-unavailable')}</p>}
   </div>;
 }

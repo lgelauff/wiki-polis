@@ -903,114 +903,33 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
     }]
 
 
-def test_empty_polis_results_shows_not_enough_votes(auth_client, conv, participation,
-                                                    monkeypatch):
-    """Polis has no saved math when there are too few votes for clustering. The payload must report the pending state rather than a
-    half-built 'ready' projection."""
-    import polis_admin
-    import app as app_module
+@pytest.mark.parametrize('saved_math', [False, True])
+def test_unavailable_intermediate_results_are_pending_and_read_only(
+    auth_client, conv, participation, saved_math,
+):
+    from polis_admin import PolisServerClient
+    from services.polis_math import RoundOpinionMath
+
     conv.phase_public_results = True
     db.session.commit()
 
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: False)
-    # Simulate a recent trigger so rate-limit suppresses recompute → plain pending.
-    import time
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id, time.monotonic())
+    client = MagicMock(spec_set=PolisServerClient)
+    client.get_round_opinion_math.return_value = RoundOpinionMath(28, (), ()) if saved_math else None
+    client.get_polis_stats.return_value = {'n_participants': 28}
+    client.get_statements.return_value = ([], [], [])
+    with patch('app._polis_server_client', return_value=client):
+        response = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
 
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    data = resp.get_json()['data']
+    assert response.status_code == 200
+    data = response.get_json()['data']
     assert data['state'] == 'pending'
+    assert data['participantCount'] == {'lower': 25, 'upper': 29}
     assert data['consensus'] == []
     assert data['groups'] == []
-
-
-def test_none_polis_results_shows_not_enough_votes(auth_client, conv, participation,
-                                                   monkeypatch):
-    """When the Polis math read fails or returns None (e.g. math hasn't run), the payload
-    must report the pending state rather than a blank 'ready' projection."""
-    import polis_admin
-    import app as app_module
-    conv.phase_public_results = True
-    db.session.commit()
-
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: False)
-    import time
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id, time.monotonic())
-
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    assert resp.get_json()['data']['state'] == 'pending'
-
-
-def test_empty_results_triggers_recompute_and_shows_computing_message(
-        auth_client, conv, participation, monkeypatch):
-    """When results are empty and the cooldown has elapsed, queue_math_recompute
-    is called and the payload reports 'recomputing' instead of 'pending'."""
-    import polis_admin
-    import app as app_module
-    conv.phase_public_results = True
-    db.session.commit()
-
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    recompute_called = []
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: recompute_called.append(zinvite) or True)
-    # Reset rate-limit state so the trigger fires. The gate is
-    # `time.monotonic() - _last > _MATH_RECOMPUTE_COOLDOWN`, so _last must be set
-    # to the PAST relative to now — not 0. On a freshly-booted CI runner
-    # monotonic() is near 0, so `now - 0` is < cooldown and the trigger wouldn't
-    # fire (passed locally, where monotonic() is large, but failed in CI).
-    import time
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id,
-                        time.monotonic() - app_module._MATH_RECOMPUTE_COOLDOWN - 1)
-
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    assert recompute_called == [conv.polis_id]
-    assert resp.get_json()['data']['state'] == 'recomputing'
-
-
-def test_recompute_rate_limited_within_cooldown(auth_client, conv, participation,
-                                                monkeypatch):
-    """queue_math_recompute is NOT called again within the cooldown window."""
-    import time
-    import polis_admin
-    import app as app_module
-    conv.phase_public_results = True
-    db.session.commit()
-
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    recompute_called = []
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: recompute_called.append(zinvite) or True)
-    # Simulate a recent trigger (within cooldown).
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id, time.monotonic())
-
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    assert recompute_called == []
-    assert resp.get_json()['data']['state'] == 'pending'   # falls back to pending
+    expected_reads = ['get_round_opinion_math', 'get_polis_stats']
+    if saved_math:
+        expected_reads.append('get_statements')
+    assert [call[0] for call in client.mock_calls] == expected_reads
 
 
 # ── Report ────────────────────────────────────────────────────────────────────

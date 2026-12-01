@@ -36,7 +36,7 @@ def test_results_access_by_phase_and_viewer(app, conversation, participant, admi
     base = '/api/v1/conversations/test-conv/'
     with (
         patch('app._build_phase6_results', return_value=_results()) as report_builder,
-        patch('app._load_intermediate_results', return_value=(None, None, False)) as intermediate,
+        patch('app._load_intermediate_results', return_value=(None, None)) as intermediate,
         patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 22}) as stats,
     ):
         report_response = browser.get(base + 'results')
