@@ -12,9 +12,9 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 ## User roles
 
-**Visitor** — not logged in. Can view public conversation landing pages. Cannot vote or submit.
+**Visitor** — not logged in. Can view public conversation landing pages and the public report after a consultation closes. Cannot vote or submit.
 
-**Participant** — logged in via Wikimedia account. Can join conversations, vote, submit statements, and read and vote on arguments.
+**Participant** — signed in via a Wikimedia account or a single-consultation access code. Can join conversations they can access, vote, submit statements, and read and vote on arguments.
 
 **Moderator** — a participant with elevated trust for one *specific* consultation. Can approve or hide statements and arguments, feature statements, resolve (mark as handled) community flags, block and unblock participants, and add seed statements before the first phase and during Explore. Sees the admin Overview, including the phase control and statistics, read-only: cannot change phases, pause, schedule, initialise Phase 6 or publish. Sees Settings read-only (Basics including strict moderation, Access, the Roles list with usernames, the Invitations list with usernames), and the Moderation and Content sections. People and Participants show moderator-only viewers pseudonyms only, no usernames *(the owner may revisit Participants)*. Cannot change any setting (strict moderation is organizer-only), access or participation, roles, or phases. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages; a console Admin home is planned ([#538](https://github.com/lgelauff/wiki-polis/issues/538)).
 
@@ -143,33 +143,31 @@ The threshold for moving from "below" to "above" is `min(new_stmt_unlock_at, tot
 
 ## Results
 
-The admin controls what participants see through the conversation's phase flags (the full sequence is in *Phase control* below). Five of these govern participation and results surfaces and can be switched independently — active simultaneously or sequenced, as the admin decides:
+Phase flags govern when people can contribute and which stage the organizer is working on. [Results access and reporting](spec_results-access.md) defines when results become available, who can see them, and which figures can be shown. Those rules apply equally in guided and Advanced mode.
 
 **Toggle 1 — Submission open**
 Participants can vote on statements and submit new ones. This is the data collection phase.
 
-**Toggle 2 — Personal results**
-Each logged-in participant can see clustering results, but only for statements they have personally voted on. The more a participant votes, the more of the picture they see. This is a deliberate incentive: deeper engagement unlocks a deeper view. Public results remain aggregate and never show individual vote choices; a private personal lens may show a participant their own choices when the output's privacy gate allows it.
+**Toggle 2 — Featured selection (`phase_personal_results`)**
+Marks the stage when the organizer curates featured statements. Once Explore voting has ended, joined participants can see its intermediate results. The personal results lens waits for its own privacy rules.
 
-**Toggle 3 — Full public results**
-Complete clustering results are visible to everyone, including visitors who are not logged in. This is the full transparency view: consensus points, contention points, cluster breakdown across all statements.
-
-When the participant count for a conversation is below a minimum threshold (currently 25), a visible warning is shown above the results: opinion groups detected from small samples can shift substantially as more people participate. Results are still displayed — the warning contextualises them rather than hiding them.
+**Toggle 3 — Report (`phase_public_results`)**
+Marks the Report stage. After informed voting has ended, joined participants can see preliminary results. The public report becomes available when the organizer closes the consultation.
 
 **Toggle 4 — Argument mapping**
 The pro/con argument layer becomes visible on featured statements. Participants can read, submit, and vote on short arguments. When this toggle is off, the argument tab is hidden entirely — the voting loop and results are unaffected.
 
 **Toggle 5 — Informed voting**
-A second, independent voting round on the featured statements only. Arguments from Toggle 4 are shown inline so participants deliberate before casting a clean Agree / Disagree / Pass vote. The slate is clean — Phase 1 votes have no effect here, and participants who did not take part in Phase 1 can enter. This toggle requires a one-time admin initialisation step (creates a dedicated Polis conversation and seeds the featured statements) before the tab becomes visible to participants. See the organizer guide for the initialisation flow.
+A second, independent voting round on the featured statements only. Arguments from Toggle 4 are shown inline so participants deliberate before casting an Agree / Disagree / Pass vote. Explore votes do not carry over. Participants can enter the informed round even if they skipped Explore. This toggle requires a one-time admin initialisation step (creates a dedicated Polis conversation and seeds the featured statements) before the tab becomes visible to participants. See the organizer guide for the initialisation flow.
 
-The conversation page uses three distinct result surfaces across the deliberation lifecycle:
+Results surfaces follow the consultation lifecycle:
 
-- **Intermediate results tab** (`phase_personal_results` or `phase_public_results`) — Polis opinion-group results from the initial voting round (Phase 2).
-- **Preliminary results tab** (`phase_public_results` + Phase 6 initialised + results available) — a provisional, single-round view of informed-vote consensus and contention, shown once the informed round has ended (Report phase). There are no live results while informed voting is open. It does not compare aggregate Phase 2 and Phase 6 results; that comparison belongs only in the final Report. A participant's own choices and group comparison wait for the personal lens.
-- **Final report** (`/c/<slug>/report`, published when `closed_at` is set) — the definitive published findings after the organizer closes the consultation.
-- **Report preview** (site admins only, `/admin/conversations/<id>/report-preview`) — the one exception to "no live results while informed voting is open": a site admin can preview the report in any phase until it is published, in the final report's full shape with the live moderation filter. It is marked as a preview, never published or snapshotted, and each open is audited as `report.preview`. Once the report is published, the link goes to the published report instead (owner, 2026-10-29; #584).
+- **Intermediate results tab** — after Explore voting ends and until the consultation closes, joined participants see Phase 2 results. Opinion groups require at least 25 participants and at least 10 people in every group.
+- **Preliminary results tab** — after informed voting ends and before close, joined participants see provisional consensus and contention from that round. Aggregate cross-round comparisons belong in the final Report.
+- **Final report** (`/c/<slug>/report`) — at close, the full report is available to joined participants, organizers and site admins. Everyone else can see eligible percentages and shifts. The server withholds figures that fall below the reporting floor.
+- **Report preview** (site admins only, `/admin/conversations/<id>/report-preview`) — before publication, a provisional view of finished phases using the live moderation filter. Opening the preview is audited as `report.preview`. After publication, the link opens the published report.
 
-All these toggles default to off and are designed to be enabled in order, each phase building on the previous. The authoritative ordering — including the Preparation and Cleanup phases and the choice of phase route — is in *Phase control* below; the guided "Move on" flow walks the admin through it one step at a time. The admin can also deviate and set flags independently via the advanced controls.
+These toggles default to off. The guided "Move on" flow follows the selected route in *Phase control* below. Advanced controls can set flags independently without changing the audience or timing rules for results.
 
 ---
 
@@ -295,7 +293,7 @@ Admins can:
 
 **Phases:** see *Phase control* below.
 
-Statement and argument moderation happens in the wiki-polis admin UI, not the Polis interface: moderators approve or hide items from the moderation queue, participants can **flag** a statement or argument (categories: personal attack, privacy, off-topic, other) into a per-consultation review queue that moderators resolve (mark as handled), and a consultation's moderators can **block** a participant from it and unblock them (recorded in a public ban log). Whether new statements wait for approval (**strict moderation**, on Settings › Basics) is a setting: only an organizer or site admin can change it; moderators see it read-only.
+Statement and argument moderation happens in the wiki-polis admin UI, not the Polis interface: moderators approve or hide items from the moderation queue, participants can **flag** a statement or argument (categories: personal attack, privacy, off-topic, other) into a per-consultation review queue that moderators resolve (mark as handled), and a consultation's moderators can **block** a participant from it and unblock them. The moderation log is visible to joined participants before close and becomes public at close with participant pseudonyms and event times removed. Whether new statements wait for approval (**strict moderation**, on Settings › Basics) is a setting: only an organizer or site admin can change it; moderators see it read-only.
 
 ---
 
@@ -307,18 +305,18 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 |---|---|---|---|
 | 1 | Preparation | *(none)* | setup only; participants can't act yet |
 | 2 | Explore | `phase_submission` | participants submit statements and vote on them |
-| 3 | Featured selection | `phase_personal_results` | participants see their personal results while the organizer curates featured statements |
+| 3 | Featured selection | `phase_personal_results` | the organizer curates featured statements, and joined participants can see finished Explore results |
 | 4 | Arguments | `phase_argument_mapping` | pro/con argument layer on featured statements |
 | 5 | Cleanup | `phase_cleanup` | a quiet pause — participants are idle while the organizer moderates the arguments before the informed vote ([#163]) |
 | 6 | Informed vote | `phase_informed_voting` (+ `phase6_polis_conversation_id`) | second clean vote round on featured statements; requires a one-time **initialise** |
-| 7 | Report | `phase_public_results` | full aggregate results, public to everyone |
+| 7 | Report | `phase_public_results` | joined participants can see preliminary results after informed voting ends |
 
 **Phase routes.** The sequence above is one of three named routes, chosen once at conversation creation (`phase_route`, read-only afterward):
 - `default_7` — the full 7-step path above.
 - `no_informed_vote` — Explore → Featured selection → Arguments → Cleanup → Report (skips the informed vote).
 - `short_results` — Explore → Featured selection → Report (a short path with no argument layer).
 
-**Cleanup vs. the preliminary-results window — two distinct things.** The **Cleanup phase** above (step 5, flag `phase_cleanup`) is a *pause before* the informed vote, while the organizer moderates arguments. Separately, there is a flag-less **preliminary-results window**: the inferred state where public results are on but the conversation is not yet closed (`active AND phase_public_results AND NOT phase_informed_voting AND closed_at is None`). During it participants see a "Preliminary results" banner, and the final report at `/c/<slug>/report` is only published once `closed_at` is set. At close, the `Phase6ResultsFilter` (excluded statements and participants) is snapshotted so the published figures are semi-immutable.
+**Cleanup and preliminary results.** In Cleanup, the organizer moderates arguments before the informed vote. After informed voting ends, the preliminary view remains available to joined participants until close. At close, the final report at `/c/<slug>/report` is published and the `Phase6ResultsFilter` (excluded statements and participants) is snapshotted.
 
 **Scheduled transitions.** An organizer or site admin can schedule a future phase advance (`scheduled_transition_at` / `scheduled_transition_target`); a Toolforge cron job (`phase-scheduler`, running `flask process-phase-schedules`) applies it. A pending schedule can be frozen or cancelled. An archived consultation has no schedules: archiving cancels a pending one, and a schedule cannot be set or frozen while the consultation is archived.
 
@@ -357,7 +355,7 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 
 - Guided checklist: submit disabled until all boxes ticked and no unmet machine checks.
 - Moderators: no phase controls, only the line "Only an organizer or site admin can change phases."
-- Consequence banners in the Move-on box (e.g. public results "permanently closes the consultation and starts the identity-reveal window"; informed voting "you can pause first").
+- Consequence banners in the Move-on box explain the next phase. The Close action has its own warning about permanent closure and the identity-reveal window.
 - `confirm()` dialogs on Close permanently and on argument delete.
 
 ---
@@ -369,7 +367,7 @@ The home page (`/`) is an explicit **fork** between two spaces, shown every visi
 The **real lane** (`/consultations`) shows:
 
 - **Your conversations — active** — conversations the participant has joined where there is still something to do: open submission, unread arguments, or results to explore
-- **Your conversations — archived** — conversations the participant joined that are now inactive; results remain accessible but no further participation is possible
+- **Your conversations — archived** — inactive conversations the participant joined. After a closed consultation is archived, its results stay available to the same audiences as at close.
 - **Available conversations** — conversations the participant is eligible to join but has not yet accepted
 - **You moderate** — shown only to participants who are moderator, organizer or admin on one or more consultations. Lists those consultations regardless of their active or archived status, each with an **Admin** link to its admin pages (a moderator's way in; a console Admin home is planned, [#538](https://github.com/lgelauff/wiki-polis/issues/538)). Hidden entirely if the participant has no such role.
 
@@ -401,7 +399,7 @@ Leaving a demo for a real consultation is never forbidden: the demo (synthetic) 
 
 ## Login and identity
 
-Login is via Wikimedia account — no separate registration. The participant's Wikimedia username is used as their display identity within the platform. No passwords, no email required.
+Participants can sign in with a Wikimedia account or use an access code for a single-consultation account. Wiki-polis requires neither a password nor an email address.
 
 **Vouchers (#368, #412).** On screen these are **access codes**: every page a participant or organizer sees says "access code" (an account made from one is a "single-consultation account"); "voucher" stays the internal name, in routes, query parameters, message keys, database and API fields. A conversation gated by voucher admits people who hold a code the organizers handed out — generated by the app (12 characters) or imported from the organizers' own list, so the same codes can serve several processes — typed at `/c/<slug>/v` or opened as a link — `/c/<slug>?v=<code>` or `/c/<slug>/v?v=<code>`, which behave the same. The first use creates a **voucher account** — a pseudonymous identity with no Wikimedia account behind it, valid for that one conversation only — and every later use of the same code, on any device, signs back into that account. Whoever holds the code is that participant; revoking the code is the escape hatch for a leaked one.
 
@@ -420,14 +418,14 @@ Pseudonyms are generated using the `coolname` Python library (random adjective+n
 
 Pseudonyms are unique across the entire platform — a name chosen in one conversation cannot be chosen by any participant in any other conversation. Once assigned, a pseudonym is permanently retired: the same pseudonym will never appear in any other conversation, for any participant.
 
-In public results, pseudonyms appear at the individual vote level (e.g. which cluster a participant belongs to). The pseudonym is what appears in public cluster results once the admin enables them. Individual vote choices are never shown to others during voting (anti-herding).
+Participants' statements and arguments can appear under their pseudonyms. Results show aggregate opinions and omit voter pseudonyms, individual votes and group membership lists.
 
 **Opt-in identity reveal (post-close)**
 After a conversation has closed and a cooldown period has elapsed, participants may choose to publicly associate their Wikimedia username with their pseudonym for that conversation. This is voluntary and irreversible.
 
 When a participant reveals their identity:
 - Their Wikimedia username is stored directly in the participation record alongside the pseudonym (not as a replacement — both are retained permanently, ensuring older exports of the data remain valid)
-- In results displays, the Wikimedia username appears alongside or in place of the pseudonym
+- The Wikimedia username can appear alongside the pseudonym where the participant is identified
 - The pseudonym is never deleted, for backwards compatibility with any snapshot of the data taken before the reveal
 
 Participants must be shown a clear, prominent warning before confirming: this action cannot be undone. Once a username is attached to a participation record it stays there.
@@ -491,13 +489,13 @@ Provided by Polis and Particiapi out of the box — no custom development needed
 We must build these. Without them the platform cannot function as designed.
 
 - Inline "propose a better alternative" prompt after every vote — UI only; submits to the standard Polis statement pool
-- Wikimedia OAuth as the login provider (Flask handles auth; Particiapi runs with auth disabled on internal network)
+- Wikimedia OAuth and single-consultation access-code accounts (Flask handles auth; Particiapi runs with auth disabled on internal network)
 - Conversation creation and management (title, intro, outro, access policy)
 - Accept flow — deliberate opt-in before a participant enters a conversation
 - Access policies — public and invite-only enforcement
 - Per-conversation invite management
 - Per-conversation moderator roles; global admin roles
-- Five independent phase toggles per conversation: submission open, personal results, argument mapping, full public results, informed voting
+- Phase controls for submissions, featured selection, arguments, cleanup, informed voting and report preparation
 - Featured statement curation — system suggests candidates from cluster analysis; admin confirms
 - Argument layer — submission, voting, display; visibility controlled by conversation-level argument mapping toggle
 - Home page with active, archived, available, and moderating conversation sections

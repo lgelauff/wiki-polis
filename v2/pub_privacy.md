@@ -39,6 +39,8 @@ After close, anyone can read the public report and the participant totals for ea
 
 We withhold opinion figures with fewer than 10 responses in their base. Intermediate opinion groups appear only when at least 25 people took part and every group has at least 10 members. The moderation log is public after close, with participant pseudonyms and event times removed.
 
+See [Results access and reporting](spec_results-access.md) for when consultation results become available and who can see them.
+
 ## Pseudonyms
 
 Each conversation gives you a different pseudonym from a generated list. A pseudonym is unique across the whole platform and is never reused, so it cannot be used to track you from one conversation to another.
