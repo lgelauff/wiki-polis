@@ -277,7 +277,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return the public conversation ban and unban history */
+        /** Return conversation ban and unban history with identities and times redacted at close */
         get: operations["getModerationLog"];
         put?: never;
         post?: never;
@@ -444,7 +444,7 @@ export interface paths {
         };
         /**
          * Return privacy-safe preliminary or final aggregate results
-         * @description Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
+         * @description Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
          */
         get: operations["getResultsReport"];
         put?: never;
@@ -462,7 +462,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return privacy-safe initial-round consensus and opinion groups */
+        /** Return initial-round results to joined participants between the end of Explore and close */
         get: operations["getIntermediateResults"];
         put?: never;
         post?: never;
@@ -2333,6 +2333,8 @@ export interface components {
         ModerationLog: {
             slug: string;
             title: string;
+            /** @description Participant pseudonyms and event times are withheld after close. */
+            anonymized: boolean;
             events: components["schemas"]["ModerationLogEvent"][];
             links: components["schemas"]["ParticipantPageLinks"];
         };
@@ -2758,8 +2760,8 @@ export interface components {
                 informedRound?: "included" | "pending" | "skipped";
             };
             moderation: {
-                excludedStatements: number;
-                excludedParticipants: number;
+                excludedStatements: number | null;
+                excludedParticipants: number | null;
             };
             statements: components["schemas"]["ResultsStatement"][];
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
@@ -3030,10 +3032,10 @@ export interface components {
             phases: components["schemas"]["ConversationPhase"][];
             scheduledTransition: components["schemas"]["ScheduledTransition"] | null;
             pseudonym: string | null;
-            statistics: components["schemas"]["ConversationStatistics"];
+            statistics: components["schemas"]["ConversationStatistics"] | null;
             personal: components["schemas"]["PersonalContributions"] | null;
             outputs: components["schemas"]["ConversationOutput"][];
-            moderation: components["schemas"]["ConversationModeration"];
+            moderation: components["schemas"]["ConversationModeration"] | null;
             capabilities: components["schemas"]["ConversationAboutCapabilities"];
             links: components["schemas"]["ConversationAboutLinks"];
         };
@@ -3041,12 +3043,14 @@ export interface components {
             key: string;
             label: string;
         };
+        /** @description Joined participants receive the full figures. After close, the public receives participant counts per round. */
         ConversationStatistics: {
             participants: number | null;
-            statementVotes: number | null;
-            statements: number | null;
-            arguments: number;
-            argumentContributors: number;
+            informedParticipants?: number | null;
+            statementVotes?: number | null;
+            statements?: number | null;
+            arguments?: number;
+            argumentContributors?: number;
         };
         PersonalContributions: {
             statementsSuggested: number;
@@ -3056,7 +3060,7 @@ export interface components {
             argumentsRated: number;
         };
         ConversationModeration: {
-            eventCount: number;
+            eventCount: number | null;
             href: string;
         };
         ConversationAboutCapabilities: {
@@ -3883,13 +3887,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Public moderation history */
+            /** @description Joined participant or anonymized public moderation history */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ModerationLogResponse"];
+                };
+            };
+            /** @description Authentication required before close */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Conversation access denied */
@@ -4400,7 +4413,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResultsReportResponse"];
                 };
             };
-            /** @description Authentication required for personal-only results */
+            /** @description Authentication required before close */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4449,7 +4462,7 @@ export interface operations {
                     "application/json": components["schemas"]["IntermediateResultsResponse"];
                 };
             };
-            /** @description Authentication required for personal-only results */
+            /** @description Authentication required before close */
             401: {
                 headers: {
                     [name: string]: unknown;

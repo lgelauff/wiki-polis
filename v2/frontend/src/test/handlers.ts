@@ -408,6 +408,7 @@ export const handlers = [
     ({params}) => HttpResponse.json({data: {
       slug: String(params.slug),
       title: 'Community strategy',
+      anonymized: false,
       events: [
         {occurredAt: '2026-08-14T09:30:00Z', action: 'Banned', pseudonym: 'quiet-otter', scope: 'conversation', actor: 'adminuser', actorKind: null},
         {occurredAt: '2026-08-13T08:15:00Z', action: 'Unbanned', pseudonym: 'patient-fox', scope: 'conversation', actor: 'mod-kestrel', actorKind: null},

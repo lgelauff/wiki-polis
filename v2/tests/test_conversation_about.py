@@ -105,13 +105,7 @@ def test_about_remains_available_when_polis_statistics_are_down(
 
     assert response.status_code == 200
     data = response.get_json()['data']
-    assert data['statistics'] == {
-        'participants': None,
-        'statementVotes': None,
-        'statements': None,
-        'arguments': 0,
-        'argumentContributors': 0,
-    }
+    assert data['statistics'] is None
     assert data['personal'] is None
 
 

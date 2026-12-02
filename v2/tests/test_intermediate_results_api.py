@@ -3,7 +3,7 @@
 import json
 from unittest.mock import patch
 
-from db import db
+from db import Participation, db
 
 
 def _results():
@@ -20,7 +20,13 @@ def _results():
     }
 
 
-def test_intermediate_results_api_projects_ready_state(client, conversation):
+def _join(conversation, participant):
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym="steady-otter"))
+
+
+def test_intermediate_results_api_projects_ready_state(auth_client, conversation, participant):
+    _join(conversation, participant)
     conversation.phase_public_results = True
     db.session.commit()
 
@@ -28,7 +34,7 @@ def test_intermediate_results_api_projects_ready_state(client, conversation):
         'app._load_intermediate_results',
         return_value=(_results(), {'n_participants': 12}, False),
     ):
-        response = client.get(
+        response = auth_client.get(
             '/api/v1/conversations/test-conv/intermediate-results',
         )
 
@@ -42,19 +48,20 @@ def test_intermediate_results_api_projects_ready_state(client, conversation):
         'choice': 'agree', 'statement': 'Shared maintenance matters',
         'percentage': 82,
     }
-    assert data['groups'][0]['label'] == 'Group 1'
+    assert data['groups'] == []
     serialized = json.dumps(data)
     assert conversation.polis_id not in serialized
     assert 'private-upstream-id' not in serialized
 
 
-def test_intermediate_results_api_projects_recomputing_state(client, conversation):
+def test_intermediate_results_api_projects_recomputing_state(auth_client, conversation, participant):
+    _join(conversation, participant)
     conversation.phase_public_results = True
     db.session.commit()
     with patch(
         'app._load_intermediate_results', return_value=(None, None, True),
     ):
-        data = client.get(
+        data = auth_client.get(
             '/api/v1/conversations/test-conv/intermediate-results',
         ).get_json()['data']
 
@@ -63,8 +70,10 @@ def test_intermediate_results_api_projects_recomputing_state(client, conversatio
     assert data['groups'] == []
 
 
-def test_intermediate_results_api_rejects_unpublished_state(client, conversation):
-    response = client.get(
+def test_intermediate_results_api_rejects_unpublished_state(auth_client, conversation, participant):
+    _join(conversation, participant)
+    db.session.commit()
+    response = auth_client.get(
         '/api/v1/conversations/test-conv/intermediate-results',
     )
     assert response.status_code == 409

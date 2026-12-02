@@ -18,6 +18,9 @@ def _join(conversation, participant, pseudonym='quiet-otter'):
 
 
 def test_public_moderation_log_is_empty_without_events(client, conversation):
+    conversation.active = False
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
     response = client.get('/api/v1/conversations/test-conv/moderation-log')
 
     assert response.status_code == 200
@@ -25,6 +28,7 @@ def test_public_moderation_log_is_empty_without_events(client, conversation):
     assert response.get_json()['data'] == {
         'slug': 'test-conv',
         'title': 'Test Conversation',
+        'anonymized': True,
         'events': [],
         'links': {
             'self': '/api/v1/conversations/test-conv/moderation-log',
@@ -35,7 +39,7 @@ def test_public_moderation_log_is_empty_without_events(client, conversation):
 
 
 def test_public_moderation_log_excludes_ids_and_private_notes(
-    client, conversation, participant, admin_participant,
+    auth_client, conversation, participant, admin_participant,
 ):
     _join(conversation, participant)
     db.session.add(AuditEvent(
@@ -49,7 +53,7 @@ def test_public_moderation_log_excludes_ids_and_private_notes(
     ))
     db.session.commit()
 
-    data = client.get(
+    data = auth_client.get(
         '/api/v1/conversations/test-conv/moderation-log',
     ).get_json()['data']
 
@@ -67,7 +71,7 @@ def test_public_moderation_log_excludes_ids_and_private_notes(
 
 
 def test_public_moderation_log_sends_null_for_unknown_names(
-    client, conversation, participant,
+    auth_client, conversation, participant,
 ):
     """Unresolved names are null, and a site administrator's ban says whose it was.
 
@@ -97,7 +101,7 @@ def test_public_moderation_log_sends_null_for_unknown_names(
     ])
     db.session.commit()
 
-    events = client.get(
+    events = auth_client.get(
         '/api/v1/conversations/test-conv/moderation-log',
     ).get_json()['data']['events']
 

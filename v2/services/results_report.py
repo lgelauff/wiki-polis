@@ -153,7 +153,7 @@ def build_results_report(
                 _tally(row.get('p2'), exact_counts=full_view)
                 if detailed and report_shape else None
             ),
-            'informed': _tally(row.get('p6'), exact_counts=full_view) if detailed else None,
+            'informed': _tally(row.get('p6'), exact_counts=full_view and report_shape) if detailed else None,
             'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
@@ -216,8 +216,8 @@ def build_results_report(
             'responseFloor': reporting_rules.min_total(),
         },
         'moderation': {
-            'excludedStatements': len(result_filter.excluded_tids) if result_filter else 0,
-            'excludedParticipants': len(result_filter.excluded_pids) if result_filter else 0,
+            'excludedStatements': (len(result_filter.excluded_tids) if result_filter else 0) if full_view else None,
+            'excludedParticipants': (len(result_filter.excluded_pids) if result_filter else 0) if full_view else None,
         },
         'statements': statements,
         'opinionGroups': (

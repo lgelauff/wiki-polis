@@ -89,18 +89,21 @@ export function ConversationAboutLegacyPage() {
           {data.pseudonym && <p><strong>{msg('about-pseudonym-label')}</strong> <code>{data.pseudonym}</code></p>}
         </div>
 
-        <div className="landing-section" style={{marginTop: '1rem'}}>
+        {data.statistics && <div className="landing-section" style={{marginTop: '1rem'}}>
           <h2 className="section-heading">{msg('about-stats-heading')}</h2>
           <div className="stat-row" style={{display: 'flex', gap: '2rem', flexWrap: 'wrap'}}>
             {/* The unit follows the number's plural form. */}
-            <AboutStatistic value={data.statistics.participants} label={msg('about-stat-participants', data.statistics.participants ?? UNKNOWN_COUNT)} />
-            <AboutStatistic value={data.statistics.statementVotes} label={msg('about-stat-statement-votes', data.statistics.statementVotes ?? UNKNOWN_COUNT)} />
-            <AboutStatistic value={data.statistics.statements} label={msg('about-stat-statements', data.statistics.statements ?? UNKNOWN_COUNT)} />
-            <AboutStatistic value={data.statistics.arguments} label={msg('about-stat-arguments', data.statistics.arguments ?? UNKNOWN_COUNT)} />
-            <AboutStatistic value={data.statistics.argumentContributors} label={msg('about-stat-argument-contributors', data.statistics.argumentContributors ?? UNKNOWN_COUNT)} />
+            <AboutStatistic value={data.statistics.participants} label={data.statistics.informedParticipants === undefined
+              ? msg('about-stat-participants', data.statistics.participants ?? UNKNOWN_COUNT)
+              : msg('about-stat-explore-participants')} />
+            {data.statistics.informedParticipants !== undefined && <AboutStatistic value={data.statistics.informedParticipants} label={msg('about-stat-informed-participants')} />}
+            {data.statistics.statementVotes !== undefined && <AboutStatistic value={data.statistics.statementVotes} label={msg('about-stat-statement-votes', data.statistics.statementVotes ?? UNKNOWN_COUNT)} />}
+            {data.statistics.statements !== undefined && <AboutStatistic value={data.statistics.statements} label={msg('about-stat-statements', data.statistics.statements ?? UNKNOWN_COUNT)} />}
+            {data.statistics.arguments !== undefined && <AboutStatistic value={data.statistics.arguments} label={msg('about-stat-arguments', data.statistics.arguments ?? UNKNOWN_COUNT)} />}
+            {data.statistics.argumentContributors !== undefined && <AboutStatistic value={data.statistics.argumentContributors} label={msg('about-stat-argument-contributors', data.statistics.argumentContributors ?? UNKNOWN_COUNT)} />}
           </div>
           {data.statistics.participants === null && <p className="muted" style={{fontSize: 12, marginTop: '.8rem'}}>{msg('about-stats-unavailable')}</p>}
-        </div>
+        </div>}
 
         {data.personal && (
           <div className="landing-section" style={{marginTop: '1rem'}}>
@@ -128,8 +131,11 @@ export function ConversationAboutLegacyPage() {
         </div>
 
         <p style={{marginTop: '1.25rem'}}>
-          <InternalLink href={`/c/${data.slug}/moderation-log`}>{data.moderation.eventCount > 0 ? msg('about-modlog-link-count', data.moderation.eventCount) : msg('conv-moderation-log')}</InternalLink>
-          {' · '}<InternalLink href={`/c/${data.slug}`}>{msg('about-return')}</InternalLink>
+          {data.moderation && <>
+            <InternalLink href={data.moderation.href}>{data.moderation.eventCount ? msg('about-modlog-link-count', data.moderation.eventCount) : msg('conv-moderation-log')}</InternalLink>
+            {' · '}
+          </>}
+          <InternalLink href={`/c/${data.slug}`}>{msg('about-return')}</InternalLink>
         </p>
       </div>
     </LegacyShell>
@@ -163,13 +169,13 @@ export function ModerationLogPage() {
 
         {data.events.length > 0 ? (
           <table className="admin-table">
-            <thead><tr><th>{msg('modlog-th-when')}</th><th>{msg('modlog-th-action')}</th><th>{msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
+            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
             <tbody>
               {data.events.map((event, index) => (
                 <tr key={`${event.occurredAt}-${event.pseudonym}-${index}`}>
-                  <td className="muted">{event.occurredAt && <time dateTime={event.occurredAt}>{dates.dateTime(event.occurredAt)}</time>}</td>
+                  {!data.anonymized && <td className="muted">{event.occurredAt && <time dateTime={event.occurredAt}>{dates.dateTime(event.occurredAt)}</time>}</td>}
                   <td>{moderationAction(msg, event.action)}</td>
-                  <td>{event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
+                  <td>{data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
                   <td>{moderationScope(msg, event.scope)}</td>
                   <td>{event.actor ?? <span className="muted">{event.actorKind === 'site_admin' ? msg('modlog-actor-site-admin') : msg('modlog-unknown')}</span>}</td>
                 </tr>

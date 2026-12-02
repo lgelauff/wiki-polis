@@ -1356,8 +1356,6 @@ _math_recompute_last: dict[int, float] = {}  # conv.id → epoch of last trigger
 
 def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
     """Load the Phase 2 result surfaces with the legacy recompute throttle."""
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        return None, None, False
     raw = PolisParticipantClient(
         current_app.config['PARTICIAPI_BASE'],
     ).get_results(conv.polis_id)
@@ -1944,8 +1942,8 @@ def _output_ready(conv, key: str) -> bool:
         return bool(phases & {'argument_mapping', 'cleanup', 'informed_voting',
                               'public_results', 'cleanup_window', 'closed'})
     if key == 'preliminary-results':
-        return bool(phases & {'informed_voting', 'public_results',
-                              'cleanup_window', 'closed'})
+        return bool(conv.phase6_polis_conversation_id and not conv.closed_at
+                    and _round_finished(conv, _report_phase_timeline(conv), 'informed_voting'))
     if key == 'report':
         return bool(conv.closed_at)
     if key == 'dataset':
@@ -2960,13 +2958,7 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
 
 
 def _conversation_about_model(conv: Conversation, participant: Participant | None):
-    participation = (
-        Participation.query.filter_by(
-            participant_id=participant.id,
-            conversation_id=conv.id,
-        ).first()
-        if participant else None
-    )
+    participation = _results_participation(conv, participant)
     phase_labels = {stage['key']: stage['label'] for stage in PHASE_SEQUENCE}
     phase_labels.update({'cleanup_window': 'Cleanup', 'closed': 'Closed'})
     return build_conversation_about(
@@ -2985,17 +2977,24 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
 def _conversation_about_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
+    access = _conversation_access_decision(conv, participant)
+    if not conv.closed_at and not access.allowed:
+        raise AccessRequired(conv, access)
     return _conversation_about_model(conv, participant).to_api(
         self_link=url_for('api_v1.get_conversation_about', slug=slug),
         conversation_link=_path_conversation(slug),
         moderation_log_link=_path_conversation(slug, page='moderation-log'),
+        show_description=access.allowed,
     )
 
 
 def _moderation_log_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    _check_conversation_access(conv, _current_participant())
+    participant = _current_participant()
+    anonymized = conv.closed_at is not None
+    if not anonymized:
+        _check_conversation_access(conv, participant)
+        _require_results_participation(conv, participant)
 
     def utc_iso(value):
         if value is None:
@@ -3006,11 +3005,12 @@ def _moderation_log_api_payload(slug: str) -> dict:
     return {
         'slug': conv.slug,
         'title': conv.title,
+        'anonymized': anonymized,
         'events': [
             {
-                'occurredAt': utc_iso(row['ts']),
+                'occurredAt': None if anonymized else utc_iso(row['ts']),
                 'action': row['action'],
-                'pseudonym': row['pseudonym'],
+                'pseudonym': None if anonymized else row['pseudonym'],
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
@@ -3529,25 +3529,42 @@ def _report_phase_timeline(conv: Conversation) -> list[dict]:
     )
 
 
+def _results_participation(conv, participant):
+    if participant is None:
+        return None
+    return Participation.query.filter_by(
+        participant_id=participant.id, conversation_id=conv.id,
+    ).first()
+
+
+def _require_results_participation(conv, participant):
+    if participant is None:
+        abort(401)
+    participation = _results_participation(conv, participant)
+    if participation is None:
+        abort(403, description='Join this conversation to see its results.')
+    return participation
+
+
+def _round_finished(conv, phases, key):
+    # A reversible archive can mark a running round ended in the display timeline.
+    if not conv.closed_at and getattr(conv, _PHASE_BY_KEY[key]['flag']):
+        return False
+    return any(phase['key'] == key and phase['state'] == 'ended' for phase in phases)
+
+
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
-    # No live informed-round results: they appear once that round has ended (owner,
-    # 2026-10-13; spec_results-access C2). While informed voting is open nothing opens
-    # here, whichever results flag an organizer has set alongside it.
-    if _informed_round_open(conv):
-        abort(409, description='Results are not published while informed voting is open.')
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        abort(409, description='Results are not published for this conversation.')
-    if conv.phase_personal_results and not conv.phase_public_results and participant is None:
-        abort(401)
-    participation = (
-        Participation.query.filter_by(
-            participant_id=participant.id, conversation_id=conv.id,
-        ).first()
-        if participant else None
-    )
+    phases = _report_phase_timeline(conv)
+    if conv.closed_at:
+        participation = _results_participation(conv, participant)
+    else:
+        _check_conversation_access(conv, participant)
+        participation = _require_results_participation(conv, participant)
+        if (not conv.phase6_polis_conversation_id
+                or not _round_finished(conv, phases, 'informed_voting')):
+            abort(409, description='Results are available after informed voting ends.')
     result_filter = (
         Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
         if conv.closed_at else _current_phase6_results_filter(conv)
@@ -3577,7 +3594,7 @@ def _results_report_api_payload(slug: str) -> dict:
         # counts, groups); everyone else the public one (owner, 2026-10-31). No one gets a
         # personalised view of someone else's.
         full_view=participation is not None or _can_organize(conv, participant),
-        phases=_report_phase_timeline(conv),
+        phases=phases,
     )
 
 
@@ -3585,10 +3602,9 @@ def _intermediate_results_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     _check_conversation_access(conv, participant)
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        abort(409, description='Intermediate results are not published.')
-    if conv.phase_personal_results and not conv.phase_public_results and participant is None:
-        abort(401)
+    _require_results_participation(conv, participant)
+    if conv.closed_at or not _round_finished(conv, _report_phase_timeline(conv), 'submission'):
+        abort(409, description='Intermediate results are available from the end of Explore until close.')
     results, polis_stats, recomputing = _load_intermediate_results(conv)
     return build_intermediate_results(
         conversation=conv,

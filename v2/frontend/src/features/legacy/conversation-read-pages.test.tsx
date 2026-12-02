@@ -181,6 +181,7 @@ test('under qqx, the moderation log carries no English but pseudonyms and modera
 function moderationLogWithUnnamedRows() {
   server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
     slug: 'community-strategy', title: 'Community strategy',
+    anonymized: false,
     events: [
       {occurredAt: '2026-08-14T09:30:00Z', action: 'Banned', pseudonym: null, scope: 'conversation', actor: null, actorKind: null},
       {occurredAt: '2026-08-13T08:15:00Z', action: 'Banned', pseudonym: 'quiet-otter', scope: 'conversation', actor: null, actorKind: 'site_admin'},

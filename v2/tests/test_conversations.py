@@ -1043,7 +1043,7 @@ def test_report_route_uses_filter_snapshot(client, conv):
     )
 
 
-def test_personal_report_redirects_anonymous_viewer_to_login(client, conv):
+def test_closed_report_is_public_even_with_only_the_personal_results_flag(client, conv):
     conv.active = False
     conv.phase_personal_results = True
     conv.closed_at = datetime.now(timezone.utc)
@@ -1051,8 +1051,8 @@ def test_personal_report_redirects_anonymous_viewer_to_login(client, conv):
 
     response = client.get('/api/v1/conversations/test-conv/results')
 
-    assert response.status_code == 401
-    assert response.get_json()['error']['code'] == 'unauthorized'
+    assert response.status_code == 200
+    assert response.get_json()['data']['publication'] == 'final'
 
 
 # ── Access control ────────────────────────────────────────────────────────────

@@ -56,19 +56,19 @@ class ConversationAbout:
     participation: Participation | None
     phases: list[dict]
     outputs: list[dict]
-    statistics: dict
+    statistics: dict | None
     personal: dict | None
-    moderation_log_count: int
+    moderation_log_count: int | None
     can_moderate: bool
 
     def to_api(self, *, self_link: str, conversation_link: str,
-               moderation_log_link: str) -> dict:
+               moderation_log_link: str, show_description: bool) -> dict:
         return {
             'slug': self.conversation.slug,
             'title': self.conversation.title,
             'space': 'demo' if self.conversation.access_policy == 'demo' else 'real',
-            'descriptionHtml': self.conversation.intro_text,
-            'outroHtml': self.conversation.outro_text,
+            'descriptionHtml': self.conversation.intro_text if show_description else None,
+            'outroHtml': self.conversation.outro_text if show_description else None,
             'status': ('archived' if not self.conversation.active else
                        'paused' if self.conversation.paused else 'open'),
             'phases': self.phases,
@@ -86,10 +86,10 @@ class ConversationAbout:
                 }
                 for item in self.outputs
             ],
-            'moderation': {
-                'eventCount': self.moderation_log_count,
-                'href': moderation_log_link,
-            },
+            'moderation': (
+                {'eventCount': self.moderation_log_count, 'href': moderation_log_link}
+                if self.participation or self.conversation.closed_at else None
+            ),
             'capabilities': {
                 'participate': bool(self.participation) and participant_can_act(
                     active=self.conversation.active,
@@ -121,41 +121,52 @@ def build_conversation_about(
         {'key': key, 'label': phase_labels.get(key, key.replace('_', ' ').title())}
         for key in ordered_phase_keys
     ]
-    polis_stats = None
-    try:
-        polis_stats = polis_client.get_polis_stats(conversation.polis_id)
-    except Exception:
-        polis_stats = None
-    argument_counts = (
-        db.session.query(
-            db.func.count(Argument.id),
-            db.func.count(db.distinct(Argument.proposer_pseudonym)),
-        )
-        .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
-        .filter(
-            FeaturedStatement.conversation_id == conversation.id,
-            Argument.hidden.is_(False),
-            Argument.proposer_pseudonym.isnot(None),
-        )
-        .one()
-    )
-    statistics = {
-        'participants': polis_stats.get('n_participants') if polis_stats else None,
-        'statementVotes': polis_stats.get('n_votes') if polis_stats else None,
-        'statements': polis_stats.get('n_statements') if polis_stats else None,
-        'arguments': int(argument_counts[0] or 0),
-        'argumentContributors': int(argument_counts[1] or 0),
-    }
+    statistics = None
+    if participation or conversation.closed_at:
+        def polis_stats(zinvite):
+            try:
+                return polis_client.get_polis_stats(zinvite) or {}
+            except Exception:
+                return {}
+
+        initial = polis_stats(conversation.polis_id)
+        statistics = {'participants': initial.get('n_participants')}
+        if conversation.phase6_polis_conversation_id:
+            informed = polis_stats(conversation.phase6_polis_conversation_id)
+            statistics['informedParticipants'] = informed.get('n_participants')
+        if participation:
+            argument_counts = (
+                db.session.query(
+                    db.func.count(Argument.id),
+                    db.func.count(db.distinct(Argument.proposer_pseudonym)),
+                )
+                .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
+                .filter(
+                    FeaturedStatement.conversation_id == conversation.id,
+                    Argument.hidden.is_(False),
+                    Argument.proposer_pseudonym.isnot(None),
+                )
+                .one()
+            )
+            statistics.update(
+                statementVotes=initial.get('n_votes'),
+                statements=initial.get('n_statements'),
+                arguments=int(argument_counts[0] or 0),
+                argumentContributors=int(argument_counts[1] or 0),
+            )
     personal = (
         _personal_contributions(
             conversation, participation, participant, polis_client, participant_subject,
         )
         if participation and participant else None
     )
-    moderation_log_count = AuditEvent.query.filter(
-        AuditEvent.conversation_id == conversation.id,
-        AuditEvent.operation.in_(('participant.ban', 'participant.unban')),
-    ).count()
+    moderation_log_count = (
+        AuditEvent.query.filter(
+            AuditEvent.conversation_id == conversation.id,
+            AuditEvent.operation.in_(('participant.ban', 'participant.unban')),
+        ).count()
+        if participation else None
+    )
     return ConversationAbout(
         conversation=conversation,
         participation=participation,

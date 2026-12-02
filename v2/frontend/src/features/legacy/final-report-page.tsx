@@ -107,8 +107,8 @@ function ProcessTimeline({report}: {report: Report}) {
 
 function ParticipationSummary({report}: {report: Report}) {
   const msg = useMessage();
-  const statements = report.moderation.excludedStatements;
-  const participants = report.moderation.excludedParticipants;
+  const statements = report.moderation.excludedStatements ?? 0;
+  const participants = report.moderation.excludedParticipants ?? 0;
   const moderationSummary = `${msg('report-moderation-applied')} ${statements > 0 ? msg('report-moderation-stmts', statements) : ''}${participants > 0 ? ` ${msg('report-moderation-parts', participants)}` : ''}`;
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-participation-heading')}</h2>

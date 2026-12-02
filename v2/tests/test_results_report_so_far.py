@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 from app import _current_phase6_results_filter
 from tests.test_results_report_api import _results
-from db import Argument, ArgumentVote, FeaturedStatement, Participant, db
+from db import Argument, ArgumentVote, FeaturedStatement, Participant, Participation, db
 
 
 def _url(conversation):
@@ -244,18 +244,15 @@ def test_public_report_without_the_informed_round_is_unchanged(client, conversat
     server.get_phase6_vote_counts.assert_not_called()
 
 
-def test_open_preliminary_results_are_unchanged(client, conversation):
+def test_preliminary_results_wait_for_an_informed_round(auth_client, participant, conversation):
     conversation.phase_public_results = True
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
-    _with_arguments(_featured(conversation)[0])
 
-    with patch('app._polis_server_client',
-               return_value=_server(counts={1: _counts(12, 5, 3)})):
-        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+    response = auth_client.get('/api/v1/conversations/test-conv/results')
 
-    assert data['publication'] == 'preliminary'
-    assert data['resultsAvailable'] is False
-    _assert_public_shape(data)
+    assert response.status_code == 409
 
 
 def test_public_report_with_the_informed_round_carries_no_arguments(client, conversation):

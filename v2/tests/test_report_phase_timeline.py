@@ -222,6 +222,8 @@ def test_results_report_carries_phase_dates_from_the_audit_log(
 ):
     conversation.phase_route = 'short_results'
     conversation.phase_public_results = True
+    conversation.active = False
+    conversation.closed_at = _at(10)
     db.session.add_all([
         AuditEvent(ts=_at(0), actor_participant_id=participant.id,
                    conversation_id=conversation.id, operation='phase.advance',
@@ -240,6 +242,8 @@ def test_results_report_carries_phase_dates_from_the_audit_log(
                    conversation_id=conversation.id, operation='phase.advance',
                    target_type='phase', target_id='public_results',
                    detail={'from_phase': 'featured_selection', 'phase6_created': False}),
+        AuditEvent(ts=_at(10), actor_participant_id=participant.id,
+                   conversation_id=conversation.id, operation='conversation.close'),
     ])
     db.session.commit()
 
@@ -252,7 +256,7 @@ def test_results_report_carries_phase_dates_from_the_audit_log(
         {'key': 'submission', 'state': 'ended', 'startedAt': _iso(0), 'endedAt': _iso(7)},
         {'key': 'featured_selection', 'state': 'ended',
          'startedAt': _iso(7), 'endedAt': _iso(9)},
-        {'key': 'public_results', 'state': 'running', 'startedAt': _iso(9), 'endedAt': None},
+        {'key': 'public_results', 'state': 'ended', 'startedAt': _iso(9), 'endedAt': _iso(10)},
     ]  # Keys and dates only (exact equality): nothing about who made the change.
 
 
