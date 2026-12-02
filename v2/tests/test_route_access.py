@@ -23,6 +23,10 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
     G by the signed-out caller only. A refusal must be exactly 401
     ``unauthorized`` or 403 ``access_required``. On public consultation A, one allowed
     caller per rule and a practice session are called.
+  - The PRACTICE_ONLY route (#518's practice consent) is called by the same five callers
+    on practice consultation P, where a refusal must be exactly 401 ``unauthorized`` or
+    403 ``access_required``, and on A and G, where every caller must get 404
+    ``not_found``.
 
   A caller the rule lets through is only checked for "not 401 and not 403"; what the
   route does next (404 for a missing row, 409 for a closed phase, 502 without Polis) is
@@ -66,6 +70,8 @@ PARTICIPANT = 'participant'        # signed in, and the consultation's access po
 SIGNED_IN = 'signed in'            # signed in; access is reported in the answer, not refused
 READER = 'reader'                  # the consultation's access policy; no sign-in needed
 LOGIN_REQUIRED = 'login required'  # `@login_required` (non-API)
+PRACTICE_ONLY = 'practice only'    # a practice consultation only (404 on any other);
+                                   # signed in, and its access policy allows
 
 _ADMIN = '/api/v1/admin'
 _CONV = f'{_ADMIN}/conversations/<int:conversation_id>'
@@ -151,6 +157,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/workspace'): PARTICIPANT,
     ('GET', f'{_PART}/outputs/<output_key>'): PARTICIPANT,
     ('POST', f'{_PART}/participation'): PARTICIPANT,
+    ('POST', f'{_PART}/practice-consent'): PRACTICE_ONLY,
     ('POST', f'{_PART}/flags'): PARTICIPANT,
     ('GET', f'{_PART}/identity-reveal'): PARTICIPANT,
     ('POST', f'{_PART}/identity-reveal'): PARTICIPANT,
@@ -211,6 +218,7 @@ BODIES = {
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
     ('POST', f'{_PART}/participation'): {'pseudonym': 'blue-fox', 'consent': True},
+    ('POST', f'{_PART}/practice-consent'): {'consent': True},
     ('PUT', f'{_FS}/informed-vote'): {'choice': 'agree'},
     ('POST', f'{_FS}/arguments'): {'side': 'pro', 'body': 'Because.'},
     ('PUT', f'{_PART}/arguments/<int:argument_id>/priority'): {'selected': True},
@@ -238,6 +246,7 @@ ALLOW = 'allow'
 UNAUTHORIZED = (401, 'unauthorized')
 FORBIDDEN = (403, 'forbidden')
 ACCESS_REQUIRED = (403, 'access_required')
+NOT_FOUND = (404, 'not_found')
 
 # Admin routes are called on consultation A, where the moderator and organizer hold
 # their role; `ORGANIZER_OTHER` organizes consultation B and `CODE_OTHER` belongs to B.
@@ -261,6 +270,12 @@ _PARTICIPANT_REFUSED = {
              CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
 }
 _PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT}
+
+# A PRACTICE_ONLY route is called on practice consultation P by every participant-route
+# caller, and answers 404 to all of them on A and G (#518). A caller the access policy lets
+# into P but who has not opened it gets 409, which is not a refusal.
+_PRACTICE_ONLY_ON_P = {SIGNED_OUT: UNAUTHORIZED, PRACTICE: ALLOW, NO_ROLE: ALLOW,
+                       CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ALLOW}
 
 # A practice session on public consultation A: recorded as answered today; open
 # question (#551). The session is bound to its practice consultation (`access-demo-scope`).
@@ -442,6 +457,10 @@ def _expectations(key, world):
                         NO_ROLE: FORBIDDEN, CODE_OTHER: FORBIDDEN,
                         AS_SITE_ADMIN: ALLOW, **_ADMIN_EXPECTED[rule]}[caller]
             calls.append((caller, world['a'], expected))
+    elif rule == PRACTICE_ONLY:
+        for caller, expected in _PRACTICE_ONLY_ON_P.items():
+            calls.append((caller, world['practice'], expected))
+            calls.extend((caller, world[c], NOT_FOUND) for c in ('a', 'g'))
     else:
         for caller, expected in _PARTICIPANT_REFUSED[rule].items():
             calls.append((caller, world['g'], expected))
