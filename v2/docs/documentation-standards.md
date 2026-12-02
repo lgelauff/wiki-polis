@@ -127,6 +127,7 @@ The one doc to trust for each concept (others should link here, not restate):
 | How to run and test it | `guide_testing-tiers.md` |
 | How to run it in production | `guide_deployment.md` + `guide_runbook.md` |
 | Logging and observability | `guide_logging.md` |
+| Toolforge / Wikimedia compliance requirements | [`ref_toolforge-compliance.md`](ref_toolforge-compliance.md) |
 | How messages are translated | [`../i18n/README.md`](../i18n/README.md) + `i18n/translatewiki-group.yaml` |
 | Particiapi / Polis externals | `reference/particiapi-api.md`, `ref_polis-data-model.md`, `ref_polis-routing.md` |
 | Why a non-obvious decision was made | `adr/` — one file per decision |
