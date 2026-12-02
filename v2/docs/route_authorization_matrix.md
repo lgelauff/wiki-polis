@@ -5,10 +5,9 @@
 > Every `app.py:<line>` below was checked to point at the `def` it names. Rows changed since
 > then cite the function name alone, since line numbers drift with every edit.
 >
-> **Planned:** a generator that walks `app.url_map` and fails with a non-zero exit on a
-> route it cannot classify, so drift is a red build rather than a stale paragraph. Until it
-> exists, this file is hand-maintained and the stamp above is the only thing that makes it
-> trustworthy.
+> **Checked in CI:** `tests/test_route_access.py` (#551) holds the same rules as a table
+> and fails on a route in `app.url_map` it cannot place, so drift in the routes is a red
+> build. This file is still hand-maintained: keep its rows in step with that table.
 
 This is the security reference for reviewing route additions and authorization
 changes. Which admin page lives at which address, and what each role sees
@@ -106,8 +105,8 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/workspace` | GET | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py:2421) |
 | `/api/v1/conversations/<slug>/moderation-log` | GET | conversation access policy; no login check of its own. Returns ban/unban events with pseudonym and moderator name, never the private reason | `_moderation_log_api_payload` (app.py:2542) |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py:2574) |
-| `/api/v1/conversations/<slug>/participation-entry` | GET | conversation access policy + logged-in participant | `_participation_entry_api_payload` (app.py:2694) |
-| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | conversation access policy + logged-in participant | `_pseudonym_suggestions_api_payload` (app.py:2703) |
+| `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py:2694) |
+| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
 | `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check. Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
 | `/api/v1/conversations/<slug>/results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_results_report_api_payload` (app.py:3023) |
 | `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_intermediate_results_api_payload` (app.py:3065) |
@@ -289,13 +288,47 @@ routes are gone. They were removed with the Jinja frontend (ADR 0004, #351).
 
 ## Coverage
 
-A one-off probe on 2026-09-28 (not in the repo) called all 36 admin `(method, path)` pairs
-anonymously, as a non-privileged participant and as a global admin, with schema-valid bodies,
-and found every non-privileged call denied; it also found an organizer of conversation A
-denied on conversation B.
+`tests/test_route_access.py` (#551) runs with the rest of pytest. Its `ROUTE_ACCESS` table
+gives every route the app registers one access rule. A route the app registers that the
+table does not place fails the suite, and so does a row for a route the app no longer has.
+Every restricted route is then called; what is checked differs per half.
 
-That probe is not in the suite. The 11 `tests/test_admin*.py` files contain 13 lines
-that assert a 403, and two of them (`test_admin_featured_api.py`,
-`test_admin_statements_api.py`) contain none, so a newly added admin route with no guard
-would ship green. Adding the probe to `v2/tests/` is the highest-value follow-up to
-this document.
+**Admin routes** (`/api/v1/admin/...`) are called on consultation A by eight callers:
+signed out, a practice session, logged in without a role, an access-code account of
+consultation B, an organizer of B, the moderator of A, the organizer of A, and a site admin.
+Writes are sent schema-valid bodies. A refusal must match the status and error code exactly
+(401 `unauthorized` or 403 `forbidden`). A caller the rule lets through is only checked for
+"not 401 and not 403".
+
+**Participant routes** (`/api/v1/conversations/<slug>/...`) are called on gated consultation
+G (access-code gate) by the callers who may not enter it: signed out, a practice session,
+logged in without a role, an access-code account of B, and a site admin. The two signed-in
+routes (`participation-entry`, `pseudonym-suggestions`) are called on G by the signed-out
+caller only. Refusals must match exactly (401 `unauthorized` or 403 `access_required`). On public consultation A, one
+allowed caller per rule (the joined participant, a signed-in caller without a role, or a
+signed-out reader) is checked for "not 401 and not 403", and a practice session is checked
+against its answer as recorded today. Four answers are recorded as answered today, with the
+owner question still open (#551): the two signed-in routes refusing no signed-in caller, a
+practice session on a public consultation, a site admin refused on G's participant routes,
+and a signed-out visitor of G's workspace getting `access_required` rather than 401. An API
+route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the four listed in
+`OPEN_API_ROUTES`, and the `SIGNED_IN` set is fixed at the two routes it has today.
+
+**Not covered:**
+- the participation, phase and ban parts of the participant guard (no non-joined, banned or
+  phase-closed caller on an open consultation);
+- an existing participation on a gated consultation without access;
+- gate types other than the access code (`invite_only`, and the legacy
+  `access_policy='invite_only'` row);
+- object ids from another consultation (every `<int:...>` id in the path is 1);
+- what an allowed caller gets past the guard (a 404, 409 or 500 passes);
+- moderators and organizers as callers on participant routes;
+- the dev-only routes (never registered in the test app), and the `PUBLIC` and
+  `LOGIN_REQUIRED` routes (placed in the table, not called);
+- signed-in callers on the two signed-in routes of gated consultation G;
+- a new `PUBLIC` or `LOGIN_REQUIRED` route outside `/api/` (placed in the table, not called);
+- CSRF and rate limiting, which are off in the test app.
+
+A one-off probe on 2026-09-28 (not in the repo) had found the same for the 36 admin routes
+of that time: every non-privileged call denied, and an organizer of conversation A denied
+on conversation B.
