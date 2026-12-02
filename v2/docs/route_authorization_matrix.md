@@ -108,7 +108,7 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py:2694) |
 | `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
 | `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check. Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
-| `/api/v1/conversations/<slug>/practice-consent` | POST | practice consultations only (404 on any other); then logged-in caller + conversation access policy, and 409 until the caller has opened it. Records the consent tick once (#518). Rate-limited 10/min | `_practice_consent_api_payload` (app.py:2970) |
+| `/api/v1/conversations/<slug>/practice-consent` | POST | practice consultations only (404 on any other); then logged-in caller + conversation access policy, and 409 until the caller has opened it. Records the consent tick once (#518). Rate-limited 10/min | `_practice_consent_api_payload` |
 | `/api/v1/conversations/<slug>/results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_results_report_api_payload` (app.py:3023) |
 | `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_intermediate_results_api_payload` (app.py:3065) |
 | `/api/v1/conversations/<slug>/flags` | POST | logged-in participant + access policy + joined, flags open, not banned. Category must be in the allowlist; the note is HTML-stripped and cut to 1000 characters | `_submit_content_flag_api_payload` (app.py:3200) |
@@ -228,7 +228,7 @@ Served by `_serve_canonical_spa_request` (`app.py:5671`) from `_SPA_ROUTE_PATTER
 Anchored with `fullmatch`, so nothing else 404s into the shell.
 
 ```
-/  /demo  /consultations  /help/statements  /help/arguments
+/  /demo  /consultations  /help/statements  /help/arguments  /privacy
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal
 /admin  /admin/conversations/<id>  .../settings  .../termination  .../statements

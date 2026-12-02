@@ -138,10 +138,12 @@ def _allowed_as_link(url: str) -> bool:
 def _is_text_of_its_own_anchor(url: str, before: str, after: str) -> bool:
     """True when *url* is the whole visible text of an anchor whose href is *url* itself."""
     same = re.escape(url)
-    source = (re.search(rf'''<a\s[^>]*\bhref=(["']){same}\1[^>]*>\s*$''', before[-(len(url) + 160):], re.I)
+    # The tag and attribute names in any case; the URL itself only exactly.
+    source = (re.search(rf'''(?i:<a\s[^>]*(?<![\w-])href=)(["']){same}\1[^>]*>\s*$''',
+                        before[-(len(url) + 160):])
               and re.match(r'\s*</a\s*>', after, re.I))
     compiled = (re.search(
-        rf'''\(\s*["'`]a["'`]\s*,\s*\{{[^()]{{0,200}}?(?<![\w$])["']?href["']?\s*:\s*(["'`]){same}\1'''
+        rf'''\(\s*["'`]a["'`]\s*,\s*\{{[^()]{{0,200}}?(?<![\w$-])["']?href["']?\s*:\s*(["'`]){same}\1'''
         rf'''[^()]{{0,200}}?(?<![\w$])["']?children["']?\s*:\s*(["'`])$''', before)
         and re.match(r'["\'`]', after))
     return bool(source or compiled)
@@ -299,6 +301,9 @@ def test_rendered_pages_reference_no_third_party_url(client):
     '<p>https://meta.wikimedia.org/wiki/Talk:Proto</p>',
     '<a href="https://meta.wikimedia.org/wiki/A">https://meta.wikimedia.org/wiki/B</a>',
     '<a href="https://meta.wikimedia.org/wiki/A">see https://meta.wikimedia.org/wiki/A</a>',
+    '<a href="https://meta.wikimedia.org/wiki/A">https://meta.wikimedia.org/wiki/a</a>',
+    '<a data-href="https://meta.wikimedia.org/wiki/A">https://meta.wikimedia.org/wiki/A</a>',
+    'jsx("a",{"data-href":"https://meta.wikimedia.org/wiki/A",children:"https://meta.wikimedia.org/wiki/A"})',
     '<a href="https://example.com/">https://example.com/</a>',
     '<a href="https://meta.wikimedia.org/x"><img src="https://meta.wikimedia.org/x">',
     'jsx("a",{href:"https://meta.wikimedia.org/wiki/A",children:"https://meta.wikimedia.org/wiki/B"})',
