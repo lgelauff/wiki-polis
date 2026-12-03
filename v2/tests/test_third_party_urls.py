@@ -26,7 +26,9 @@ XML namespace identifiers, which are names, not addresses that are fetched. Wiki
 domains are link-only too: the CSP (``default-src 'self'``) blocks a load from them like
 from any other host, so a script, stylesheet or image from Wikimedia would break in
 production. In the built bundle a JSX ``<a href>`` is a compiled call,
-``jsx("a",{href:"..."})``, so that form counts as an anchor too.
+``jsx("a",{href:"..."})``, so that form counts as an anchor too. A link-only URL may also be
+the visible text of an anchor whose target is that same URL (``<a href="X">X</a>``, or
+``jsx("a",{href:"X",children:"X"})``), such as the contact address on the privacy page.
 """
 import os
 import re
@@ -133,6 +135,20 @@ def _allowed_as_link(url: str) -> bool:
     return any(_on_domain(host, h) and path.startswith(prefix) for h, prefix in LINK_ONLY)
 
 
+def _is_text_of_its_own_anchor(url: str, before: str, after: str) -> bool:
+    """True when *url* is the whole visible text of an anchor whose href is *url* itself."""
+    same = re.escape(url)
+    # The tag and attribute names in any case; the URL itself only exactly.
+    source = (re.search(rf'''(?i:<a\s[^>]*(?<![\w-])href=)(["']){same}\1[^>]*>\s*$''',
+                        before[-(len(url) + 160):])
+              and re.match(r'\s*</a\s*>', after, re.I))
+    compiled = (re.search(
+        rf'''\(\s*["'`]a["'`]\s*,\s*\{{[^()]{{0,200}}?(?<![\w$-])["']?href["']?\s*:\s*(["'`]){same}\1'''
+        rf'''[^()]{{0,200}}?(?<![\w$])["']?children["']?\s*:\s*(["'`])$''', before)
+        and re.match(r'["\'`]', after))
+    return bool(source or compiled)
+
+
 def offending_urls(text: str, ignore=frozenset()) -> list[str]:
     """Absolute URLs in *text* that are neither ours nor an allowed link."""
     found = []
@@ -142,7 +158,8 @@ def offending_urls(text: str, ignore=frozenset()) -> list[str]:
             continue
         before = text[max(0, match.start('url') - ANCHOR_WINDOW):match.start('url')]
         if _allowed_as_link(url) and (
-                ANCHOR_LEAD_RE.search(before[-80:]) or COMPILED_ANCHOR_LEAD_RE.search(before)):
+                ANCHOR_LEAD_RE.search(before[-80:]) or COMPILED_ANCHOR_LEAD_RE.search(before)
+                or _is_text_of_its_own_anchor(url, before, text[match.start('url') + len(url):][:20])):
             continue
         # The exact namespace strings are names, never fetched; a bundler keeps them as
         # constants without an xmlns= in front, so the lead is not required.
@@ -280,6 +297,19 @@ def test_rendered_pages_reference_no_third_party_url(client):
     "fetch('https://www.wikidata.org/w/api.php')",
     'jsx("img",{src:"https://upload.wikimedia.org/x.png"})',
     'jsx("a",{children:"x"}),jsx("link",{href:"https://en.wikipedia.org/x.css"})',
+    # A link-only URL as text is allowed only inside an anchor to that same URL (#569).
+    '<p>https://meta.wikimedia.org/wiki/Talk:Proto</p>',
+    '<a href="https://meta.wikimedia.org/wiki/A">https://meta.wikimedia.org/wiki/B</a>',
+    '<a href="https://meta.wikimedia.org/wiki/A">see https://meta.wikimedia.org/wiki/A</a>',
+    '<a href="https://meta.wikimedia.org/wiki/A">https://meta.wikimedia.org/wiki/a</a>',
+    '<a data-href="https://meta.wikimedia.org/wiki/A">https://meta.wikimedia.org/wiki/A</a>',
+    'jsx("a",{"data-href":"https://meta.wikimedia.org/wiki/A",children:"https://meta.wikimedia.org/wiki/A"})',
+    '<a href="https://example.com/">https://example.com/</a>',
+    '<a href="https://meta.wikimedia.org/x"><img src="https://meta.wikimedia.org/x">',
+    'jsx("a",{href:"https://meta.wikimedia.org/wiki/A",children:"https://meta.wikimedia.org/wiki/B"})',
+    'jsx("span",{title:"https://meta.wikimedia.org/wiki/A",children:"https://meta.wikimedia.org/wiki/A"})',
+    'jsx("a",{href:"https://example.com/",children:"https://example.com/"})',
+    'jsx("a",{href:"https://meta.wikimedia.org/wiki/A"}),jsx("img",{children:"https://meta.wikimedia.org/wiki/A"})',
 ])
 def test_the_scanner_catches_third_party_references(text):
     assert offending_urls(text) or resource_urls_in_markup(text)
@@ -318,6 +348,9 @@ def test_the_markup_scan_reads_every_resource_reference(text):
     'React.createElement("a",{"href":"https://github.com/lgelauff/wiki-polis/issues/new"},"issue")',
     '<img srcset="/a.png 1x, /b.png 2x">',
     'new WebSocket("wss://wiki-polis.toolforge.org/s")',
+    # The address as the visible text of its own link, in source and as compiled JSX (#569).
+    'contact <a href="https://meta.wikimedia.org/wiki/user:Example">https://meta.wikimedia.org/wiki/user:Example</a>.',
+    'jsx("a",{href:"https://meta.wikimedia.org/wiki/user:Example",children:"https://meta.wikimedia.org/wiki/user:Example"})',
 ])
 def test_the_scanner_accepts_our_own_wikimedia_and_allowed_links(text):
     assert offending_urls(text) == []

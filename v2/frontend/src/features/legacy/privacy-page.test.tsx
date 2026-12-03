@@ -1,0 +1,55 @@
+import {QueryClientProvider} from '@tanstack/react-query';
+import {fireEvent, render, screen, within} from '@testing-library/react';
+import {http, HttpResponse} from 'msw';
+import {MemoryRouter} from 'react-router-dom';
+import {expect, test} from 'vitest';
+
+import {App} from '../../app';
+import {createQueryClient} from '../../query-client';
+import {server} from '../../test/server';
+import {testMessages} from '../../test/handlers';
+
+const url = (path: string) => new URL(path, globalThis.location.origin).toString();
+
+function renderAt(path: string) {
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const LINK = testMessages['base-privacy-link']!;
+
+test('the privacy page renders with its DRAFT banner and a footer link to itself', async () => {
+  renderAt('/privacy');
+  expect(await screen.findByRole('heading', {level: 1, name: /Privacy & data handling/})).toBeVisible();
+  expect(screen.getByRole('note')).toHaveTextContent(/DRAFT/);
+  expect(screen.getByRole('contentinfo')).toContainElement(screen.getByRole('link', {name: LINK}));
+});
+
+test('the footer link on another page opens the privacy page', async () => {
+  renderAt('/help/statements');
+  await screen.findByRole('heading', {name: 'Writing good statements'});
+  const link = within(screen.getByRole('contentinfo')).getByRole('link', {name: LINK});
+  expect(link).toHaveAttribute('href', '/privacy');
+  fireEvent.click(link);
+  expect(await screen.findByRole('heading', {level: 1, name: /Privacy & data handling/})).toBeVisible();
+});
+
+test('the join screen links its privacy summary to the privacy page', async () => {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/participation-entry'), () => HttpResponse.json({data: {
+    state: 'join',
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', descriptionHtml: '<p>x</p>', eligibilityLabel: null},
+    pseudonyms: ['quiet-otter'],
+    emailable: true,
+    reveal: {cooldownDays: 30, windowEndDays: 60},
+    links: {home: '/', conversation: '/c/community-strategy'},
+  }})));
+  renderAt('/accept/community-strategy');
+  await screen.findByText(testMessages['accept-privacy-heading']!);
+  const section = document.getElementById('accept-privacy-note')!;
+  expect(within(section).getByRole('link', {name: LINK})).toHaveAttribute('href', '/privacy');
+});

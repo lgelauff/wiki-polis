@@ -19,7 +19,8 @@ from error_pages import render_error_page
 from api.admin_routes import register_admin_routes
 from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, db
 from services.participations import (EligibilityDenied, InvalidPseudonym,
-                                     JoinClosed, PseudonymUnavailable)
+                                     JoinClosed, PracticeConsentRequired,
+                                     PseudonymUnavailable)
 from services.explore import ExploreUpstreamError, StatementAlreadyExists
 from services.idempotency import (CommandOutcomeUnknown, IdempotencyConflict,
                                   InvalidIdempotencyKey,
@@ -89,6 +90,7 @@ def create_api_v1_blueprint(
     reveal_identity: Callable[[str], tuple[dict, int]],
     resolve_participation_entry: Callable[[str], dict],
     join_conversation: Callable[[str, dict], tuple[dict, int]],
+    record_practice_consent: Callable[[str], dict],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
     resolve_explore_state: Callable[[str], dict],
     resolve_argument_mapping: Callable[[str], dict],
@@ -446,6 +448,18 @@ def create_api_v1_blueprint(
                 },
             )
         return _no_store(jsonify({'data': data})), status
+
+    @bp.post('/conversations/<slug>/practice-consent')
+    @limiter.limit('10 per minute')
+    def create_practice_consent(slug: str):
+        body = request.get_json(silent=True)
+        # The tick grants the CC0 licence, so only an explicit true counts (#341, #518).
+        if not isinstance(body, dict) or set(body) != {'consent'} or body['consent'] is not True:
+            return error_response(
+                'validation_failed', 'Tick the box to agree.', 400,
+                details={'fields': {'consent': ['Tick the box to agree.']}},
+            )
+        return _no_store(jsonify({'data': record_practice_consent(slug)}))
 
     @bp.get('/conversations/<slug>/explore')
     @limiter.limit('180 per minute')
@@ -811,6 +825,17 @@ def register_api_error_handlers(app: Flask) -> None:
                 details=exc.details(),
             )
         return exc
+
+    @app.errorhandler(PracticeConsentRequired)
+    def handle_practice_consent_required(exc):
+        # Every contribution write in a practice conversation lands here until the
+        # participant ticks the consent; the SPA maps this code to the tick (#518).
+        # Only API writes raise it.
+        return error_response(
+            'consent_required',
+            'Tick the consent box before you take part.',
+            409,
+        )
 
     @app.errorhandler(HTTPException)
     def handle_http_error(exc):

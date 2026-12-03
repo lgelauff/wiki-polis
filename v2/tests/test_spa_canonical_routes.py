@@ -156,6 +156,14 @@ def test_a_path_outside_the_table_is_not_served_the_shell(client):
     assert b'<div id="root"></div>' not in response.data
 
 
+def test_privacy_page_serves_the_shell(client):
+    """#569: /privacy is a page of the SPA, reachable by a hard load and from the footer."""
+    response = client.get('/privacy')
+
+    assert response.status_code == 200
+    assert b'<div id="root"></div>' in response.data
+
+
 # Headers that differ on every request by design: the CSP carries a fresh nonce and
 # X-Request-Id names the request.
 _PER_REQUEST_HEADERS = {'Content-Security-Policy', 'X-Request-Id'}
