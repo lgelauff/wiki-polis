@@ -10,6 +10,7 @@ import {maintenanceCopy} from '../maintenance';
  *  integration fixtures cannot do, because there the two sources are byte-identical. */
 const CATALOGUE: Record<string, string> = {
   'conv-tab-vote': 'CATALOGUE vote tab',
+  'conv-consent-needed': 'CATALOGUE consent needed',
   'phase-label-submission': 'CATALOGUE explore',
   'phase-label-closed': 'CATALOGUE closed',
   'phase-label-cleanup': 'CATALOGUE cleanup',
@@ -161,6 +162,11 @@ describe('maintenance mode (#619)', () => {
     expect(joinErrorCopy(msg, refused)).toBe('CATALOGUE maintenance');
     expect(workspaceErrorCopy(msg, refused)).toBe('CATALOGUE maintenance page');
     expect(maintenanceCopy(msg, refused)).toBe('CATALOGUE maintenance');
+  });
+
+  test('a statement refused for the missing consent tick says to tick it, not to try again', () => {
+    expect(statementErrorCopy(msg, new ApiContractError('server English', 'consent_required')))
+      .toBe('CATALOGUE consent needed');
   });
 
   test('any other error leaves the screen\'s own copy in place', () => {

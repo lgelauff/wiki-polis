@@ -63,8 +63,7 @@ from services.identity import (
     create_voucher_participant, reconcile_participant_login,
 )
 from services.access import (
-    AccessRequired, check_access, conversation_gating_type, is_demo_conversation,
-    is_gated_conversation,
+    AccessRequired, check_access, conversation_gating_type, is_gated_conversation,
 )
 from services.identity_reveal import (
     REVEAL_COOLDOWN_DAYS, REVEAL_WINDOW_DAYS, build_reveal_context as _reveal_context,
@@ -2968,10 +2967,8 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
 
 
 def _practice_consent_api_payload(slug: str) -> dict:
-    """Record the consent tick of a practice participation, once (#518)."""
+    """Record the consent tick of a participation without one, once (#518, Q73)."""
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    if not is_demo_conversation(conv):
-        abort(404)
     participant = _current_participant()
     if participant is None:
         abort(401)
@@ -2980,7 +2977,7 @@ def _practice_consent_api_payload(slug: str) -> dict:
         participant_id=participant.id, conversation_id=conv.id,
     ).first()
     if participation is None:
-        abort(409, description='Open this practice conversation first.')
+        abort(409, description='Open this conversation first.')
     recorded = record_practice_consent(
         conversation=conv, participation=participation, consent=True,
     )

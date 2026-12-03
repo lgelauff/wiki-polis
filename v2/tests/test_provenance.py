@@ -8,7 +8,7 @@ import logging
 from unittest.mock import MagicMock, patch
 
 from db import Conversation, Participant, Participation, StatementProvenance, db
-from tests.conftest import particiapi_state
+from tests.conftest import CONSENTED, particiapi_state
 
 
 def _login_admin(client, app):
@@ -187,7 +187,7 @@ def _login_participant_for_submission(client, app):
                          phase_submission=True)
         db.session.add_all([p, c])
         db.session.commit()
-        db.session.add(Participation(participant_id=p.id, conversation_id=c.id,
+        db.session.add(Participation(**CONSENTED, participant_id=p.id, conversation_id=c.id,
                                      pseudonym='submit-fox'))
         db.session.commit()
         conv_id = c.id

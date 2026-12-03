@@ -103,11 +103,13 @@ str(80) nullable.
   on the server: `accept-consent` for a Wikimedia account, `accept-consent-voucher` for a
   code account (#454b). NULL on rows from before #517 (no backfill).
   A practice (demo) auto-join stays NULL until the participant ticks the consent in the
-  conversation, which is asked once, before the first contribution; until then every
-  contribution write is refused (`consent_required`, #518). A practice guest or code
-  account is recorded against `accept-consent-voucher`, which has no Wikimedia-username
-  clause. A site admin cannot switch a practice conversation to a real one while any of
-  its participations has `consent_at` NULL (#518).
+  conversation, which is asked once, before the next contribution; until then every
+  contribution write is refused (`consent_required`, #518). A row from before #517 in a
+  real conversation, including one carried over when a practice conversation became real,
+  is asked the same way: what it contributed stands, and the tick is asked once, before
+  its next contribution (Q73). A practice guest or code account is recorded against
+  `accept-consent-voucher`, which has no Wikimedia-username clause. A NULL row does not
+  block switching a practice conversation to a real one.
 
 ### `conversation_bans`
 `id` PK · `conversation_id` FK (CASCADE) · `participant_id` FK (CASCADE) ·

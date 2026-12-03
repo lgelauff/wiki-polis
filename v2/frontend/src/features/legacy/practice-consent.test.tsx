@@ -91,10 +91,14 @@ test('a practice vote refused for the missing tick moves the focus to the tick; 
   agree.focus();
   fireEvent.click(agree);
   await waitFor(() => expect(tick).toHaveFocus());
+  // The refusal says what to do, in place of the generic "try again".
+  expect(screen.getByRole('alert')).toHaveTextContent(testMessages['conv-consent-needed']!);
 
   fireEvent.click(tick);
   await waitFor(() => expect(screen.queryByRole('checkbox', {name: testMessages['accept-consent-voucher']!})).toBeNull());
   expect(consentPosts).toBe(1);
+  // Once ticked, the refusal does not stay on screen.
+  await waitFor(() => expect(screen.queryByText(testMessages['conv-consent-needed']!)).toBeNull());
   // Once the tick is saved, the focus goes back to the vote that was refused, not to the page.
   await waitFor(() => expect(screen.getByRole('button', {name: 'Agree'})).toHaveFocus());
 
@@ -132,4 +136,40 @@ test('a failed save leaves the box unticked with an error', async () => {
   fireEvent.click(tick);
   expect(await screen.findByText(testMessages['conv-practice-consent-error']!)).toBeVisible();
   expect(tick).not.toBeChecked();
+});
+
+test('ticking first, before any refusal, leaves the focus on the page, not on <body>', async () => {
+  let consented = false;
+  server.use(
+    http.get(url('/workspace'), () => HttpResponse.json({data: {...workspace, practiceConsent: consented ? null : workspace.practiceConsent}})),
+    http.get(url('/explore'), () => HttpResponse.json({data: explore})),
+    http.post(url('/practice-consent'), () => {
+      consented = true;
+      return HttpResponse.json({data: {slug: 'practice', recorded: true, links: {conversation: '/c/practice'}}});
+    }),
+  );
+  renderPage();
+  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: 10_000});
+  tick.focus();
+  fireEvent.click(tick);
+  await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull());
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+});
+
+test('a tab whose cached workspace asks for no tick shows it once a write is refused for it', async () => {
+  let workspaceReads = 0;
+  server.use(
+    http.get(url('/workspace'), () => {
+      workspaceReads += 1;
+      // The first read predates the change (another tab signed in as someone else, say).
+      return HttpResponse.json({data: {...workspace, practiceConsent: workspaceReads === 1 ? null : workspace.practiceConsent}});
+    }),
+    http.get(url('/explore'), () => HttpResponse.json({data: explore})),
+    http.put(url('/statements/7/vote'), () => HttpResponse.json(
+      {error: {code: 'consent_required', message: 'Tick the consent box before you take part.'}}, {status: 409},
+    )),
+  );
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  expect(await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!})).toBeVisible();
 });

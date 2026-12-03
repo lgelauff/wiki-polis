@@ -65,10 +65,11 @@ class ConsentRequired(ValueError):
 
 
 class PracticeConsentRequired(RuntimeError):
-    """A practice participation has not ticked the consent yet (#518).
+    """A participation has no consent record yet (#518, Q73).
 
-    Practice conversations skip the join page, so the tick is asked in the conversation,
-    once, before the first contribution; every contribution write is refused until then.
+    Practice conversations skip the join page, and rows from before #517 were made
+    without the tick, so the tick is asked in the conversation, once, before the next
+    contribution; every contribution write is refused until then.
     """
 
 
@@ -171,39 +172,43 @@ def practice_consent_key(participant: Participant) -> str:
 
 
 def practice_consent_needed(conversation: Conversation, participation: Participation | None) -> bool:
-    """Whether this practice participation still has to tick the consent (#518)."""
-    return (
-        is_demo_conversation(conversation)
-        and participation is not None
-        and participation.consent_at is None
-    )
+    """Whether this participation still has to tick the consent (#518).
+
+    True for any participation without a consent record: a practice auto-join, and a row
+    from before #517 in a real conversation, including one carried over when a practice
+    conversation became real. Those people consented under the earlier flow and what they
+    contributed stands; they are asked anew once, before their next contribution (Q73).
+    """
+    return participation is not None and participation.consent_at is None
 
 
 def require_practice_consent(conversation: Conversation, participation: Participation | None) -> None:
-    """Refuse a contribution from a practice participation without the tick (#518).
+    """Refuse a contribution from a participation without a consent record (#518, Q73).
 
-    Fails closed: in a practice conversation a contribution without a participation is
-    refused too, so no write path can skip the tick by reaching here without one.
-    Real conversations already require the tick to join; their rows from before #517 stay
-    NULL and are not asked again here.
+    In a real conversation the join page records the tick, so only rows from before #517
+    (or carried over from practice) reach the refusal; they are asked anew once.
+    Fails closed in practice: there a contribution without a participation is refused
+    too, so no write path can skip the tick by reaching here without one.
     """
-    if not is_demo_conversation(conversation):
+    if participation is None:
+        if is_demo_conversation(conversation):
+            raise PracticeConsentRequired()
         return
-    if participation is None or participation.consent_at is None:
+    if participation.consent_at is None:
         raise PracticeConsentRequired()
 
 
 def record_practice_consent(
     *, conversation: Conversation, participation: Participation, consent: bool,
 ) -> bool:
-    """Record the practice consent tick once; return whether this call recorded it.
+    """Record the in-conversation consent tick once; return whether this call recorded it.
 
     The version names the key actually shown (see practice_consent_key). A repeat keeps
     the first record, so the tick is asked, and stored, once per conversation.
     """
     if consent is not True:
         raise ConsentRequired()
-    if not is_demo_conversation(conversation) or participation.consent_at is not None:
+    if participation.consent_at is not None:
         return False
     participation.consent_at = datetime.now(timezone.utc)
     participation.consent_version = consent_version(

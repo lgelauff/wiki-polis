@@ -10,7 +10,7 @@ import pytest
 from db import (Argument, Conversation, ConversationBan, FeaturedStatement,
                 Participation, db)
 from services.informed_voting import build_informed_voting_state
-from tests.conftest import particiapi_state
+from tests.conftest import CONSENTED, particiapi_state
 
 
 def _response(payload=None, *, status=200, cookies=None):
@@ -32,7 +32,7 @@ def _fixture(participant):
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym='thoughtful-otter',
@@ -254,7 +254,7 @@ def test_informed_voting_empty_round_is_not_reported_complete(participant):
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='empty-otter',
     )
@@ -282,7 +282,7 @@ def test_informed_voting_keeps_renderable_card_while_initialization_is_pending(
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='patient-otter',
     )
