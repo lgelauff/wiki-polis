@@ -2590,8 +2590,6 @@ export interface components {
                 email: boolean;
                 talkPage: boolean;
             };
-            /** @enum {string|null} */
-            eligibilityStatus: "eligible" | "not_required" | null;
             links: {
                 conversation: string;
                 about: string;

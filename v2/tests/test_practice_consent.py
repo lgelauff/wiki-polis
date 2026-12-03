@@ -67,7 +67,7 @@ def practice_part(participant, practice):
     """A practice participation made before #518: no consent recorded."""
     part = Participation(
         participant_id=participant.id, conversation_id=practice.id,
-        pseudonym='demo-0000aaaa', eligibility_status='not_required',
+        pseudonym='demo-0000aaaa',
     )
     db.session.add(part)
     db.session.commit()

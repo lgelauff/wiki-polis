@@ -2363,7 +2363,7 @@
       },
       "Participation": {
         "type": "object",
-        "required": ["pseudonym", "notifications", "eligibilityStatus", "links"],
+        "required": ["pseudonym", "notifications", "links"],
         "additionalProperties": false,
         "properties": {
           "pseudonym": {"type": "string"},
@@ -2375,10 +2375,6 @@
               "email": {"type": "boolean"},
               "talkPage": {"type": "boolean"}
             }
-          },
-          "eligibilityStatus": {
-            "type": ["string", "null"],
-            "enum": ["eligible", "not_required", null]
           },
           "links": {
             "type": "object",

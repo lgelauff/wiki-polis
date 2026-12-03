@@ -758,7 +758,6 @@ export const handlers = [
       data: {
         pseudonym: 'quiet-otter',
         notifications: {email: false, talkPage: false},
-        eligibilityStatus: 'not_required',
         links: {
           conversation: '/c/community-strategy',
           about: '/c/community-strategy/about',

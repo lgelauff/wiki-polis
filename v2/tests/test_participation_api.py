@@ -113,7 +113,6 @@ def test_join_command_creates_participation_and_filters_email_preference(
     assert response.get_json()['data'] == {
         'pseudonym': 'calm-otter',
         'notifications': {'email': False, 'talkPage': True},
-        'eligibilityStatus': 'not_required',
         'links': {
             'conversation': '/c/test-conv',
             'about': '/c/test-conv/about',
@@ -133,7 +132,6 @@ def test_join_command_replay_returns_existing_participation_without_rechecking(
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym='first-otter',
-        eligibility_status='eligible',
     )
     db.session.add(existing)
     db.session.commit()
