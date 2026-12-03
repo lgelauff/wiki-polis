@@ -26,7 +26,7 @@ from db import Conversation, FeaturedStatement, Participation, db
 from polis_admin import PolisServerClient
 from services.explore import (SESSION_MAX_AGE_SECONDS, ExploreGateway,
                               ExploreUpstreamError, ParticiapiSessionState)
-from tests.conftest import particiapi_state
+from tests.conftest import CONSENTED, particiapi_state
 
 SECRET = 'shared-upstream-secret'
 SEVEN_DAYS = 7 * 24 * 60 * 60
@@ -67,7 +67,7 @@ def bound_app(app):
 
 
 def _join_explore(participant, conversation):
-    db.session.add(Participation(
+    db.session.add(Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='expiry-otter',
     ))
@@ -320,7 +320,7 @@ def _phase6_fixture(participant):
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='p6-otter',
     )

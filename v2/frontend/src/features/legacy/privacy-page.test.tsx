@@ -39,7 +39,7 @@ test('the footer link on another page opens the privacy page', async () => {
   expect(await screen.findByRole('heading', {level: 1, name: /Privacy & data handling/})).toBeVisible();
 });
 
-test('the join screen links its privacy summary to the privacy page', async () => {
+test('the join screen links its privacy summary to the privacy page, in a new tab so the form is kept', async () => {
   server.use(http.get(url('/api/v1/conversations/community-strategy/participation-entry'), () => HttpResponse.json({data: {
     state: 'join',
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', descriptionHtml: '<p>x</p>', eligibilityLabel: null},
@@ -51,5 +51,7 @@ test('the join screen links its privacy summary to the privacy page', async () =
   renderAt('/accept/community-strategy');
   await screen.findByText(testMessages['accept-privacy-heading']!);
   const section = document.getElementById('accept-privacy-note')!;
-  expect(within(section).getByRole('link', {name: LINK})).toHaveAttribute('href', '/privacy');
+  const link = within(section).getByRole('link', {name: new RegExp(`^${LINK}`)});
+  expect(link).toHaveAttribute('href', '/privacy');
+  expect(link).toHaveAttribute('target', '_blank');
 });

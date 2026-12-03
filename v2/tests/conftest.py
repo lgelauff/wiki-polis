@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime, timezone
 import os
 from unittest.mock import patch
 
@@ -8,6 +9,14 @@ from cachelib.file import FileSystemCache
 import polis_admin
 from app import create_app
 from db import Conversation, Participant, db
+
+# A participation that joined through the join page has its consent recorded (#517); one
+# without a record is asked the tick before it may contribute (#518, Q73). Fixtures that
+# build a joined participation by hand spread this, so they stand for a joined participant.
+CONSENTED = {
+    'consent_at': datetime(2026, 1, 1, tzinfo=timezone.utc),
+    'consent_version': 'accept-consent@00000000',
+}
 
 
 @pytest.fixture(autouse=True)

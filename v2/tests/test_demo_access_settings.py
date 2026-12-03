@@ -6,7 +6,6 @@ site admin may move a consultation into or out of demo.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
-from datetime import datetime, timezone
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -187,38 +186,26 @@ def test_organizer_cannot_switch_out_of_demo(client, conversation, participant):
     assert conversation.access_policy == 'demo'
 
 
-def _practice_participation(conversation, participant, *, consent_at):
+def test_switching_practice_to_real_is_not_blocked_by_participations_without_consent(
+    app, admin_client, conversation, participant,
+):
+    """Visitors who only opened the practice conversation, and practice participants from
+    before #518, have no consent record; neither blocks the switch (Q73). The rows are
+    made by the real auto-join path: a signed-out guest and a signed-in user each open
+    the practice workspace."""
+    from flask import g
     conversation.access_policy = 'demo'
-    db.session.add(Participation(
-        participant_id=participant.id, conversation_id=conversation.id,
-        pseudonym='quiet-otter', consent_at=consent_at,
-        consent_version='accept-consent-voucher@00000000' if consent_at else None,
-    ))
     db.session.commit()
-
-
-def test_switching_practice_to_real_is_refused_while_a_participation_has_no_consent(
-    admin_client, conversation, participant,
-):
-    """A practice participant who never ticked the consent would enter a real
-    consultation, which does not ask again, without a consent record (#518)."""
-    _practice_participation(conversation, participant, consent_at=None)
-
-    response = admin_client.put(_endpoint(conversation), json=_body(
-        conversation, accessPolicy='public',
-    ))
-
-    assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'practice_consent_missing'
-    db.session.refresh(conversation)
-    assert conversation.access_policy == 'demo'
-
-
-def test_switching_practice_to_real_is_allowed_once_every_participation_consented(
-    admin_client, conversation, participant,
-):
-    _practice_participation(conversation, participant,
-                            consent_at=datetime.now(timezone.utc))
+    guest = app.test_client()
+    assert guest.get(f'/api/v1/conversations/{conversation.slug}/workspace').status_code == 200
+    g.pop('participant', None)  # the fixture's app context outlives one request
+    viewer = app.test_client()
+    login(viewer, 'testuser')
+    assert viewer.get(f'/api/v1/conversations/{conversation.slug}/workspace').status_code == 200
+    g.pop('participant', None)
+    rows = Participation.query.filter_by(conversation_id=conversation.id).all()
+    assert len(rows) == 2
+    assert all(row.consent_at is None for row in rows)
 
     response = admin_client.put(_endpoint(conversation), json=_body(
         conversation, accessPolicy='public',

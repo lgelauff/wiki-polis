@@ -562,8 +562,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Record the consent tick in a practice conversation
-         * @description Practice conversations skip the join page, so the consent is ticked in the conversation, once, before the first contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.
+         * Record the consent tick in the conversation
+         * @description Practice conversations skip the join page, and participations from before #517 joined without the tick, so a participation without a consent record ticks it in the conversation, once, before its next contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.
          */
         post: operations["createPracticeConsent"];
         delete?: never;
@@ -2415,7 +2415,7 @@ export interface components {
             /** @enum {string|null} */
             defaultTab: "vote" | "results" | "arguments" | "informed-voting" | "p6-results" | null;
             reveal: components["schemas"]["ConversationWorkspaceReveal"] | null;
-            /** @description Set while a practice participation has not ticked the consent (#518): the message key to show next to the tick. Null otherwise. */
+            /** @description Set while the participation has no consent record, in practice or from before #517 (#518): the message key to show next to the tick. Null otherwise. */
             practiceConsent?: components["schemas"]["PracticeConsentPrompt"] | null;
             statementContribution: components["schemas"]["ConversationWorkspaceStatementContribution"];
             capabilities: components["schemas"]["ConversationWorkspaceCapabilities"];
@@ -4837,7 +4837,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No practice identity in this session */
+            /** @description Authentication required */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4846,7 +4846,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No practice conversation with this slug */
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No conversation with this slug */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4855,7 +4864,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The practice conversation was not opened in this session */
+            /** @description No participation: the conversation was not opened (practice) or joined */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -28,6 +28,7 @@ from unittest.mock import MagicMock, patch
 
 import app as app_module
 from db import Conversation, FeaturedStatement, Participation, db
+from tests.conftest import CONSENTED
 
 SECRET = 'shared-upstream-secret'
 
@@ -68,7 +69,7 @@ def _p6_conversation(participant, slug, *, polis_id, phase6_id):
         statement_text='A featured statement', confirmed_by_admin=True,
     )
     db.session.add_all([
-        Participation(participant_id=participant.id, conversation_id=conv.id,
+        Participation(**CONSENTED, participant_id=participant.id, conversation_id=conv.id,
                       pseudonym=f'{slug}-otter'),
         statement,
     ])

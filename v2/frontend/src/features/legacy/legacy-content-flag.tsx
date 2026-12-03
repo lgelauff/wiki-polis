@@ -5,6 +5,7 @@ import type {components} from '../../api/schema';
 import {createContentFlag} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import {maintenanceCopy} from '../../maintenance';
+import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 
 type ContentType = components['schemas']['CreateContentFlagRequest']['contentType'];
 
@@ -87,6 +88,8 @@ export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
       ...(detail.trim() ? {detail: detail.trim()} : {}),
     }, csrfToken),
   });
+  useClearedByConsent(mutation.error, mutation.reset);
+  const refusal = consentRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error);
   useEffect(() => {
     if (!mutation.data) return;
     // The form just hid under the focus: put it back on the trigger, which stays.
@@ -127,7 +130,7 @@ export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
         <button type="submit" className="btn-small" disabled={mutation.isPending}>{msg('conv-flag-send')}</button>
       </form>
       {/* Maintenance mode (#619): the flag was not sent; say why rather than nothing. */}
-      {maintenanceCopy(msg, mutation.error) && <p className="error" role="alert">{maintenanceCopy(msg, mutation.error)}</p>}
+      {refusal && <p className="error" role="alert">{refusal}</p>}
       {/* Always present, so screen readers announce the thanks when it is filled in (#254). */}
       <p className={mutation.data ? 'content-flag-thanks' : 'sr-only'} role="status">{mutation.data ? msg('conv-flag-thanks') : null}</p>
     </details>

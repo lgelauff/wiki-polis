@@ -1,5 +1,6 @@
 import {MutationCache, QueryCache, QueryClient} from '@tanstack/react-query';
 
+import {ApiContractError} from './api/client';
 import {isMaintenance, MAINTENANCE_RECHECK_MS} from './maintenance';
 
 /** The server logs a single-consultation (voucher) account out where it finds that the
@@ -17,6 +18,11 @@ export function createQueryClient(): QueryClient {
     // site admin's banner) catches up without waiting for the session to go stale.
     if (endsTheSession(error) || isMaintenance(error)) {
       void client.invalidateQueries({queryKey: ['session']});
+    }
+    // A write refused for the missing consent tick (#518): re-read the workspace, so a tab
+    // whose cached copy no longer asks for the tick (a sign-in elsewhere, say) shows it again.
+    if (error instanceof ApiContractError && error.code === 'consent_required') {
+      void client.invalidateQueries({queryKey: ['conversation-workspace']});
     }
   };
   const client: QueryClient = new QueryClient({

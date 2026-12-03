@@ -631,8 +631,8 @@
     "/conversations/{slug}/practice-consent": {
       "post": {
         "operationId": "createPracticeConsent",
-        "summary": "Record the consent tick in a practice conversation",
-        "description": "Practice conversations skip the join page, so the consent is ticked in the conversation, once, before the first contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.",
+        "summary": "Record the consent tick in the conversation",
+        "description": "Practice conversations skip the join page, and participations from before #517 joined without the tick, so a participation without a consent record ticks it in the conversation, once, before its next contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.",
         "parameters": [
           {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}
         ],
@@ -640,9 +640,10 @@
         "responses": {
           "200": {"description": "Consent recorded, or already recorded", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PracticeConsentResponse"}}}},
           "400": {"description": "The tick is missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "401": {"description": "No practice identity in this session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "No practice conversation with this slug", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "409": {"description": "The practice conversation was not opened in this session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No conversation with this slug", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "No participation: the conversation was not opened (practice) or joined", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -2060,7 +2061,7 @@
             ]
           },
           "practiceConsent": {
-            "description": "Set while a practice participation has not ticked the consent (#518): the message key to show next to the tick. Null otherwise.",
+            "description": "Set while the participation has no consent record, in practice or from before #517 (#518): the message key to show next to the tick. Null otherwise.",
             "oneOf": [
               {"$ref": "#/components/schemas/PracticeConsentPrompt"},
               {"type": "null"}

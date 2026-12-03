@@ -12,6 +12,7 @@ import pytest
 from db import (Argument, ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag,
                 Conversation, ConversationBan, FeaturedStatement, Participant,
                 Participation, db)
+from tests.conftest import CONSENTED
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -31,7 +32,7 @@ def arg_conv(app):
 
 @pytest.fixture
 def arg_part(app, participant, arg_conv):
-    p = Participation(
+    p = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=arg_conv.id,
         pseudonym='test-fox',
@@ -63,7 +64,7 @@ def other_participant(app):
 
 @pytest.fixture
 def other_part(app, other_participant, arg_conv):
-    p = Participation(
+    p = Participation(**CONSENTED,
         participant_id=other_participant.id,
         conversation_id=arg_conv.id,
         pseudonym='other-fox',
@@ -235,7 +236,7 @@ def test_submit_blocked_on_inactive_conv(auth_client, app, participant, fs):
     db.session.add(c)
     db.session.flush()
     # Join the conversation so the block below can only come from `active=False`.
-    db.session.add(Participation(participant_id=participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
                                  conversation_id=c.id, pseudonym='closed-fox'))
     fs2 = FeaturedStatement(conversation_id=c.id, polis_statement_id=1,
                             confirmed_by_admin=True)
@@ -278,7 +279,7 @@ def test_banned_participant_cannot_submit_statement_or_vote(auth_client, partici
     )
     db.session.add(conv)
     db.session.flush()
-    db.session.add(Participation(
+    db.session.add(Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conv.id,
         pseudonym='ban-fox',
@@ -544,7 +545,7 @@ def test_unvote_removes_vote(auth_client, arg_conv, arg_part, fs,
 
 def test_moderator_can_delete_argument(admin_client, arg_conv, arg_part, fs,
                                        admin_participant, app):
-    db.session.add(Participation(participant_id=admin_participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=admin_participant.id,
                                  conversation_id=arg_conv.id, pseudonym='admin-fox'))
     arg = Argument(featured_statement_id=fs.id, proposer_pseudonym=None,
                    body='To be deleted.', side='pro')
@@ -605,7 +606,7 @@ def _make_visible_arg(fs_id, side='pro'):
 
 def test_moderator_can_hide_argument(admin_client, arg_conv, arg_part, fs,
                                      admin_participant, app):
-    db.session.add(Participation(participant_id=admin_participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=admin_participant.id,
                                  conversation_id=arg_conv.id, pseudonym='admin-fox'))
     arg = _make_visible_arg(fs.id)
     resp = admin_client.put(_featured_argument_path(arg_conv.id, arg.id),
@@ -626,7 +627,7 @@ def test_moderator_can_hide_argument(admin_client, arg_conv, arg_part, fs,
 
 def test_moderator_can_unhide_argument(admin_client, arg_conv, arg_part, fs,
                                        admin_participant, app):
-    db.session.add(Participation(participant_id=admin_participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=admin_participant.id,
                                  conversation_id=arg_conv.id, pseudonym='admin-fox'))
     arg = Argument(featured_statement_id=fs.id, proposer_pseudonym=None,
                    body='Was hidden.', side='pro', hidden=True)
@@ -897,7 +898,7 @@ def test_unvote_wrong_conversation_returns_404(auth_client, arg_conv, arg_part,
                               phase_argument_mapping=True)
     db.session.add(other_conv)
     db.session.commit()
-    db.session.add(Participation(participant_id=participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
                                  conversation_id=other_conv.id, pseudonym='test-wolf'))
     other_fs = FeaturedStatement(conversation_id=other_conv.id,
                                  polis_statement_id=99, confirmed_by_admin=True)

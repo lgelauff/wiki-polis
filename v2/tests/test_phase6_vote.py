@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, patch
 
 import app as app_module
 from db import Conversation, FeaturedStatement, Participation, db
-from tests.conftest import login, particiapi_state
+from tests.conftest import CONSENTED, login, particiapi_state
 
 
 def _p6_conv():
@@ -69,7 +69,7 @@ def _put_resp(status=200):
 
 def test_phase6_vote_reuses_session_across_votes(auth_client, participant):
     c, fs = _p6_conv()
-    db.session.add(Participation(participant_id=participant.id, conversation_id=c.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id, conversation_id=c.id,
                                  pseudonym='p6-lion'))
     db.session.commit()
 
@@ -94,7 +94,7 @@ def test_phase6_bootstrap_shared_across_sessions_same_participant(app, participa
     # mint two uids that COUNT(DISTINCT pid) would double-count. The process-local
     # share cache makes the second session reuse the first's bootstrap.
     c, fs = _p6_conv()
-    db.session.add(Participation(participant_id=participant.id, conversation_id=c.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id, conversation_id=c.id,
                                  pseudonym='p6-bear'))
     db.session.commit()
 
@@ -116,7 +116,7 @@ def test_phase6_bootstrap_shared_across_sessions_same_participant(app, participa
 
 def test_phase6_vote_rebootstraps_on_stale_token(auth_client, participant):
     c, fs = _p6_conv()
-    db.session.add(Participation(participant_id=participant.id, conversation_id=c.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id, conversation_id=c.id,
                                  pseudonym='p6-fox'))
     db.session.commit()
     # Prime the session with a stored (now-stale) Phase 6 session + token, under this
