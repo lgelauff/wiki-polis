@@ -9,12 +9,14 @@ reused across consultations (an eligible verdict until the next UTC day, a refus
 hour). It holds the verdict, the rules not met or not measured (position and metric id),
 and the times; no observed values, prose or username.
 
-Drops participations.eligibility_status, eligibility_checked_at and eligibility_detail:
-the join-time copy that nothing read after joining. Their contents are not carried over;
-the next check makes a verdict row.
+Keeps participations.eligibility_status, eligibility_checked_at and eligibility_detail
+(owner, 2026-12-03: deprecate, don't drop). They are already nullable; the application no
+longer reads or writes them, so new rows leave them NULL and old rows keep their values.
+A later migration drops them once eligibility_verdicts is proven in production.
+Their contents are not copied into eligibility_verdicts; the next check makes a verdict row.
 
-Rollback: a downgrade drops eligibility_verdicts and re-adds the three columns empty.
-What they held before the upgrade is not restored.
+Rollback: a downgrade drops eligibility_verdicts. The participations columns are untouched
+both ways.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -44,16 +46,8 @@ def upgrade():
     )
     op.create_index('ix_eligibility_verdicts_attempted_at', 'eligibility_verdicts',
                     ['attempted_at'])
-    with op.batch_alter_table('participations') as batch:
-        batch.drop_column('eligibility_detail')
-        batch.drop_column('eligibility_checked_at')
-        batch.drop_column('eligibility_status')
 
 
 def downgrade():
-    with op.batch_alter_table('participations') as batch:
-        batch.add_column(sa.Column('eligibility_status', sa.String(length=16), nullable=True))
-        batch.add_column(sa.Column('eligibility_checked_at', sa.DateTime(), nullable=True))
-        batch.add_column(sa.Column('eligibility_detail', sa.JSON(), nullable=True))
     op.drop_index('ix_eligibility_verdicts_attempted_at', table_name='eligibility_verdicts')
     op.drop_table('eligibility_verdicts')

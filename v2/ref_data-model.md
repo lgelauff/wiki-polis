@@ -80,7 +80,9 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
 bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
-JSON nullable · `consent_at` nullable · `consent_version` str(80) nullable.
+JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
+`eligibility_checked_at` nullable (deprecated) · `eligibility_detail` JSON nullable
+(deprecated) · `consent_at` nullable · `consent_version` str(80) nullable.
 - **Constraints:** unique `(participant_id, conversation_id)`; unique `pseudonym`
   (platform-wide, never reused/deleted); check `pseudonym = LOWER(pseudonym)`.
 - `public_username` / `revealed_at` record the opt-in reveal. Per D-PRIV, a reveal is
@@ -91,7 +93,11 @@ JSON nullable · `consent_at` nullable · `consent_version` str(80) nullable.
 - `phase6_card_order` = list of `FeaturedStatement` IDs in the order shown to this
   participant in the informed-voting tab; set once on first visit and stable across
   reloads (same pattern as `ArgumentSideState.argument_order`).
-- The join-time eligibility verdict is not stored here: see `eligibility_verdicts` (#406).
+- `eligibility_status`, `eligibility_checked_at`, `eligibility_detail` are **deprecated**
+  (#406): the old join-time eligibility copy (#146). The application no longer reads or
+  writes them; new rows leave them NULL, older rows keep their values. The verdict lives
+  in `eligibility_verdicts`. A later migration drops them once that table is proven in
+  production.
 - `consent_at` / `consent_version` record when the participant ticked the join page's
   consent box (which grants the CC0 licence) and to which wording:
   `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.

@@ -199,6 +199,13 @@ class Participation(db.Model):
     # this participant. Set once on first visit to the informed-voting tab; stable across
     # reloads. Same pattern as ArgumentSideState.argument_order.
     phase6_card_order = db.Column(db.JSON, nullable=True)
+    # DEPRECATED (#406): the old join-time eligibility copy (#146). The application no
+    # longer reads or writes these; the verdict lives in EligibilityVerdict. Kept so the
+    # values on existing rows survive; dropped in a later migration once the
+    # eligibility_verdicts table is proven in production.
+    eligibility_status     = db.Column(db.String(16), nullable=True)
+    eligibility_checked_at = db.Column(db.DateTime, nullable=True)
+    eligibility_detail     = db.Column(db.JSON, nullable=True)
     # Join consent record (#517): when the participant ticked the join page's consent box
     # (which also grants the CC0 licence), and to which wording: '<message key>@<first 8
     # hex of the sha256 of the English text>'. NULL on rows from before #517. A demo

@@ -1,5 +1,6 @@
 """Stored canivote verdicts (#406 part a): reuse, failures, retention, privacy, migration."""
 
+import ast
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -199,8 +200,46 @@ def test_one_verdict_serves_every_consultation_with_the_same_policy(app, client,
             assert resp.status_code == 201, resp.get_data(as_text=True)
 
     upstream.assert_called_once()
-    assert Participation.query.filter_by(participant_id=participant.id).count() == 2
+    parts = Participation.query.filter_by(participant_id=participant.id).all()
+    assert len(parts) == 2
     assert EligibilityVerdict.query.count() == 1
+    # The deprecated join-time copy stays empty on new rows.
+    for part in parts:
+        assert (part.eligibility_status, part.eligibility_checked_at,
+                part.eligibility_detail) == (None, None, None)
+
+
+# ── Deprecated participations.eligibility_* columns ─────────────────────────
+
+DEPRECATED_COLUMNS = {'eligibility_status', 'eligibility_checked_at', 'eligibility_detail'}
+V2 = Path(__file__).parents[1]
+
+
+def _deprecated_column_uses(path):
+    """Attribute access, keyword argument or string literal naming a deprecated column."""
+    uses = []
+    for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        name = None
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+        elif isinstance(node, ast.keyword):
+            name = node.arg
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            name = next((c for c in DEPRECATED_COLUMNS if c in node.value), None)
+        if name in DEPRECATED_COLUMNS:
+            uses.append(f'{path.relative_to(V2)}:{node.lineno} {name}')
+    return uses
+
+
+def test_no_application_code_reads_or_writes_the_deprecated_columns():
+    """Only the model declares them (#406); everything else uses eligibility_verdicts."""
+    skip = {'tests', 'migrations', 'frontend', 'node_modules', '.venv'}
+    uses = []
+    for path in sorted(V2.rglob('*.py')):
+        if skip & set(path.relative_to(V2).parts) or path == V2 / 'db.py':
+            continue
+        uses += _deprecated_column_uses(path)
+    assert uses == []
 
 
 # ── Migration e2f3a4b5c6d7 ───────────────────────────────────────────────────
@@ -216,7 +255,7 @@ def _migration():
     return module
 
 
-def test_migration_adds_verdicts_drops_old_columns_and_downgrades():
+def test_migration_adds_verdicts_keeps_deprecated_columns_and_downgrades():
     migration = _migration()
     assert migration.down_revision == 'd0e1f2a3b4c5'
     metadata = sa.MetaData()
@@ -232,6 +271,7 @@ def test_migration_adds_verdicts_drops_old_columns_and_downgrades():
     )
     engine = sa.create_engine('sqlite://')
     metadata.create_all(engine)
+    participations_columns = {'id', 'participant_id', 'pseudonym', *DEPRECATED_COLUMNS}
 
     with engine.begin() as connection:
         connection.execute(sa.text("INSERT INTO participants (id) VALUES (1)"))
@@ -242,18 +282,25 @@ def test_migration_adds_verdicts_drops_old_columns_and_downgrades():
 
         migration.upgrade()
         inspector = sa.inspect(connection)
-        columns = {c['name'] for c in inspector.get_columns('participations')}
-        assert columns == {'id', 'participant_id', 'pseudonym'}
+        columns = {c['name']: c for c in inspector.get_columns('participations')}
+        assert set(columns) == participations_columns
+        assert all(columns[name]['nullable'] for name in DEPRECATED_COLUMNS)
         assert {c['name'] for c in inspector.get_columns('eligibility_verdicts')} == {
             'id', 'participant_id', 'policy_id', 'verdict', 'failed_rules',
             'unmeasured_rules', 'checked_at', 'attempted_at', 'retry_at',
         }
+        # Old values survive; a new row may leave the deprecated columns empty.
         assert connection.execute(sa.text(
-            "SELECT pseudonym FROM participations")).scalar() == 'calm-otter'
+            "SELECT pseudonym, eligibility_status FROM participations")).one() == (
+            'calm-otter', 'eligible')
+        connection.execute(sa.text(
+            "INSERT INTO participations (id, participant_id, pseudonym) "
+            "VALUES (2, 1, 'brave-heron')"))
 
         migration.downgrade()
         inspector = sa.inspect(connection)
         assert 'eligibility_verdicts' not in inspector.get_table_names()
-        columns = {c['name'] for c in inspector.get_columns('participations')}
-        assert {'eligibility_status', 'eligibility_checked_at',
-                'eligibility_detail'} <= columns
+        assert {c['name'] for c in inspector.get_columns('participations')} == (
+            participations_columns)
+        assert connection.execute(sa.text(
+            "SELECT eligibility_status FROM participations WHERE id = 1")).scalar() == 'eligible'
