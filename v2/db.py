@@ -199,9 +199,11 @@ class Participation(db.Model):
     # this participant. Set once on first visit to the informed-voting tab; stable across
     # reloads. Same pattern as ArgumentSideState.argument_order.
     phase6_card_order = db.Column(db.JSON, nullable=True)
-    # Cached join-time eligibility verdict (#146). Only set when the conversation
-    # has an eligibility_event_id; actions do not re-check after joining.
-    eligibility_status     = db.Column(db.String(16), nullable=True)  # eligible|not_required
+    # DEPRECATED (#406): the old join-time eligibility copy (#146). The application no
+    # longer reads or writes these; the verdict lives in EligibilityVerdict. Kept so the
+    # values on existing rows survive; dropped in a later migration once the
+    # eligibility_verdicts table is proven in production.
+    eligibility_status     = db.Column(db.String(16), nullable=True)
     eligibility_checked_at = db.Column(db.DateTime, nullable=True)
     eligibility_detail     = db.Column(db.JSON, nullable=True)
     # Join consent record (#517): when the participant ticked the join page's consent box
@@ -213,6 +215,36 @@ class Participation(db.Model):
 
     participant  = db.relationship('Participant', back_populates='participations')
     conversation = db.relationship('Conversation', back_populates='participations')
+
+
+class EligibilityVerdict(db.Model):
+    """canivote's last answer for one account and one eligibility policy (#406).
+
+    One row per participant and policy, shared by every consultation that uses the policy.
+    It holds the verdict and which rules were not met or could not be measured, each as
+    its position in canivote's ``criteria`` list and its metric id; never the observed
+    values, canivote's prose, or the username. A failed call never overwrites a verdict:
+    it only moves ``attempted_at`` and ``retry_at``. ``verdict`` is NULL while no call has
+    answered yet. A ``not_eligible`` row with no failed and no unmeasured rules is
+    canivote's "no such account".
+    """
+    __tablename__ = 'eligibility_verdicts'
+    __table_args__ = (
+        sa.UniqueConstraint('participant_id', 'policy_id',
+                            name='uq_eligibility_verdicts_participant_policy'),
+        sa.Index('ix_eligibility_verdicts_attempted_at', 'attempted_at'),
+    )
+
+    id               = db.Column(db.Integer, primary_key=True)
+    participant_id   = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                                 nullable=False)
+    policy_id        = db.Column(db.String(80), nullable=False)
+    verdict          = db.Column(db.String(16), nullable=True)  # eligible|not_eligible|indeterminate
+    failed_rules     = db.Column(db.JSON, nullable=False, default=list)      # [{'index', 'metric'}]
+    unmeasured_rules = db.Column(db.JSON, nullable=False, default=list)      # [{'index', 'metric'}]
+    checked_at       = db.Column(db.DateTime, nullable=True)   # when ``verdict`` was answered
+    attempted_at     = db.Column(db.DateTime, nullable=False)  # the last call, answered or not
+    retry_at         = db.Column(db.DateTime, nullable=True)   # no call before this, after a failure
 
 
 class ConversationBan(db.Model):

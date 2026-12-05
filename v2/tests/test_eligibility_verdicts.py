@@ -1,0 +1,306 @@
+"""Stored canivote verdicts (#406 part a): reuse, failures, retention, privacy, migration."""
+
+import ast
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+
+from db import Conversation, EligibilityVerdict, Participant, Participation, db
+from services.eligibility import check_eligibility
+from tests.conftest import login
+
+BASE = 'https://canivote.example'
+POLICY = 'policy-123'
+UPSTREAM = 'services.eligibility.requests.get'
+# 10:00 UTC, so an hour later is still the same UTC day.
+NOW = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)
+
+
+def _answer(verdict, status_code=200, headers=None, criteria=None):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.headers = headers or {}
+    resp.json.return_value = {
+        'verdict': verdict,
+        'user': 'TestUser',
+        'policy': POLICY,
+        'reason': 'Fails 1 of 3 rules.',
+        'criteria': criteria if criteria is not None else [
+            {'metric': 'is_blocked', 'passed': True, 'scope': 'nlwiki',
+             'required': {'value': False, 'display': 'not blocked'},
+             'observed': {'value': False, 'display': 'not blocked'}},
+            {'metric': 'edit_count', 'passed': False, 'scope': 'nlwiki',
+             'required': {'value': 500, 'display': '500 edits'},
+             'observed': {'value': 21, 'display': '21 edits'}},
+            {'metric': 'registration_age', 'passed': None, 'scope': 'nlwiki',
+             'required': {'value': 30, 'display': '30 days'}, 'observed': None},
+        ],
+    }
+    return resp
+
+
+def _check(participant, now, **kw):
+    return check_eligibility(participant, POLICY, base_url=BASE, user_agent='test', now=now, **kw)
+
+
+def _row(participant):
+    return EligibilityVerdict.query.filter_by(
+        participant_id=participant.id, policy_id=POLICY).one()
+
+
+def test_verdict_stores_rules_by_position_and_metric_only(app, participant, caplog):
+    with patch(UPSTREAM, return_value=_answer('not_eligible')), caplog.at_level(logging.DEBUG):
+        decision = _check(participant, NOW)
+
+    assert (decision.allowed, decision.status) == (False, 'ineligible')
+    row = _row(participant)
+    assert row.verdict == 'not_eligible'
+    assert row.failed_rules == [{'index': 1, 'metric': 'edit_count'}]
+    assert row.unmeasured_rules == [{'index': 2, 'metric': 'registration_age'}]
+    # No username, observed value or canivote prose in the row or the log.
+    stored = json.dumps({c.name: str(getattr(row, c.name)) for c in row.__table__.columns})
+    for leak in (participant.mw_username, '21 edits', 'Fails 1 of 3'):
+        assert leak not in stored
+        assert leak not in caplog.text
+
+
+def test_no_such_account_is_not_eligible_with_no_rules(app, participant):
+    with patch(UPSTREAM, return_value=_answer('not_eligible', criteria=[])):
+        decision = _check(participant, NOW)
+
+    assert (decision.allowed, decision.status) == (False, 'ineligible')
+    row = _row(participant)
+    assert (row.verdict, row.failed_rules, row.unmeasured_rules) == ('not_eligible', [], [])
+
+
+def test_eligible_is_reused_until_the_next_utc_day(app, participant):
+    with patch(UPSTREAM, return_value=_answer('eligible')) as upstream:
+        _check(participant, NOW)
+        later = _check(participant, NOW.replace(hour=23, minute=59))
+        assert upstream.call_count == 1
+        assert later.allowed is True
+        _check(participant, datetime(2026, 12, 4, 0, 1, tzinfo=timezone.utc))
+        assert upstream.call_count == 2
+
+
+@pytest.mark.parametrize('verdict', ('not_eligible', 'indeterminate'))
+def test_a_refusal_is_rechecked_after_an_hour(app, participant, verdict):
+    with patch(UPSTREAM, return_value=_answer(verdict)) as upstream:
+        _check(participant, NOW)
+        again = _check(participant, NOW + timedelta(minutes=59))
+        assert upstream.call_count == 1
+        assert again.allowed is False
+    with patch(UPSTREAM, return_value=_answer('eligible')) as upstream:
+        after = _check(participant, NOW + timedelta(minutes=61))
+        upstream.assert_called_once()
+    assert after.allowed is True
+    assert _row(participant).verdict == 'eligible'
+
+
+@pytest.mark.parametrize('failure', (
+    {'return_value': _answer(None, status_code=502)},
+    {'side_effect': requests.Timeout('timed out')},
+    {'return_value': _answer('maybe')},
+))
+def test_a_failed_call_never_overwrites_the_stored_verdict(app, participant, failure):
+    with patch(UPSTREAM, return_value=_answer('not_eligible')):
+        _check(participant, NOW)
+    first = _row(participant)
+    checked_at, failed = first.checked_at, first.failed_rules
+
+    later = NOW + timedelta(hours=2)
+    with patch(UPSTREAM, **failure):
+        decision = _check(participant, later)
+
+    assert (decision.allowed, decision.status) == (False, 'unavailable')
+    row = _row(participant)
+    assert row.verdict == 'not_eligible'
+    assert row.checked_at == checked_at
+    assert row.failed_rules == failed
+    assert row.attempted_at.replace(tzinfo=timezone.utc) == later
+
+
+def test_no_verdict_after_a_failure_means_not_admitted(app, participant):
+    with patch(UPSTREAM, return_value=_answer(None, status_code=500)):
+        decision = _check(participant, NOW)
+    assert decision.allowed is False
+    assert _row(participant).verdict is None
+
+
+@pytest.mark.parametrize(('headers', 'wait'), (
+    ({}, 60),
+    ({'Retry-After': '120'}, 120),
+    ({'Retry-After': '5'}, 60),
+    ({'Retry-After': '86400'}, 3600),
+    ({'Retry-After': 'Thu, 03 Dec 2026 10:05:00 GMT'}, 300),
+    ({'Retry-After': 'soon'}, 60),
+))
+def test_after_a_failure_no_call_is_made_before_the_retry_time(app, participant, headers, wait):
+    with patch(UPSTREAM, return_value=_answer(None, status_code=429, headers=headers)):
+        _check(participant, NOW)
+
+    with patch(UPSTREAM, return_value=_answer('eligible')) as upstream:
+        early = _check(participant, NOW + timedelta(seconds=wait - 1))
+        assert upstream.call_count == 0
+        assert early.status == 'unavailable'
+        on_time = _check(participant, NOW + timedelta(seconds=wait))
+        assert upstream.call_count == 1
+        assert on_time.allowed is True
+
+
+def test_refused_rows_over_30_days_old_are_deleted_on_the_next_write(app, participant):
+    others = []
+    for n in range(4):
+        other = Participant(mw_user_id=9000 + n, mw_username=f'Other{n}', xid=f'x{n}')
+        db.session.add(other)
+        others.append(other)
+    db.session.flush()
+    old, recent = NOW - timedelta(days=31), NOW - timedelta(days=29)
+    for other, verdict, when in (
+        (others[0], 'not_eligible', old),
+        (others[1], None, old),
+        (others[2], 'eligible', old),
+        (others[3], 'indeterminate', recent),
+    ):
+        db.session.add(EligibilityVerdict(
+            participant_id=other.id, policy_id=POLICY, verdict=verdict,
+            failed_rules=[], unmeasured_rules=[], checked_at=when if verdict else None,
+            attempted_at=when,
+        ))
+    db.session.commit()
+
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW)
+
+    kept = {row.participant_id for row in EligibilityVerdict.query.all()}
+    assert kept == {participant.id, others[2].id, others[3].id}
+
+
+def test_one_verdict_serves_every_consultation_with_the_same_policy(app, client, participant):
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = BASE
+    for slug in ('first', 'second'):
+        db.session.add(Conversation(slug=slug, polis_id=f'polis-{slug}', title=slug,
+                                    active=True, eligibility_event_id=POLICY))
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    with patch(UPSTREAM, return_value=_answer('eligible')) as upstream:
+        for slug, pseudonym in (('first', 'calm-otter'), ('second', 'brave-heron')):
+            resp = client.post(f'/api/v1/conversations/{slug}/participation',
+                               json={'consent': True, 'pseudonym': pseudonym})
+            assert resp.status_code == 201, resp.get_data(as_text=True)
+
+    upstream.assert_called_once()
+    parts = Participation.query.filter_by(participant_id=participant.id).all()
+    assert len(parts) == 2
+    assert EligibilityVerdict.query.count() == 1
+    # The deprecated join-time copy stays empty on new rows.
+    for part in parts:
+        assert (part.eligibility_status, part.eligibility_checked_at,
+                part.eligibility_detail) == (None, None, None)
+
+
+# ── Deprecated participations.eligibility_* columns ─────────────────────────
+
+DEPRECATED_COLUMNS = {'eligibility_status', 'eligibility_checked_at', 'eligibility_detail'}
+V2 = Path(__file__).parents[1]
+
+
+def _deprecated_column_uses(path):
+    """Attribute access, keyword argument or string literal naming a deprecated column."""
+    uses = []
+    for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        name = None
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+        elif isinstance(node, ast.keyword):
+            name = node.arg
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            name = next((c for c in DEPRECATED_COLUMNS if c in node.value), None)
+        if name in DEPRECATED_COLUMNS:
+            uses.append(f'{path.relative_to(V2)}:{node.lineno} {name}')
+    return uses
+
+
+def test_no_application_code_reads_or_writes_the_deprecated_columns():
+    """Only the model declares them (#406); everything else uses eligibility_verdicts."""
+    skip = {'tests', 'migrations', 'frontend', 'node_modules', '.venv'}
+    uses = []
+    for path in sorted(V2.rglob('*.py')):
+        if skip & set(path.relative_to(V2).parts) or path == V2 / 'db.py':
+            continue
+        uses += _deprecated_column_uses(path)
+    assert uses == []
+
+
+# ── Migration e2f3a4b5c6d7 ───────────────────────────────────────────────────
+
+MIGRATION_PATH = (Path(__file__).parents[1] / 'migrations' / 'versions'
+                  / 'e2f3a4b5c6d7_store_eligibility_verdicts.py')
+
+
+def _migration():
+    spec = spec_from_file_location('eligibility_verdicts_migration', MIGRATION_PATH)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_migration_adds_verdicts_keeps_deprecated_columns_and_downgrades():
+    migration = _migration()
+    assert migration.down_revision == 'd0e1f2a3b4c5'
+    metadata = sa.MetaData()
+    sa.Table('participants', metadata, sa.Column('id', sa.Integer, primary_key=True))
+    sa.Table(
+        'participations', metadata,
+        sa.Column('id', sa.Integer, primary_key=True),
+        sa.Column('participant_id', sa.Integer, nullable=False),
+        sa.Column('pseudonym', sa.String(80), nullable=False),
+        sa.Column('eligibility_status', sa.String(16), nullable=True),
+        sa.Column('eligibility_checked_at', sa.DateTime, nullable=True),
+        sa.Column('eligibility_detail', sa.JSON, nullable=True),
+    )
+    engine = sa.create_engine('sqlite://')
+    metadata.create_all(engine)
+    participations_columns = {'id', 'participant_id', 'pseudonym', *DEPRECATED_COLUMNS}
+
+    with engine.begin() as connection:
+        connection.execute(sa.text("INSERT INTO participants (id) VALUES (1)"))
+        connection.execute(sa.text(
+            "INSERT INTO participations (id, participant_id, pseudonym, eligibility_status) "
+            "VALUES (1, 1, 'calm-otter', 'eligible')"))
+        migration.op = Operations(MigrationContext.configure(connection))
+
+        migration.upgrade()
+        inspector = sa.inspect(connection)
+        columns = {c['name']: c for c in inspector.get_columns('participations')}
+        assert set(columns) == participations_columns
+        assert all(columns[name]['nullable'] for name in DEPRECATED_COLUMNS)
+        assert {c['name'] for c in inspector.get_columns('eligibility_verdicts')} == {
+            'id', 'participant_id', 'policy_id', 'verdict', 'failed_rules',
+            'unmeasured_rules', 'checked_at', 'attempted_at', 'retry_at',
+        }
+        # Old values survive; a new row may leave the deprecated columns empty.
+        assert connection.execute(sa.text(
+            "SELECT pseudonym, eligibility_status FROM participations")).one() == (
+            'calm-otter', 'eligible')
+        connection.execute(sa.text(
+            "INSERT INTO participations (id, participant_id, pseudonym) "
+            "VALUES (2, 1, 'brave-heron')"))
+
+        migration.downgrade()
+        inspector = sa.inspect(connection)
+        assert 'eligibility_verdicts' not in inspector.get_table_names()
+        assert {c['name'] for c in inspector.get_columns('participations')} == (
+            participations_columns)
+        assert connection.execute(sa.text(
+            "SELECT eligibility_status FROM participations WHERE id = 1")).scalar() == 'eligible'

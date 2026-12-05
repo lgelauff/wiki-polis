@@ -7,15 +7,14 @@ observable only through the JSON API, so every request goes to /api/v1 and every
 assertion reads the payload or the database rather than rendered markup.
 """
 from datetime import datetime, timezone
-import json
 import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
 
-from db import (AdminRole, Conversation, ConversationInvite, Participant, Participation,
-                db)
+from db import (AdminRole, Conversation, ConversationInvite, EligibilityVerdict, Participant,
+                Participation, db)
 
 from tests.conftest import login
 
@@ -358,18 +357,18 @@ def _canivote_response(verdict, status_code=200, headers=None, **extra):
     return resp
 
 
-def test_accept_post_eligibility_gate_allows_and_caches_verdict(auth_client, conv, participant, app):
+def test_accept_post_eligibility_gate_allows_and_stores_verdict(auth_client, conv, participant, app):
     conv.eligibility_event_id = 'policy-123'
     conv.eligibility_label = 'autoconfirmed on examplewiki'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
     db.session.commit()
 
-    with patch('app.requests.get', return_value=_canivote_response('eligible')) as req:
+    with patch('services.eligibility.requests.get', return_value=_canivote_response('eligible')) as req:
         resp = auth_client.post('/api/v1/conversations/test-conv/participation',
                                 json={'consent': True, 'pseudonym': 'silly-goat'})
 
     assert resp.status_code == 201
-    assert resp.get_json()['data']['eligibilityStatus'] == 'eligible'
+    assert 'eligibilityStatus' not in resp.get_json()['data']
     req.assert_called_once()
     assert req.call_args.args[0] == 'https://canivote.example/check'
     assert req.call_args.kwargs['params'] == {
@@ -379,13 +378,10 @@ def test_accept_post_eligibility_gate_allows_and_caches_verdict(auth_client, con
     p = Participation.query.filter_by(
         participant_id=participant.id, conversation_id=conv.id).first()
     assert p is not None
-    assert p.eligibility_status == 'eligible'
-    assert p.eligibility_checked_at is not None
-    assert p.eligibility_detail == {'policy': 'policy-123'}
-    # Only canivote's machine fields are cached. Its prose is not, and neither
-    # is anything that could name the account.
-    assert 'Fails 1 of 2 rules.' not in json.dumps(p.eligibility_detail)
-    assert participant.mw_username not in json.dumps(p.eligibility_detail)
+    verdict = EligibilityVerdict.query.filter_by(
+        participant_id=participant.id, policy_id='policy-123').one()
+    assert verdict.verdict == 'eligible'
+    assert verdict.checked_at is not None
 
 
 def test_accept_post_eligibility_gate_blocks_ineligible(auth_client, conv, participant, app):
@@ -400,7 +396,7 @@ def test_accept_post_eligibility_gate_blocks_ineligible(auth_client, conv, parti
     assert _entry(auth_client, 'test-conv').get_json()[
         'data']['conversation']['eligibilityLabel'] == 'extended-confirmed'
 
-    with patch('app.requests.get', return_value=_canivote_response('not_eligible')):
+    with patch('services.eligibility.requests.get', return_value=_canivote_response('not_eligible')):
         resp = auth_client.post('/api/v1/conversations/test-conv/participation',
                                 json={'consent': True, 'pseudonym': 'silly-goat'})
 
@@ -460,7 +456,7 @@ def test_canivote_verdicts_control_join_eligibility(
     app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
     db.session.commit()
 
-    with patch('app.requests.get', return_value=_canivote_response(verdict)) as req:
+    with patch('services.eligibility.requests.get', return_value=_canivote_response(verdict)) as req:
         result = _check_eligibility(app, conv, participant)
 
     assert result[0:2] == (allowed, status)
@@ -490,7 +486,7 @@ def test_canivote_indeterminate_is_logged_without_username(app, conv, participan
         ],
     )
 
-    with patch('app.requests.get', return_value=response), caplog.at_level(
+    with patch('services.eligibility.requests.get', return_value=response), caplog.at_level(
             logging.WARNING, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
@@ -512,7 +508,7 @@ def test_canivote_http_failures_are_could_not_check_and_do_not_log_username(
     db.session.commit()
     headers = {'Retry-After': '30'} if status_code == 429 else {}
 
-    with patch('app.requests.get', return_value=_canivote_response(
+    with patch('services.eligibility.requests.get', return_value=_canivote_response(
             None, status_code=status_code, headers=headers)), caplog.at_level(
                 logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
@@ -537,7 +533,7 @@ def test_canivote_timeout_is_could_not_check_without_logging_username(
         f'GET https://canivote.example/check?user={participant.mw_username}&policy=policy-123 timed out',
     )
 
-    with patch('app.requests.get', side_effect=timeout), caplog.at_level(
+    with patch('services.eligibility.requests.get', side_effect=timeout), caplog.at_level(
             logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
@@ -560,7 +556,7 @@ def test_canivote_unparseable_body_is_could_not_check_without_logging_username(
         f'invalid body for user={participant.mw_username}',
     )
 
-    with patch('app.requests.get', return_value=response), caplog.at_level(
+    with patch('services.eligibility.requests.get', return_value=response), caplog.at_level(
             logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 

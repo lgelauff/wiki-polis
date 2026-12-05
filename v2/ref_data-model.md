@@ -80,9 +80,9 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
 bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
-JSON nullable · `eligibility_status` str(16) nullable · `eligibility_checked_at`
-nullable · `eligibility_detail` JSON nullable · `consent_at` nullable · `consent_version`
-str(80) nullable.
+JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
+`eligibility_checked_at` nullable (deprecated) · `eligibility_detail` JSON nullable
+(deprecated) · `consent_at` nullable · `consent_version` str(80) nullable.
 - **Constraints:** unique `(participant_id, conversation_id)`; unique `pseudonym`
   (platform-wide, never reused/deleted); check `pseudonym = LOWER(pseudonym)`.
 - `public_username` / `revealed_at` record the opt-in reveal. Per D-PRIV, a reveal is
@@ -93,9 +93,11 @@ str(80) nullable.
 - `phase6_card_order` = list of `FeaturedStatement` IDs in the order shown to this
   participant in the informed-voting tab; set once on first visit and stable across
   reloads (same pattern as `ArgumentSideState.argument_order`).
-- `eligibility_status` (`eligible`|`not_required`), `eligibility_checked_at`,
-  `eligibility_detail` cache the join-time eligibility verdict (#146); only set when the
-  conversation has an `eligibility_event_id` — actions do not re-check after joining.
+- `eligibility_status`, `eligibility_checked_at`, `eligibility_detail` are **deprecated**
+  (#406): the old join-time eligibility copy (#146). The application no longer reads or
+  writes them; new rows leave them NULL, older rows keep their values. The verdict lives
+  in `eligibility_verdicts`. A later migration drops them once that table is proven in
+  production.
 - `consent_at` / `consent_version` record when the participant ticked the join page's
   consent box (which grants the CC0 licence) and to which wording:
   `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
@@ -164,6 +166,25 @@ enum(`personal_attack`, `privacy`, `off_topic`, `other`) · `detail` nullable ·
   (`services.invites.claim_username_invites`, run on every login); once it has an id it is
   never re-bound. Names are compared in Python, not by the column collation, which on
   MariaDB ignores case and accents ("Alice" and "ALICE" are different accounts).
+
+### `eligibility_verdicts` — canivote's last answer per (participant, policy) (#406)
+`id` PK · `participant_id` FK (CASCADE) · `policy_id` str(80) · `verdict` str(16)
+nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answered) ·
+`failed_rules` JSON=[] · `unmeasured_rules` JSON=[] · `checked_at` nullable ·
+`attempted_at` · `retry_at` nullable. Unique `(participant_id, policy_id)`; index on
+`attempted_at`.
+- Written by `services.eligibility.check_eligibility`, today only from the join check of a
+  consultation with an `eligibility_event_id`. One row serves every consultation with the
+  same policy.
+- **Reuse:** `eligible` until the next UTC day; `not_eligible` and `indeterminate` for an
+  hour. A failed call (network, HTTP status, unreadable body) keeps the stored verdict and
+  sets `retry_at` (60 s, or canivote's Retry-After up to an hour); no call is made before it.
+- `failed_rules` / `unmeasured_rules` list `{index, metric}`: the criterion's position in
+  canivote's `criteria` list and its metric id. `not_eligible` with both lists empty is
+  canivote's "no such account".
+- **Not stored:** the username, the observed values, canivote's prose.
+- **Retention:** a row that is not `eligible` and whose `attempted_at` is over 30 days old
+  is deleted on the next write to the table.
 
 ### `admin_roles`
 `id` PK · `participant_id` FK (CASCADE) · `conversation_id` FK (CASCADE) · `role`

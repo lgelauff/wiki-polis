@@ -86,7 +86,6 @@ test('an unticked consent box sends no join, and a ticked one sends the tick (#3
     return HttpResponse.json({data: {
       pseudonym: PSEUDONYM,
       notifications: {email: false, talkPage: false},
-      eligibilityStatus: 'not_required',
       links: {conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
     }}, {status: 201});
   }));
