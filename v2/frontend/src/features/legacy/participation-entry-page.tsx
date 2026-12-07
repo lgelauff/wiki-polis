@@ -112,6 +112,9 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
   const [notifyEmail, setNotifyEmail] = useState(false);
   const [notifyTalkPage, setNotifyTalkPage] = useState(false);
   const [consent, setConsent] = useState(false);
+  // A code account has no Wikimedia username, so it ticks the variant without that clause
+  // (#454b). The server records the same key per account kind (services/participations.py).
+  const consentKey = voucher ? 'accept-consent-voucher' : 'accept-consent';
   const [status, setStatus] = useState('');
   const reroll = useMutation({
     mutationFn: () => getPseudonymSuggestions(data.conversation.slug),
@@ -182,7 +185,7 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
           {msg('accept-pick-name')}
         </p>
 
-        <form id="accept-form" aria-labelledby="accept-title" aria-describedby={`pseudonym-help accept-privacy-note accept-licence-note${formError ? ' accept-error' : ''}`} onSubmit={submit}>
+        <form id="accept-form" aria-labelledby="accept-title" aria-describedby={`pseudonym-help accept-privacy-note${formError ? ' accept-error' : ''}`} onSubmit={submit}>
           <input type="hidden" name="csrf_token" value={csrfToken} />
           <div className="pseudonym-card" role="radiogroup" aria-labelledby="pseudonym-title" aria-describedby="pseudonym-help pseudonym-status">
             <div className="pseudonym-card-header">
@@ -192,7 +195,7 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
               </button>
             </div>
             <div className="pseudonym-card-sub" id="pseudonym-help">
-              {msg('accept-pseudonym-help')}
+              {msg(voucher ? 'accept-pseudonym-help-voucher' : 'accept-pseudonym-help')}
             </div>
             <p className="sr-only" id="pseudonym-status" role="status" aria-live="polite">{status}</p>
             <div className="pseudonym-options" id="pseudonym-options" aria-busy={reroll.isPending ? 'true' : 'false'}>
@@ -234,33 +237,20 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
             </label>
           </div>}
 
+          {/* One short block (#569c): the summary, the CC0 sentence and one link to the privacy
+              policy, which carries the details. */}
           <div className="accept-section" id="accept-privacy-note">
             <h2>{msg('accept-privacy-heading')}</h2>
-            <p>{msg('accept-privacy-summary')}</p>
-            <details className="privacy-details">
-              <summary className="privacy-summary" aria-controls="privacy-details-body">{msg('accept-privacy-details-summary')}</summary>
-              <div className="privacy-body" id="privacy-details-body">
-                <p>{msg('accept-privacy-body1')}</p>
-                <p>{msg('accept-privacy-body2')}</p>
-                <p dangerouslySetInnerHTML={richHtml(msg('accept-privacy-reveal-window',
-                  data.reveal.cooldownDays, data.reveal.windowEndDays))} />
-              </div>
-            </details>
-          </div>
-
-          <div className="accept-section" id="accept-licence-note">
-            <h2>{msg('accept-licence-heading')}</h2>
-            <p dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
+            <p>{msg(voucher ? 'accept-privacy-summary-voucher' : 'accept-privacy-summary')}</p>
+            <p id="accept-licence-note" dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
               `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
               + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
-            <p className="muted">
-              {msg('accept-licence-scope')}
-            </p>
+            <p><InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink></p>
           </div>
 
           <label className="consent-label" id="consent-label" htmlFor="consent-check" style={{marginTop: '1.25rem'}}>
             <input type="checkbox" name="consent" id="consent-check" value="1" required aria-required="true" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-            <span>{msg('accept-consent')}</span>
+            <span>{msg(consentKey)}</span>
           </label>
           {formError && <p className="error" id="accept-error" role="alert">{formError}</p>}
           <div style={{display: 'flex', alignItems: 'center', gap: 16, marginTop: 22}}>

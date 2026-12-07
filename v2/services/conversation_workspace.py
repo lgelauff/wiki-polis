@@ -53,6 +53,7 @@ def build_conversation_workspace(
     *, conversation, participation, can_moderate: bool,
     space_warning: str | None, reveal: dict | None,
     phase6_results_available: bool, links: dict,
+    practice_consent_key: str | None = None,
 ) -> dict:
     """Project the page-level state without duplicating phase payloads.
 
@@ -125,6 +126,11 @@ def build_conversation_workspace(
         'defaultTab': tab_keys[0] if tab_keys else None,
         'reveal': _reveal_projection(
             reveal, participation.pseudonym if participation else None,
+        ),
+        # A practice participation that has not ticked the consent yet: the message key
+        # to show next to the tick, else None (#518).
+        'practiceConsent': (
+            {'messageKey': practice_consent_key} if practice_consent_key else None
         ),
         'statementContribution': {
             'unlockAfter': int(config.get('new_stmt_unlock_at', 10)),

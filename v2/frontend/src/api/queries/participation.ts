@@ -180,3 +180,14 @@ export async function createContentFlag(
     }))
   ).data;
 }
+
+/** Record the consent tick in a practice conversation, which has no join page (#518). */
+export async function postPracticeConsent(slug: string, csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/practice-consent', {
+      params: {path: {slug}},
+      body: {consent: true},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}

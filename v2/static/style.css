@@ -1637,47 +1637,6 @@ h3.conv-card-title-wrap {
 
 .checkbox-label input[type="checkbox"] { margin-top: 4px; flex-shrink: 0; }
 
-/* Privacy details fold */
-
-.privacy-details {
-  margin: 0;
-}
-
-.privacy-summary {
-  font-size: 13px;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 1rem 0;
-  border-top: 1px solid var(--hairline);
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  user-select: none;
-}
-
-.privacy-summary::-webkit-details-marker { display: none; }
-
-.privacy-summary::before {
-  content: '›';
-  display: inline-block;
-  transition: transform 0.15s;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-details[open] .privacy-summary::before { transform: rotate(90deg); }
-
-.privacy-body {
-  padding: 0 0 1rem;
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-.privacy-body p { margin-bottom: .6rem; }
-.privacy-body p:last-child { margin-bottom: 0; }
-
 /* ── Consent label ── */
 
 .consent-label {
