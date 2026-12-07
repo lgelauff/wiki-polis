@@ -46,7 +46,9 @@ caveat), so every write is sent a schema-valid body from `BODIES`.
 Answers marked "recorded as answered today; open question (#551)" are what the code
 does now, not a decision: a practice session on a public consultation
 (`PRACTICE_ON_PUBLIC`), the two SIGNED_IN rows, a site admin on a gated consultation,
-and a signed-out visitor of a gated workspace (`OVERRIDES`).
+and a signed-out visitor of a gated workspace (`OVERRIDES`). The other `OVERRIDES` rows
+are decided: a signed-out visitor of a gated consultation's results routes gets
+`access_required` (#645), and a site admin reads any consultation's moderation log (Q83).
 """
 
 import re
@@ -144,9 +146,12 @@ ROUTE_ACCESS = {
 
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
-    ('GET', f'{_PART}/moderation-log'): READER,
-    ('GET', f'{_PART}/results'): READER,
-    ('GET', f'{_PART}/intermediate-results'): READER,
+    # The three results routes, before close (every consultation here is open): the
+    # access policy and participation (#645). After close the report and the redacted
+    # log are public; that half is in tests/test_results_access.py.
+    ('GET', f'{_PART}/moderation-log'): PARTICIPANT,
+    ('GET', f'{_PART}/results'): PARTICIPANT,
+    ('GET', f'{_PART}/intermediate-results'): PARTICIPANT,
     # These two rows: recorded as answered today; open question (#551). The code refuses
     # no signed-in caller with 401 or 403, also on a gated consultation:
     # participation-entry answers the invite_denied state with the consultation's id, slug
@@ -291,6 +296,16 @@ OVERRIDES = {
         # It ends a practice session that opens a real consultation (#293), and the
         # visitor is then signed out.
         (PRACTICE, 'conv-a'): UNAUTHORIZED,
+    },
+    # The results routes decide access before sign-in too (#645), so a signed-out visitor
+    # of a gated consultation gets `access_required`, not the login.
+    ('GET', f'{_PART}/results'): {(SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED},
+    ('GET', f'{_PART}/intermediate-results'): {(SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED},
+    ('GET', f'{_PART}/moderation-log'): {
+        (SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED,
+        # Staff of a consultation read its log before close without joining, whatever its
+        # access policy (owner Q83); a site admin is staff of every consultation.
+        (AS_SITE_ADMIN, 'conv-g'): ALLOW,
     },
 }
 
