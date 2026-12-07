@@ -1365,7 +1365,11 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
     polis_stats = client.get_polis_stats(conv.polis_id)
     results = None
     if math is not None:
-        texts = opinion_results.visible_statement_texts(client, conv.polis_id)
+        # Statements a moderator hid stay out of the consensus and group lists.
+        hidden = _hidden_statements_filter(conv, conv.polis_id)
+        texts = opinion_results.visible_statement_texts(
+            client, conv.polis_id, excluded_tids=hidden.excluded_tids,
+        )
         consensus = opinion_results.consensus(math, texts)
         groups = opinion_results.opinion_groups(math, texts, intermediate=True)
         if consensus or groups:
@@ -1373,7 +1377,7 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
                 'consensus': consensus,
                 'groups': [{'label': group['label'], 'positions': group['positions']}
                            for group in groups],
-                'smallSample': math.participant_count < opinion_results.MIN_INTERMEDIATE_PARTICIPANTS,
+                'smallSample': math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS,
             }
     return results, polis_stats
 
@@ -3001,8 +3005,12 @@ def _conversation_about_api_payload(slug: str) -> dict:
 def _moderation_log_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    anonymized = conv.closed_at is not None
-    if not anonymized:
+    # Staff of this consultation (moderators, organizers, site admins) always read the
+    # full log, without joining (owner Q83, Q98). Everyone else follows the access policy
+    # and must have joined before close, and gets the log without pseudonyms or times after.
+    staff = participant is not None and _can_moderate(conv, participant)
+    anonymized = conv.closed_at is not None and not staff
+    if conv.closed_at is None and not staff:
         _check_conversation_access(conv, participant)
         _require_results_participation(conv, participant)
 
@@ -5391,14 +5399,24 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         item for item in _output_items(conv) if item['key'] == 'report'
     )
     reveal = _reveal_context(conv, participation=None)
-    initial_groups = (
-        _report_opinion_groups(conv.polis_id, preview=True)
-        if _round_finished(conv, phases, 'submission') else []
-    )
-    informed_groups = (
-        _report_opinion_groups(conv.phase6_polis_conversation_id, preview=True)
-        if _round_finished(conv, phases, 'informed_voting') else []
-    )
+    # The groups go through the same live moderation filter as the rows. With excluded
+    # participants the groups are withheld, as in the published report, and the preview
+    # says so.
+    group_filters = []
+    initial_groups = []
+    if _round_finished(conv, phases, 'submission'):
+        initial_filter = _hidden_statements_filter(conv, conv.polis_id)
+        group_filters.append(initial_filter)
+        initial_groups = _report_opinion_groups(
+            conv.polis_id, preview=True, filt=initial_filter,
+        )
+    informed_groups = []
+    if _round_finished(conv, phases, 'informed_voting'):
+        informed_filter = _current_phase6_results_filter(conv)
+        group_filters.append(informed_filter)
+        informed_groups = _report_opinion_groups(
+            conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
+        )
     payload = build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -5415,6 +5433,7 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         full_view=True,
         opinion_groups=informed_groups,
         initial_opinion_groups=initial_groups,
+        opinion_groups_withheld=any(filt.excluded_pids for filt in group_filters),
         phases=phases,
         preview=True,
         informed_in_route=_route_has_phase(conv, 'informed_voting'),

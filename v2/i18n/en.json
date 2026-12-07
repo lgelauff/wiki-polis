@@ -288,6 +288,7 @@
     "report-initial-groups-heading": "Explore opinion groups",
     "report-group-below-floor": "fewer than 10 people",
     "report-preview-group-sharing": "Share these groups only if this preview is intended as the final report.",
+    "report-preview-groups-withheld": "Some participants are excluded by moderation, so the published report will not show opinion groups.",
     "report-groups-sub": "$1 {{PLURAL:$1|group|groups}} found in the informed opinion round",
     "report-groups-intro": "Each group is a cluster of participants who answered in similar ways in the informed opinion round. The clusters come from PCA and k-means clustering run on the results of that round. The statements listed here were the most typical of each group.",
     "report-group-label": "Group $1",

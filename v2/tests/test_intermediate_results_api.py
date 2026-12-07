@@ -87,3 +87,38 @@ def test_openapi_documents_intermediate_results(client):
     assert operation['responses']['200']['content']['application/json'][
         'schema'
     ]['$ref'].endswith('/IntermediateResultsResponse')
+
+
+def test_intermediate_results_leave_out_statements_a_moderator_hid(conversation):
+    """pr-check Batch 2 must-fix 4: the hidden-statement filter reaches groups and consensus."""
+    from unittest.mock import MagicMock
+
+    import app as app_module
+    from app import Phase6ResultsFilter
+    from services.polis_math import (
+        ConsensusPosition, OpinionGroup, OpinionPosition, RoundOpinionMath,
+    )
+
+    votes = {tid: {'n_agree': 9, 'n_voters': 10} for tid in (1, 2)}
+    group = OpinionGroup(15, votes, (OpinionPosition(1, 'agree'), OpinionPosition(2, 'agree')))
+    server = MagicMock()
+    server.get_round_opinion_math.return_value = RoundOpinionMath(
+        30, (group, group),
+        (ConsensusPosition(1, 'agree', 9, 10), ConsensusPosition(2, 'agree', 9, 10)),
+    )
+    server.get_polis_stats.return_value = None
+    server.get_statements.return_value = (
+        [], [{'tid': 1, 'txt': 'Hidden statement'}, {'tid': 2, 'txt': 'Kept statement'}], [],
+    )
+    hidden = Phase6ResultsFilter(excluded_tids=frozenset({1}), excluded_pids=frozenset())
+
+    with patch('app._polis_server_client', return_value=server), \
+            patch('app._hidden_statements_filter', return_value=hidden) as filt:
+        results, _stats, _recomputing = app_module._load_intermediate_results(conversation)
+
+    assert [row['statement'] for row in results['consensus']] == ['Kept statement']
+    assert [[row['statement'] for row in g['positions']] for g in results['groups']] == [
+        ['Kept statement'], ['Kept statement'],
+    ]
+    assert 'Hidden statement' not in json.dumps(results)
+    filt.assert_called_once_with(conversation, conversation.polis_id)

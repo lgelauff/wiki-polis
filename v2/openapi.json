@@ -2706,12 +2706,12 @@
           },
           "participation": {
             "type": "object",
-            "required": ["initialRound", "informedRound", "matchedRounds"],
+            "required": ["initialRound", "informedRound"],
             "additionalProperties": false,
             "properties": {
               "initialRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
               "informedRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
-              "matchedRounds": {"type": ["integer", "null"], "minimum": 0, "description": "Count of people who responded in both rounds. Available only in the full report after close."}
+              "matchedRounds": {"type": ["integer", "null"], "minimum": 0, "description": "Count of people who responded in both rounds. Present only in the full report after close (null there when the count is not available); absent from every other view."}
             }
           },
           "dataAvailability": {
@@ -2723,7 +2723,8 @@
               "opinionGroups": {"type": "boolean"},
               "personalLens": {"type": "boolean"},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
-              "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."}
+              "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."},
+              "opinionGroupsWithheld": {"type": "boolean", "description": "Site-admin preview only. True when the live moderation filter excludes participants: opinion groups are then withheld, as in the published report."}
             }
           },
           "moderation": {
@@ -3221,7 +3222,7 @@
           "statementVotes": {"type": ["integer", "null"], "minimum": 0},
           "statements": {"type": ["integer", "null"], "minimum": 0},
           "arguments": {"type": "integer", "minimum": 0},
-          "argumentContributors": {"type": "integer", "minimum": 0}
+          "argumentContributors": {"$ref": "#/components/schemas/ReportedParticipantCount"}
         }
       },
       "PersonalContributions": {

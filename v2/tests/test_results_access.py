@@ -57,7 +57,7 @@ def test_results_access_by_phase_and_viewer(app, conversation, participant, admi
                                            409 if joined else denied)
     assert intermediate_response.status_code == (200 if joined and phase in (3, 6, 7) else
                                                   409 if joined else denied)
-    assert log_response.status_code == (200 if closed or joined else denied)
+    assert log_response.status_code == (200 if closed or joined or viewer == 'admin' else denied)
     assert about_response.status_code == 200
     assert report_builder.called == (closed or joined and phase == 7)
     assert intermediate.called == (joined and phase in (3, 6, 7))

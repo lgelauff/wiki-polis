@@ -2779,8 +2779,8 @@ export interface components {
             participation: {
                 initialRound: components["schemas"]["ReportedParticipantCount"];
                 informedRound: components["schemas"]["ReportedParticipantCount"];
-                /** @description Count of people who responded in both rounds. Available only in the full report after close. */
-                matchedRounds: number | null;
+                /** @description Count of people who responded in both rounds. Present only in the full report after close (null there when the count is not available); absent from every other view. */
+                matchedRounds?: number | null;
             };
             dataAvailability: {
                 detailedCounts: boolean;
@@ -2793,6 +2793,8 @@ export interface components {
                  * @enum {string}
                  */
                 informedRound?: "included" | "pending" | "skipped";
+                /** @description Site-admin preview only. True when the live moderation filter excludes participants: opinion groups are then withheld, as in the published report. */
+                opinionGroupsWithheld?: boolean;
             };
             moderation: {
                 excludedStatements: number | null;
@@ -3104,7 +3106,7 @@ export interface components {
             statementVotes?: number | null;
             statements?: number | null;
             arguments?: number;
-            argumentContributors?: number;
+            argumentContributors?: components["schemas"]["ReportedParticipantCount"];
         };
         PersonalContributions: {
             statementsSuggested: number;

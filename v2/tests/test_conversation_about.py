@@ -1,6 +1,7 @@
 """Conversation About HTML and API contract tests (#277)."""
 
 import json
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from db import (Argument, ArgumentVote, ConversationInvite, FeaturedStatement,
@@ -74,7 +75,8 @@ def test_about_api_combines_public_record_and_personal_contributions(
         'statementVotes': 86,
         'statements': 12,
         'arguments': 1,
-        'argumentContributors': 1,
+        # A count of people: a range before close, like the participants.
+        'argumentContributors': {'lower': 0, 'upper': 4},
     }
     assert data['personal'] == {
         'statementsSuggested': 2,
@@ -92,6 +94,42 @@ def test_about_api_combines_public_record_and_personal_contributions(
     assert conversation.polis_id not in serialized
     assert participant.xid not in serialized
     assert str(participant.mw_user_id) not in serialized
+
+
+def test_about_reports_exact_argument_contributors_after_close(
+    auth_client, participant, conversation,
+):
+    """After close the people counts are exact, the argument contributors included (D9)."""
+    participation = _join(participant, conversation)
+    statement = FeaturedStatement(
+        conversation_id=conversation.id,
+        polis_statement_id=8,
+        statement_text='A featured statement',
+    )
+    db.session.add(statement)
+    db.session.flush()
+    db.session.add(Argument(
+        featured_statement_id=statement.id,
+        proposer_pseudonym=participation.pseudonym,
+        body='A useful reason',
+        side='pro',
+    ))
+    conversation.active = False
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+    with (
+        patch('app.PolisServerClient.get_polis_stats', return_value={
+            'n_participants': 14, 'n_votes': 86, 'n_statements': 12,
+        }),
+        patch('app.PolisServerClient.get_statement_progress_bulk', return_value={}),
+    ):
+        response = auth_client.get('/api/v1/conversations/test-conv/about')
+
+    assert response.status_code == 200
+    statistics = response.get_json()['data']['statistics']
+    assert statistics['participants'] == 14
+    assert statistics['argumentContributors'] == 1
 
 
 def test_about_remains_available_when_polis_statistics_are_down(

@@ -81,15 +81,19 @@ def build_results_report(
     opinion_groups: list[dict] | None = None,
     matched_rounds: int | None = None,
     initial_opinion_groups: list[dict] | None = None,
+    opinion_groups_withheld: bool = False,
     preview: bool = False,
     informed_in_route: bool = True,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
-    ``phase6_results`` may hold Explore results in a preview or a published report for
-    a route that skips informed voting. Previews also identify the phases used and carry
-    each statement's arguments. ``informed_in_route`` says whether the route includes
-    informed voting.
+    ``phase6_results`` may hold the Explore round's results (``'informed_round': False``,
+    #598) in a preview before the informed opinion round has results, or in a published
+    report for a route that skips informed voting; ``dataAvailability.informedRound`` then
+    says so. Previews also identify the rounds used (``context.sources``) and carry each
+    statement's arguments. ``informed_in_route`` says whether the route includes informed
+    voting. ``opinion_groups_withheld`` (previews only) says the live filter excludes
+    participants, so the groups are withheld, as in the published report.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
@@ -185,7 +189,6 @@ def build_results_report(
             'informedRound': reporting_rules.participant_count(
                 results.get('p6_participants'), exact=report_shape,
             ),
-            'matchedRounds': matched_rounds if conversation.closed_at and full_view and not preview else None,
         },
         'dataAvailability': {
             'detailedCounts': detailed,
@@ -206,6 +209,10 @@ def build_results_report(
         },
         'links': links,
     }
+    # The matched count belongs to the full report after close only; every other view
+    # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
+    if conversation.closed_at and full_view and not preview:
+        payload['participation']['matchedRounds'] = matched_rounds
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:
@@ -213,4 +220,6 @@ def build_results_report(
         payload['context']['sources'] = sources
     if preview or (conversation.closed_at and not informed_in_route):
         payload['dataAvailability']['informedRound'] = informed_round
+    if preview:
+        payload['dataAvailability']['opinionGroupsWithheld'] = bool(opinion_groups_withheld)
     return payload

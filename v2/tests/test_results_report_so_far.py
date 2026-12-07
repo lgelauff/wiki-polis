@@ -109,8 +109,7 @@ def test_preview_before_the_informed_round_shows_the_explore_round(
     assert data['resultsAvailable'] is True
     assert data['dataAvailability']['informedRound'] == 'pending'
     assert data['context']['sources'] == ['submission', 'argument_mapping']
-    assert data['participation'] == {'initialRound': 30, 'informedRound': None,
-                                     'matchedRounds': None}
+    assert data['participation'] == {'initialRound': 30, 'informedRound': None}
     # The hidden Explore statement (tid 3) and the unconfirmed one (tid 4) are not reported.
     assert data['moderation']['excludedStatements'] == 1
     rows = {row['featuredStatementId']: row for row in data['statements']}
@@ -247,7 +246,7 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     assert 'Explore round' in data['context']['method']
     assert data['participation']['initialRound'] == 30
     assert data['participation']['informedRound'] is None
-    assert data['participation']['matchedRounds'] is None
+    assert 'matchedRounds' not in data['participation']
     _assert_public_shape(data, explore_only=True)
     assert len(data['statements']) == 1
     row = data['statements'][0]
@@ -264,6 +263,30 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     server.get_phase6_vote_counts.assert_called_once_with(conversation.polis_id, [1], [])
     db.session.refresh(conversation)
     assert conversation.report_filter_snapshot == snapshot
+
+
+@pytest.mark.parametrize('viewer', ['client', 'admin_client'])
+def test_published_report_without_informed_round_has_no_preview_only_withheld_flag(
+    request, conversation, viewer,
+):
+    # opinionGroupsWithheld belongs to the site-admin preview only, also when a published
+    # Explore-only report carries informedRound (#654), for the public and the full view.
+    conversation.phase_route = 'no_informed_vote'
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.report_filter_snapshot = {'excluded_tids': [], 'excluded_pids': [7]}
+    db.session.commit()
+    _featured(conversation)
+    http = request.getfixturevalue(viewer)
+
+    with patch('app._polis_server_client',
+               return_value=_server(counts={1: _counts(12, 5, 3)})):
+        data = http.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['publication'] == 'final'
+    assert data['dataAvailability']['informedRound'] == 'skipped'
+    assert 'opinionGroupsWithheld' not in data['dataAvailability']
 
 
 def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(
@@ -446,3 +469,66 @@ def test_preview_can_show_finished_explore_groups_without_featured_statements(ad
         },
         {'label': 'Group 2', 'memberCount': None, 'belowFloor': True, 'positions': []},
     ]
+
+
+def _group_math():
+    from services.polis_math import OpinionGroup, OpinionPosition, RoundOpinionMath
+
+    votes = {tid: {'n_agree': 9, 'n_voters': 12} for tid in (7, 8)}
+    group = OpinionGroup(15, votes, (OpinionPosition(7, 'agree'), OpinionPosition(8, 'agree')))
+    return RoundOpinionMath(30, (group, group), ())
+
+
+def _group_server():
+    server = _server(counts={})
+    server.get_statements.return_value = (
+        [], [{'tid': 7, 'txt': 'Excluded statement'}, {'tid': 8, 'txt': 'Kept statement'}], [],
+    )
+    server.get_round_opinion_math.return_value = _group_math()
+    return server
+
+
+def _after_informed_round(conversation):
+    conversation.phase_public_results = True
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.commit()
+
+
+def test_preview_groups_leave_out_statements_the_live_filter_excludes(admin_client, conversation):
+    """pr-check Batch 2 must-fix 5: both rounds' groups go through the live moderation filter."""
+    from app import Phase6ResultsFilter
+
+    _after_informed_round(conversation)
+    live = Phase6ResultsFilter(excluded_tids=frozenset({7}), excluded_pids=frozenset())
+    with (
+        patch('app._polis_server_client', return_value=_group_server()),
+        patch('app._build_phase6_results', return_value=_results()),
+        patch('app._current_phase6_results_filter', return_value=live),
+        patch('app._hidden_statements_filter', return_value=live),
+    ):
+        data = admin_client.get(_url(conversation)).get_json()['data']
+
+    for key in ('opinionGroups', 'initialOpinionGroups'):
+        assert [[row['statement'] for row in group['positions']] for group in data[key]] == [
+            ['Kept statement'], ['Kept statement'],
+        ], key
+    assert 'Excluded statement' not in json.dumps(data)
+    assert data['dataAvailability']['opinionGroupsWithheld'] is False
+
+
+def test_preview_says_groups_are_withheld_while_participants_are_excluded(admin_client, conversation):
+    """pr-check Batch 2 must-fix 5: as in the published report, excluded participants
+    withhold the informed round's groups, and the preview says so."""
+    from app import Phase6ResultsFilter
+
+    _after_informed_round(conversation)
+    live = Phase6ResultsFilter(excluded_tids=frozenset(), excluded_pids=frozenset({3}))
+    with (
+        patch('app._polis_server_client', return_value=_group_server()),
+        patch('app._build_phase6_results', return_value=_results()),
+        patch('app._current_phase6_results_filter', return_value=live),
+    ):
+        data = admin_client.get(_url(conversation)).get_json()['data']
+
+    assert data['opinionGroups'] == []
+    assert data['dataAvailability']['opinionGroupsWithheld'] is True
