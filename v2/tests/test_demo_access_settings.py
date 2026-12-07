@@ -6,13 +6,14 @@ site admin may move a consultation into or out of demo.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
+from datetime import datetime, timezone
 from pathlib import Path
 
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
-from db import AdminRole, Conversation, db
+from db import AdminRole, Conversation, Participation, db
 from tests.conftest import login
 
 
@@ -184,6 +185,48 @@ def test_organizer_cannot_switch_out_of_demo(client, conversation, participant):
     assert response.status_code == 403
     db.session.refresh(conversation)
     assert conversation.access_policy == 'demo'
+
+
+def _practice_participation(conversation, participant, *, consent_at):
+    conversation.access_policy = 'demo'
+    db.session.add(Participation(
+        participant_id=participant.id, conversation_id=conversation.id,
+        pseudonym='quiet-otter', consent_at=consent_at,
+        consent_version='accept-consent-voucher@00000000' if consent_at else None,
+    ))
+    db.session.commit()
+
+
+def test_switching_practice_to_real_is_refused_while_a_participation_has_no_consent(
+    admin_client, conversation, participant,
+):
+    """A practice participant who never ticked the consent would enter a real
+    consultation, which does not ask again, without a consent record (#518)."""
+    _practice_participation(conversation, participant, consent_at=None)
+
+    response = admin_client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy='public',
+    ))
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'practice_consent_missing'
+    db.session.refresh(conversation)
+    assert conversation.access_policy == 'demo'
+
+
+def test_switching_practice_to_real_is_allowed_once_every_participation_consented(
+    admin_client, conversation, participant,
+):
+    _practice_participation(conversation, participant,
+                            consent_at=datetime.now(timezone.utc))
+
+    response = admin_client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy='public',
+    ))
+
+    assert response.status_code == 200, response.get_json()
+    db.session.refresh(conversation)
+    assert conversation.access_policy == 'public'
 
 
 def test_organizer_saves_a_demo_consultation_and_its_answers_stay_fixed(
