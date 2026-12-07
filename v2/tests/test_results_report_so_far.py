@@ -265,6 +265,30 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     assert conversation.report_filter_snapshot == snapshot
 
 
+@pytest.mark.parametrize('viewer', ['client', 'admin_client'])
+def test_published_report_without_informed_round_has_no_preview_only_withheld_flag(
+    request, conversation, viewer,
+):
+    # opinionGroupsWithheld belongs to the site-admin preview only, also when a published
+    # Explore-only report carries informedRound (#654), for the public and the full view.
+    conversation.phase_route = 'no_informed_vote'
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.report_filter_snapshot = {'excluded_tids': [], 'excluded_pids': [7]}
+    db.session.commit()
+    _featured(conversation)
+    http = request.getfixturevalue(viewer)
+
+    with patch('app._polis_server_client',
+               return_value=_server(counts={1: _counts(12, 5, 3)})):
+        data = http.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['publication'] == 'final'
+    assert data['dataAvailability']['informedRound'] == 'skipped'
+    assert 'opinionGroupsWithheld' not in data['dataAvailability']
+
+
 def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(
     client, conversation,
 ):
