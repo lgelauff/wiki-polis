@@ -57,9 +57,11 @@ test.each([
 });
 
 test('pending results use a neutral availability message', async () => {
+  // Under qqx the message renders as its key, so this follows the wiring, not the wording.
+  renderAsQqx();
   renderResults(results({state: 'pending', consensus: [], groups: []}));
-  await openResultsTab('Intermediate results');
-  expect(await screen.findByText('Intermediate results are currently unavailable.')).toBeVisible();
+  await openResultsTab('(conv-tab-results)');
+  expect(await screen.findByText('(conv-results-unavailable)')).toBeVisible();
 });
 
 test('groups are numbered from the catalogue, and the sample warning is one sentence', async () => {
