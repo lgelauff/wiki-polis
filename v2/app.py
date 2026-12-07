@@ -1369,7 +1369,7 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
                 'consensus': consensus,
                 'groups': [{'label': group['label'], 'positions': group['positions']}
                            for group in groups],
-                'smallSample': math.participant_count < opinion_results.MIN_INTERMEDIATE_PARTICIPANTS,
+                'smallSample': math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS,
             }
     recomputing = False
     if results is None:
