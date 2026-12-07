@@ -214,6 +214,33 @@ test('under qqx, the moderation log names a site administrator without an accoun
   expect(siteAdmin?.children[4]?.textContent).toBe('(modlog-actor-site-admin)');
 });
 
+test('a closed moderation log shows no times or pseudonyms, only a participant column', async () => {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy',
+    anonymized: true,
+    events: [
+      {occurredAt: null, action: 'Unbanned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: null, action: 'Banned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches the redacted log still rendering a "when" column, a time, or a pseudonym column
+  // after close: the order of events and the moderator stay, who and when do not.
+  expect(document.querySelector('time')).toBeNull();
+  expect(screen.getAllByRole('columnheader').map((node) => node.textContent)).toEqual([
+    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-scope)', '(modlog-th-moderator)',
+  ]);
+  const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ['(modlog-action-unbanned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-banned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+  ]);
+});
+
 test('the moderation log names each action from the catalogue', async () => {
   renderRoute('/app/parity/conversations/community-strategy/moderation-log');
   await screen.findByRole('heading', {name: 'Moderation log — Community strategy'});
