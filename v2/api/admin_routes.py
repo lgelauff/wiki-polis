@@ -46,7 +46,7 @@ from services.admin_catalog import (
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
 from services.admin_settings import (
-    AccessSettingsLocked, DemoSwitchForbidden, InvalidAccessSettings,
+    AccessSettingsLocked, DemoConsentMissing, DemoSwitchForbidden, InvalidAccessSettings,
 )
 from services.eligibility_policies import EligibilityPolicyRefused
 from services.reminder_test import ReminderTestRefused
@@ -478,6 +478,14 @@ def register_admin_routes(
                 'forbidden',
                 'Only a site admin can switch a consultation to or from demo.',
                 403,
+            )
+        except DemoConsentMissing:
+            return error_response(
+                'practice_consent_missing',
+                'This practice consultation has participants without a consent record, so '
+                'it cannot become a real one yet. They give their consent at their next '
+                'contribution in the practice consultation.',
+                409,
             )
         return _no_store(jsonify({'data': data}))
 
