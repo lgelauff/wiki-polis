@@ -7,6 +7,7 @@ test.each([
   ['/site-admin', 'admin'],
   ['/admin/conversations/7/statements', 'admin'],
   ['/help/statements', 'guidance'],
+  ['/privacy', 'privacy'],
   ['/accept/topic', 'participation-entry'],
   ['/c/topic/about', 'conversation-read'],
   ['/c/topic/moderation-log', 'conversation-read'],

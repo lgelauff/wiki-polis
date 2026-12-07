@@ -63,7 +63,8 @@ from services.identity import (
     create_voucher_participant, reconcile_participant_login,
 )
 from services.access import (
-    AccessRequired, check_access, conversation_gating_type, is_gated_conversation,
+    AccessRequired, check_access, conversation_gating_type, is_demo_conversation,
+    is_gated_conversation,
 )
 from services.identity_reveal import (
     REVEAL_COOLDOWN_DAYS, REVEAL_WINDOW_DAYS, build_reveal_context as _reveal_context,
@@ -82,7 +83,9 @@ from services.invites import (
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
-from services.participations import (join_conversation)
+from services.participations import (join_conversation, practice_consent_key,
+                                     practice_consent_needed, record_practice_consent,
+                                     require_practice_consent)
 from services.participation_entry import build_participation_entry
 from services.explore import (ExploreGateway, ParticiapiSessionState,
                               ExploreUpstreamError, StatementAlreadyExists,
@@ -2799,6 +2802,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/consultations',
     r'/help/statements',
     r'/help/arguments',
+    r'/privacy',
     r'/accept/[^/]+',
     r'/c/[^/]+',
     r'/c/[^/]+/about',
@@ -2954,7 +2958,35 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         reveal=reveal,
         phase6_results_available=phase6_results_available,
         links=links,
+        practice_consent_key=(
+            practice_consent_key(participant)
+            if practice_consent_needed(conv, participation) else None
+        ),
     )
+
+
+def _practice_consent_api_payload(slug: str) -> dict:
+    """Record the consent tick of a practice participation, once (#518)."""
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    if not is_demo_conversation(conv):
+        abort(404)
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    _check_conversation_access(conv, participant)
+    participation = Participation.query.filter_by(
+        participant_id=participant.id, conversation_id=conv.id,
+    ).first()
+    if participation is None:
+        abort(409, description='Open this practice conversation first.')
+    recorded = record_practice_consent(
+        conversation=conv, participation=participation, consent=True,
+    )
+    return {
+        'slug': conv.slug,
+        'recorded': recorded,
+        'links': {'conversation': _path_conversation(slug)},
+    }
 
 
 def _conversation_about_model(conv: Conversation, participant: Participant | None):
@@ -3180,6 +3212,8 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
         emailable=bool(session.get('emailable')),
         check_eligibility=_check_join_eligibility,
         joining_open=_joining_open(conv),
+        # The API adapter has already refused a join without the tick (#341).
+        consent=body.get('consent') is True,
     )
     participation = result.participation
     return ({
@@ -3311,6 +3345,7 @@ def _explore_vote_api_payload(
     slug: str, statement_id: int, choice: str, pass_reason: str | None,
 ) -> dict:
     conv, participant, participation = _require_explore_api_context(slug)
+    require_practice_consent(conv, participation)
     gateway, states = _explore_gateway(conv, participant)
     try:
         statements, _ = gateway.read(conv.polis_id)
@@ -3475,6 +3510,7 @@ def _informed_vote_api_payload(
     slug: str, featured_statement_id: int, choice: str,
 ) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(slug)
+    require_practice_consent(conv, participation)
     featured = FeaturedStatement.query.filter_by(
         id=featured_statement_id,
         conversation_id=conv.id,
@@ -3669,6 +3705,7 @@ def _submit_argument_api_payload(
     slug: str, featured_statement_id: int, body: dict,
 ) -> tuple[dict, int]:
     conv, _participant, participation = _require_argument_api_context(slug)
+    require_practice_consent(conv, participation)
     result = submit_argument_command(
         conversation=conv,
         participation=participation,
@@ -3697,6 +3734,7 @@ def _skip_argument_api_payload(
     slug: str, featured_statement_id: int, side: str,
 ) -> dict:
     conv, _participant, participation = _require_argument_api_context(slug)
+    require_practice_consent(conv, participation)
     skip_argument_contribution(
         conversation=conv,
         participation=participation,
@@ -3716,6 +3754,7 @@ def _set_argument_priority_api_payload(
     slug: str, argument_id: int, selected: bool,
 ) -> dict:
     conv, _participant, participation = _require_argument_api_context(slug)
+    require_practice_consent(conv, participation)
     _vote, selected_count, budget = set_argument_priority(
         conversation=conv,
         participation=participation,
@@ -3746,6 +3785,7 @@ def _submit_content_flag_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     if not conv.active or conv.paused:
         abort(409, description='Content flags are not open.')
     _abort_if_banned(conv, participant)
+    require_practice_consent(conv, participation)
     content_type = body['contentType']
     target_id = body['targetId']
     if content_type == 'argument':
@@ -3794,6 +3834,7 @@ def _statement_api_payload(
     slug: str, body: dict, idempotency_key: str,
 ) -> tuple[dict, int]:
     conv, participant, participation = _require_explore_api_context(slug)
+    require_practice_consent(conv, participation)
     text_value = clean_text(body['text'])
     if not fits(text_value):
         abort(400, description='Statement text must contain 1 to 280 characters.')
@@ -7082,7 +7123,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.before_request
     def _serve_canonical_spa_request():
-        if request.method != 'GET' or not _is_canonical_spa_path(request.path):
+        # HEAD is answered exactly like GET (#636): Werkzeug drops the body and keeps the
+        # status and headers, so uptime checks and link checkers see the page that is there.
+        if request.method not in ('GET', 'HEAD') or not _is_canonical_spa_path(request.path):
             return None
         linked = _linked_voucher_redirect()
         if linked is not None:
@@ -7175,6 +7218,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         reveal_identity=_reveal_identity_api_payload,
         resolve_participation_entry=_participation_entry_api_payload,
         join_conversation=_join_conversation_api_payload,
+        record_practice_consent=_practice_consent_api_payload,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
