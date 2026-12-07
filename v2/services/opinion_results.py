@@ -2,8 +2,6 @@
 
 from services import reporting_rules
 
-MIN_INTERMEDIATE_PARTICIPANTS = 25
-MIN_GROUP_MEMBERS = 10
 PREVIEW_POSITIONS = 3
 
 
@@ -58,12 +56,12 @@ def opinion_groups(math, texts, *, preview=False, intermediate=False):
     """The preview is rough and capped. The participant view requires all P2 groups."""
     if math is None:
         return []
-    minimum = MIN_GROUP_MEMBERS
+    minimum = reporting_rules.MIN_GROUP_MEMBERS
     small_group = any(group.member_count < minimum for group in math.groups)
     if not preview and small_group:
         # Exact sizes of the remaining groups and the round total could reveal a small group.
         return []
-    if intermediate and math.participant_count < MIN_INTERMEDIATE_PARTICIPANTS:
+    if intermediate and math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS:
         return []
     projected = []
     for index, group in enumerate(math.groups, start=1):

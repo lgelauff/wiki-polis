@@ -251,9 +251,11 @@ function ReportOpinionGroups({report}: {report: Report}) {
   const msg = useMessage();
   const preview = report.publication === 'preview';
   const initial = report.initialOpinionGroups ?? [];
-  if (!initial.length && !report.opinionGroups.length) return null;
+  const withheld = preview && report.dataAvailability.opinionGroupsWithheld === true;
+  if (!withheld && !initial.length && !report.opinionGroups.length) return null;
   return <>
-    {preview && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
+    {withheld && <p className="muted" role="note">{msg('report-preview-groups-withheld')}</p>}
+    {preview && (initial.length > 0 || report.opinionGroups.length > 0) && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
     <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
     <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
   </>;

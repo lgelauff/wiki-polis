@@ -10,6 +10,10 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
   a "% of responses" is all responses; of an agreement share, agree + disagree; of a shift,
   each round's responses (both must pass).
 - ``label_share`` (0.7): agree share of agree + disagree at which a statement is marked.
+- ``MIN_GROUP_MEMBERS`` (10): an opinion group's positions and size are shown only if it
+  has at least this many members (D10).
+- ``MIN_INTERMEDIATE_PARTICIPANTS`` (25): intermediate results show opinion groups only once
+  the round has at least this many participants (D10).
 - ``min_cell`` (5): not used yet. A table that crosses opinion with a subgroup (opinion
   group, role answer, a participant's own group) shows counts 1-4 as "<5", plus
   complementary suppression. No app surface prints a count in such a cell today; the first
@@ -28,6 +32,8 @@ from flask import current_app, has_app_context
 
 MIN_TOTAL = 10
 LABEL_SHARE = 0.7
+MIN_GROUP_MEMBERS = 10
+MIN_INTERMEDIATE_PARTICIPANTS = 25
 
 
 def min_total() -> int:
