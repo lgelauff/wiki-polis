@@ -1357,7 +1357,11 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
     polis_stats = client.get_polis_stats(conv.polis_id)
     results = None
     if math is not None:
-        texts = opinion_results.visible_statement_texts(client, conv.polis_id)
+        # Statements a moderator hid stay out of the consensus and group lists.
+        hidden = _hidden_statements_filter(conv, conv.polis_id)
+        texts = opinion_results.visible_statement_texts(
+            client, conv.polis_id, excluded_tids=hidden.excluded_tids,
+        )
         consensus = opinion_results.consensus(math, texts)
         groups = opinion_results.opinion_groups(math, texts, intermediate=True)
         if consensus or groups:
