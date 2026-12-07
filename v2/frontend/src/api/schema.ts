@@ -552,6 +552,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/practice-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the consent tick in a practice conversation
+         * @description Practice conversations skip the join page, so the consent is ticked in the conversation, once, before the first contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.
+         */
+        post: operations["createPracticeConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/flags": {
         parameters: {
             query?: never;
@@ -2397,9 +2417,15 @@ export interface components {
             /** @enum {string|null} */
             defaultTab: "vote" | "results" | "arguments" | "informed-voting" | "p6-results" | null;
             reveal: components["schemas"]["ConversationWorkspaceReveal"] | null;
+            /** @description Set while a practice participation has not ticked the consent (#518): the message key to show next to the tick. Null otherwise. */
+            practiceConsent?: components["schemas"]["PracticeConsentPrompt"] | null;
             statementContribution: components["schemas"]["ConversationWorkspaceStatementContribution"];
             capabilities: components["schemas"]["ConversationWorkspaceCapabilities"];
             links: components["schemas"]["ConversationWorkspaceLinks"];
+        };
+        PracticeConsentPrompt: {
+            /** @enum {string} */
+            messageKey: "accept-consent" | "accept-consent-voucher";
         };
         ConversationWorkspaceViewer: {
             /** @enum {string} */
@@ -2995,6 +3021,21 @@ export interface components {
             /** @enum {string} */
             category: "personal_attack" | "privacy" | "off_topic" | "other";
             detail?: string | null;
+        };
+        PracticeConsentRequest: {
+            /** @constant */
+            consent: true;
+        };
+        PracticeConsentResponse: {
+            data: components["schemas"]["PracticeConsentReceipt"];
+        };
+        PracticeConsentReceipt: {
+            slug: string;
+            /** @description False when the consent was already recorded. */
+            recorded: boolean;
+            links: {
+                conversation: string;
+            };
         };
         ContentFlagResponse: {
             data: components["schemas"]["ContentFlagReceipt"];
@@ -4776,6 +4817,68 @@ export interface operations {
                 };
             };
             /** @description Contribution gate, volume gate, budget, or phase conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPracticeConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Consent recorded, or already recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeConsentResponse"];
+                };
+            };
+            /** @description The tick is missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No practice identity in this session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No practice conversation with this slug */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The practice conversation was not opened in this session */
             409: {
                 headers: {
                     [name: string]: unknown;

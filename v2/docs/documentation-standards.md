@@ -118,6 +118,7 @@ The one doc to trust for each concept (others should link here, not restate):
 | Stable design rules | `spec_design-principles.md` |
 | Database schema & data ownership | [`ref_data-model.md`](../ref_data-model.md) (derived from `db.py`) |
 | Which route requires which authorization | [`route_authorization_matrix.md`](route_authorization_matrix.md) |
+| Which `/api/v1` route carries which rate limit | [`ref_rate-limits.md`](ref_rate-limits.md) |
 | Which admin page lives where, and what each role sees on it | [`admin_site_map.md`](admin_site_map.md) |
 | Browser/API contract | [`../openapi.json`](../openapi.json); the SPA's types are generated from it |
 | Accessibility conventions | `spec_accessibility.md` |
@@ -127,6 +128,7 @@ The one doc to trust for each concept (others should link here, not restate):
 | How to run and test it | `guide_testing-tiers.md` |
 | How to run it in production | `guide_deployment.md` + `guide_runbook.md` |
 | Logging and observability | `guide_logging.md` |
+| Toolforge / Wikimedia compliance requirements | [`ref_toolforge-compliance.md`](ref_toolforge-compliance.md) |
 | How messages are translated | [`../i18n/README.md`](../i18n/README.md) + `i18n/translatewiki-group.yaml` |
 | Particiapi / Polis externals | `reference/particiapi-api.md`, `ref_polis-data-model.md`, `ref_polis-routing.md` |
 | Why a non-obvious decision was made | `adr/` — one file per decision |

@@ -39,6 +39,7 @@ Following the classes and naming rules in
 | `ref_polis-data-model.md` | tracks-code (external) | Polis's own Postgres schema, and how wiki-polis writes into it |
 | `ref_polis-routing.md` | tracks-code (external) | How a Polis conversation id is derived and routed |
 | `ref_cross-device-identity.md` | tracks-code | The `PARTICIAPI_SUB_SECRET` ↔ `TRUSTED_SUB_SECRET` trusted-subject mechanism |
+| `docs/ref_toolforge-compliance.md` | tracks-code | Toolforge and Wikimedia compliance requirements, how each is met, and which test enforces it |
 | `docs/route_authorization_matrix.md` | tracks-code | Which route requires which authorization. Verified against a named commit; see its banner for how to keep it true |
 | `docs/admin_site_map.md` | tracks-code | Every admin console page: its address, who can open it, what each role sees, and where the old addresses lead |
 | `docs/documentation-standards.md` | operational | Doc lifespans, naming rules, and the canonical-source map |
