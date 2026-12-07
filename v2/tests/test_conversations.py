@@ -855,6 +855,9 @@ def test_demo_conversation_allows_statement_route_past_auth(client, app):
     # resolved participant) leaks across client calls; in production it is fresh
     # per request. Drop it so the POST resolves the demo guest from the session.
     g.pop('participant', None)
+    # A practice contribution needs the consent tick first (#518).
+    assert client.post('/api/v1/conversations/demo3/practice-consent',
+                       json={'consent': True}).status_code == 200
 
     with patch('app._ensure_statement_moderation_policy',
                side_effect=ModerationPolicyUpstreamFailed()) as policy:
