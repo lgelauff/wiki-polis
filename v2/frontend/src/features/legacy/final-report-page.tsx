@@ -122,7 +122,7 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-value">{formatCount(report.participation.informedRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p6')}</span>
       </div>}
-      {report.participation.matchedRounds !== null && <div className="report-stat">
+      {report.participation.matchedRounds != null && <div className="report-stat">
         <span className="report-stat-value">{formatCount(report.participation.matchedRounds)}</span>
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
@@ -282,7 +282,7 @@ function Methodology() {
 function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
-    {report.participation.matchedRounds !== null && <ParticipationSummary report={report} />}
+    {report.participation.matchedRounds != null && <ParticipationSummary report={report} />}
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
     <ReportOpinionGroups report={report} />
   </>;

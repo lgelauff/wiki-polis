@@ -2776,8 +2776,8 @@ export interface components {
             participation: {
                 initialRound: components["schemas"]["ReportedParticipantCount"];
                 informedRound: components["schemas"]["ReportedParticipantCount"];
-                /** @description Count of people who responded in both rounds. Available only in the full report after close. */
-                matchedRounds: number | null;
+                /** @description Count of people who responded in both rounds. Present only in the full report after close (null there when the count is not available); absent from every other view. */
+                matchedRounds?: number | null;
             };
             dataAvailability: {
                 detailedCounts: boolean;

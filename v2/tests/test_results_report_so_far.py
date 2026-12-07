@@ -106,8 +106,7 @@ def test_preview_before_the_informed_round_shows_the_explore_round(
     assert data['resultsAvailable'] is True
     assert data['dataAvailability']['informedRound'] == 'pending'
     assert data['context']['sources'] == ['submission', 'argument_mapping']
-    assert data['participation'] == {'initialRound': 30, 'informedRound': None,
-                                     'matchedRounds': None}
+    assert data['participation'] == {'initialRound': 30, 'informedRound': None}
     # The hidden Explore statement (tid 3) and the unconfirmed one (tid 4) are not reported.
     assert data['moderation']['excludedStatements'] == 1
     rows = {row['featuredStatementId']: row for row in data['statements']}

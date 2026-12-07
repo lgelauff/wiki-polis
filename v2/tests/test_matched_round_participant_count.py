@@ -63,7 +63,7 @@ def test_matched_count_is_queried_only_for_full_closed_reports(
 
     endpoint = '/api/v1/conversations/test-conv/results'
     with patch('app.PolisServerClient.get_matched_round_participant_count', return_value=0) as count:
-        assert joined.get(endpoint).get_json()['data']['participation']['matchedRounds'] is None
+        assert 'matchedRounds' not in joined.get(endpoint).get_json()['data']['participation']
         count.assert_not_called()
 
         conversation.active = False
@@ -72,7 +72,7 @@ def test_matched_count_is_queried_only_for_full_closed_reports(
         db.session.commit()
 
         g.pop('participant', None)
-        assert guest.get(endpoint).get_json()['data']['participation']['matchedRounds'] is None
+        assert 'matchedRounds' not in guest.get(endpoint).get_json()['data']['participation']
         count.assert_not_called()
 
         g.pop('participant', None)

@@ -183,6 +183,19 @@ test('the public view shows percentages without the number of responses', async 
   }
 });
 
+test('the public view leaves out the both-rounds count when the server omits it', async () => {
+  // Outside the full report after close the server leaves matchedRounds out (not null).
+  const {matchedRounds: _omitted, ...publicParticipation} = reportFixture.participation;
+  renderReport({
+    ...reportFixture,
+    participation: publicParticipation,
+    viewer: {participating: false, pseudonym: null, revealState: null},
+  });
+
+  expect(await screen.findByRole('heading', {name: testMessages['report-participation-heading']!}, {timeout: 5000})).toBeVisible();
+  expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
+});
+
 const previewFixture: components['schemas']['ResultsReport'] = {
   ...reportFixture,
   publication: 'preview',

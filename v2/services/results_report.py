@@ -189,7 +189,6 @@ def build_results_report(
             'informedRound': reporting_rules.participant_count(
                 results.get('p6_participants'), exact=report_shape,
             ),
-            'matchedRounds': matched_rounds if conversation.closed_at and full_view and not preview else None,
         },
         'dataAvailability': {
             'detailedCounts': detailed,
@@ -210,6 +209,10 @@ def build_results_report(
         },
         'links': links,
     }
+    # The matched count belongs to the full report after close only; every other view
+    # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
+    if conversation.closed_at and full_view and not preview:
+        payload['participation']['matchedRounds'] = matched_rounds
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:
