@@ -245,7 +245,8 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
             <p id="accept-licence-note" dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
               `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
               + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
-            <p><InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink></p>
+            {/* A new tab, so the form (pseudonym, notification and consent ticks) is not lost. */}
+            <p><InternalLink href="/privacy" target="_blank" rel="noopener">{msg('base-privacy-link')}<span className="sr-only"> {msg('common-opens-in-new-tab')}</span></InternalLink></p>
           </div>
 
           <label className="consent-label" id="consent-label" htmlFor="consent-check" style={{marginTop: '1.25rem'}}>

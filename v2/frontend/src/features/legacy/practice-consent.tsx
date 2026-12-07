@@ -18,9 +18,33 @@ const CONSENT_LABELS = {
   'accept-consent-voucher': (msg) => msg('accept-consent-voucher'),
 } satisfies Record<Prompt['messageKey'], (msg: Message) => string>;
 
-/** Whether a failed request is the server asking for the practice consent tick (#518). */
+const PRACTICE_CONSENT_MUTATION_KEY = ['practice-consent'] as const;
+
+/** Whether a failed request is the server asking for the consent tick (#518). */
 export function isConsentRequired(error: unknown): boolean {
   return error instanceof ApiContractError && error.code === 'consent_required';
+}
+
+/** What a contribution refused for the missing tick says, in place of the generic error:
+ *  that nothing was saved, and what to do. Null for any other error. */
+export function consentRefusalCopy(msg: Message, error: unknown): string | null {
+  return isConsentRequired(error) ? msg('conv-consent-needed') : null;
+}
+
+/** Clears a contribution's `consent_required` error once the tick is saved, so the refusal
+ *  does not stay on screen after the participant did what it asked. */
+export function useClearedByConsent(error: unknown, reset: () => void) {
+  const queryClient = useQueryClient();
+  const refused = isConsentRequired(error);
+  const clear = useRef(reset);
+  clear.current = reset;
+  useEffect(() => {
+    if (!refused) return undefined;
+    return queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'success'
+          && event.mutation.options.mutationKey?.[0] === PRACTICE_CONSENT_MUTATION_KEY[0]) clear.current();
+    });
+  }, [queryClient, refused]);
 }
 
 function focusedControl(box: HTMLElement | null): HTMLElement | null {
@@ -28,8 +52,9 @@ function focusedControl(box: HTMLElement | null): HTMLElement | null {
   return active instanceof HTMLElement && active !== document.body && active !== box ? active : null;
 }
 
-/** The consent tick of a practice conversation (#518). Practice skips the join page, so the
- *  tick is asked here, once, before the first contribution, with the same privacy heading
+/** The consent tick asked in the conversation (#518). Practice skips the join page, and a
+ *  participation from before #517 joined without the tick (Q73), so the tick is asked here,
+ *  once, before the next contribution, with the same privacy heading
  *  and CC0 link as the join page: the visitor can look around, but every contribution is
  *  refused with `consent_required` until it is ticked. A refusal moves the focus to the
  *  tick; once the tick is saved, the focus goes back to the control that was refused. The
@@ -42,11 +67,15 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
   const lastActive = useRef<HTMLElement | null>(null);
   const refused = useRef<HTMLElement | null>(null);
   const record = useMutation({
+    mutationKey: PRACTICE_CONSENT_MUTATION_KEY,
     mutationFn: () => postPracticeConsent(slug, csrfToken),
     onSuccess: async () => {
       await queryClient.invalidateQueries({queryKey: conversationWorkspaceQuery(slug).queryKey});
-      const target = refused.current;
-      if (target?.isConnected) target.focus();
+      // Back to the refused control; after a tick given first, this section is gone, so
+      // the focus goes to the active tab, else the page's main region, never to <body>.
+      const target = [refused.current, document.querySelector<HTMLElement>('.tab-btn--active'),
+        document.getElementById('main')].find((element) => element?.isConnected);
+      target?.focus();
     },
   });
   useEffect(() => queryClient.getMutationCache().subscribe((event) => {

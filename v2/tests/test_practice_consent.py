@@ -1,9 +1,11 @@
-"""Practice conversations ask the join consent once, before the first contribution (#518).
+"""A participation without a consent record is asked the tick once, before its next
+contribution (#518, Q73).
 
-A practice (demo) conversation creates its participation without the join page, so the
-consent tick that grants the CC0 licence is asked in the conversation itself. The server
-refuses every contribution write from a practice participation without it, with the error
-code `consent_required`, and records the tick in #517's columns on the participation.
+A practice (demo) conversation creates its participation without the join page, and a row
+from before #517 joined without the tick, so the consent tick that grants the CC0 licence
+is asked in the conversation itself. The server refuses every contribution write from a
+participation without it, with the error code `consent_required`, and records the tick in
+#517's columns on the participation.
 """
 import hashlib
 from unittest.mock import MagicMock, patch
@@ -283,30 +285,51 @@ def test_the_tick_endpoint_needs_an_explicit_true(auth_client, practice, practic
     assert practice_part.consent_at is None
 
 
-def test_the_tick_endpoint_is_for_practice_conversations_only(
-    auth_client, participant, conversation,
-):
-    db.session.add(Participation(participant_id=participant.id,
-                                 conversation_id=conversation.id, pseudonym='real-otter'))
-    db.session.commit()
-    response = auth_client.post('/api/v1/conversations/test-conv/practice-consent',
-                                json={'consent': True})
-    assert response.status_code == 404
-    workspace = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
-    assert workspace['practiceConsent'] is None
-
-
-def test_a_real_conversation_row_without_a_consent_record_is_not_refused(
-    auth_client, participant, conversation,
-):
-    """Pre-#517 rows in real conversations stay NULL and keep working (no backfill)."""
+def _real_argument_setup(participant, conversation, **consent):
     conversation.phase_argument_mapping = True
     part = Participation(participant_id=participant.id, conversation_id=conversation.id,
-                         pseudonym='real-otter')
+                         pseudonym='real-otter', **consent)
     fs = FeaturedStatement(conversation_id=conversation.id, polis_statement_id=1,
                            confirmed_by_admin=True)
     db.session.add_all([part, fs])
     db.session.commit()
+    return part, fs
+
+
+def test_a_real_conversation_row_without_a_consent_record_is_asked_anew(
+    auth_client, participant, conversation,
+):
+    """A row from before #517, or one carried over from practice, has no consent record.
+    What it contributed stands; it is asked once, before its next contribution (Q73)."""
+    part, fs = _real_argument_setup(participant, conversation)
+    url = f'/api/v1/conversations/test-conv/featured-statements/{fs.id}/arguments'
+    body = {'side': 'pro', 'body': 'A reason.'}
+
+    workspace = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    assert workspace['practiceConsent'] == {'messageKey': CONSENT_MESSAGE_KEY}
+    refused = auth_client.post(url, json=body)
+    assert refused.status_code == 409
+    assert refused.get_json()['error']['code'] == 'consent_required'
+    assert Argument.query.count() == 0
+
+    tick = auth_client.post('/api/v1/conversations/test-conv/practice-consent',
+                            json={'consent': True})
+    assert tick.status_code == 200
+    db.session.refresh(part)
+    assert part.consent_version == _version(CONSENT_MESSAGE_KEY)
+    assert auth_client.post(url, json=body).status_code == 201
+
+
+def test_a_real_conversation_row_with_a_consent_record_is_not_asked_again(
+    auth_client, participant, conversation,
+):
+    from datetime import datetime, timezone
+    _part, fs = _real_argument_setup(
+        participant, conversation, consent_at=datetime.now(timezone.utc),
+        consent_version=_version(CONSENT_MESSAGE_KEY),
+    )
+    workspace = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    assert workspace['practiceConsent'] is None
     response = auth_client.post(
         f'/api/v1/conversations/test-conv/featured-statements/{fs.id}/arguments',
         json={'side': 'pro', 'body': 'A reason.'},

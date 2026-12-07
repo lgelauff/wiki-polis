@@ -828,8 +828,9 @@ def register_api_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(PracticeConsentRequired)
     def handle_practice_consent_required(exc):
-        # Every contribution write in a practice conversation lands here until the
-        # participant ticks the consent; the SPA maps this code to the tick (#518).
+        # Every contribution write from a participation without a consent record (a
+        # practice auto-join, or a row from before #517) lands here until the participant
+        # ticks the consent; the SPA maps this code to the tick (#518, Q73).
         # Only API writes raise it.
         return error_response(
             'consent_required',

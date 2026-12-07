@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from collections.abc import Callable
 
-from db import GATING_TYPES, Participation
+from db import GATING_TYPES
 from services.access import conversation_gating_type, is_gated_conversation
 from services.eligibility_policies import find_policy, resolve_policy_choice
 
@@ -23,17 +23,6 @@ class InvalidAccessSettings(ValueError):
 
 class DemoSwitchForbidden(PermissionError):
     """Raised when someone other than a site admin moves a process into or out of demo."""
-
-
-class DemoConsentMissing(ValueError):
-    """Raised when a practice process with participants who never ticked the consent would
-    become a real one (#518).
-
-    A practice auto-join records the consent only at its first contribution, and a real
-    conversation never asks again, so switching now would carry those participations into
-    a real consultation without a consent record. They are asked at their next
-    contribution in the practice conversation; the switch is possible once all have.
-    """
 
 
 # A demo process has no access settings of its own: anyone may enter (logged out
@@ -157,9 +146,6 @@ def update_conversation_settings(
     if (demo != (conversation.access_policy == 'demo')) and not may_switch_demo:
         # Switching is for correcting a mistake, so it stays with site admins.
         raise DemoSwitchForbidden()
-    if conversation.access_policy == 'demo' and not demo and Participation.query.filter_by(
-            conversation_id=conversation.id, consent_at=None).first() is not None:
-        raise DemoConsentMissing()
     if demo:
         if gated:
             raise InvalidAccessSettings('A demo consultation cannot be gated.')

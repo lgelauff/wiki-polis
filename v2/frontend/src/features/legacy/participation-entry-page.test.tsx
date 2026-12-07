@@ -162,7 +162,7 @@ test('the privacy block and the consent label render the keys they are wired to'
   // accept-consent (a code account's variant is checked below).
   expect(document.getElementById('consent-label')!.textContent).toBe('(accept-consent)');
   const block = document.getElementById('accept-privacy-note')!;
-  const link = within(block).getByRole('link', {name: '(base-privacy-link)'});
+  const link = within(block).getByRole('link', {name: /^\(base-privacy-link\)/});
   expect(link).toHaveAttribute('href', '/privacy');
   expect(within(block).getByRole('heading').textContent).toBe('(accept-privacy-heading)');
 });
