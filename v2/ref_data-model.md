@@ -81,7 +81,8 @@ FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_
 bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
 JSON nullable · `eligibility_status` str(16) nullable · `eligibility_checked_at`
-nullable · `eligibility_detail` JSON nullable.
+nullable · `eligibility_detail` JSON nullable · `consent_at` nullable · `consent_version`
+str(80) nullable.
 - **Constraints:** unique `(participant_id, conversation_id)`; unique `pseudonym`
   (platform-wide, never reused/deleted); check `pseudonym = LOWER(pseudonym)`.
 - `public_username` / `revealed_at` record the opt-in reveal. Per D-PRIV, a reveal is
@@ -95,6 +96,18 @@ nullable · `eligibility_detail` JSON nullable.
 - `eligibility_status` (`eligible`|`not_required`), `eligibility_checked_at`,
   `eligibility_detail` cache the join-time eligibility verdict (#146); only set when the
   conversation has an `eligibility_event_id` — actions do not re-check after joining.
+- `consent_at` / `consent_version` record when the participant ticked the join page's
+  consent box (which grants the CC0 licence) and to which wording:
+  `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
+  `accept-consent@1a2b3c4d` (#517). The key is the one the account kind is shown, chosen
+  on the server: `accept-consent` for a Wikimedia account, `accept-consent-voucher` for a
+  code account (#454b). NULL on rows from before #517 (no backfill).
+  A practice (demo) auto-join stays NULL until the participant ticks the consent in the
+  conversation, which is asked once, before the first contribution; until then every
+  contribution write is refused (`consent_required`, #518). A practice guest or code
+  account is recorded against `accept-consent-voucher`, which has no Wikimedia-username
+  clause. A site admin cannot switch a practice conversation to a real one while any of
+  its participations has `consent_at` NULL (#518).
 
 ### `conversation_bans`
 `id` PK · `conversation_id` FK (CASCADE) · `participant_id` FK (CASCADE) ·
@@ -203,7 +216,7 @@ the ToolsDB side:
 |---|---|---|
 | `statement_pass_signals` | Row presence *is* the vote value — the row is created on a pass and deleted on any other choice (`services/explore_votes.py`) — keyed to `participant_id`, plus a `reason` that exists nowhere else. | #287 |
 | `arguments.proposer_pseudonym` | `pub_privacy.md` defines "opinions" to include arguments. `participations.pseudonym` is globally unique, so `arguments → participations → participants.mw_username` completes the join inside ToolsDB alone. | — |
-| `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. | #359 |
+| `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. Argument ratings are stored in ToolsDB as a deliberate exception, because Polis has no place for them. | #359 |
 | `participations.new_stmt_ids` | Polis statement ids this participant authored; joins to public statement text. | — |
 | `participants.xid` | Stored here **and** in Polis `xids.xid`, and used as a cross-database join key (`polis_admin.py`). So `PARTICIAPI_SUB_SECRET` is not a necessary third factor. `xid_key_version = 1` rows are plain `sha256(mw_user_id)` over a sequential public id space. | #96 |
 | server-side `sessions` | Stored in ToolsDB (`SESSION_TYPE = 'sqlalchemy'`), holding `_p6_pa` — a live Particiapi credential for that participant's bound Polis identity, for up to 30 days. | — |

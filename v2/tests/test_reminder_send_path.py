@@ -11,7 +11,7 @@ import pytest
 import i18n
 
 from services.reminder_batch import Outcome
-from services.reminder_messages import MessageSettings, build_email, build_talk
+from services.reminder_messages import CONTACT_URL, MessageSettings, build_email, build_talk
 from services.reminder_sender import LiveSender
 from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS
 from services.wiki_bot import (
@@ -51,12 +51,19 @@ def test_a_mail_names_the_consultation_links_to_it_and_ends_with_the_footer(app)
     message = build_email([_rem()], SETTINGS)
     assert 'Library hours' in message.subject
     assert 'https://proto.example/c/library-hours' in message.body
-    assert 'Explore' in message.body                       # the phase name, reused
-    assert 'asked for reminders' in message.body
-    assert 'User_talk:Protowikibot' in message.body         # where questions go
+    assert i18n.resolve('phase-label-submission', 'en') in message.body   # the phase name, reused
+    footer = i18n.resolve('reminder-mail-footer', 'en', (1, CONTACT_URL))
+    assert message.body.endswith(footer)                     # the footer key, not its wording
     assert 'run by' not in message.body                      # no operator is named
-    assert 'User_talk:Protowikibot' in message.body          # where questions go
-    assert 'not read' in message.body
+    assert message.body.rstrip().endswith(CONTACT_URL)       # the one contact link
+    assert 'User_talk:Protowikibot' not in message.body
+
+
+def test_the_footer_contact_link_comes_from_the_one_constant(app, monkeypatch):
+    import services.reminder_messages as rm
+    assert CONTACT_URL == 'https://meta.wikimedia.org/wiki/Talk:Proto'
+    monkeypatch.setattr(rm, 'CONTACT_URL', 'https://contact.example/page')
+    assert build_email([_rem()], SETTINGS).body.rstrip().endswith('https://contact.example/page')
 
 
 def test_one_mail_combines_several_consultations(app):
