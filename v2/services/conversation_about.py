@@ -154,7 +154,7 @@ def build_conversation_about(
                 statementVotes=initial.get('n_votes'),
                 statements=initial.get('n_statements'),
                 arguments=int(argument_counts[0] or 0),
-                argumentContributors=int(argument_counts[1] or 0),
+                argumentContributors=participant_count(int(argument_counts[1] or 0), exact=exact),
             )
     personal = (
         _personal_contributions(

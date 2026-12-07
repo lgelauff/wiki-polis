@@ -122,7 +122,7 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-value">{formatCount(report.participation.informedRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p6')}</span>
       </div>}
-      {report.participation.matchedRounds !== null && <div className="report-stat">
+      {report.participation.matchedRounds != null && <div className="report-stat">
         <span className="report-stat-value">{formatCount(report.participation.matchedRounds)}</span>
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
@@ -251,9 +251,11 @@ function ReportOpinionGroups({report}: {report: Report}) {
   const msg = useMessage();
   const preview = report.publication === 'preview';
   const initial = report.initialOpinionGroups ?? [];
-  if (!initial.length && !report.opinionGroups.length) return null;
+  const withheld = preview && report.dataAvailability.opinionGroupsWithheld === true;
+  if (!withheld && !initial.length && !report.opinionGroups.length) return null;
   return <>
-    {preview && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
+    {withheld && <p className="muted" role="note">{msg('report-preview-groups-withheld')}</p>}
+    {preview && (initial.length > 0 || report.opinionGroups.length > 0) && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
     <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
     <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
   </>;
@@ -280,7 +282,7 @@ function Methodology() {
 function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
-    {report.participation.matchedRounds !== null && <ParticipationSummary report={report} />}
+    {report.participation.matchedRounds != null && <ParticipationSummary report={report} />}
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
     <ReportOpinionGroups report={report} />
   </>;

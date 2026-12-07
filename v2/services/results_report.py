@@ -81,6 +81,7 @@ def build_results_report(
     opinion_groups: list[dict] | None = None,
     matched_rounds: int | None = None,
     initial_opinion_groups: list[dict] | None = None,
+    opinion_groups_withheld: bool = False,
     preview: bool = False,
     informed_in_route: bool = True,
 ) -> dict:
@@ -90,7 +91,9 @@ def build_results_report(
     may hold the Explore round's (``'informed_round': False``, #598), and the payload says
     which rounds it uses (``context.sources``, ``dataAvailability.informedRound``) and
     carries each statement's arguments. ``informed_in_route`` says whether the process
-    has that round at all. Without ``preview`` the payload is as before #598.
+    has that round at all. ``opinion_groups_withheld`` says the live filter excludes
+    participants, so the groups are withheld, as in the published report. Without
+    ``preview`` the payload is as before #598.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
@@ -186,7 +189,6 @@ def build_results_report(
             'informedRound': reporting_rules.participant_count(
                 results.get('p6_participants'), exact=report_shape,
             ),
-            'matchedRounds': matched_rounds if conversation.closed_at and full_view and not preview else None,
         },
         'dataAvailability': {
             'detailedCounts': detailed,
@@ -207,10 +209,15 @@ def build_results_report(
         },
         'links': links,
     }
+    # The matched count belongs to the full report after close only; every other view
+    # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
+    if conversation.closed_at and full_view and not preview:
+        payload['participation']['matchedRounds'] = matched_rounds
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:
             sources.insert(0, 'submission')
         payload['context']['sources'] = sources
         payload['dataAvailability']['informedRound'] = informed_round
+        payload['dataAvailability']['opinionGroupsWithheld'] = bool(opinion_groups_withheld)
     return payload

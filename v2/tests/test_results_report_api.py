@@ -315,7 +315,7 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
     assert statement['agreementShift'] is None
     assert data['participation']['initialRound'] is None
     assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}
-    assert data['participation']['matchedRounds'] is None
+    assert 'matchedRounds' not in data['participation']
     assert data['dataAvailability']['opinionGroups'] is False
     assert data['dataAvailability']['personalLens'] is False
     assert data['opinionGroups'] == []
