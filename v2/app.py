@@ -3020,8 +3020,12 @@ def _conversation_about_api_payload(slug: str) -> dict:
 def _moderation_log_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    anonymized = conv.closed_at is not None
-    if not anonymized:
+    # Staff of this consultation (moderators, organizers, site admins) always read the
+    # full log, without joining (owner Q83, Q98). Everyone else follows the access policy
+    # and must have joined before close, and gets the log without pseudonyms or times after.
+    staff = participant is not None and _can_moderate(conv, participant)
+    anonymized = conv.closed_at is not None and not staff
+    if conv.closed_at is None and not staff:
         _check_conversation_access(conv, participant)
         _require_results_participation(conv, participant)
 
