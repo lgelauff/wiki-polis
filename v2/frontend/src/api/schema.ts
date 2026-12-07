@@ -3096,7 +3096,7 @@ export interface components {
             statementVotes?: number | null;
             statements?: number | null;
             arguments?: number;
-            argumentContributors?: number;
+            argumentContributors?: components["schemas"]["ReportedParticipantCount"];
         };
         PersonalContributions: {
             statementsSuggested: number;

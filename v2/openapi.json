@@ -3218,7 +3218,7 @@
           "statementVotes": {"type": ["integer", "null"], "minimum": 0},
           "statements": {"type": ["integer", "null"], "minimum": 0},
           "arguments": {"type": "integer", "minimum": 0},
-          "argumentContributors": {"type": "integer", "minimum": 0}
+          "argumentContributors": {"$ref": "#/components/schemas/ReportedParticipantCount"}
         }
       },
       "PersonalContributions": {
