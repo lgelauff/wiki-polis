@@ -22,9 +22,11 @@ from urllib.parse import quote
 
 import i18n
 from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS
-from services.wiki_bot import FALLBACK_WIKI, WIKI_HOSTS
 
 BOT_ACCOUNT = 'Protowikibot'
+# Where a person writes with a question or request: the one contact link, used in the
+# reminder mail footer. Replies to the bot's mail are not read (#623).
+CONTACT_URL = 'https://meta.wikimedia.org/wiki/Talk:Proto'
 _TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
 
 
@@ -85,10 +87,6 @@ def _item(reminder, settings, locale, *, named: bool, wikitext: bool = False) ->
                         (title, _phase(reminder, locale), _link(settings, conv)))
 
 
-def _user_page_url(username: str) -> str:
-    return f'https://{WIKI_HOSTS[FALLBACK_WIKI]}/wiki/User:{quote(username.replace(" ", "_"))}'
-
-
 def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
     """One wiki-mail for everything due for one person today."""
     if not reminders:
@@ -102,8 +100,7 @@ def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
         subject = i18n.resolve('reminder-mail-subject-combined', locale, (len(reminders),))
     items = [_item(r, settings, locale, named=True) for r in reminders]
     footer = i18n.resolve('reminder-mail-footer', locale, (
-        _consultations(reminders), _user_page_url(BOT_ACCOUNT).replace(
-            '/wiki/User:', '/wiki/User_talk:'),
+        _consultations(reminders), CONTACT_URL,
     ))
     body = '\n\n'.join(items + ['--', footer])
     return ReminderMessage(subject=subject, body=body, summary='')
