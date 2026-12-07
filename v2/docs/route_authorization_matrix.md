@@ -101,16 +101,16 @@ on those routes — send a schema-valid body when sweeping.
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|
 | `/api/v1/conversations` | GET | public; personalised when logged in | `_conversation_lane_api_payload` (app.py:2395) |
-| `/api/v1/conversations/<slug>/about` | GET | conversation access policy; no login check of its own | `_conversation_about_api_payload` (app.py:2531) |
+| `/api/v1/conversations/<slug>/about` | GET | conversation access policy before close; figures and the moderation-log count require participation. After close everyone can read the round participation totals | `_conversation_about_api_payload` |
 | `/api/v1/conversations/<slug>/workspace` | GET | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py:2421) |
-| `/api/v1/conversations/<slug>/moderation-log` | GET | conversation access policy; no login check of its own. Returns ban/unban events with pseudonym and moderator name, never the private reason | `_moderation_log_api_payload` (app.py:2542) |
+| `/api/v1/conversations/<slug>/moderation-log` | GET | before close: staff of the consultation (moderators, organizers, site admins) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay) | `_moderation_log_api_payload` |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py:2574) |
 | `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py:2694) |
 | `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
 | `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check. Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
 | `/api/v1/conversations/<slug>/practice-consent` | POST | logged-in caller + conversation access policy, and 409 until the caller has a participation (opened a practice consultation, or joined). Records the consent tick once on a participation without a consent record (#518, Q73). Rate-limited 10/min | `_practice_consent_api_payload` |
-| `/api/v1/conversations/<slug>/results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_results_report_api_payload` (app.py:3023) |
-| `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_intermediate_results_api_payload` (app.py:3065) |
+| `/api/v1/conversations/<slug>/results` | GET | conversation access policy and participation before close; 409 until informed voting ends. Public report after close, with full view for participants, organizers and site admins | `_results_report_api_payload` |
+| `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy and participation after Explore ends and before close | `_intermediate_results_api_payload` |
 | `/api/v1/conversations/<slug>/flags` | POST | logged-in participant + access policy + joined, flags open, not banned. Category must be in the allowlist; the note is HTML-stripped and cut to 1000 characters | `_submit_content_flag_api_payload` (app.py:3200) |
 | `/api/v1/conversations/<slug>/identity-reveal` | GET | conversation access policy + logged-in participant who joined; 409 until the conversation is closed | `_identity_reveal_api_payload` (app.py:2659) |
 | `/api/v1/conversations/<slug>/identity-reveal` | POST | as the GET, plus: body must be exactly `{"confirm": true}`, accepted only while the reveal window is open, rate-limited 5/min | `_reveal_identity_api_payload` (app.py:2663) |
@@ -123,13 +123,6 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | PUT | participation + argument phase open; the argument must not be hidden, and the per-side contribution gate and priority budget apply | `_set_argument_priority_api_payload` (app.py:3180) |
 | `/api/v1/conversations/<slug>/informed-voting` | GET | participation + informed-voting phase open | `_informed_voting_api_payload` (app.py:2952) |
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py:2989) |
-
-Two rows carry a clarification a table of routes cannot know. `…/results` and
-`…/intermediate-results` are **not** participant-gated: both abort 401 only when
-`phase_personal_results` is set *and* `phase_public_results` is not
-(`app.py:3029`, `app.py:3071`), so a published report is world-readable. That is the
-normal state — `_publish_final_report` sets `phase_public_results = True` on every
-publish (`app.py:1374`). Both abort 409 when neither flag is set.
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
 `/api/v1/openapi.json` — are listed under "Public routes" below. 22 + 3 + 36 = the 61
