@@ -58,22 +58,24 @@ test.each([
 });
 
 test('groups are numbered from the catalogue, and the sample warning is one sentence', async () => {
+  // Under qqx every message renders as its key with its values, so these assertions follow
+  // the wiring (which message, which value) and not the English wording.
+  renderAsQqx();
   renderResults(results());
-  await openResultsTab('Intermediate results');
-  await screen.findByText('Areas of broad consensus');
+  await openResultsTab('(conv-tab-results)');
+  await screen.findByText('(conv-consensus-label)');
 
-  // Catches the heading and the participant count running together in the accessible name
-  // ("Resultsfewer than 5 participants"): the gap between them on screen is a CSS margin, which a screen
-  // reader does not hear.
-  expect(screen.getByRole('heading', {name: 'Results fewer than 5 participants'})).toBeVisible();
+  // Catches the heading and the participant count running together in the accessible name:
+  // the gap between them on screen is a CSS margin, which a screen reader does not hear.
+  expect(screen.getByRole('heading', {name: '(conv-results-heading) (results-participant-range: (results-count-under: 5))'})).toBeVisible();
 
   // Catches the server's label rendering instead of the catalogue's, and a group numbered
   // off by one.
   const headings = [...document.querySelectorAll('.results-group-heading')].map((node) => node.textContent);
-  expect(headings).toEqual(['Group 1', 'Group 2']);
-  expect(screen.getByText('2 opinion groups found')).toBeVisible();
-  // Catches the count falling out of the sentence, or the plural ignoring it.
-  expect(document.querySelector('.notice-low-n')?.textContent)
-    .toBe('Small sample: relatively few people took part in this round.');
-  expect(screen.getByText('"Shared maintenance matters."')).toBeVisible();
+  expect(headings).toEqual(['(report-group-label: 1)', '(report-group-label: 2)']);
+  // Catches the group count not reaching the message that pluralises on it.
+  expect(screen.getByText('(conv-groups-found: 2)')).toBeVisible();
+  // Catches the sample warning being split or assembled from more than one message.
+  expect(document.querySelector('.notice-low-n')?.textContent).toBe('(results-small-sample-notice)');
+  expect(screen.getByText('(conv-results-quoted: Shared maintenance matters.)')).toBeVisible();
 });
