@@ -286,6 +286,7 @@
 	"report-initial-groups-heading": "The heading above opinion groups from the Explore voting round in the site-admin preview.",
 	"report-group-below-floor": "Label in the site-admin preview in place of a group’s size and distinguishing statements when the group has fewer than 10 people.",
 	"report-preview-group-sharing": "A warning in the site-admin report preview about sharing opinion groups before publication.",
+	"report-preview-groups-withheld": "A one-line note in the site-admin report preview, shown when moderators have excluded participants. While any participant is excluded, the opinion groups are left out of the published report.",
 	"report-groups-sub": "Sub-label with the number of opinion groups. $1 is the count.",
 	"report-groups-intro": "Intro for the opinion-groups section.",
 	"report-group-label": "Heading of one opinion group, in the intermediate results and in the final report. $1 is the group's number, starting at 1.",
