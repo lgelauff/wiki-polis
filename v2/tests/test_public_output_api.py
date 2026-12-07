@@ -3,7 +3,10 @@
 import json
 from datetime import datetime, timezone
 
-from db import AuditEvent, Participation, db
+import pytest
+
+from db import AdminRole, AuditEvent, Participant, Participation, db
+from tests.conftest import _xid, login
 
 
 def _join(conversation, participant, pseudonym='quiet-otter'):
@@ -197,3 +200,128 @@ def test_openapi_describes_public_read_operations(client):
     assert paths['/conversations/{slug}/outputs/{outputKey}']['get']['operationId'] == (
         'getConversationOutput'
     )
+
+
+# ── Moderation log: who sees pseudonyms and times (owner Q82, Q83, Q98) ──────
+
+_REDACTED_VIEWERS = ('visitor', 'outsider', 'joined')
+_STAFF_VIEWERS = ('moderator', 'organizer', 'site_admin')
+
+
+def _person(username, mw_user_id, **extra):
+    person = Participant(mw_user_id=mw_user_id, mw_username=username,
+                         xid=_xid(mw_user_id), **extra)
+    db.session.add(person)
+    db.session.commit()
+    return person
+
+
+def _seed_ban_history(conversation, participant):
+    """A ban then an unban of a joined participant by a moderator of the consultation."""
+    actor = _person('logmoderator', 70001)
+    db.session.add(AdminRole(participant_id=actor.id, conversation_id=conversation.id,
+                             role='moderator'))
+    _join(conversation, participant, pseudonym='quiet-otter')
+    db.session.add_all([
+        AuditEvent(ts=datetime(2026, 8, 14, 9, 30, tzinfo=timezone.utc),
+                   actor_participant_id=actor.id, conversation_id=conversation.id,
+                   operation='participant.ban', target_type='participant',
+                   target_id=str(participant.id)),
+        AuditEvent(ts=datetime(2026, 8, 15, 10, 0, tzinfo=timezone.utc),
+                   actor_participant_id=actor.id, conversation_id=conversation.id,
+                   operation='participant.unban', target_type='participant',
+                   target_id=str(participant.id)),
+    ])
+    db.session.commit()
+
+
+def _log_viewer(app, conversation, viewer):
+    """A test client for one kind of viewer; none of the staff viewers has joined."""
+    browser = app.test_client()
+    if viewer == 'visitor':
+        return browser
+    if viewer == 'site_admin':
+        person = _person('logsiteadmin', 70002, is_global_admin=True)
+    else:
+        person = _person(f'log{viewer}', {'outsider': 70003, 'joined': 70004,
+                                          'moderator': 70005, 'organizer': 70006}[viewer])
+    if viewer == 'joined':
+        _join(conversation, person, pseudonym='calm-heron')
+    if viewer in ('moderator', 'organizer'):
+        db.session.add(AdminRole(participant_id=person.id, conversation_id=conversation.id,
+                                 role=viewer))
+        db.session.commit()
+    login(browser, person.mw_username)
+    return browser
+
+
+def _close(conversation):
+    conversation.active = False
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+
+@pytest.mark.parametrize('viewer', _REDACTED_VIEWERS + _STAFF_VIEWERS)
+def test_closed_moderation_log_is_redacted_except_for_staff(
+    app, conversation, participant, viewer,
+):
+    """After close the public log drops pseudonyms and times; staff keep the full log.
+
+    Catches the closed log leaking who was banned and when (owner Q82: the public log
+    keeps the moderator's username and the event order), and staff losing the full log
+    they had before close (owner Q98).
+    """
+    _seed_ban_history(conversation, participant)
+    _close(conversation)
+
+    response = _log_viewer(app, conversation, viewer).get(
+        '/api/v1/conversations/test-conv/moderation-log',
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    staff = viewer in _STAFF_VIEWERS
+    assert [(e['action'], e['actor']) for e in data['events']] == [
+        ('Unbanned', 'logmoderator'), ('Banned', 'logmoderator'),
+    ]
+    if staff:
+        assert [(e['pseudonym'], e['occurredAt']) for e in data['events']] == [
+            ('quiet-otter', '2026-08-15T10:00:00Z'),
+            ('quiet-otter', '2026-08-14T09:30:00Z'),
+        ]
+    else:
+        assert all(e['pseudonym'] is None for e in data['events'])
+        assert all(e['occurredAt'] is None for e in data['events'])
+        assert 'quiet-otter' not in json.dumps(data)
+    assert data['anonymized'] is (not staff)
+
+
+@pytest.mark.parametrize(('viewer', 'access_policy'), [
+    *((viewer, 'public') for viewer in _REDACTED_VIEWERS + _STAFF_VIEWERS),
+    *((viewer, 'invite_only') for viewer in ('visitor', 'outsider') + _STAFF_VIEWERS),
+])
+def test_open_moderation_log_reaches_staff_without_joining(
+    app, conversation, participant, viewer, access_policy,
+):
+    """Before close, staff of the consultation read the full log without joining (Q83).
+
+    Catches a moderator, organizer or site admin being told to join first, and the
+    staff exception opening the log to signed-out or not-joined viewers.
+    """
+    _seed_ban_history(conversation, participant)
+    conversation.access_policy = access_policy
+    db.session.commit()
+    browser = _log_viewer(app, conversation, viewer)
+
+    response = browser.get('/api/v1/conversations/test-conv/moderation-log')
+
+    if viewer in _STAFF_VIEWERS or viewer == 'joined':
+        assert response.status_code == 200
+        data = response.get_json()['data']
+        assert data['anonymized'] is False
+        assert [e['pseudonym'] for e in data['events']] == ['quiet-otter', 'quiet-otter']
+    else:
+        # A gated consultation turns away a signed-out reader on access before sign-in.
+        assert response.status_code == (
+            401 if viewer == 'visitor' and access_policy == 'public' else 403
+        )

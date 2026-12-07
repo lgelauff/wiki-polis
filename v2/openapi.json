@@ -2722,7 +2722,8 @@
               "opinionGroups": {"type": "boolean"},
               "personalLens": {"type": "boolean"},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
-              "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Site-admin preview only. Whether the results include the informed opinion round: included; pending (not held yet; the results are the Explore round's so far); skipped (the process does not hold it, or closed without it)."}
+              "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Site-admin preview only. Whether the results include the informed opinion round: included; pending (not held yet; the results are the Explore round's so far); skipped (the process does not hold it, or closed without it)."},
+              "opinionGroupsWithheld": {"type": "boolean", "description": "Site-admin preview only. True when the live moderation filter excludes participants: opinion groups are then withheld, as in the published report."}
             }
           },
           "moderation": {
@@ -3220,7 +3221,7 @@
           "statementVotes": {"type": ["integer", "null"], "minimum": 0},
           "statements": {"type": ["integer", "null"], "minimum": 0},
           "arguments": {"type": "integer", "minimum": 0},
-          "argumentContributors": {"type": "integer", "minimum": 0}
+          "argumentContributors": {"$ref": "#/components/schemas/ReportedParticipantCount"}
         }
       },
       "PersonalContributions": {

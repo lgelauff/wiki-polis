@@ -101,7 +101,7 @@ export function ConversationAboutLegacyPage() {
             {data.statistics.statementVotes !== undefined && <AboutStatistic value={data.statistics.statementVotes} label={msg('about-stat-statement-votes', data.statistics.statementVotes ?? UNKNOWN_COUNT)} />}
             {data.statistics.statements !== undefined && <AboutStatistic value={data.statistics.statements} label={msg('about-stat-statements', data.statistics.statements ?? UNKNOWN_COUNT)} />}
             {data.statistics.arguments !== undefined && <AboutStatistic value={data.statistics.arguments} label={msg('about-stat-arguments', data.statistics.arguments ?? UNKNOWN_COUNT)} />}
-            {data.statistics.argumentContributors !== undefined && <AboutStatistic value={data.statistics.argumentContributors} label={msg('about-stat-argument-contributors', data.statistics.argumentContributors ?? UNKNOWN_COUNT)} />}
+            {data.statistics.argumentContributors !== undefined && <AboutStatistic value={data.statistics.argumentContributors} label={msg('about-stat-argument-contributors', typeof data.statistics.argumentContributors === 'number' ? data.statistics.argumentContributors : UNKNOWN_COUNT)} />}
           </div>
           {data.statistics.participants === null && <p className="muted" style={{fontSize: 12, marginTop: '.8rem'}}>{msg('about-stats-unavailable')}</p>}
         </div>}
