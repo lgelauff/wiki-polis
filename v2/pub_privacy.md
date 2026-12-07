@@ -42,7 +42,11 @@ What this does and does not mean:
 
 While a conversation is collecting opinions, no screen shows who voted what on statements — not to other participants, not to the public. Organizers and moderators can see how many statements each participant has voted on, not how.
 
-Results are shown only in aggregate. The public view shows whole-number percentages per statement, with no opinion groups. People who took part in a consultation, and its organizers and the site administrators, see a fuller view with exact counts and opinion groups. In the results report, a figure based on fewer than 10 responses is left out. The organizer decides when results open and publishes the final report, which closes the consultation; nobody can join after that.
+Results are shown only in aggregate. Before a consultation closes, only the people who joined it see results, and only for voting rounds that have ended. While it is open, they see the number of participants as a range, such as 10–14. Its organizers and moderators and the site administrators see the results of ended rounds in their admin views.
+
+After close, anyone can see the public view: whole-number percentages per statement, the change between the two voting rounds, and the number of participants in each round, with no opinion groups. People who took part in a consultation, and its organizers and the site administrators, see a fuller view with exact counts and opinion groups.
+
+A figure based on fewer than 10 responses is left out. Opinion groups from the Explore round are shown before close only if at least 25 people took part and every group has at least 10 people. The organizer decides when results open and publishes the final report, which closes the consultation; nobody can join after that.
 
 Make sure to not give away your identity in the way you phrase your statements and arguments though.
 
@@ -63,7 +67,7 @@ Organizers and moderators also see each argument next to the pseudonym of the pe
 
 ## Moderation
 
-If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Anyone who can open the conversation can read this log.
+If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until the consultation closes, only the people who joined it, and its moderators, organizers and the site administrators, can read this log. After it closes, anyone can read it, without the dates and with "a participant" in place of each pseudonym; the moderator's username stays. The consultation's moderators, organizers and the site administrators still see the full log.
 
 ## Email and notifications
 

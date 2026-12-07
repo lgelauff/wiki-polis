@@ -2790,6 +2790,8 @@ export interface components {
                  * @enum {string}
                  */
                 informedRound?: "included" | "pending" | "skipped";
+                /** @description Site-admin preview only. True when the live moderation filter excludes participants: opinion groups are then withheld, as in the published report. */
+                opinionGroupsWithheld?: boolean;
             };
             moderation: {
                 excludedStatements: number | null;
@@ -3101,7 +3103,7 @@ export interface components {
             statementVotes?: number | null;
             statements?: number | null;
             arguments?: number;
-            argumentContributors?: number;
+            argumentContributors?: components["schemas"]["ReportedParticipantCount"];
         };
         PersonalContributions: {
             statementsSuggested: number;
