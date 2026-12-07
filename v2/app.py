@@ -1318,6 +1318,11 @@ def _read_hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFi
         return None
     if rows is None:
         return None
+    return _hidden_filter_from_statement_rows(rows)
+
+
+def _hidden_filter_from_statement_rows(rows) -> Phase6ResultsFilter:
+    """Build the moderation filter from one get_statements result."""
     _, _, hidden = rows
     return Phase6ResultsFilter(
         excluded_tids=frozenset(int(row['tid']) for row in hidden if row.get('tid') is not None),
@@ -1365,11 +1370,12 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
     polis_stats = client.get_polis_stats(conv.polis_id)
     results = None
     if math is not None:
-        # Statements a moderator hid stay out of the consensus and group lists.
-        hidden = _hidden_statements_filter(conv, conv.polis_id)
-        texts = opinion_results.visible_statement_texts(
-            client, conv.polis_id, excluded_tids=hidden.excluded_tids,
-        )
+        # Statements a moderator hid stay out of the consensus and group lists. One
+        # statement read gives both the texts and the hidden tids.
+        rows = client.get_statements(conv.polis_id)
+        hidden = (_hidden_filter_from_statement_rows(rows) if rows is not None
+                  else Phase6ResultsFilter.empty())
+        texts = opinion_results.statement_texts(rows, excluded_tids=hidden.excluded_tids)
         consensus = opinion_results.consensus(math, texts)
         groups = opinion_results.opinion_groups(math, texts, intermediate=True)
         if consensus or groups:

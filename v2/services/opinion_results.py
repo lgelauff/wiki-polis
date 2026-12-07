@@ -6,7 +6,11 @@ PREVIEW_POSITIONS = 3
 
 
 def visible_statement_texts(client, zinvite, *, excluded_tids=()) -> dict[int, str]:
-    rows = client.get_statements(zinvite)
+    return statement_texts(client.get_statements(zinvite), excluded_tids=excluded_tids)
+
+
+def statement_texts(rows, *, excluded_tids=()) -> dict[int, str]:
+    """Approved, non-meta statement texts from one get_statements result."""
     if rows is None:
         return {}
     _, approved, _ = rows

@@ -94,7 +94,6 @@ def test_intermediate_results_leave_out_statements_a_moderator_hid(conversation)
     from unittest.mock import MagicMock
 
     import app as app_module
-    from app import Phase6ResultsFilter
     from services.polis_math import (
         ConsensusPosition, OpinionGroup, OpinionPosition, RoundOpinionMath,
     )
@@ -107,18 +106,20 @@ def test_intermediate_results_leave_out_statements_a_moderator_hid(conversation)
         (ConsensusPosition(1, 'agree', 9, 10), ConsensusPosition(2, 'agree', 9, 10)),
     )
     server.get_polis_stats.return_value = None
+    # The hidden statement is in the approved list too, so only the hidden list
+    # (the third element) can keep it out.
     server.get_statements.return_value = (
-        [], [{'tid': 1, 'txt': 'Hidden statement'}, {'tid': 2, 'txt': 'Kept statement'}], [],
+        [],
+        [{'tid': 1, 'txt': 'Hidden statement'}, {'tid': 2, 'txt': 'Kept statement'}],
+        [{'tid': 1, 'txt': 'Hidden statement'}],
     )
-    hidden = Phase6ResultsFilter(excluded_tids=frozenset({1}), excluded_pids=frozenset())
 
-    with patch('app._polis_server_client', return_value=server), \
-            patch('app._hidden_statements_filter', return_value=hidden) as filt:
-        results, _stats, _recomputing = app_module._load_intermediate_results(conversation)
+    with patch('app._polis_server_client', return_value=server):
+        results, _stats = app_module._load_intermediate_results(conversation)
 
     assert [row['statement'] for row in results['consensus']] == ['Kept statement']
     assert [[row['statement'] for row in g['positions']] for g in results['groups']] == [
         ['Kept statement'], ['Kept statement'],
     ]
     assert 'Hidden statement' not in json.dumps(results)
-    filt.assert_called_once_with(conversation, conversation.polis_id)
+    server.get_statements.assert_called_once_with(conversation.polis_id)
