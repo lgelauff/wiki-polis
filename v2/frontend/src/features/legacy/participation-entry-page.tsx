@@ -80,13 +80,41 @@ function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>
     : {heading: msg('forbidden-access-heading'), body: msg('forbidden-access-body', title), invite};
 }
 
-function InviteDeniedPage({data}: {data: InviteDeniedEntry}) {
+/** The join's own refusal: the access check runs again on the POST, and a verdict that went
+ *  stale since the entry page (at the UTC day boundary, say) can refuse there. Its
+ *  `access_required` details are the entry page's refusal fields, so the same page says it. */
+function joinRefusal(data: JoinEntry, error: unknown): InviteDeniedEntry | null {
+  if (!(error instanceof ApiContractError) || error.code !== 'access_required') return null;
+  const details = error.details as {viewer?: unknown; certainty?: unknown; reason?: unknown} | undefined;
+  if (!details) return null;
+  const viewer = details.viewer === 'access_lost' ? 'access_lost' : 'refused';
+  const certainty = details.certainty === 'temporary' || details.certainty === 'inconclusive'
+    ? details.certainty : 'known';
+  return {
+    state: viewer === 'access_lost' ? 'access_lost' : 'invite_denied',
+    conversation: {id: data.conversation.id, slug: data.conversation.slug, title: data.conversation.title},
+    viewer,
+    certainty,
+    reason: typeof details.reason === 'string' ? details.reason : null,
+    sharedResults: [],
+    canModerate: false,
+    links: {home: data.links.home, manageInvites: null},
+  };
+}
+
+function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry; focusHeading?: boolean}) {
   const msg = useMessage();
   const copy = refusalCopy(data, msg);
+  // When this page replaces the join form just submitted, focus would otherwise fall to the
+  // document body and a screen reader would announce nothing.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
   return (
     <LegacyShell title={msg('forbidden-invite-doc-title')}>
       <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
-        <h1 style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>
+        <h1 ref={heading} tabIndex={focusHeading ? -1 : undefined} style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>
           {copy.heading}
         </h1>
         <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
@@ -146,6 +174,8 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
   });
 
   if (join.data) return <NavigationRedirect href={join.data.links.conversation} />;
+  const refused = joinRefusal(data, join.error);
+  if (refused) return <InviteDeniedPage data={refused} focusHeading />;
   if (join.error instanceof ApiContractError
       && ['eligibility_denied', 'eligibility_unavailable'].includes(join.error.code)) {
     return <EligibilityDeniedPage data={data} error={join.error} />;

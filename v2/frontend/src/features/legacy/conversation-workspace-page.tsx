@@ -92,12 +92,17 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
 }
 
 /** A wiki-based consultation (#406 part b) refuses in the general words, never as a
- *  missing invitation: a check that could not decide says so first, then lost access for
- *  someone who took part, then the plain refusal. The rule-by-rule text is #529. */
+ *  missing invitation. An account nobody has checked yet is sent to the entry page, where
+ *  the check runs (this page's read never runs it); then a check that could not decide,
+ *  then lost access for someone who took part, then the plain refusal. The rule-by-rule
+ *  text is #529. */
 function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
   const msg = useMessage();
   const title = escapeHtml(details.title);
-  const copy = details.certainty === 'temporary'
+  const entry = details.reason === 'access-not-checked-yet' && Boolean(details.slug);
+  const copy = entry
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unchecked-body', title)}
+    : details.certainty === 'temporary'
     ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title)}
     : details.certainty === 'inconclusive'
       ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-inconclusive', title)}
@@ -112,6 +117,11 @@ function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
           style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}
           dangerouslySetInnerHTML={richHtml(copy.body)}
         />
+        {entry && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <InternalLink className="btn-primary" href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-unchecked-link')}</InternalLink>
+          </p>
+        )}
         <InternalLink href={details.links?.home ?? '/'} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('forbidden-invite-back-home')}</InternalLink>
       </div>
     </LegacyShell>

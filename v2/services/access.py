@@ -170,6 +170,12 @@ def answer_wiki_based(conversation, participant, *, participation=None,
 
     For someone who has joined, a failed or not-yet-due re-check keeps their last
     verdict (owner, 2026-12-02, answer 3); with no verdict they are not admitted.
+
+    A read that may not ask and finds no stored verdict answers ``access-not-checked-yet``
+    (unknown, temporary), so the refusal page can point to the entry page. A server with
+    no canivote address answers from the stored verdicts the same way (joined people keep
+    their last one) and logs the missing address once. A closed consultation never
+    asks (R11): it answers from the stored verdicts the same way.
     """
     policy_id = (getattr(conversation, 'eligibility_event_id', None) or '').strip()
     if not policy_id:
@@ -185,24 +191,47 @@ def answer_wiki_based(conversation, participant, *, participation=None,
 
     base_url = (current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip()
     joined = participation is not None
+    may_ask = joined or live_check
     if not base_url:
-        return AccessAnswer(
-            'unknown', reason='access-could-not-confirm', certainty='temporary',
-        )
+        _log_missing_checker_once()
+    # R11 (owner, 2026-12-08): once the consultation is closed (``closed_at`` set, the
+    # permanent close), nobody is sent to canivote any more: former participants opening
+    # results or About are answered from their last stored verdict.
+    closed = getattr(conversation, 'closed_at', None) is not None
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
-        keep_last=joined, ask=joined or live_check,
+        keep_last=joined, ask=may_ask and bool(base_url) and not closed,
     )
     if decision.status == 'eligible':
         return AccessAnswer('authorised')
     if decision.status == 'ineligible':
         return AccessAnswer('refused', reason='access-wiki-ineligible')
-    # 'unavailable' covers both a failed call and an indeterminate verdict; the stored
-    # verdict tells them apart ("could not measure a rule" is not temporary).
+    # 'unavailable' covers a failed call, an indeterminate verdict, and a read that may not
+    # ask; the stored verdict tells them apart ("could not measure a rule" is not temporary).
     indeterminate = decision.detail.get('policy') is not None
+    if not indeterminate and not may_ask:
+        # Nobody has asked for this account yet, and this read may not: the entry page,
+        # where the check runs, is the way on (#406 part b; never a live check here).
+        return AccessAnswer(
+            'unknown', reason='access-not-checked-yet', certainty='temporary',
+        )
     return AccessAnswer(
         'unknown', reason='access-could-not-confirm',
         certainty='inconclusive' if indeterminate else 'temporary',
+    )
+
+
+_MISSING_CHECKER_LOGGED = 'access_missing_checker_logged'
+
+
+def _log_missing_checker_once() -> None:
+    """Say once per process that wiki-based access has no canivote address."""
+    if current_app.extensions.get(_MISSING_CHECKER_LOGGED):
+        return
+    current_app.extensions[_MISSING_CHECKER_LOGGED] = True
+    current_app.logger.error(
+        'ACCOUNT_ELIGIBILITY_URL is not set: wiki-based access answers from stored '
+        'verdicts only',
     )
 
 
