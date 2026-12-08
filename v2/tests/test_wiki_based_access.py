@@ -1,0 +1,436 @@
+"""Wiki-based access in the shared check (#406 part b).
+
+canivote is faked through ``services.eligibility.requests.get``: each test chooses the
+verdict per username and counts the calls. Nothing reaches the network. The clock is
+fixed through ``services.eligibility._now``.
+"""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+
+from db import (ACCOUNT_KIND_VOUCHER, Conversation, ConversationInvite, EligibilityVerdict,
+                Participant, Participation, db)
+from services.access import check_access
+from tests.conftest import _xid, login
+
+BASE = 'https://canivote.example'
+POLICY = 'nlwiki-stemprocedure'
+UPSTREAM = 'services.eligibility.requests.get'
+CLOCK = 'services.eligibility._now'
+DAY1 = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)
+DAY2 = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+
+
+class FakeCanivote:
+    """A stand-in for canivote's ``GET /check``: one answer per username, or a failure."""
+
+    def __init__(self, default='eligible'):
+        self.default = default
+        self.answers = {}
+        self.calls = []
+
+    def __call__(self, url, params=None, headers=None, timeout=None):
+        self.calls.append(params['user'])
+        answer = self.answers.get(params['user'], self.default)
+        if isinstance(answer, Exception):
+            raise answer
+        resp = MagicMock()
+        resp.headers = {}
+        if answer == 'failure':
+            resp.status_code = 502
+            return resp
+        resp.status_code = 200
+        criteria = [] if answer == 'no_such_account' else [
+            {'metric': 'edit_count', 'passed': answer == 'eligible',
+             'required': {'value': 100, 'display': '100 edits'},
+             'observed': {'value': 21, 'display': '21 edits'}},
+        ]
+        verdict = 'not_eligible' if answer == 'no_such_account' else answer
+        resp.json.return_value = {'verdict': verdict, 'policy': POLICY, 'criteria': criteria}
+        return resp
+
+
+@pytest.fixture
+def canivote(app):
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = BASE
+    fake = FakeCanivote()
+    with patch(UPSTREAM, side_effect=fake):
+        yield fake
+
+
+@pytest.fixture
+def wiki_conv(app):
+    conv = Conversation(slug='wiki-conv', polis_id='wiki123456', title='Wiki', active=True,
+                        access_policy='invite_only', gated=True, gating_type='wiki_based',
+                        eligibility_event_id=POLICY)
+    db.session.add(conv)
+    db.session.commit()
+    return conv
+
+
+def _join(participant, conv):
+    part = Participation(participant_id=participant.id, conversation_id=conv.id,
+                         pseudonym=f'p-{participant.id}')
+    db.session.add(part)
+    db.session.commit()
+    return part
+
+
+def _check(conv, participant, **kw):
+    return check_access(conv, participant, **kw)
+
+
+# ── Each verdict, joined and not joined ───────────────────────────────────────
+
+# verdict -> (allowed, reason, certainty, viewer if joined); not joined is always 'refused'.
+VERDICTS = {
+    'eligible': (True, None, 'known', None),
+    'not_eligible': (False, 'access-wiki-ineligible', 'known', 'access_lost'),
+    'no_such_account': (False, 'access-wiki-ineligible', 'known', 'access_lost'),
+    'indeterminate': (False, 'access-could-not-confirm', 'inconclusive', 'refused'),
+    'failure': (False, 'access-could-not-confirm', 'temporary', 'refused'),
+}
+
+
+@pytest.mark.parametrize('joined', (True, False), ids=('joined', 'not-joined'))
+@pytest.mark.parametrize('verdict', VERDICTS)
+def test_each_verdict_gives_the_expected_decision(
+    app, canivote, wiki_conv, participant, verdict, joined,
+):
+    canivote.default = verdict
+    if joined:
+        _join(participant, wiki_conv)
+
+    # Not joined: as on the entry page, the one place such a person is checked.
+    decision = _check(wiki_conv, participant, live_check=not joined)
+
+    allowed, reason, certainty, joined_viewer = VERDICTS[verdict]
+    assert decision.allowed is allowed
+    assert decision.reason == reason
+    assert decision.certainty == certainty
+    if allowed:
+        assert decision.viewer is None
+    else:
+        assert decision.viewer == (joined_viewer if joined else 'refused')
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_joined_before_the_policy_then_not_eligible_on_the_first_visit_is_access_lost(
+    app, client, canivote, participant,
+):
+    """The staging acceptance case of 2026-10-16: joined an open consultation, the
+    organizer then set wiki-based access with a policy; the next day's first visit finds
+    the account not eligible."""
+    conv = Conversation(slug='wiki-conv', polis_id='wiki123456', title='Wiki', active=True,
+                        access_policy='public')
+    db.session.add(conv)
+    db.session.commit()
+    _join(participant, conv)
+    conv.access_policy, conv.gated, conv.gating_type = 'invite_only', True, 'wiki_based'
+    conv.eligibility_event_id = POLICY
+    db.session.commit()
+    canivote.default = 'not_eligible'
+    login(client, participant.mw_username)
+
+    response = client.get('/api/v1/conversations/wiki-conv/workspace')
+
+    assert response.status_code == 403
+    error = response.get_json()['error']
+    assert error['code'] == 'access_required'
+    assert error['details']['viewer'] == 'access_lost'
+    assert error['details']['reason'] == 'access-wiki-ineligible'
+    assert canivote.calls == [participant.mw_username]
+
+
+# ── Reuse and the UTC day ─────────────────────────────────────────────────────
+
+def test_an_eligible_verdict_is_reused_until_midnight_utc_and_checked_again_after(
+    app, canivote, wiki_conv, participant,
+):
+    _join(participant, wiki_conv)
+    late = datetime(2026, 12, 3, 23, 59, tzinfo=timezone.utc)
+    with patch(CLOCK, return_value=late):
+        assert _check(wiki_conv, participant).allowed is True
+    with patch(CLOCK, return_value=late + timedelta(seconds=59)):
+        assert _check(wiki_conv, participant).allowed is True
+    assert len(canivote.calls) == 1
+
+    with patch(CLOCK, return_value=late + timedelta(minutes=1, seconds=1)):
+        assert _check(wiki_conv, participant).allowed is True
+    assert len(canivote.calls) == 2
+
+
+# ── Answer 3: a failed re-check keeps a joined person's last verdict ──────────
+
+def test_a_failed_recheck_keeps_a_joined_persons_last_verdict(
+    app, canivote, wiki_conv, participant,
+):
+    _join(participant, wiki_conv)
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant).allowed is True
+
+    canivote.default = 'failure'
+    with patch(CLOCK, return_value=DAY2):
+        kept = _check(wiki_conv, participant)
+    assert kept.allowed is True
+    assert len(canivote.calls) == 2
+
+    # No new call before retry_at (60 s); still admitted on yesterday's verdict.
+    with patch(CLOCK, return_value=DAY2 + timedelta(seconds=30)):
+        assert _check(wiki_conv, participant).allowed is True
+    assert len(canivote.calls) == 2
+
+    with patch(CLOCK, return_value=DAY2 + timedelta(seconds=61)):
+        assert _check(wiki_conv, participant).allowed is True
+    assert len(canivote.calls) == 3
+
+
+def test_a_failed_check_with_no_verdict_is_not_admitted_and_not_access_lost(
+    app, canivote, wiki_conv, participant,
+):
+    canivote.default = requests.Timeout('timed out')
+
+    decision = _check(wiki_conv, participant, live_check=True)
+
+    assert decision.allowed is False
+    assert decision.viewer == 'refused'
+    assert decision.certainty == 'temporary'
+    assert len(canivote.calls) == 1
+
+
+def test_a_joined_person_with_no_verdict_is_not_admitted_when_canivote_fails(
+    app, canivote, wiki_conv, participant,
+):
+    _join(participant, wiki_conv)
+    canivote.default = 'failure'
+
+    decision = _check(wiki_conv, participant)
+
+    assert decision.allowed is False
+    assert decision.viewer == 'refused'
+    assert decision.reason == 'access-could-not-confirm'
+
+
+# ── Who is never sent to canivote ─────────────────────────────────────────────
+
+@pytest.mark.parametrize('joined', (True, False), ids=('joined', 'not-joined'))
+def test_an_invited_account_is_admitted_without_a_call(
+    app, canivote, wiki_conv, participant, joined,
+):
+    canivote.default = 'not_eligible'
+    db.session.add(ConversationInvite(conversation_id=wiki_conv.id,
+                                      mw_username=participant.mw_username,
+                                      mw_user_id=participant.mw_user_id))
+    db.session.commit()
+    if joined:
+        _join(participant, wiki_conv)
+
+    decision = _check(wiki_conv, participant, live_check=True)
+
+    assert decision.allowed is True
+    assert canivote.calls == []
+
+
+def test_access_code_and_practice_accounts_are_never_sent(app, canivote, wiki_conv):
+    code = Participant(account_kind=ACCOUNT_KIND_VOUCHER, conversation_id=wiki_conv.id,
+                       xid='c' * 64)
+    demo = Participant(mw_user_id=-1_000_000_406, mw_username='Demo-guest-406',
+                       xid='d' * 64, is_demo=True)
+    db.session.add_all([code, demo])
+    db.session.commit()
+
+    for account in (code, demo):
+        _join(account, wiki_conv)
+        decision = _check(wiki_conv, account, live_check=True)
+        assert decision.allowed is False
+        assert decision.reason == 'access-wiki-ineligible'
+    assert canivote.calls == []
+
+
+def test_without_a_policy_or_a_checker_nobody_is_admitted_and_nothing_is_sent(
+    app, canivote, wiki_conv, participant,
+):
+    _join(participant, wiki_conv)
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+    assert _check(wiki_conv, participant).reason == 'access-could-not-confirm'
+
+    wiki_conv.eligibility_event_id = None
+    db.session.commit()
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = BASE
+    decision = _check(wiki_conv, participant)
+    assert (decision.allowed, decision.reason) == (False, 'access-policy-not-configured')
+    assert canivote.calls == []
+
+
+def test_the_overview_makes_no_call(app, client, canivote, wiki_conv, participant):
+    _join(participant, wiki_conv)
+    login(client, participant.mw_username)
+
+    response = client.get('/api/v1/conversations')
+
+    assert response.status_code == 200
+    assert canivote.calls == []
+
+
+def test_a_signed_in_non_participant_opening_about_makes_no_call(
+    app, client, canivote, wiki_conv, participant,
+):
+    login(client, participant.mw_username)
+
+    response = client.get('/api/v1/conversations/wiki-conv/about')
+
+    assert response.status_code == 403
+    assert response.get_json()['error']['details']['viewer'] == 'refused'
+    assert canivote.calls == []
+    assert EligibilityVerdict.query.count() == 0
+
+
+def test_a_fresh_stored_verdict_serves_a_non_participant_s_about_without_a_call(
+    app, client, canivote, wiki_conv, participant,
+):
+    login(client, participant.mw_username)
+    assert client.get('/api/v1/conversations/wiki-conv/participation-entry').status_code == 200
+    assert len(canivote.calls) == 1
+
+    response = client.get('/api/v1/conversations/wiki-conv/about')
+
+    assert response.status_code != 403
+    assert len(canivote.calls) == 1
+
+
+# ── The join ──────────────────────────────────────────────────────────────────
+
+def test_the_entry_page_and_the_join_share_one_call(
+    app, client, canivote, wiki_conv, participant,
+):
+    login(client, participant.mw_username)
+
+    entry = client.get('/api/v1/conversations/wiki-conv/participation-entry')
+    joined = client.post('/api/v1/conversations/wiki-conv/participation',
+                         json={'consent': True, 'pseudonym': 'calm-otter'})
+
+    assert entry.status_code == 200
+    assert joined.status_code == 201, joined.get_data(as_text=True)
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_a_not_eligible_account_cannot_join(app, client, canivote, wiki_conv, participant):
+    canivote.default = 'not_eligible'
+    login(client, participant.mw_username)
+
+    joined = client.post('/api/v1/conversations/wiki-conv/participation',
+                         json={'consent': True, 'pseudonym': 'calm-otter'})
+
+    assert joined.status_code == 403
+    assert joined.get_json()['error']['details']['reason'] == 'access-wiki-ineligible'
+    assert Participation.query.count() == 0
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_an_invited_account_joins_without_a_call(app, client, canivote, wiki_conv, participant):
+    canivote.default = 'not_eligible'
+    db.session.add(ConversationInvite(conversation_id=wiki_conv.id,
+                                      mw_username=participant.mw_username,
+                                      mw_user_id=participant.mw_user_id))
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    entry = client.get('/api/v1/conversations/wiki-conv/participation-entry')
+    joined = client.post('/api/v1/conversations/wiki-conv/participation',
+                         json={'consent': True, 'pseudonym': 'calm-otter'})
+
+    assert entry.status_code == 200
+    assert joined.status_code == 201, joined.get_data(as_text=True)
+    assert canivote.calls == []
+
+
+# ── Answer 2b: only wiki-based access checks a policy ─────────────────────────
+
+def test_an_open_consultation_with_a_policy_makes_no_call_and_joins(
+    app, client, canivote, conversation, participant,
+):
+    canivote.default = 'not_eligible'
+    conversation.eligibility_event_id = POLICY
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    entry = client.get('/api/v1/conversations/test-conv/participation-entry')
+    joined = client.post('/api/v1/conversations/test-conv/participation',
+                         json={'consent': True, 'pseudonym': 'calm-otter'})
+
+    assert entry.status_code == 200
+    assert joined.status_code == 201, joined.get_data(as_text=True)
+    assert canivote.calls == []
+
+
+def _settings_body(conversation, **overrides):
+    body = {
+        'title': conversation.title, 'introHtml': '', 'outroHtml': '',
+        'gated': False, 'gatingType': None, 'announce': False, 'information': False,
+        'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
+        'eligibilityEventId': POLICY, 'eligibilityLabel': 'Stemgerechtigd',
+        'recommendationTier': 'medium',
+    }
+    body.update(overrides)
+    return body
+
+
+@pytest.mark.parametrize(('gated', 'gating_type', 'kept'), (
+    (False, None, False),
+    (True, 'invite_only', False),
+    (True, 'voucher', False),
+    (True, 'wiki_based', True),
+), ids=('open', 'invite_only', 'voucher', 'wiki_based'))
+def test_a_save_keeps_the_policy_only_under_wiki_based_access(
+    admin_client, conversation, canivote_policies, gated, gating_type, kept,
+):
+    conversation.eligibility_event_id = POLICY
+    conversation.eligibility_label = 'Stemgerechtigd'
+    db.session.commit()
+
+    response = admin_client.put(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+        json=_settings_body(conversation, gated=gated, gatingType=gating_type),
+    )
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    db.session.refresh(conversation)
+    assert conversation.eligibility_event_id == (POLICY if kept else None)
+    assert conversation.eligibility_label == ('Stemgerechtigd' if kept else None)
+
+
+def test_a_legacy_gated_row_with_no_provider_keeps_its_policy(
+    admin_client, conversation, canivote_policies,
+):
+    """Migrated public+event rows are gated with no provider; a title save must
+    not drop the policy that tells the organizer what to choose."""
+    conversation.gated, conversation.gating_type = True, None
+    conversation.eligibility_event_id = POLICY
+    db.session.commit()
+
+    response = admin_client.put(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+        json=_settings_body(conversation, title='New title', gated=True, gatingType=None),
+    )
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    db.session.refresh(conversation)
+    assert conversation.eligibility_event_id == POLICY
+
+
+def test_a_participant_of_another_account_is_checked_by_its_own_username(
+    app, canivote, wiki_conv, participant,
+):
+    other = Participant(mw_user_id=4242, mw_username='other-user', xid=_xid(4242))
+    db.session.add(other)
+    db.session.commit()
+    canivote.answers['other-user'] = 'not_eligible'
+    _join(participant, wiki_conv)
+    _join(other, wiki_conv)
+
+    assert _check(wiki_conv, participant).allowed is True
+    assert _check(wiki_conv, other).allowed is False
+    assert canivote.calls == [participant.mw_username, 'other-user']

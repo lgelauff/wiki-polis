@@ -59,6 +59,15 @@ const lockedSettings: Settings = {
   locks: {gated: true, gatingType: true, showUsernames: true},
 };
 
+/** A row already stored as wiki-based with a policy: the only answer under which the
+ *  eligibility fields show (#406 part b, answer 2b). The page does not offer that answer
+ *  yet (Batch 5 part f); it carries a stored one. */
+const wikiSettings: Settings = {
+  ...settings,
+  conversation: {...settings.conversation, accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based'},
+  eligibility: {...settings.eligibility, configured: true, eventId: 'meta-global', label: 'Active editors'},
+};
+
 function serve(payload: Settings) {
   server.use(http.get(SETTINGS_URL, () => HttpResponse.json({data: payload})));
 }
@@ -289,12 +298,10 @@ test('asks once before narrowing access and saves only after Continue', async ()
   expect(sent[0]).toMatchObject({gated: true, gatingType: 'invite_only'});
 });
 
-test('the eligibility fields are not shown while the invitation list is the answer', async () => {
-  // The server clears the eligibility pair whenever the invitation list is chosen
-  // (services/admin_settings.py), so a field that save would empty is not offered.
-  serve({...settings, eligibility: {
-    ...settings.eligibility, configured: true, eventId: 'meta-global', label: 'Active editors',
-  }});
+test('the eligibility fields show only under wiki-based access', async () => {
+  // A policy is checked only under wiki-based access, and the server clears the pair on any
+  // other save (services/admin_settings.py), so a field that save would empty is not offered.
+  serve(wikiSettings);
   renderPage('access');
 
   const policy = await screen.findByRole('combobox', {name: 'Eligibility policy'}, {timeout: 10_000});
@@ -302,10 +309,17 @@ test('the eligibility fields are not shown while the invitation list is the answ
   fireEvent.click(screen.getByRole('radio', {name: /Only people on the invitation list/}));
   expect(screen.queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
   expect(screen.queryByLabelText('Eligibility label')).toBeNull();
-  // Back to an answer that keeps them, and they are there again, as they were.
   fireEvent.click(screen.getByRole('radio', {name: 'Anyone with a Wikimedia account'}));
-  expect(await screen.findByRole('combobox', {name: 'Eligibility policy'}))
-    .toHaveValue('Not blocked anywhere in the movement');
+  expect(screen.queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
+});
+
+test('an open consultation shows no eligibility fields, even with a stored policy', async () => {
+  serve({...settings, eligibility: wikiSettings.eligibility});
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
+  expect(screen.queryByLabelText('Eligibility label')).toBeNull();
 });
 
 test('a stored invitation list shows no eligibility fields', async () => {
@@ -553,7 +567,8 @@ test('on Access a role that may not edit sees the values as text and no Save', a
   expect(screen.queryByRole('radio')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.getByText('Anyone with a Wikimedia account')).toBeVisible();
-  expect(screen.getByText('meta-global')).toBeVisible();
+  // An open consultation checks no policy (#406 part b), so a stored one is not shown.
+  expect(screen.queryByText('meta-global')).toBeNull();
   expect(screen.queryByRole('button', {name: 'Save'})).toBeNull();
 });
 
@@ -925,14 +940,14 @@ test('the Access tab has no Approval control and no Practice switch', async () =
   expect(screen.queryByRole('textbox', {name: 'Title'})).toBeNull();
 });
 
-test('a practice item keeps its eligibility fields on Access, without the admission group', async () => {
+test('a practice item shows no eligibility fields and no admission group on Access', async () => {
   serve({...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
     eligibility: {...settings.eligibility, configured: true, eventId: 'meta-global'}});
   renderPage('access');
 
-  const policy = await screen.findByRole('combobox', {name: 'Eligibility policy'}, {timeout: 10_000});
-  expect(policy).toHaveValue('Not blocked anywhere in the movement');
-  expect(screen.getByLabelText('Eligibility label')).toBeVisible();
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  // A practice item checks no policy (#406 part b, answer 2b).
+  expect(screen.queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
   // The fixed answer is stated on Basics; here there is no question to offer.
   expect(screen.queryByRole('group', {name: 'Who can take part'})).toBeNull();
   expect(screen.queryByRole('radio')).toBeNull();
@@ -964,7 +979,7 @@ test('saving Basics sends the Access fields back as they were loaded', async () 
 });
 
 test('saving Access sends the Basics fields back as they were loaded', async () => {
-  serve({...settings, eligibility: {...settings.eligibility, configured: true, eventId: 'meta-global', label: 'Active editors'}});
+  serve(wikiSettings);
   const sent = recordPuts();
   renderPage('access');
 
@@ -982,7 +997,7 @@ test('saving Access sends the Basics fields back as they were loaded', async () 
     title: 'Community strategy',
     introHtml: '<p>Shape the future.</p>',
     outroHtml: '',
-    accessPolicy: 'public',
+    accessPolicy: 'invite_only',
     recommendationTier: 'medium',
   });
 });

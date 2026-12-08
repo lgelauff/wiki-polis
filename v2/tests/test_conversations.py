@@ -334,6 +334,11 @@ def test_accept_post_duplicate_pseudonym_shows_error(auth_client, conv, particip
         participant_id=participant.id, conversation_id=conv.id).first() is None
 
 
+def _wiki_based(conv):
+    """Only wiki-based access checks a policy (#406 part b, answer 2b)."""
+    conv.access_policy, conv.gated, conv.gating_type = 'invite_only', True, 'wiki_based'
+
+
 def _canivote_response(verdict, status_code=200, headers=None, **extra):
     """A response shaped like canivote's /check (see its GET /openapi.json)."""
     resp = MagicMock()
@@ -358,6 +363,7 @@ def _canivote_response(verdict, status_code=200, headers=None, **extra):
 
 
 def test_accept_post_eligibility_gate_allows_and_stores_verdict(auth_client, conv, participant, app):
+    _wiki_based(conv)
     conv.eligibility_event_id = 'policy-123'
     conv.eligibility_label = 'autoconfirmed on examplewiki'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
@@ -385,28 +391,23 @@ def test_accept_post_eligibility_gate_allows_and_stores_verdict(auth_client, con
 
 
 def test_accept_post_eligibility_gate_blocks_ineligible(auth_client, conv, participant, app):
+    _wiki_based(conv)
     conv.eligibility_event_id = 'policy-123'
     conv.eligibility_label = 'extended-confirmed'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
     db.session.commit()
 
-    # The requirement label the denial page showed is served by the join screen's
-    # own payload. canivote's prose is not cached, so the denial carries no
-    # display message of its own.
-    assert _entry(auth_client, 'test-conv').get_json()[
-        'data']['conversation']['eligibilityLabel'] == 'extended-confirmed'
-
+    # The shared access check refuses before the join callback is reached (#406 part b),
+    # in the access_required envelope every other route uses.
     with patch('services.eligibility.requests.get', return_value=_canivote_response('not_eligible')):
         resp = auth_client.post('/api/v1/conversations/test-conv/participation',
                                 json={'consent': True, 'pseudonym': 'silly-goat'})
 
     assert resp.status_code == 403
     error = resp.get_json()['error']
-    assert error['code'] == 'eligibility_denied'
-    assert error['details'] == {
-        'status': 'ineligible',
-        'displayMessage': None,
-    }
+    assert error['code'] == 'access_required'
+    assert error['details']['reason'] == 'access-wiki-ineligible'
+    assert error['details']['viewer'] == 'refused'
     assert Participation.query.filter_by(
         participant_id=participant.id, conversation_id=conv.id).first() is None
 
@@ -414,26 +415,35 @@ def test_accept_post_eligibility_gate_blocks_ineligible(auth_client, conv, parti
 def test_accept_post_eligibility_gate_fails_closed_without_endpoint(
     auth_client, conv, participant, app,
 ):
+    _wiki_based(conv)
     conv.eligibility_event_id = 'event-123'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
     db.session.commit()
 
-    resp = auth_client.post('/api/v1/conversations/test-conv/participation',
-                            json={'consent': True, 'pseudonym': 'silly-goat'})
+    with patch('services.eligibility.requests.get') as upstream:
+        resp = auth_client.post('/api/v1/conversations/test-conv/participation',
+                                json={'consent': True, 'pseudonym': 'silly-goat'})
 
     assert resp.status_code == 403
     error = resp.get_json()['error']
-    assert error['code'] == 'eligibility_unavailable'
-    assert error['details']['status'] == 'unavailable'
-    assert error['details']['displayMessage'] == 'eligibility checker is not configured'
+    assert error['code'] == 'access_required'
+    assert error['details']['certainty'] == 'temporary'
+    assert error['details']['reason'] == 'access-could-not-confirm'
+    upstream.assert_not_called()
     assert Participation.query.filter_by(
         participant_id=participant.id, conversation_id=conv.id).first() is None
 
 
 def _check_eligibility(app, conv, participant):
+    """The join callback, as the join route calls it: in a request that may ask canivote."""
+    from flask import g
+
     from app import _check_join_eligibility
 
-    with app.app_context():
+    _wiki_based(conv)
+    db.session.commit()
+    with app.test_request_context():
+        g.eligibility_live_check = True
         return _check_join_eligibility(conv, participant)
 
 
@@ -490,8 +500,7 @@ def test_canivote_indeterminate_is_logged_without_username(app, conv, participan
             logging.WARNING, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result[0:2] == (False, 'unavailable')
-    assert result[2] == {'policy': 'policy-123'}
+    assert result == (False, 'unavailable', {})
     assert 'eligibility check indeterminate' in caplog.text
     assert 'policy=policy-123' in caplog.text
     assert f'participant_id={participant.id}' in caplog.text
@@ -513,9 +522,7 @@ def test_canivote_http_failures_are_could_not_check_and_do_not_log_username(
                 logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result == (
-        False, 'unavailable', {'reason': 'eligibility checker is unavailable'},
-    )
+    assert result == (False, 'unavailable', {})
     assert participant.mw_username not in caplog.text
     assert 'policy=policy-123' in caplog.text
     assert f'status={status_code}' in caplog.text
@@ -537,9 +544,7 @@ def test_canivote_timeout_is_could_not_check_without_logging_username(
             logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result == (
-        False, 'unavailable', {'reason': 'eligibility checker is unavailable'},
-    )
+    assert result == (False, 'unavailable', {})
     assert participant.mw_username not in caplog.text
     assert 'exception=Timeout' in caplog.text
     assert 'retry_after=None' in caplog.text
@@ -560,9 +565,7 @@ def test_canivote_unparseable_body_is_could_not_check_without_logging_username(
             logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result == (
-        False, 'unavailable', {'reason': 'eligibility checker is unavailable'},
-    )
+    assert result == (False, 'unavailable', {})
     assert participant.mw_username not in caplog.text
     assert 'exception=ValueError' in caplog.text
     assert 'status=200' not in caplog.text

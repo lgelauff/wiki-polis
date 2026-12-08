@@ -12,7 +12,13 @@ consultation does not ask canivote again for every request (owner, 2026-12-02):
 - a call that fails (network, HTTP status, body) keeps the stored verdict and moves only
   the attempt time; no call is made again before ``retry_at`` (60 s, or canivote's
   Retry-After up to an hour);
-- refused rows older than 30 days are deleted on the next write.
+- refused rows older than 30 days are deleted on the next write;
+- for someone who has joined (``keep_last``), a failed call or a call not yet due again
+  keeps their last verdict; with no verdict at all they are not admitted (owner,
+  2026-12-02, answer 3);
+- ``ask=False`` answers from a fresh stored verdict only and never calls canivote, for
+  reads by someone who has not joined (#406 part b: only participants and people trying
+  to join are checked).
 
 Only the policy id, the verdict, and the position and metric id of the rules not met or
 not measured are kept. Never the username, the observed values or canivote's prose; the
@@ -45,6 +51,11 @@ class Decision:
     allowed: bool
     status: str  # eligible | ineligible | unavailable
     detail: dict
+
+
+def _now() -> datetime:
+    """The current UTC time; a seam for tests that fix the clock."""
+    return datetime.now(timezone.utc)
 
 
 def _utc(value: datetime | None) -> datetime | None:
@@ -196,16 +207,25 @@ def _save(row: EligibilityVerdict, now: datetime) -> None:
 
 
 def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent: str,
-                      now: datetime | None = None) -> Decision:
-    """Return the decision for ``participant`` under ``policy_id``, asking canivote if due."""
-    now = now or datetime.now(timezone.utc)
+                      now: datetime | None = None, keep_last: bool = False,
+                      ask: bool = True) -> Decision:
+    """Return the decision for ``participant`` under ``policy_id``, asking canivote if due.
+
+    ``keep_last``: when canivote cannot answer now (a failed call, or ``retry_at`` not yet
+    passed), return the stored verdict, however old, instead of "unavailable". Only for
+    someone who has joined (answer 3); with no stored verdict the answer stays unavailable.
+    ``ask=False``: never call canivote; a fresh stored verdict or "unavailable".
+    """
+    now = now or _now()
     row = EligibilityVerdict.query.filter_by(
         participant_id=participant.id, policy_id=policy_id,
     ).first()
     if row is not None and _is_fresh(row, now):
         return _decision(row)
-    if row is not None and row.retry_at is not None and now < _utc(row.retry_at):
+    if not ask:
         return _unavailable()
+    if row is not None and row.retry_at is not None and now < _utc(row.retry_at):
+        return _last_or_unavailable(row, keep_last)
 
     if row is None:
         row = EligibilityVerdict(participant_id=participant.id, policy_id=policy_id,
@@ -217,7 +237,7 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
         # Keep whatever verdict the row holds; only the attempt and the wait move.
         row.retry_at = now + retry_delay
         _save(row, now)
-        return _unavailable()
+        return _last_or_unavailable(row, keep_last)
 
     criteria = payload.get('criteria')
     row.verdict = payload['verdict']
@@ -230,3 +250,10 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
         _log_indeterminate(policy_id, participant.id, row.unmeasured_rules)
     _save(row, now)
     return decision
+
+
+def _last_or_unavailable(row: EligibilityVerdict, keep_last: bool) -> Decision:
+    """A joined person's last verdict while canivote cannot answer; else unavailable."""
+    if keep_last and row.verdict is not None:
+        return _decision(row)
+    return _unavailable()

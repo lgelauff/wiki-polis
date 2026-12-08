@@ -35,12 +35,16 @@ def test_existing_participation_does_not_short_circuit_invite_check(
     assert decision.reason == 'access-invite-required'
 
 
-def test_unimplemented_provider_keeps_viewer_relationship_and_certainty(
+def test_an_unknown_answer_is_not_reported_as_lost_access(
     app, conversation, participant,
 ):
-    # wiki_based is still fail-closed (the canivote provider hasn't landed yet).
+    # wiki_based with no canivote address configured: the provider cannot confirm. Someone
+    # who has joined is then refused as "could not confirm", never as "access lost"
+    # (#406 part b): an outage is not a known refusal.
     conversation.gated = True
     conversation.gating_type = 'wiki_based'
+    conversation.eligibility_event_id = 'nlwiki-stemprocedure'
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
     db.session.add(Participation(
         participant_id=participant.id,
         conversation_id=conversation.id,
@@ -51,9 +55,9 @@ def test_unimplemented_provider_keeps_viewer_relationship_and_certainty(
     decision = check_access(conversation, participant)
 
     assert decision.allowed is False
-    assert decision.viewer == 'access_lost'
+    assert decision.viewer == 'refused'
     assert decision.answer.state == 'unknown'
-    assert decision.certainty == 'inconclusive'
+    assert decision.certainty == 'temporary'
     assert decision.reason == 'access-could-not-confirm'
 
 

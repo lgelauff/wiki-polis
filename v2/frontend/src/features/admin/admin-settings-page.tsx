@@ -40,8 +40,9 @@ export type SettingsTab = 'basics' | 'access' | 'invitations' | 'vouchers' | 'ro
  * Two of the five are carried but never offered. `unset` is the read-back of a legacy row
  * that is gated with no stored type; such a row may be saved unchanged (the server's own
  * exception for it), so the page carries that state rather than silently rewriting it.
- * `wiki_based` is stored and accepted but admits nobody (`services/access.py` answers
- * `unknown` for every account), so it is not a thing anyone should be able to choose.
+ * `wiki_based` is stored and accepted, and admits by an invitation or the account's
+ * canivote verdict (`services/access.py`, #406 part b), but it is not offered here until
+ * Batch 5 part f gives it its controls.
  *
  * Neither appears as a greyed control: a control that cannot be operated is still a tab
  * stop, is still announced as a radio, and invites a click that does nothing. What is
@@ -589,10 +590,11 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // One Save per tab, shown only to a role that may edit the settings (strict moderation
   // included): a moderator sees every answer as text and has nothing to save.
   const canSave = canEdit;
-  // The server clears the eligibility pair whenever the invitation list is the answer
-  // (`services/admin_settings.py`): the list is the whole admission check then. A field the
-  // save would empty is not shown.
-  const eligibilityShown = admission !== 'invite_only';
+  // A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b), and the
+  // server clears the eligibility pair on any other save (`services/admin_settings.py`). A
+  // field the save would empty is not shown, so the picker shows only for a row already
+  // stored as wiki-based until Batch 5 part f offers that answer.
+  const eligibilityShown = admission === 'wiki_based';
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [

@@ -27,7 +27,7 @@ export function PrivacyPage() {
             <li>Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.</li>
             <li>If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.</li>
             <li>If an organizer invited you by username: that username, and your user ID once you have logged in.</li>
-            <li>If a consultation requires your account to meet a condition: at joining, your username is sent to the eligibility service (canivote) to check it. We keep the outcome and which rule was checked.</li>
+            <li>If a consultation requires your account to meet a condition: when you join, and after that on your first visit each day (UTC) while you take part, your username is sent to the eligibility service (canivote) to check it. We keep the outcome, which rules were not met or could not be checked, and when; not the figures it measured. A refusal is deleted 30 days after the last check.</li>
             <li>A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.</li>
             <li>The opinions you submit — your votes, and any statements or arguments. We call these collectively your <em>opinions</em> below.</li>
             <li>If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it.</li>

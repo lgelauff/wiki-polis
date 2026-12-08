@@ -167,10 +167,12 @@ def update_conversation_settings(
     if not gated:
         gating_type = None
 
-    # Invite membership is the complete eligibility source for this provider.
-    # Do not leave the legacy event checker active as a second, contradictory
-    # admission gate when an organizer selects invite-only access.
-    if gating_type == 'invite_only':
+    # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b):
+    # an open, invite-only, access-code or practice consultation never asks canivote, so
+    # its save clears the pair rather than keep a policy nothing reads. A legacy row that
+    # is gated with no provider yet keeps its stored pair until a provider is chosen.
+    keeps_policy = gating_type == 'wiki_based' or (gated and gating_type is None)
+    if not keeps_policy:
         eligibility_event_id = ''
         eligibility_label = ''
     # Only a policy on canivote's list is stored (#530); raises EligibilityPolicyRefused.
