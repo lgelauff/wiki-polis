@@ -347,6 +347,71 @@ def test_an_invited_account_joins_without_a_call(app, client, canivote, wiki_con
     assert canivote.calls == []
 
 
+# ── #433: the entry page decides before the pseudonym form ───────────────────
+
+ENTRY = '/api/v1/conversations/wiki-conv/participation-entry'
+SUGGESTIONS = '/api/v1/conversations/wiki-conv/pseudonym-suggestions'
+
+# verdict -> (reason, certainty) of the refusal the entry page returns instead of the form.
+ENTRY_REFUSALS = {
+    'not_eligible': ('access-wiki-ineligible', 'known'),
+    'no_such_account': ('access-wiki-ineligible', 'known'),
+    'indeterminate': ('access-could-not-confirm', 'inconclusive'),
+    'failure': ('access-could-not-confirm', 'temporary'),
+}
+
+
+@pytest.mark.parametrize('verdict', ENTRY_REFUSALS)
+def test_an_account_canivote_does_not_admit_gets_the_refusal_not_the_join_form(
+    app, client, canivote, wiki_conv, participant, verdict,
+):
+    canivote.default = verdict
+    login(client, participant.mw_username)
+
+    entry = client.get(ENTRY)
+    suggestions = client.get(SUGGESTIONS)
+
+    assert entry.status_code == 200
+    data = entry.get_json()['data']
+    reason, certainty = ENTRY_REFUSALS[verdict]
+    # The refusal shape of #405, never the join state with its pseudonyms.
+    assert data['state'] == 'invite_denied'
+    assert (data['viewer'], data['reason'], data['certainty']) == ('refused', reason, certainty)
+    assert 'pseudonyms' not in data
+    assert suggestions.status_code == 409
+    assert Participation.query.count() == 0
+
+
+def test_an_eligible_account_gets_the_join_form(
+    app, client, canivote, wiki_conv, participant,
+):
+    login(client, participant.mw_username)
+
+    entry = client.get(ENTRY)
+
+    assert entry.status_code == 200
+    data = entry.get_json()['data']
+    assert data['state'] == 'join'
+    assert data['pseudonyms']
+    assert canivote.calls == [participant.mw_username]
+
+
+@pytest.mark.parametrize('verdict', ('eligible', 'not_eligible'))
+def test_two_entry_page_loads_on_one_day_make_one_call(
+    app, client, canivote, wiki_conv, participant, verdict,
+):
+    canivote.default = verdict
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=DAY1):
+        first = client.get(ENTRY).get_json()['data']['state']
+    with patch(CLOCK, return_value=DAY1 + timedelta(minutes=30)):
+        second = client.get(ENTRY).get_json()['data']['state']
+
+    assert first == second == ('join' if verdict == 'eligible' else 'invite_denied')
+    assert canivote.calls == [participant.mw_username]
+
+
 # ── Answer 2b: only wiki-based access checks a policy ─────────────────────────
 
 def test_an_open_consultation_with_a_policy_makes_no_call_and_joins(

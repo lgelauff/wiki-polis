@@ -411,6 +411,31 @@ test.each([
   },
 );
 
+// #433: on a wiki-based consultation the entry payload already carries canivote's answer, so
+// an account it does not admit meets the refusal on arrival, never the pseudonym form.
+test.each([
+  ['access-wiki-ineligible', 'known', 'forbidden-access-heading'],
+  ['access-could-not-confirm', 'temporary', 'forbidden-unconfirmed-heading'],
+  ['access-could-not-confirm', 'inconclusive', 'forbidden-unconfirmed-heading'],
+] as const)(
+  'a wiki-based refusal (%s, %s) replaces the pseudonym form',
+  async (reason, certainty, heading) => {
+    renderAsQqx();
+    server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
+      state: 'invite_denied', viewer: 'refused', reason, certainty,
+      conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+      canModerate: false,
+      links: {home: '/', manageInvites: null},
+    }})));
+    renderJoin();
+
+    await screen.findByRole('heading', {name: `(${heading})`});
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByText('(accept-choose-pseudonym)')).toBeNull();
+  },
+);
+
 test('under qqx, nothing on the invite-only page is English', async () => {
   renderAsQqx();
   server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
