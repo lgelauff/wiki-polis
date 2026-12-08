@@ -530,9 +530,12 @@ def _fake_canivote(url, params=None, headers=None, timeout=None):
 
 @pytest.mark.parametrize('key', WIKI_ROUTES, ids=[f'{m} {r}' for m, r in WIKI_ROUTES])
 def test_wiki_based_route_answers_by_the_verdict(app, client, wiki_world, key):
+    # Joined and not eligible is "joined, access lost" (#405 part c): every read loads
+    # read-only, every action is refused with the access reason.
+    lost = ALLOW if key[0] == 'GET' else ACCESS_REQUIRED
     wrong = []
     with patch('services.eligibility.requests.get', side_effect=_fake_canivote):
-        for caller, expected in ((WIKI_ELIGIBLE, ALLOW), (WIKI_INELIGIBLE, ACCESS_REQUIRED)):
+        for caller, expected in ((WIKI_ELIGIBLE, ALLOW), (WIKI_INELIGIBLE, lost)):
             with client.session_transaction() as sess:
                 sess.clear()
             g.pop('participant', None)
