@@ -315,10 +315,18 @@ def _settings_url(conversation):
     return f'/api/v1/admin/conversations/{conversation.id}/settings'
 
 
+def _wiki_based(conversation):
+    """A policy is stored only under wiki-based access (#406 part b, answer 2b)."""
+    conversation.access_policy, conversation.gated = 'invite_only', True
+    conversation.gating_type = 'wiki_based'
+    db.session.commit()
+
+
 def _settings_body(conversation, **overrides):
     body = {
         'title': conversation.title, 'introHtml': '', 'outroHtml': '',
-        'gated': False, 'gatingType': None, 'announce': False, 'information': False,
+        'gated': bool(conversation.gated), 'gatingType': conversation.gating_type,
+        'announce': False, 'information': False,
         'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
         'eligibilityEventId': conversation.eligibility_event_id or '',
         'eligibilityLabel': conversation.eligibility_label or '',
@@ -391,6 +399,7 @@ def test_a_moderator_gets_no_policy_for_a_stored_id_canivote_does_not_have(
 def test_choosing_a_policy_stores_it_with_its_title_as_label(
     admin_client, conversation, canivote_policies,
 ):
+    _wiki_based(conversation)
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
         conversation, eligibilityEventId='nlwiki-stemprocedure', eligibilityLabel='',
     ))
@@ -401,6 +410,7 @@ def test_choosing_a_policy_stores_it_with_its_title_as_label(
 
 
 def test_the_organizers_own_label_is_kept(admin_client, conversation, canivote_policies):
+    _wiki_based(conversation)
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
         conversation, eligibilityEventId='nlwiki-stemprocedure',
         eligibilityLabel='Stemgerechtigd op de Nederlandstalige Wikipedia',
@@ -413,6 +423,7 @@ def test_the_organizers_own_label_is_kept(admin_client, conversation, canivote_p
 def test_an_id_not_on_the_list_is_refused_and_nothing_changes(
     admin_client, conversation, canivote_policies,
 ):
+    _wiki_based(conversation)
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
         conversation, title='Changed too', eligibilityEventId='nlwiki-stemprocdure',
     ))
@@ -430,6 +441,7 @@ def test_an_id_not_on_the_list_is_refused_and_nothing_changes(
 def test_a_new_policy_is_refused_when_canivote_is_not_configured(
     admin_client, app, conversation,
 ):
+    _wiki_based(conversation)
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
 
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
@@ -445,6 +457,7 @@ def test_a_new_policy_is_refused_when_canivote_is_not_configured(
 def test_the_stored_policy_does_not_block_other_changes_while_canivote_is_down(
     admin_client, app, conversation,
 ):
+    _wiki_based(conversation)
     conversation.eligibility_event_id = 'nlwiki-stemprocedure'
     conversation.eligibility_label = 'Stemgerechtigd'
     db.session.commit()
@@ -460,6 +473,7 @@ def test_the_stored_policy_does_not_block_other_changes_while_canivote_is_down(
 
 
 def test_no_policy_clears_the_label(admin_client, conversation, canivote_policies):
+    _wiki_based(conversation)
     conversation.eligibility_event_id = 'meta-global'
     conversation.eligibility_label = 'Not blocked'
     db.session.commit()
@@ -477,6 +491,7 @@ def test_the_policy_may_change_after_explore_opens(
     admin_client, conversation, canivote_policies,
 ):
     """Not locked (owner, 2026-10-15): the lock stays with #408."""
+    _wiki_based(conversation)
     conversation.eligibility_event_id = 'meta-global'
     conversation.phase_submission = True
     db.session.commit()
@@ -516,28 +531,23 @@ def _creation_body(**overrides):
     return body
 
 
-def test_a_new_consultation_takes_a_listed_policy(admin_client, canivote_policies):
+@pytest.mark.parametrize(('event_id', 'label'), (
+    ('meta-global', ''), ('typed-by-hand', 'Anything'),
+), ids=('listed', 'unlisted'))
+def test_a_new_consultation_ignores_a_policy(
+    admin_client, app, canivote_policies, event_id, label,
+):
+    """A new consultation is open, invite-only or practice, none of which checks a policy
+    (#406 part b, answer 2b): the pair is ignored, not stored and not checked."""
     response = admin_client.post('/api/v1/admin/conversations', json=_creation_body(
-        eligibilityEventId='meta-global',
+        eligibilityEventId=event_id, eligibilityLabel=label,
     ))
 
     assert response.status_code == 201
     conversation = Conversation.query.filter_by(slug='with-a-policy').one()
-    assert conversation.eligibility_event_id == 'meta-global'
-    assert conversation.eligibility_label == 'Not blocked anywhere in the movement'
-
-
-def test_a_new_consultation_refuses_an_unlisted_policy(admin_client, canivote_policies):
-    response = admin_client.post('/api/v1/admin/conversations', json=_creation_body(
-        eligibilityEventId='typed-by-hand', eligibilityLabel='Anything',
-    ))
-
-    assert response.status_code == 400
-    assert response.get_json()['error']['details']['codes'] == {
-        'eligibilityEventId': 'eligibility_policy_unlisted',
-    }
-    assert Conversation.query.filter_by(slug='with-a-policy').first() is None
-    assert Participant.query.count() == 1
+    assert conversation.eligibility_event_id is None
+    assert conversation.eligibility_label is None
+    assert canivote_policies == []
 
 
 def test_the_invitation_list_clears_the_policy_before_it_is_checked(
@@ -557,15 +567,12 @@ def test_the_invitation_list_clears_the_policy_before_it_is_checked(
     assert canivote_policies == []
 
 
-def test_a_new_consultation_says_when_canivote_is_not_configured(admin_client, app):
-    """The create path passes the server's configuration to the check, as Settings does."""
+def test_a_new_consultation_is_created_when_canivote_is_not_configured(admin_client, app):
+    """The ignored policy is not checked, so a missing canivote address refuses nothing."""
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
 
     response = admin_client.post('/api/v1/admin/conversations', json=_creation_body(
         eligibilityEventId='meta-global',
     ))
 
-    assert response.status_code == 400
-    assert response.get_json()['error']['details']['codes'] == {
-        'eligibilityEventId': 'eligibility_policies_not_configured',
-    }
+    assert response.status_code == 201

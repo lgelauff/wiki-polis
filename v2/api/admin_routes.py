@@ -158,8 +158,6 @@ def register_admin_routes(
             )
         try:
             data = create_admin_conversation(body)
-        except EligibilityPolicyRefused as exc:
-            return _policy_refused(exc)
         except ConversationSlugConflict:
             return error_response(
                 'slug_conflict', 'That conversation slug is already in use.', 409,

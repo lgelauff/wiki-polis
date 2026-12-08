@@ -119,8 +119,7 @@ from services.admin_settings import (
     update_conversation_settings, update_recommendation_tier,
 )
 from services import MW_USER_AGENT
-from services.eligibility import check_eligibility
-from services.eligibility_policies import POLICY_CACHE, resolve_policy_choice
+from services.eligibility_policies import POLICY_CACHE
 from services.admin_termination import (
     build_termination_state,
     delete_empty_conversation,
@@ -2497,27 +2496,22 @@ def _is_emailable(username: str) -> bool:
 
 
 def _check_join_eligibility(conversation, participant) -> tuple[bool, str, dict]:
-    """Return (allowed, status, detail) for the optional join-time gate (#146).
+    """Return (allowed, status, detail) for the join-time gate (#146, #406 part b).
 
-    The verdict comes from canivote through services.eligibility, which stores it per
-    account and policy and reuses it (#406 part a).
+    Only a wiki-based consultation checks a policy (owner, 2026-12-02, answer 2b): an open
+    one never sends a username to canivote, whatever its stored policy. On a wiki-based
+    one the shared access check is the one gate; it has already run in this request (the
+    join route asks it first), and asking it again reuses the verdict it stored, so the
+    join makes no second canivote call. An invited account is admitted by the provider
+    without one.
     """
-    policy_id = (conversation.eligibility_event_id or '').strip()
-    if not policy_id:
+    if conversation_gating_type(conversation) != 'wiki_based':
         return True, 'not_required', {}
-    # Wikimedia eligibility is checked by username, which a voucher account does
-    # not have: holding the voucher for this process is its admission (#368).
-    # (The access check already refuses a voucher account elsewhere; the scope
-    # test here keeps the skip from ever widening beyond that.)
-    if (participant.account_kind == ACCOUNT_KIND_VOUCHER
-            and participant.conversation_id == conversation.id):
-        return True, 'not_required', {'reason': 'voucher admission'}
-    base_url = current_app.config.get('ACCOUNT_ELIGIBILITY_URL', '').strip()
-    if not base_url:
-        return False, 'unavailable', {'reason': 'eligibility checker is not configured'}
-    decision = check_eligibility(participant, policy_id, base_url=base_url,
-                                 user_agent=_MW_USER_AGENT)
-    return decision.allowed, decision.status, decision.detail
+    decision = _conversation_access_decision(conversation, participant)
+    if decision.allowed:
+        return True, 'eligible', {}
+    status = 'ineligible' if decision.reason == 'access-wiki-ineligible' else 'unavailable'
+    return False, status, {}
 
 
 def _generate_pseudonyms(count: int = 5) -> list[str]:
@@ -4073,17 +4067,10 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         abort(400, description='Invalid conversation slug or phase route.')
     if not managed and not _valid_polis_id(body['polisId'] or ''):
         abort(400, description='A valid Polis conversation ID is required in manual mode.')
-    # The invitation list is the whole admission check, so the eligibility pair is cleared
-    # before it is checked, as a settings save does (`services/admin_settings.py`): a policy
-    # left in the form must not refuse a consultation that will never use it.
-    invited = body['accessPolicy'] == 'invite_only'
-    # Only a policy on canivote's list (#530); raises EligibilityPolicyRefused.
-    eligibility = resolve_policy_choice(
-        requested_id='' if invited else body['eligibilityEventId'],
-        requested_label='' if invited else body['eligibilityLabel'],
-        stored_id=None, policies=_eligibility_policies,
-        configured=_eligibility_configured(),
-    )
+    # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b), and
+    # a new consultation is open, invite-only or practice: the eligibility pair in the body
+    # is ignored, as a settings save clears it (`services/admin_settings.py`). The fields
+    # stay in the body so an older client is not refused.
 
     def new_conversation(polis_id):
         conversation = Conversation(
@@ -4092,8 +4079,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             phase_route=body['phaseRoute'],
             intro_text=_sanitise_text(body['introHtml']),
             outro_text=_sanitise_text(body['outroHtml']),
-            eligibility_event_id=eligibility.event_id or None,
-            eligibility_label=eligibility.label or None,
+            eligibility_event_id=None,
+            eligibility_label=None,
             statement_moderation_policy='moderate',
         )
         if conversation.access_policy == 'demo':

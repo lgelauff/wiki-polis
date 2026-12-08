@@ -189,7 +189,9 @@ def test_one_verdict_serves_every_consultation_with_the_same_policy(app, client,
     app.config['ACCOUNT_ELIGIBILITY_URL'] = BASE
     for slug in ('first', 'second'):
         db.session.add(Conversation(slug=slug, polis_id=f'polis-{slug}', title=slug,
-                                    active=True, eligibility_event_id=POLICY))
+                                    active=True, eligibility_event_id=POLICY,
+                                    access_policy='invite_only', gated=True,
+                                    gating_type='wiki_based'))
     db.session.commit()
     login(client, participant.mw_username)
 
