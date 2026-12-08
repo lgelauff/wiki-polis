@@ -33,12 +33,17 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
   not checked.
 
 Not covered: the participation, phase and ban parts of the participant guard; an
-existing participation on a gated consultation without access; gate types other than
-the access code; object ids from another consultation (every ``<int:...>`` id is 1);
+existing participation on a gated consultation without access, except on the wiki-based
+consultation W (see below); gate types other than the access code and wiki-based; object ids from another consultation (every ``<int:...>`` id is 1);
 moderators and organizers on participant routes; the dev-only, PUBLIC and
 LOGIN_REQUIRED routes (placed, not called); signed-in callers on the two SIGNED_IN routes
 of G; a new PUBLIC or LOGIN_REQUIRED route outside ``/api/`` (placed, not called); CSRF
 and rate limiting (off in the test app).
+
+`test_wiki_based_route_answers_by_the_verdict` calls every PARTICIPANT and READER route
+on wiki-based consultation W (#406 part b) as two joined accounts, one canivote finds
+eligible and one it does not (a fake canivote; nothing reaches the network): the first is
+let through, the second gets exactly 403 ``access_required``.
 
 Write routes validate their body before the access check (the matrix's ordering
 caveat), so every write is sent a schema-valid body from `BODIES`.
@@ -50,6 +55,7 @@ and a signed-out visitor of a gated workspace (`OVERRIDES`).
 """
 
 import re
+from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import g
@@ -437,8 +443,9 @@ def _path(rule, conversation):
     return path.replace('<side>', 'pro').replace('<output_key>', 'summary')
 
 
-def _call(client, world, caller, key, conversation):
-    _sign_in(client, world, caller)
+def _call(client, world, caller, key, conversation, *, signed_in=False):
+    if not signed_in:
+        _sign_in(client, world, caller)
     method, rule = key
     response = client.open(_path(rule, conversation), method=method, json=BODIES.get(key),
                            headers=HEADERS.get(key, {}))
@@ -481,4 +488,61 @@ def test_restricted_route_answers_each_caller_by_its_rule(app, client, world, ke
                 wrong.append(f'{caller} on {conversation.slug}: refused {got}, rule lets it through')
         elif got != expected:
             wrong.append(f'{caller} on {conversation.slug}: got {got}, expected {expected}')
+    assert not wrong, f'{key[0]} {key[1]} ({ROUTE_ACCESS[key]}):\n  ' + '\n  '.join(wrong)
+
+
+# ── Wiki-based consultation W (#406 part b) ─────────────────────────────────────
+
+WIKI_ELIGIBLE = 'joined, eligible'
+WIKI_INELIGIBLE = 'joined, not eligible'
+WIKI_ROUTES = sorted(key for key, rule in ROUTE_ACCESS.items() if rule in (PARTICIPANT, READER))
+
+
+@pytest.fixture
+def wiki_world(app):
+    app.config['PROPAGATE_EXCEPTIONS'] = False
+    app.config['PARTICIAPI_BASE'] = 'http://127.0.0.1:9'  # nothing listens; fail fast
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
+    conv_w = Conversation(slug='conv-w', polis_id='wwww111111', title='W', active=True,
+                          access_policy='invite_only', gated=True, gating_type='wiki_based',
+                          eligibility_event_id='nlwiki-stemprocedure')
+    db.session.add(conv_w)
+    db.session.commit()
+    people = {}
+    for caller, username, uid in ((WIKI_ELIGIBLE, 'wiki-yes', 201),
+                                  (WIKI_INELIGIBLE, 'wiki-no', 202)):
+        person = Participant(mw_user_id=uid, mw_username=username, xid=_xid(uid))
+        db.session.add(person)
+        db.session.commit()
+        db.session.add(Participation(participant_id=person.id, conversation_id=conv_w.id,
+                                     pseudonym=f'{username}-one'))
+        people[caller] = username
+    db.session.commit()
+    return {'w': conv_w, 'usernames': people}
+
+
+def _fake_canivote(url, params=None, headers=None, timeout=None):
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.headers = {}
+    verdict = 'eligible' if params['user'] == 'wiki-yes' else 'not_eligible'
+    resp.json.return_value = {'verdict': verdict, 'criteria': []}
+    return resp
+
+
+@pytest.mark.parametrize('key', WIKI_ROUTES, ids=[f'{m} {r}' for m, r in WIKI_ROUTES])
+def test_wiki_based_route_answers_by_the_verdict(app, client, wiki_world, key):
+    wrong = []
+    with patch('services.eligibility.requests.get', side_effect=_fake_canivote):
+        for caller, expected in ((WIKI_ELIGIBLE, ALLOW), (WIKI_INELIGIBLE, ACCESS_REQUIRED)):
+            with client.session_transaction() as sess:
+                sess.clear()
+            g.pop('participant', None)
+            login(client, wiki_world['usernames'][caller])
+            got = _call(client, wiki_world, None, key, wiki_world['w'], signed_in=True)
+            if expected == ALLOW:
+                if got[0] in (401, 403):
+                    wrong.append(f'{caller}: refused {got}, the verdict lets it through')
+            elif got != expected:
+                wrong.append(f'{caller}: got {got}, expected {expected}')
     assert not wrong, f'{key[0]} {key[1]} ({ROUTE_ACCESS[key]}):\n  ' + '\n  '.join(wrong)

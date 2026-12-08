@@ -118,6 +118,7 @@ from services.admin_settings import (
     apply_demo_access_settings, build_admin_settings,
     update_conversation_settings, update_recommendation_tier,
 )
+from services import MW_USER_AGENT
 from services.eligibility import check_eligibility
 from services.eligibility_policies import POLICY_CACHE, resolve_policy_choice
 from services.admin_termination import (
@@ -172,7 +173,7 @@ from services.wiki_bot import WIKI_HOSTS
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
 
-_MW_USER_AGENT   = 'wiki-polis/2.0 (Toolforge tool; https://wiki-polis.toolforge.org)'
+_MW_USER_AGENT   = MW_USER_AGENT
 _SPA_BUILD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'spa')
 
 # ── SPA shell: locale bootstrap ───────────────────────────────────────────────
@@ -3045,6 +3046,7 @@ def _participation_entry_read_model(slug: str):
     participant = _current_participant()
     if participant is None:
         abort(401)
+    _allow_live_eligibility_check()
     access = _conversation_access_decision(conv, participant)
     return build_participation_entry(
         conversation=conv,
@@ -3079,6 +3081,7 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     participant = _current_participant()
     if participant is None:
         abort(401)
+    _allow_live_eligibility_check()
     _check_conversation_access(conv, participant)
     if conv.access_policy == 'demo':
         abort(409, description='Demo conversations are joined automatically.')
@@ -5366,6 +5369,15 @@ def _abort_if_banned(conversation, participant: 'Participant | None') -> None:
         abort(403)
 
 
+def _allow_live_eligibility_check() -> None:
+    """Let this request send a not-yet-joined account to canivote (#406 part b).
+
+    Set only by the entry page, pseudonym suggestions and the join: the places where
+    someone is trying to join. Every other read answers from a stored verdict.
+    """
+    g.eligibility_live_check = True
+
+
 def _conversation_access_decision(conversation, participant):
     """Resolve access once; a participation classifies refusal, never grants it.
 
@@ -5378,6 +5390,7 @@ def _conversation_access_decision(conversation, participant):
         participant,
         demo_session=_is_demo_session(),
         demo_conversation_id=_demo_bound_conversation_id(),
+        live_check=bool(g.get('eligibility_live_check')),
     )
     if decision.reason == 'access-voucher-revoked':
         current = _signed_in_voucher_account()
@@ -6913,6 +6926,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.before_request
     def _set_csp_nonce():
         g.csp_nonce = secrets.token_urlsafe(16)
+        # Per request only (#406 part b); a test's app context can outlive a request.
+        g.pop('eligibility_live_check', None)
 
     @app.before_request
     def _set_request_id():
