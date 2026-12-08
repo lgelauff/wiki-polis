@@ -57,8 +57,9 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
   `scheduled_transition_frozen` bool=F.
 - `report_filter_snapshot` JSON nullable.
 - **Join-time eligibility gate (#146):** `eligibility_event_id` str(80) nullable ·
-  `eligibility_label` str(255) nullable. Empty event id = open to any logged-in user
-  allowed by `access_policy`. Since #530 the id is a canivote policy id chosen from
+  `eligibility_label` str(255) nullable. The policy is checked only when the consultation's
+  access is wiki-based (`gating_type='wiki_based'`); a save under any other access clears
+  both (#406 part b). Since #530 the id is a canivote policy id chosen from
   canivote's `GET /policies`; a save refuses any other new value. The label names the
   policy for participants: the policy's title unless the organizer rewords it.
 - **Phase 6 Polis mapping:** `phase6_polis_conversation_id` str(50) nullable — the
@@ -173,9 +174,14 @@ nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answ
 `failed_rules` JSON=[] · `unmeasured_rules` JSON=[] · `checked_at` nullable ·
 `attempted_at` · `retry_at` nullable. Unique `(participant_id, policy_id)`; index on
 `attempted_at`.
-- Written by `services.eligibility.check_eligibility`, today only from the join check of a
-  consultation with an `eligibility_event_id`. One row serves every consultation with the
-  same policy.
+- Written by `services.eligibility.check_eligibility`, called by the wiki-based access
+  provider (`services/access.py`): for someone who has joined, and on the entry page,
+  pseudonym suggestions and the join for someone who has not; any other read answers from
+  a fresh stored row and never calls. One row serves every consultation with the same
+  policy.
+- **One call at a time:** a request claims the row (moves `attempted_at`, committed) before
+  it calls; another that finds a claim under 15 s old does not call. After a 429, a 5xx or
+  no answer, no account is called before the Retry-After (shared per process).
 - **Reuse:** `eligible` until the next UTC day; `not_eligible` and `indeterminate` for an
   hour. A failed call (network, HTTP status, unreadable body) keeps the stored verdict and
   sets `retry_at` (60 s, or canivote's Retry-After up to an hour); no call is made before it.
