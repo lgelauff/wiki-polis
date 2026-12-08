@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {useMutation, useSuspenseQuery} from '@tanstack/react-query';
+import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
 
 import {ApiContractError} from '../../api/client';
@@ -18,6 +18,7 @@ import {joinErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {LoginPrompt} from './login-prompt';
 import {maintenanceCopy} from '../../maintenance';
+import {ruleCode, ruleText} from '../admin/eligibility-policy-field';
 
 function requiredSlug(value: string | undefined) {
   if (!value) throw new Error('Missing route parameter: slug');
@@ -52,10 +53,51 @@ type ParticipationEntry = components['schemas']['ParticipationEntryResponse']['d
 type InviteDeniedEntry = Extract<ParticipationEntry, {state: 'invite_denied' | 'access_lost'}>;
 type JoinEntry = Extract<ParticipationEntry, {state: 'join'}>;
 
+type RefusalCopy = {
+  heading: string;
+  body: string;
+  invite: boolean;
+  /** The policy's rules to list under the body (#529): not met, or not measured. */
+  rules?: EntryEligibility['rules'];
+  /** A wiki-based check that did not answer: offer to run it again. */
+  tryAgain?: boolean;
+};
+type EntryEligibility = NonNullable<InviteDeniedEntry['eligibility']>;
+
+/** A wiki-based refusal that says which rule, or that the check found no account or did not
+ *  answer (#529). Null when the server sent no such detail, or rules it could not pair with the
+ *  policy: then the general copy below stands. */
+function eligibilityCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>): RefusalCopy | null {
+  const eligibility = data.eligibility;
+  if (!eligibility) return null;
+  const title = escapeHtml(data.conversation.title);
+  const rules = eligibility.rules ?? [];
+  switch (eligibility.outcome) {
+    case 'not_eligible':
+      if (!rules.length) return null;
+      return {
+        heading: msg(data.state === 'access_lost' ? 'forbidden-lost-heading' : 'forbidden-access-heading'),
+        body: msg('forbidden-elig-rules-not-met', title, rules.length), invite: false, rules,
+      };
+    case 'no_account':
+      return {heading: msg('forbidden-access-heading'), body: msg('forbidden-elig-no-account', title), invite: false};
+    case 'indeterminate':
+      if (!rules.length) return null;
+      return {
+        heading: msg('forbidden-unconfirmed-heading'),
+        body: msg('forbidden-elig-rules-unmeasured', title, rules.length), invite: false, rules,
+      };
+    case 'unavailable':
+      return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-answer', title), invite: false, tryAgain: true};
+  }
+}
+
 // The server sends why access was refused and how sure it is; the page says that, rather than
 // reading every refusal as a missing invitation. A check that could not decide comes first:
 // telling someone they are not invited, when nobody knows, would be wrong in either direction.
-function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>) {
+function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>): RefusalCopy {
+  const wiki = eligibilityCopy(data, msg);
+  if (wiki) return wiki;
   const title = escapeHtml(data.conversation.title);
   if (data.certainty === 'temporary') {
     return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title), invite: false};
@@ -102,9 +144,35 @@ function joinRefusal(data: JoinEntry, error: unknown): InviteDeniedEntry | null 
   };
 }
 
+/** Whole minutes until `retryAt`, rounded up; 0 once it has passed. Ticks while waiting, so
+ *  the sentence and the Try again button follow the clock. */
+function useMinutesUntil(retryAt: string | null | undefined) {
+  const target = retryAt ? Date.parse(retryAt) : Number.NaN;
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = Number.isFinite(target) && target > now;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  return waiting ? Math.ceil((target - now) / 60000) : 0;
+}
+
 function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry; focusHeading?: boolean}) {
   const msg = useMessage();
+  const queryClient = useQueryClient();
   const copy = refusalCopy(data, msg);
+  // When the check can run again, as the server already knows it (#529); never a guess here.
+  const minutes = useMinutesUntil(copy.rules || copy.tryAgain ? data.eligibility?.retryAt : null);
+  const [retrying, setRetrying] = useState(false);
+  async function tryAgain() {
+    setRetrying(true);
+    try {
+      await queryClient.refetchQueries({queryKey: participationEntryQuery(data.conversation.slug).queryKey});
+    } finally {
+      setRetrying(false);
+    }
+  }
   // When this page replaces the join form just submitted, focus would otherwise fall to the
   // document body and a screen reader would announce nothing.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -120,6 +188,26 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
         <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
           <span dangerouslySetInnerHTML={richHtml(copy.body)} />
         </p>
+        {copy.rules && copy.rules.length > 0 && (
+          <ul id="refusal-rules" style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
+            {copy.rules.map((rule, index) => {
+              const text = ruleText(msg, rule);
+              return <li key={index}>{text ?? <code>{ruleCode(rule)}</code>}</li>;
+            })}
+          </ul>
+        )}
+        {minutes > 0 && (
+          <p id="refusal-retry-in" style={{color: 'var(--muted)', fontSize: 14, margin: '0 0 1.5rem'}}>
+            {msg('forbidden-elig-retry-in', minutes)}
+          </p>
+        )}
+        {copy.tryAgain && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <button type="button" className="btn-primary" disabled={minutes > 0 || retrying} onClick={() => void tryAgain()}>
+              {msg('forbidden-elig-try-again')}
+            </button>
+          </p>
+        )}
         {copy.invite && data.canModerate && data.links.manageInvites && (
           <div style={{background: '#f0f4ff', border: '1px solid #c7d3f5', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
             <strong>{msg('forbidden-invite-mod-lead')}</strong>

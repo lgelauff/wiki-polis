@@ -593,3 +593,102 @@ test.each([
   expect(document.getElementById('accept-form')).toBeNull();
   expect(screen.queryByText(testMessages['accept-err-join']!)).toBeNull();
 });
+
+// #529: a wiki-based refusal says which rule was not met (or could not be measured), that no
+// account was found, or that the check did not answer, and when it can run again.
+const WIKI = 'nl.wikipedia.org';
+const EDITS_RULE = {metric: 'edit_count', wiki: WIKI, operator: 'more_than', value: 100};
+const BLOCKED_RULE = {metric: 'is_blocked', wiki: WIKI, operator: 'is', value: false};
+
+function serveWikiRefusal(eligibility: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
+  const requests: string[] = [];
+  server.use(http.get(ENTRY_URL, ({request}) => {
+    requests.push(request.url);
+    return HttpResponse.json({data: {
+      state: 'invite_denied', viewer: 'refused', reason: 'access-wiki-ineligible', certainty: 'known',
+      conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+      canModerate: false,
+      links: {home: '/', manageInvites: null},
+      eligibility: {rules: null, retryAt: null, ...eligibility},
+      ...overrides,
+    }});
+  }));
+  return requests;
+}
+
+const INCONCLUSIVE = {reason: 'access-could-not-confirm', certainty: 'inconclusive'};
+const TEMPORARY = {reason: 'access-could-not-confirm', certainty: 'temporary'};
+
+test.each([
+  ['not_eligible', [EDITS_RULE, BLOCKED_RULE], {}, 'forbidden-access-heading', 'forbidden-elig-rules-not-met',
+    ['admin-policy-rule-edits-more-than', 'admin-policy-rule-not-blocked']],
+  ['no_account', null, {}, 'forbidden-access-heading', 'forbidden-elig-no-account', []],
+  ['indeterminate', [EDITS_RULE], INCONCLUSIVE, 'forbidden-unconfirmed-heading', 'forbidden-elig-rules-unmeasured',
+    ['admin-policy-rule-edits-more-than']],
+  ['unavailable', null, TEMPORARY, 'forbidden-unconfirmed-heading', 'forbidden-elig-no-answer', []],
+  // Rules the server could not pair with the policy: the general copy, never a guess.
+  ['not_eligible', null, {}, 'forbidden-access-heading', 'forbidden-access-body', []],
+  ['indeterminate', null, INCONCLUSIVE, 'forbidden-unconfirmed-heading', 'forbidden-unconfirmed-inconclusive', []],
+] as const)(
+  'a wiki-based %s refusal (rules: %j) says it in the catalogue',
+  async (outcome, rules, overrides, heading, body, ruleKeys) => {
+    renderAsQqx();
+    serveWikiRefusal({outcome, rules}, overrides);
+    renderJoin();
+
+    await screen.findByRole('heading', {name: `(${heading})`});
+    const container = document.querySelector('.container')!;
+    expect(container.textContent).toContain(`(${body}`);
+    const listed = Array.from(document.querySelectorAll('#refusal-rules li')).map((item) => item.textContent ?? '');
+    expect(listed.map((text) => /^\(([a-z0-9-]+)/.exec(text)?.[1])).toEqual(ruleKeys);
+    expect(untranslatedCopy([container], [TITLE, WIKI])).toEqual([]);
+    // Try again belongs to a check that did not answer only.
+    expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'}) !== null).toBe(outcome === 'unavailable');
+  },
+);
+
+test('a rule list names the count it lists, for PLURAL', async () => {
+  renderAsQqx();
+  serveWikiRefusal({outcome: 'not_eligible', rules: [EDITS_RULE, BLOCKED_RULE]});
+  renderJoin();
+  await screen.findByRole('heading', {name: '(forbidden-access-heading)'});
+  expect(document.querySelector('.container')!.textContent).toContain(`(forbidden-elig-rules-not-met: ${TITLE}, 2)`);
+});
+
+test('Try again loads the entry page again', async () => {
+  renderAsQqx();
+  const requests = serveWikiRefusal({outcome: 'unavailable'}, TEMPORARY);
+  renderJoin();
+  const button = await screen.findByRole('button', {name: '(forbidden-elig-try-again)'});
+  expect(button).toBeEnabled();
+  expect(requests).toHaveLength(1);
+
+  fireEvent.click(button);
+
+  await waitFor(() => expect(requests).toHaveLength(2));
+});
+
+test('while the check has to wait, the page says how long and Try again waits too', async () => {
+  renderAsQqx();
+  const retryAt = new Date(Date.now() + 90_000).toISOString();
+  const requests = serveWikiRefusal({outcome: 'unavailable', retryAt}, TEMPORARY);
+  renderJoin();
+
+  const button = await screen.findByRole('button', {name: '(forbidden-elig-try-again)'});
+  expect(button).toBeDisabled();
+  expect(document.getElementById('refusal-retry-in')?.textContent).toBe('(forbidden-elig-retry-in: 2)');
+  fireEvent.click(button);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(requests).toHaveLength(1);
+});
+
+test('a not-eligible refusal says when the check runs again, with no Try again', async () => {
+  renderAsQqx();
+  const retryAt = new Date(Date.now() + 30 * 60_000).toISOString();
+  serveWikiRefusal({outcome: 'not_eligible', rules: [EDITS_RULE], retryAt});
+  renderJoin();
+
+  await screen.findByRole('heading', {name: '(forbidden-access-heading)'});
+  expect(document.getElementById('refusal-retry-in')?.textContent).toBe('(forbidden-elig-retry-in: 30)');
+  expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
+});
