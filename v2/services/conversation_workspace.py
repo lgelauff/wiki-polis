@@ -54,12 +54,16 @@ def build_conversation_workspace(
     space_warning: str | None, reveal: dict | None,
     phase6_results_available: bool, links: dict,
     practice_consent_key: str | None = None,
+    access_lost: dict | None = None,
 ) -> dict:
     """Project the page-level state without duplicating phase payloads.
 
     The phase-specific APIs remain authoritative for voting, arguments and results.
     This projection owns only the composition decisions previously embedded in
     ``conversation.html``.
+
+    ``access_lost`` is set for a participant who joined and then lost access (#405
+    part c): the page loads read-only with a notice, and nothing can be done.
     """
     status = (
         'closed' if not conversation.active else
@@ -137,8 +141,11 @@ def build_conversation_workspace(
             'quota': int(config.get('new_stmt_max', 3)),
             'used': len(participation.new_stmt_ids or []) if participation else 0,
         },
+        # Joined, access lost (#405 part c): the gating type, its refusal reason and the
+        # organizer's "How to ask for access" text, for the notice. None otherwise.
+        'accessLost': access_lost,
         'capabilities': {
-            'participate': joined and participant_can_act(
+            'participate': joined and access_lost is None and participant_can_act(
                 active=conversation.active,
                 paused=conversation.paused,
                 phases=action_phases,

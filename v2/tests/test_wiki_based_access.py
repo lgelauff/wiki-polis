@@ -135,10 +135,16 @@ def test_joined_before_the_policy_then_not_eligible_on_the_first_visit_is_access
     canivote.default = 'not_eligible'
     login(client, participant.mw_username)
 
+    # Read-only from here (#405 part c): the workspace loads with the notice, and an
+    # action is refused with the wiki-based reason.
     response = client.get('/api/v1/conversations/wiki-conv/workspace')
+    assert response.status_code == 200
+    assert response.get_json()['data']['accessLost']['reason'] == 'access-wiki-ineligible'
 
-    assert response.status_code == 403
-    error = response.get_json()['error']
+    action = client.post('/api/v1/conversations/wiki-conv/practice-consent',
+                         json={'consent': True})
+    assert action.status_code == 403
+    error = action.get_json()['error']
     assert error['code'] == 'access_required'
     assert error['details']['viewer'] == 'access_lost'
     assert error['details']['reason'] == 'access-wiki-ineligible'

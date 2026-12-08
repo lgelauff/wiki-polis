@@ -2419,9 +2419,19 @@ export interface components {
             reveal: components["schemas"]["ConversationWorkspaceReveal"] | null;
             /** @description Set while the participation has no consent record, in practice or from before #517 (#518): the message key to show next to the tick. Null otherwise. */
             practiceConsent?: components["schemas"]["PracticeConsentPrompt"] | null;
+            /** @description Set for a participant who joined and then lost access (#405 part c): the process loads read-only with a notice, and every action is refused with the access reason. Null otherwise. */
+            accessLost?: components["schemas"]["ConversationWorkspaceAccessLost"] | null;
             statementContribution: components["schemas"]["ConversationWorkspaceStatementContribution"];
             capabilities: components["schemas"]["ConversationWorkspaceCapabilities"];
             links: components["schemas"]["ConversationWorkspaceLinks"];
+        };
+        ConversationWorkspaceAccessLost: {
+            /** @enum {string} */
+            gatingType: "invite_only" | "wiki_based";
+            /** @description The refusal reason key of the gating type, as in the access_required refusal. */
+            reason: string;
+            /** @description The organizer's How to ask for access text, shown as written. */
+            requestText: string | null;
         };
         PracticeConsentPrompt: {
             /** @enum {string} */

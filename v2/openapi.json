@@ -2069,9 +2069,26 @@
               {"type": "null"}
             ]
           },
+          "accessLost": {
+            "description": "Set for a participant who joined and then lost access (#405 part c): the process loads read-only with a notice, and every action is refused with the access reason. Null otherwise.",
+            "oneOf": [
+              {"$ref": "#/components/schemas/ConversationWorkspaceAccessLost"},
+              {"type": "null"}
+            ]
+          },
           "statementContribution": {"$ref": "#/components/schemas/ConversationWorkspaceStatementContribution"},
           "capabilities": {"$ref": "#/components/schemas/ConversationWorkspaceCapabilities"},
           "links": {"$ref": "#/components/schemas/ConversationWorkspaceLinks"}
+        }
+      },
+      "ConversationWorkspaceAccessLost": {
+        "type": "object",
+        "required": ["gatingType", "reason", "requestText"],
+        "additionalProperties": false,
+        "properties": {
+          "gatingType": {"type": "string", "enum": ["invite_only", "wiki_based"]},
+          "reason": {"type": "string", "description": "The refusal reason key of the gating type, as in the access_required refusal."},
+          "requestText": {"type": ["string", "null"], "description": "The organizer's How to ask for access text, shown as written."}
         }
       },
       "PracticeConsentPrompt": {

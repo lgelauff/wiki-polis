@@ -1119,10 +1119,16 @@ def test_invite_only_marks_joined_participant_access_lost_without_invite(
     assert entry.get_json()['data']['state'] == 'access_lost'
     assert entry.get_json()['data']['viewer'] == 'access_lost'
 
+    # Read-only from here (#405 part c): the workspace loads with the notice, and an
+    # action is refused with the invite-only reason.
     resp = _workspace(client, 'private3')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['accessLost']['reason'] == 'access-invite-required'
 
-    assert resp.status_code == 403
-    assert resp.get_json()['error']['details']['viewer'] == 'access_lost'
+    consent = client.post('/api/v1/conversations/private3/practice-consent',
+                          json={'consent': True})
+    assert consent.status_code == 403
+    assert consent.get_json()['error']['details']['viewer'] == 'access_lost'
 
 
 def test_a_site_admin_is_not_offered_a_consultation_they_already_joined(admin_client, admin_participant, app):
