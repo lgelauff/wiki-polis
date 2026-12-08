@@ -96,7 +96,7 @@ function renderPage() {
 test.each([
   ['invite_only', INVITE_LOST, 'forbidden-lost-invite-heading', 'forbidden-lost-invite-body'],
   ['wiki_based', WIKI_LOST, 'forbidden-lost-heading', 'forbidden-lost-body'],
-] as const)('a %s participant who lost access reads the process under the notice', async (_type, accessLost, heading, body) => {
+] as const)('a participant who lost access (%s) reads the process under the notice', async (_type, accessLost, heading, body) => {
   serve(accessLost);
   renderPage();
 
