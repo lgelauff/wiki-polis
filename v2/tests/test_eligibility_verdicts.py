@@ -435,3 +435,43 @@ def test_a_row_pruned_by_another_request_mid_call_is_not_an_error(app, participa
         decision = _check(participant, NOW)
 
     assert decision.allowed is True
+
+
+# ── R10: indeterminate after eligible, for someone who has joined ─────────────
+
+def test_indeterminate_after_eligible_is_a_failed_recheck_for_a_joined_person(
+    app, participant, caplog,
+):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW, keep_last=True)
+    checked_at = _row(participant).checked_at
+    day2 = NOW + timedelta(days=1)
+
+    with patch(UPSTREAM, return_value=_answer('indeterminate')), caplog.at_level(logging.WARNING):
+        kept = _check(participant, day2, keep_last=True)
+
+    assert kept.allowed is True
+    row = _row(participant)
+    assert (row.verdict, row.checked_at) == ('eligible', checked_at)
+    assert row.attempted_at.replace(tzinfo=timezone.utc) == day2
+    assert row.retry_at.replace(tzinfo=timezone.utc) == day2 + timedelta(hours=1)
+    assert 'kept eligible' in caplog.text
+    assert participant.mw_username not in caplog.text
+
+    with patch(UPSTREAM, return_value=_answer('eligible')) as fake:
+        assert _check(participant, day2 + timedelta(minutes=59), keep_last=True).allowed
+        assert fake.call_count == 0
+        assert _check(participant, day2 + timedelta(hours=1), keep_last=True).allowed
+        assert fake.call_count == 1
+
+
+def test_indeterminate_after_eligible_is_a_new_verdict_for_someone_not_joined(
+    app, participant,
+):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW)
+    with patch(UPSTREAM, return_value=_answer('indeterminate')):
+        decision = _check(participant, NOW + timedelta(days=1))
+
+    assert decision.allowed is False
+    assert _row(participant).verdict == 'indeterminate'

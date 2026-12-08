@@ -21,7 +21,9 @@ consultation does not ask canivote again for every request (owner, 2026-12-02):
   as "not due yet" from the stored verdicts. The wait is kept per process;
 - for someone who has joined (``keep_last``), a failed call or a call not yet due again
   keeps their last verdict; with no verdict at all they are not admitted (owner,
-  2026-12-02, answer 3);
+  2026-12-02, answer 3). An ``indeterminate`` answer for such a person whose stored
+  verdict is ``eligible`` counts as a failed re-check: ``eligible`` stays and the next
+  try is an hour later (owner, 2026-12-08, R10);
 - ``ask=False`` never calls canivote: a fresh stored verdict, or with ``keep_last`` the
   last one, else unavailable. For reads by someone who has not joined (#406 part b: only
   participants and people trying to join are checked), and for a server with no
@@ -154,11 +156,18 @@ def _log_failure(policy_id, *, status=None, exception_class=None, retry_after=No
         )
 
 
-def _log_indeterminate(policy_id: str, participant_id: int, unmeasured: list[dict]) -> None:
+def _log_indeterminate(policy_id: str, participant_id: int, unmeasured: list[dict],
+                       kept: str | None = None) -> None:
     metrics = []
     for rule in unmeasured:
         if rule['metric'] and rule['metric'] not in metrics:
             metrics.append(rule['metric'])
+    if kept:
+        current_app.logger.warning(
+            'eligibility re-check indeterminate, kept %s policy=%s participant_id=%s '
+            'metrics=%s', kept, policy_id, participant_id, ','.join(metrics) or 'unknown',
+        )
+        return
     current_app.logger.warning(
         'eligibility check indeterminate policy=%s participant_id=%s metrics=%s',
         policy_id, participant_id, ','.join(metrics) or 'unknown',
@@ -330,6 +339,16 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
         return decision
 
     criteria = payload.get('criteria')
+    if keep_last and row.verdict == 'eligible' and payload['verdict'] == 'indeterminate':
+        # R10 (owner, 2026-12-08): for someone who has joined and was eligible,
+        # "could not measure a rule" is a failed re-check, not a new verdict. The
+        # eligible verdict stays; the next try is the hourly re-check.
+        row.retry_at = now + REFUSAL_REUSE
+        decision = _decision(row)
+        _log_indeterminate(policy_id, participant.id, _rules(criteria, None),
+                           kept='eligible')
+        _save(row, now)
+        return decision
     row.verdict = payload['verdict']
     row.failed_rules = _rules(criteria, False)
     row.unmeasured_rules = _rules(criteria, None)

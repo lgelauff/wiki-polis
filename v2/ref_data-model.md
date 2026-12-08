@@ -185,6 +185,8 @@ nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answ
 - **Reuse:** `eligible` until the next UTC day; `not_eligible` and `indeterminate` for an
   hour. A failed call (network, HTTP status, unreadable body) keeps the stored verdict and
   sets `retry_at` (60 s, or canivote's Retry-After up to an hour); no call is made before it.
+  For someone who has joined and is stored `eligible`, an `indeterminate` answer is a
+  failed re-check: `eligible` stays and `retry_at` is set an hour on (R10).
 - `failed_rules` / `unmeasured_rules` list `{index, metric}`: the criterion's position in
   canivote's `criteria` list and its metric id. `not_eligible` with both lists empty is
   canivote's "no such account".
