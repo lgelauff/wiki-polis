@@ -40,6 +40,8 @@ type InviteOnlyDetails = {
   title: string;
   slug?: string;
   gatingType?: string | null;
+  viewer?: string | null;
+  certainty?: string | null;
   reason?: string | null;
   canModerate?: boolean;
   links?: {home?: string; invitations?: string};
@@ -88,11 +90,39 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
   );
 }
 
+/** A wiki-based consultation (#406 part b) refuses in the general words, never as a
+ *  missing invitation: a check that could not decide says so first, then lost access for
+ *  someone who took part, then the plain refusal. The rule-by-rule text is #529. */
+function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
+  const msg = useMessage();
+  const title = escapeHtml(details.title);
+  const copy = details.certainty === 'temporary'
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title)}
+    : details.certainty === 'inconclusive'
+      ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-inconclusive', title)}
+      : details.viewer === 'access_lost'
+        ? {heading: msg('forbidden-lost-heading'), body: msg('forbidden-lost-body', title)}
+        : {heading: msg('forbidden-access-heading'), body: msg('forbidden-access-body', title)};
+  return (
+    <LegacyShell title={msg('forbidden-invite-doc-title')}>
+      <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
+        <h1 style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>{copy.heading}</h1>
+        <p
+          style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}
+          dangerouslySetInnerHTML={richHtml(copy.body)}
+        />
+        <InternalLink href={details.links?.home ?? '/'} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('forbidden-invite-back-home')}</InternalLink>
+      </div>
+    </LegacyShell>
+  );
+}
+
 function InviteOnlyPage({details}: {details: InviteOnlyDetails}) {
   const msg = useMessage();
   if (details.gatingType === 'voucher' || details.reason === 'access-voucher-other') {
     return <VoucherRefusalPage details={details} />;
   }
+  if (details.gatingType === 'wiki_based') return <WikiRefusalPage details={details} />;
   return (
     <LegacyShell title={msg('forbidden-invite-doc-title')}>
       <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>

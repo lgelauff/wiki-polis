@@ -367,6 +367,28 @@ test('a revoked voucher reads as access withdrawn', async () => {
   expect(screen.queryByRole('link', {name: testMessages['forbidden-voucher-link']!})).toBeNull();
 });
 
+test.each([
+  ['refused', 'known', 'forbidden-access-heading', 'forbidden-access-body'],
+  ['access_lost', 'known', 'forbidden-lost-heading', 'forbidden-lost-body'],
+  ['refused', 'temporary', 'forbidden-unconfirmed-heading', 'forbidden-unconfirmed-temporary'],
+  ['refused', 'inconclusive', 'forbidden-unconfirmed-heading', 'forbidden-unconfirmed-inconclusive'],
+] as const)(
+  'a wiki-based refusal (%s, %s) uses the general copy, never the invitation copy',
+  async (viewer, certainty, heading, body) => {
+    serveVoucherRefusal({
+      gatingType: 'wiki_based', viewer, certainty,
+      reason: certainty === 'known' ? 'access-wiki-ineligible' : 'access-could-not-confirm',
+    });
+    renderWorkspace('qqx');
+
+    // Catches a wiki-based refusal reading as "you are not invited" (#406 part b).
+    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+    expect(document.body).toHaveTextContent(`(${body}`);
+    expect(document.body).not.toHaveTextContent('(forbidden-invite-heading');
+    expect(document.body).not.toHaveTextContent('(forbidden-invite-body');
+  },
+);
+
 test('the cleanup pause has its own line, not the not-started one (#343)', async () => {
   serve({...workspace, scheduledTransition: null, tabs: [], defaultTab: null, cleanup: true});
   renderWorkspace();
