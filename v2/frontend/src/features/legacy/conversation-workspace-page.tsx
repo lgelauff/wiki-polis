@@ -200,7 +200,7 @@ export const VOTE_INPUT_GUARD_MS = 500;
  *  the focus, so a held or repeated Enter from the Move on button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
 
-function VoteChoices({disabled, onVote}: {disabled: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
+function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
   const msg = useMessage();
   // A keyboard activation is a click with `detail === 0` that follows an Enter or Space keydown
   // on the same button. Assistive technology also clicks with `detail === 0`, but without a
@@ -216,7 +216,7 @@ function VoteChoices({disabled, onVote}: {disabled: boolean; onVote: (choice: Vo
   };
   return (
     <div className="vote-choice-row" id="vote-choice-row">
-      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
+      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus={focus}><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
       <button type="button" className="vote-choice" data-type="neutral" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('pass')}><span className="vote-dot vote-dot--pass" />{msg('conv-vote-pass')}</button>
       <button type="button" className="vote-choice" data-type="disagree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('disagree')}><span className="vote-dot vote-dot--disagree" />{msg('conv-vote-disagree')}</button>
     </div>
@@ -347,7 +347,7 @@ function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining,
   );
 }
 
-function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
+function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: string; accessLost: boolean}) {
   const msg = useMessage();
   const {data, refetch} = useSuspenseQuery(exploreStateQuery(slug));
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
@@ -464,7 +464,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
             </div>
             {!receipt && data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
             {!receipt ? <p id="statement-text" className="statement-text">{data.currentStatement.text}</p> : <p id="voted-stmt-text" className="voted-stmt-text">{data.currentStatement.text}</p>}
-            {!receipt && <VoteChoices disabled={vote.isPending} onVote={castVote} />}
+            {!receipt && <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
           </div>
         )}
 
@@ -557,7 +557,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
         <>
           {data.practiceConsent && <PracticeConsent slug={data.slug} prompt={data.practiceConsent} csrfToken={csrfToken} />}
           {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}>{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
-          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
+          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
         </>
       )}
       {data.outroHtml && <div className="outro-text" dangerouslySetInnerHTML={{__html: data.outroHtml}} />}

@@ -150,6 +150,43 @@ test('a vote refused for lost access says why inline', async () => {
   expect(screen.queryByText('(conv-err-submit-vote)')).toBeNull();
 });
 
+test('a vote refused for access lost mid-session brings the notice without a reload', async () => {
+  // The page loaded while the person still had access; the server now refuses the vote.
+  let lost = false;
+  server.use(
+    http.get(url('/workspace'), () => HttpResponse.json({data: workspace(lost ? WIKI_LOST : null)})),
+    http.get(url('/explore'), () => HttpResponse.json({data: explore})),
+    http.put(url('/statements/7/vote'), () => {
+      lost = true;
+      return accessLostRefusal(WIKI_LOST);
+    }),
+  );
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
+  expect(document.getElementById('access-lost-notice')).toBeNull();
+
+  const notice = await screen.findByRole('region', {name: '(forbidden-lost-heading)'}, {timeout: 10_000});
+  expect(notice).toHaveTextContent('(forbidden-lost-body: Lost access)');
+  expect(screen.getByText('(conv-access-lost-refused)')).toBeVisible();
+});
+
+test.each([
+  ['with access, the Agree button takes the focus', null, true],
+  ['after access was lost, no vote button takes the focus', WIKI_LOST, false],
+] as const)('%s', async (_case, accessLost, focused) => {
+  serve(accessLost);
+  renderPage();
+
+  const agree = await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000});
+  if (focused) {
+    expect(agree).toHaveFocus();
+  } else {
+    // The notice is met first: no vote button holds the focus.
+    expect(document.activeElement?.closest('#vote-choice-row')).toBeNull();
+  }
+});
+
 test('only a refusal for lost access gets the access-lost copy', () => {
   const msg = (key: string) => `(${key})`;
   const refusal = (viewer: string, reason: string) => new ApiContractError(
