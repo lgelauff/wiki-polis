@@ -12,7 +12,7 @@ we collect, how your participation is kept private, and how long we keep it.
 - Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.
 - If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.
 - If an organizer invited you by username: that username, and your user ID once you have logged in.
-- If a consultation requires your account to meet a condition: at joining, your username is sent to the eligibility service (canivote) to check it. We keep the outcome and which rule was checked.
+- If a consultation requires your account to meet a condition: when you join, and after that on your first visit each day (UTC) while you take part, your username is sent to the eligibility service (canivote) to check it. We keep the outcome, which rules were not met or could not be checked, and when; not the figures it measured. A refusal is deleted 30 days after the last check.
 - A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.
 - The opinions you submit — your votes, and any statements or arguments. We call these collectively your *opinions* below.
 - A notification preference, if you set one (see *Email and notifications*). The two options are wiki-mail and a message on your Wikimedia talk page.
