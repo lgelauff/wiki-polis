@@ -135,3 +135,68 @@ def test_unauthenticated_site_budget_survives_session_rotation(limited_app):
 
     assert 429 not in statuses
     assert breach.status_code == 429
+
+
+# #411: Toolforge does not pass a client address that tells visitors apart, and
+# it keeps a forged X-Forwarded-For as the first entry. Limits there are keyed
+# on the signed-in account (or the browser session), never on forwarded headers.
+TOOLFORGE_ENV = {'TOOL_TOOLFORGE_API_URL': 'https://toolforge.example.test'}
+REVEAL_URL = '/api/v1/conversations/anything/identity-reveal'
+
+
+def _signed_in_client(app, xid):
+    client = app.test_client()
+    with client.session_transaction() as browser_session:
+        browser_session['xid'] = xid
+    return client
+
+
+def test_two_accounts_do_not_share_a_limit_on_toolforge(limited_app):
+    account_a = _signed_in_client(limited_app, 'a' * 64)
+    account_b = _signed_in_client(limited_app, 'b' * 64)
+    same_address = {'REMOTE_ADDR': '192.0.2.10'}
+
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        for _ in range(REVEAL_LIMIT):
+            account_a.post(REVEAL_URL, json={}, environ_base=same_address)
+        breach = account_a.post(REVEAL_URL, json={}, environ_base=same_address)
+        other_account = account_b.post(REVEAL_URL, json={}, environ_base=same_address)
+
+    assert breach.status_code == 429
+    assert other_account.status_code != 429
+
+
+def test_forged_forwarded_for_does_not_reset_a_limit_on_toolforge(limited_app):
+    client = _signed_in_client(limited_app, 'c' * 64)
+
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        statuses = [
+            client.post(
+                REVEAL_URL,
+                json={},
+                headers={'X-Forwarded-For': f'203.0.113.{index}, 172.16.0.4'},
+                environ_base={'REMOTE_ADDR': '192.0.2.10'},
+            ).status_code
+            for index in range(REVEAL_LIMIT + 1)
+        ]
+
+    assert 429 not in statuses[:REVEAL_LIMIT]
+    assert statuses[REVEAL_LIMIT] == 429
+
+
+def test_forged_forwarded_for_does_not_reset_a_limit_without_trusted_proxy(limited_app):
+    """Off Toolforge, with TRUST_PROXY_HEADERS off, the socket address is the key."""
+    client = limited_app.test_client()
+
+    statuses = [
+        client.post(
+            REVEAL_URL,
+            json={},
+            headers={'X-Forwarded-For': f'203.0.113.{index}'},
+            environ_base={'REMOTE_ADDR': '192.0.2.10'},
+        ).status_code
+        for index in range(REVEAL_LIMIT + 1)
+    ]
+
+    assert 429 not in statuses[:REVEAL_LIMIT]
+    assert statuses[REVEAL_LIMIT] == 429
