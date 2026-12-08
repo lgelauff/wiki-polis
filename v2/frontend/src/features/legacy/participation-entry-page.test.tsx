@@ -538,3 +538,33 @@ test('a Wikimedia account gets no code-credential line on the join step', async 
   await joinForm();
   expect(document.getElementById('accept-voucher-credential')).toBeNull();
 });
+
+/** The join POST's own refusal (#406 part b): the access check runs again there, and a
+ *  verdict that went stale since the entry page loaded can refuse with `access_required`. */
+function serveJoinAccessRefusal(details: Record<string, unknown>) {
+  server.use(http.post(PARTICIPATION_URL, () => HttpResponse.json({error: {
+    code: 'access_required',
+    message: 'Access to this consultation is required.',
+    details: {
+      slug: 'community-strategy', title: TITLE, gatingType: 'wiki_based',
+      viewer: 'refused', certainty: 'known', reason: 'access-wiki-ineligible',
+      loginOptions: [], sharedResults: [], ...details,
+    },
+  }}, {status: 403})));
+}
+
+test.each([
+  ['known', 'access-wiki-ineligible', 'forbidden-access-heading'],
+  ['temporary', 'access-could-not-confirm', 'forbidden-unconfirmed-heading'],
+] as const)('a join refused with access_required (%s) shows the refusal page, focused', async (certainty, reason, heading) => {
+  serveJoinEntry();
+  serveJoinAccessRefusal({certainty, reason});
+  renderJoin();
+
+  await submitJoin();
+
+  const h1 = await screen.findByRole('heading', {name: testMessages[heading]!}, {timeout: 10_000});
+  await waitFor(() => expect(h1).toHaveFocus());
+  expect(document.getElementById('accept-form')).toBeNull();
+  expect(screen.queryByText(testMessages['accept-err-join']!)).toBeNull();
+});
