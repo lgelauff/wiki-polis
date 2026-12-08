@@ -397,7 +397,8 @@ function settingsFixture(overrides: Partial<Settings['eligibility']>, edit: bool
   return {
     conversation: {
       id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '', outroHtml: '',
-      accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false,
+      // Wiki-based: the one answer under which Settings shows the policy (#406 part b).
+      accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false,
       resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7',
       phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy',
     },
@@ -505,7 +506,9 @@ async function openCreateForm() {
   return form;
 }
 
-test('Site admin reads canivote\'s list only once New consultation is opened', async () => {
+test('New consultation offers no policy and never reads canivote\'s list', async () => {
+  // A new consultation is open, invite-only or practice, none of which checks a policy
+  // (#406 part b, answer 2b); the server ignores one sent.
   let listReads = 0;
   server.use(http.get(POLICIES_URL, () => {
     listReads += 1;
@@ -513,121 +516,25 @@ test('Site admin reads canivote\'s list only once New consultation is opened', a
   }));
   const client = createQueryClient();
   renderCatalog(client);
-  const heading = await screen.findByRole('heading', {name: 'New consultation', level: 2}, {timeout: 10_000});
-  // Nothing has asked for the list: no query for it exists yet, not even a pending one.
-  expect(screen.queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
+  const form = await openCreateForm();
+
+  expect(within(form).queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
+  expect(within(form).queryByLabelText('Eligibility label')).toBeNull();
   expect(client.getQueryState(adminEligibilityPoliciesQuery().queryKey)).toBeUndefined();
   expect(listReads).toBe(0);
-
-  fireEvent.click(heading.closest('summary')!);
-  await within(heading.closest('details')!).findByRole('combobox', {name: 'Eligibility policy'});
-  expect(listReads).toBe(1);
 });
 
-test('a refused policy on New consultation is announced, in the catalogue\'s words, every time', async () => {
-  let listReads = 0;
-  server.use(
-    http.get(POLICIES_URL, () => {
-      listReads += 1;
-      return HttpResponse.json({data: {available: true, configured: true, policies: testPolicies}});
-    }),
-    http.post(CREATE_URL, () => HttpResponse.json({error: {
-      code: 'validation_failed', message: 'SERVER message.',
-      details: {fields: {eligibilityEventId: ['SERVER field.']},
-        codes: {eligibilityEventId: 'eligibility_policies_unavailable'}},
-    }}, {status: 400})),
-  );
-  renderCatalog();
-  const form = await openCreateForm();
-  await within(form).findByRole('combobox', {name: 'Eligibility policy'});
-  const readsBefore = listReads;
-
-  fireEvent.click(within(form).getByRole('button', {name: /Create/}));
-  const alert = await within(form).findByRole('alert');
-  // The alert line says what the field says, from the catalogue; the server's text is not
-  // shown anywhere.
-  const fieldError = form.querySelector('.access-field-error')!;
-  expect(fieldError.textContent).not.toBe('');
-  expect(alert).toHaveTextContent(fieldError.textContent!);
-  expect(form).not.toHaveTextContent('SERVER');
-  // The list is read again: canivote may have changed since the page loaded it.
-  await waitFor(() => expect(listReads).toBeGreaterThan(readsBefore));
-
-  // A second refusal puts a new alert in place, so it is announced again.
-  fireEvent.click(within(form).getByRole('button', {name: /Create/}));
-  await waitFor(() => expect(within(form).queryByRole('alert')).not.toBe(alert));
-  expect(await within(form).findByRole('alert')).not.toBe(alert);
-});
-
-test('a refusal is not said twice to a screen reader', async () => {
-  server.use(
-    http.get(POLICIES_URL, () => HttpResponse.json({data: {available: false, configured: true, policies: []}})),
-    http.post(CREATE_URL, () => HttpResponse.json({error: {
-      code: 'validation_failed', message: 'SERVER message.',
-      details: {fields: {eligibilityEventId: ['SERVER field.']},
-        codes: {eligibilityEventId: 'eligibility_policies_unavailable'}},
-    }}, {status: 400})),
-  );
-  renderCatalog();
-  const form = await openCreateForm();
-  const box = await within(form).findByRole('combobox', {name: 'Eligibility policy'});
-  expect(box.getAttribute('aria-describedby')!.split(' ')).toHaveLength(1);
-
-  fireEvent.click(within(form).getByRole('button', {name: /Create/}));
-  await waitFor(() => expect(box).toHaveAttribute('aria-invalid', 'true'));
-  // The refusal replaces the "cannot be loaded" note it would only repeat.
-  const described = box.getAttribute('aria-describedby')!.split(' ');
-  expect(described).toHaveLength(1);
-  expect(document.getElementById(described[0]!)).toHaveClass('access-field-error');
-});
-
-test('with the invitation list, New consultation offers no policy, and keeps the choice for later', async () => {
-  const {container} = renderCatalog();
-  const form = await openCreateForm();
-  const box = await within(form).findByRole('combobox', {name: 'Eligibility policy'});
-  // One field, one .admin-field: a nested one doubles the spacing and bolds the input text.
-  expect(container.querySelector('.admin-field .admin-field')).toBeNull();
-  fireEvent.change(box, {target: {value: 'nlwiki'}});
-  fireEvent.click(within(form).getByRole('option', {name: /Dutch/}));
-
-  const access = within(form).getByLabelText('Access') as HTMLSelectElement;
-  fireEvent.change(access, {target: {value: 'invite_only'}});
-  expect(within(form).queryByRole('combobox', {name: 'Eligibility policy'})).toBeNull();
-
-  fireEvent.change(access, {target: {value: 'public'}});
-  expect(within(form).getByRole('combobox', {name: 'Eligibility policy'}))
-    .toHaveValue('Voting eligibility on Dutch Wikipedia');
-});
-
-test('New consultation sends the chosen policy and its label', async () => {
+test('New consultation sends an empty eligibility pair', async () => {
   const sent: Record<string, unknown>[] = [];
-  server.use(http.post(new URL('/api/v1/admin/conversations', globalThis.location.origin).toString(), async ({request}) => {
+  server.use(http.post(CREATE_URL, async ({request}) => {
     sent.push(await request.json() as Record<string, unknown>);
     return HttpResponse.json({data: {conversation: {id: 9, slug: 'new-one', title: 'New one'},
       links: {manage: '/admin/conversations/9', catalog: '/api/v1/admin'}}}, {status: 201});
   }));
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/admin']}>
-        <Suspense fallback={null}>
-          <MessageProvider locale="en"><AdminCatalogPage csrfToken="test-csrf-token" /></MessageProvider>
-        </Suspense>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-
-  const heading = await screen.findByRole('heading', {name: 'New consultation', level: 2}, {timeout: 10_000});
-  fireEvent.click(heading.closest('summary')!);
-  const form = heading.closest('details')!;
-  expect(within(form).queryByLabelText('Eligibility event ID')).toBeNull();
-  fireEvent.change(within(form).getByLabelText(/Slug/), {target: {value: 'new-one'}});
-  fireEvent.change(within(form).getByLabelText('Title'), {target: {value: 'New one'}});
-  const box = await within(form).findByRole('combobox', {name: 'Eligibility policy'});
-  fireEvent.change(box, {target: {value: 'nlwiki'}});
-  fireEvent.click(within(form).getByRole('option', {name: /Dutch/}));
-  fireEvent.change(within(form).getByLabelText('Eligibility label'), {target: {value: 'Stemgerechtigd'}});
+  renderCatalog();
+  const form = await openCreateForm();
   fireEvent.click(within(form).getByRole('button', {name: /Create/}));
 
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]).toMatchObject({eligibilityEventId: 'nlwiki-stemprocedure', eligibilityLabel: 'Stemgerechtigd'});
+  expect(sent[0]).toMatchObject({eligibilityEventId: '', eligibilityLabel: ''});
 });

@@ -142,12 +142,16 @@ test('a Basics save does not write back an admission answer older than the serve
 });
 
 test('an Access save does not write back a title older than the server\'s', async () => {
-  serve(settings);
+  // Wiki-based, the one answer under which the policy picker shows (#406 part b).
+  const wiki: Settings = {...settings, conversation: {
+    ...settings.conversation, accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based',
+  }};
+  serve(wiki);
   const sent = recordPuts();
   renderPage('access');
 
   const policy = await screen.findByRole('combobox', {name: 'Eligibility policy'}, {timeout: 10_000});
-  serve({...settings, conversation: {...settings.conversation, title: 'Renamed elsewhere'},
+  serve({...wiki, conversation: {...wiki.conversation, title: 'Renamed elsewhere'},
     recommendations: {...settings.recommendations, tier: 'complex'}});
   fireEvent.change(policy, {target: {value: 'movement'}});
   fireEvent.click(screen.getByRole('option', {name: /Not blocked anywhere in the movement/}));
