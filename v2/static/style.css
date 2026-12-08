@@ -461,6 +461,8 @@ header {
   border-radius: 10px;
   padding: 1.25rem 1.5rem;
   margin-bottom: 1rem;
+  /* A long link (the contact URL on /privacy) breaks instead of widening the page (Q92). */
+  overflow-wrap: break-word;
 }
 
 .landing-section h2 { margin-bottom: 0.75rem; }
@@ -4666,6 +4668,17 @@ body[data-demo] {
   border-radius: 50%;
   background: var(--blue-dark);
 }
+/* The practice banner in the page holds a whole sentence. At 360 px it must wrap rather
+   than widen the page (Q92); the header pill keeps .mode-lock's single line. */
+.mode-lock--banner {
+  display: flex;
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+.mode-lock--banner .mode-lock-dot { flex-shrink: 0; margin-block-start: 0.45em; }
 
 /* Fork landing: the two lanes */
 .fork-grid {
