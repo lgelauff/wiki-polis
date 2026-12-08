@@ -342,6 +342,24 @@ test('names a stored wiki-activity policy in words, not by its stored value', as
   expect(screen.queryByText(/wiki_based|Wiki policy/)).toBeNull();
 });
 
+test('an editable wiki-based row shows its answer selected, not three empty radios', async () => {
+  serve(wikiSettings);
+  renderPage('access');
+
+  const wiki = await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000});
+  expect(wiki).toBeChecked();
+  expect(screen.getAllByRole('radio', {checked: true}).filter((radio) => radio.getAttribute('name') === 'admission'))
+    .toEqual([wiki]);
+});
+
+test('a row stored with another answer is not offered the wiki-based one', async () => {
+  serve({...settings, conversation: {...settings.conversation, accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only'}});
+  renderPage('access');
+
+  await screen.findByRole('radio', {name: testMessages['admin-access-admission-invited']!}, {timeout: 10_000});
+  expect(screen.queryByRole('radio', {name: testMessages['admin-access-admission-wiki']!})).toBeNull();
+});
+
 test('widening saves at once, without the question', async () => {
   serve({
     ...settings,
