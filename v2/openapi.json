@@ -2300,7 +2300,19 @@
               "home": {"type": "string"},
               "manageInvites": {"type": ["string", "null"]}
             }
-          }
+          },
+          "eligibility": {"$ref": "#/components/schemas/ParticipationEntryEligibility"}
+        }
+      },
+      "ParticipationEntryEligibility": {
+        "type": "object",
+        "description": "Why a wiki-based check refused this person, sent only to them and only on a wiki-based refusal (#529). Never an observed value.",
+        "required": ["outcome", "rules", "retryAt"],
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {"type": "string", "enum": ["not_eligible", "no_account", "indeterminate", "unavailable"]},
+          "rules": {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/EligibilityPolicyRule"}, "description": "The policy's rules not met (not_eligible) or not measured (indeterminate), each once; null when there are none to name or they cannot be paired with the policy."},
+          "retryAt": {"type": ["string", "null"], "format": "date-time", "description": "When the check can run again, when that is later than now."}
         }
       },
       "ParticipationEntryResponse": {

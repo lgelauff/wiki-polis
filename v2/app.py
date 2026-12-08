@@ -119,7 +119,8 @@ from services.admin_settings import (
     update_conversation_settings, update_recommendation_tier,
 )
 from services import MW_USER_AGENT
-from services.eligibility_policies import POLICY_CACHE
+from services.eligibility_policies import POLICY_CACHE, find_policy, public_policy, rules_at
+from services.eligibility import refusal_detail as eligibility_refusal_detail
 from services.admin_termination import (
     build_termination_state,
     delete_empty_conversation,
@@ -3054,12 +3055,45 @@ def _participation_entry_read_model(slug: str):
     )
 
 
+def _entry_eligibility(entry) -> dict | None:
+    """Why a wiki-based check refused this person, and when it can run again (#529).
+
+    Only on a refusal, only to the person refused, and only from what is already stored:
+    the verdict row says which positions were not met or not measured, and canivote's
+    cached policy list (``GET /policies/<id>``) turns those into rules. Never a new
+    ``/check`` call, never an observed value. ``rules`` is null when the rules cannot be
+    paired (list unavailable, or the policy changed since the check).
+    """
+    access = entry.access
+    if access.allowed or access.gating_type != 'wiki_based':
+        return None
+    policy_id = (entry.conversation.eligibility_event_id or '').strip()
+    if not policy_id:
+        return None
+    detail = eligibility_refusal_detail(entry.participant, policy_id,
+                                        reason=access.reason, certainty=access.certainty)
+    if detail is None:
+        return None
+    rules = None
+    if detail.rule_refs:
+        rules = rules_at(find_policy(_cached_eligibility_policies(), policy_id),
+                         detail.rule_refs)
+    retry_at = detail.retry_at
+    return {
+        'outcome': detail.outcome,
+        'rules': rules,
+        'retryAt': (retry_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+                    if retry_at is not None else None),
+    }
+
+
 def _participation_entry_api_payload(slug: str) -> dict:
     entry = _participation_entry_read_model(slug)
     return entry.to_api(
         conversation_link=_path_conversation(slug),
         home_link='/',
         manage_invites_link=_path_admin_conversation(entry.conversation.id, page='invites'),
+        eligibility=_entry_eligibility(entry),
     )
 
 
@@ -4422,12 +4456,17 @@ def _eligibility_configured() -> bool:
     return bool((current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip())
 
 
-def _eligibility_policies() -> list[dict] | None:
-    """canivote's policy list (#530), cached; None when it is not configured or down."""
+def _cached_eligibility_policies() -> list[dict] | None:
     return POLICY_CACHE.get(
         current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''),
         user_agent=_MW_USER_AGENT, logger=current_app.logger,
     )
+
+
+def _eligibility_policies() -> list[dict] | None:
+    """canivote's policy list (#530), cached; None when it is not configured or down."""
+    policies = _cached_eligibility_policies()
+    return None if policies is None else [public_policy(policy) for policy in policies]
 
 
 def _admin_eligibility_policies_api_payload() -> dict:

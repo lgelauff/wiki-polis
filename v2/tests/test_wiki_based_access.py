@@ -31,6 +31,8 @@ class FakeCanivote:
         self.default = default
         self.answers = {}
         self.calls = []
+        # Set to answer every refusal with these criteria instead of the one edit count.
+        self.criteria = None
 
     def __call__(self, url, params=None, headers=None, timeout=None):
         self.calls.append(params['user'])
@@ -44,19 +46,43 @@ class FakeCanivote:
             return resp
         resp.status_code = 200
         criteria = [] if answer == 'no_such_account' else [
-            {'metric': 'edit_count', 'passed': answer == 'eligible',
+            {'metric': 'edit_count',
+             'passed': None if answer == 'indeterminate' else answer == 'eligible',
              'required': {'value': 100, 'display': '100 edits'},
              'observed': {'value': 21, 'display': '21 edits'}},
         ]
+        if self.criteria is not None and answer != 'eligible':
+            criteria = self.criteria
         verdict = 'not_eligible' if answer == 'no_such_account' else answer
         resp.json.return_value = {'verdict': verdict, 'policy': POLICY, 'criteria': criteria}
         return resp
 
 
+EDITS_RULE = {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org', 'operator': 'more_than',
+              'value': 100}
+BLOCKED_RULE = {'metric': 'is_blocked', 'wiki': 'nl.wikipedia.org', 'operator': 'is',
+                'value': False}
+FIRST_EDIT_RULE = {'metric': 'time_since_first_edit', 'wiki': 'nl.wikipedia.org',
+                   'operator': 'at_least', 'value': {'amount': 2, 'unit': 'weeks'}}
+
+
 @pytest.fixture
-def canivote(app):
+def canivote(app, monkeypatch):
     app.config['ACCOUNT_ELIGIBILITY_URL'] = BASE
     fake = FakeCanivote()
+    # canivote's GET /policies (#529 reads the rules from it), as fetch_policies returns
+    # it; `fake.policy_rules` is the raw list, in canivote's order.
+    fake.policy_rules = [EDITS_RULE]
+    fake.policy_fetches = []
+
+    def fetch(base_url, *, user_agent, get=None):
+        fake.policy_fetches.append(base_url)
+        return [{'id': POLICY, 'title': 'Stemprocedure', 'wiki': 'nl.wikipedia.org',
+                 'rules': list(fake.policy_rules), 'raw_rules': list(fake.policy_rules),
+                 'sources': []}]
+
+    from services import eligibility_policies
+    monkeypatch.setattr(eligibility_policies, 'fetch_policies', fetch)
     with patch(UPSTREAM, side_effect=fake):
         yield fake
 
@@ -645,3 +671,129 @@ def test_a_participant_of_another_account_is_checked_by_its_own_username(
     assert _check(wiki_conv, participant).allowed is True
     assert _check(wiki_conv, other).allowed is False
     assert canivote.calls == [participant.mw_username, 'other-user']
+
+
+# ── #529: the refusal says which rule, and when the check runs again ─────────
+
+def _criterion(metric, passed):
+    return {'metric': metric, 'passed': passed,
+            'required': {'value': 1, 'display': 'required prose'},
+            'observed': {'value': 21, 'display': '21 edits observed'}}
+
+
+# canivote's nlwiki list: is_blocked twice (platform, then policy), so every later rule sits
+# one place further on than in the deduplicated list the console shows.
+NLWIKI_RAW = [{'metric': 'has_global_account', 'operator': 'is', 'value': True},
+              BLOCKED_RULE, BLOCKED_RULE, FIRST_EDIT_RULE, EDITS_RULE]
+
+
+@pytest.mark.parametrize(('failed', 'shown'), (
+    ({4}, [EDITS_RULE]),
+    ({3}, [FIRST_EDIT_RULE]),
+    ({1, 2}, [BLOCKED_RULE]),
+), ids=('edits-after-duplicate', 'first-edit', 'duplicate-once'))
+def test_a_not_eligible_entry_names_only_the_rules_not_met(
+    app, client, canivote, wiki_conv, participant, failed, shown,
+):
+    canivote.default = 'not_eligible'
+    canivote.policy_rules = NLWIKI_RAW
+    canivote.criteria = [_criterion(rule['metric'], index not in failed)
+                         for index, rule in enumerate(NLWIKI_RAW)]
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=DAY1):
+        response = client.get(ENTRY)
+
+    data = response.get_json()['data']
+    assert data['eligibility'] == {
+        'outcome': 'not_eligible', 'rules': shown,
+        # A refusal is asked again after an hour, not before.
+        'retryAt': '2026-12-03T11:00:00Z',
+    }
+    # Never canivote's observed values or its prose.
+    body = response.get_data(as_text=True)
+    assert '21 edits observed' not in body and 'required prose' not in body
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_a_policy_changed_since_the_check_names_no_rule(
+    app, client, canivote, wiki_conv, participant,
+):
+    """Position 0 was an edit count at the check; the list now has another rule there."""
+    canivote.default = 'not_eligible'
+    login(client, participant.mw_username)
+    client.get(ENTRY)
+    canivote.policy_rules = [FIRST_EDIT_RULE, EDITS_RULE]
+    from services.eligibility_policies import POLICY_CACHE
+    POLICY_CACHE.clear()
+
+    data = client.get(ENTRY).get_json()['data']
+
+    assert data['eligibility']['outcome'] == 'not_eligible'
+    assert data['eligibility']['rules'] is None
+
+
+def test_no_such_account_has_its_own_outcome(app, client, canivote, wiki_conv, participant):
+    canivote.default = 'no_such_account'
+    login(client, participant.mw_username)
+
+    data = client.get(ENTRY).get_json()['data']
+
+    assert (data['reason'], data['eligibility']['outcome'], data['eligibility']['rules']) == (
+        'access-wiki-ineligible', 'no_account', None)
+    # Nothing to pair: the policy list is not read.
+    assert canivote.policy_fetches == []
+
+
+def test_indeterminate_names_the_rule_that_could_not_be_measured(
+    app, client, canivote, wiki_conv, participant,
+):
+    canivote.default = 'indeterminate'
+    canivote.policy_rules = NLWIKI_RAW
+    canivote.criteria = [_criterion(rule['metric'], None if index == 3 else True)
+                         for index, rule in enumerate(NLWIKI_RAW)]
+    login(client, participant.mw_username)
+
+    data = client.get(ENTRY).get_json()['data']
+
+    assert (data['certainty'], data['eligibility']['outcome']) == ('inconclusive', 'indeterminate')
+    assert data['eligibility']['rules'] == [FIRST_EDIT_RULE]
+
+
+def test_could_not_check_says_when_and_try_again_makes_no_early_call(
+    app, client, canivote, wiki_conv, participant,
+):
+    """The Try again control loads the entry page again: inside the wait it answers from
+    what is stored, and canivote is asked again only once the wait is over."""
+    canivote.default = 'failure'
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=DAY1):
+        first = client.get(ENTRY).get_json()['data']
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
+        again = client.get(ENTRY).get_json()['data']
+
+    assert first['eligibility'] == {'outcome': 'unavailable', 'rules': None,
+                                    'retryAt': '2026-12-03T10:01:00Z'}
+    assert again['eligibility'] == first['eligibility']
+    assert canivote.calls == [participant.mw_username]
+    assert canivote.policy_fetches == []
+
+    canivote.default = 'eligible'
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=61)):
+        later = client.get(ENTRY).get_json()['data']
+    assert later['state'] == 'join'
+    assert canivote.calls == [participant.mw_username] * 2
+
+
+def test_an_invite_only_refusal_has_no_eligibility_detail(app, client, participant):
+    conv = Conversation(slug='invite-conv', polis_id='inv123456', title='Invite', active=True,
+                        access_policy='invite_only', gated=True, gating_type='invite_only')
+    db.session.add(conv)
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    data = client.get('/api/v1/conversations/invite-conv/participation-entry').get_json()['data']
+
+    assert data['state'] == 'invite_denied'
+    assert 'eligibility' not in data

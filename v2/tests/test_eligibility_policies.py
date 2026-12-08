@@ -8,7 +8,7 @@ import requests
 from db import AdminRole, Conversation, Participant, db
 from services import eligibility_policies
 from services.eligibility_policies import (
-    EligibilityPolicyRefused, PolicyCache, fetch_policies, resolve_policy_choice,
+    EligibilityPolicyRefused, PolicyCache, fetch_policies, resolve_policy_choice, rules_at,
 )
 from tests.conftest import CANIVOTE_POLICIES, login
 
@@ -81,6 +81,9 @@ def test_fetch_lists_each_policy_with_its_rules_once():
         # does not render (`source`, `offset`) are dropped.
         'rules': [rule, {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org',
                          'operator': 'more_than', 'value': 100}],
+        # #529: canivote's own order, the duplicate kept, to pair /check's criteria with.
+        'raw_rules': [rule, rule, {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org',
+                                   'operator': 'more_than', 'value': 100}],
         'sources': ['https://nl.wikipedia.org/wiki/Wikipedia:Stemprocedure'],
     }]
 
@@ -576,3 +579,58 @@ def test_a_new_consultation_is_created_when_canivote_is_not_configured(admin_cli
     ))
 
     assert response.status_code == 201
+
+
+# ── #529: canivote's criteria paired with the policy's rules ─────────────────
+
+_BLOCKED = {'metric': 'is_blocked', 'wiki': 'nl.wikipedia.org', 'operator': 'is', 'value': False}
+_EDITS = {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org', 'operator': 'more_than',
+          'value': 100}
+_FIRST = {'metric': 'time_since_first_edit', 'wiki': 'nl.wikipedia.org',
+          'operator': 'at_least', 'value': {'amount': 2, 'unit': 'weeks'}}
+# canivote's list for nlwiki: is_blocked twice (platform, then policy).
+_RAW_POLICY = {'id': 'nlwiki-stemprocedure',
+               'raw_rules': [{'metric': 'has_global_account', 'operator': 'is', 'value': True},
+                             _BLOCKED, _BLOCKED, _FIRST, _EDITS]}
+
+
+@pytest.mark.parametrize(('refs', 'shown'), (
+    # The rule after the duplicate: paired with the deduplicated list, position 4 is past
+    # its end, and position 3 would name the first-edit rule.
+    ([{'index': 4, 'metric': 'edit_count'}], [_EDITS]),
+    ([{'index': 3, 'metric': 'time_since_first_edit'}], [_FIRST]),
+    # Both copies of the duplicated rule not met: named once.
+    ([{'index': 1, 'metric': 'is_blocked'}, {'index': 2, 'metric': 'is_blocked'}], [_BLOCKED]),
+), ids=('after-duplicate', 'before-last', 'duplicate-once'))
+def test_criteria_pair_with_the_raw_rules_by_position(refs, shown):
+    assert rules_at(_RAW_POLICY, refs) == shown
+
+
+@pytest.mark.parametrize('refs', (
+    [{'index': 3, 'metric': 'edit_count'}],      # the policy changed since the check
+    [{'index': 5, 'metric': 'edit_count'}],      # past the end
+    [{'index': 4, 'metric': 'edit_count'}, {'index': 9, 'metric': 'x'}],  # one of two
+    [],
+), ids=('metric-differs', 'past-end', 'one-unpaired', 'none'))
+def test_criteria_that_do_not_pair_name_no_rule(refs):
+    """Never a rule that is not the one the person did not meet: no partial list."""
+    assert rules_at(_RAW_POLICY, refs) is None
+
+
+def test_a_policy_without_its_raw_list_names_no_rule():
+    assert rules_at({'id': 'x', 'rules': [_EDITS]}, [{'index': 0, 'metric': 'edit_count'}]) is None
+    assert rules_at(None, [{'index': 0, 'metric': 'edit_count'}]) is None
+
+
+def test_the_console_list_carries_no_raw_rules(admin_client, app, monkeypatch):
+    """The raw list is kept for #529's pairing only; the console's schema has no room for it."""
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
+    monkeypatch.setattr(eligibility_policies, 'fetch_policies',
+                        lambda base_url, *, user_agent, get=None: [
+                            {**CANIVOTE_POLICIES[0], 'raw_rules': [_EDITS, _EDITS]}])
+
+    data = admin_client.get(POLICIES_URL).get_json()['data']
+
+    assert [set(policy) for policy in data['policies']] == [
+        {'id', 'title', 'wiki', 'rules', 'sources'},
+    ]

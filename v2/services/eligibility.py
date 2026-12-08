@@ -93,8 +93,8 @@ def _decision(row: EligibilityVerdict) -> Decision:
         return Decision(True, 'eligible', detail)
     if row.verdict == 'not_eligible':
         return Decision(False, 'ineligible', detail)
-    # indeterminate: canivote could not measure a rule. It is not a "no"; the join API
-    # keeps it on the could-not-check path until #529 gives it its own refusal copy.
+    # indeterminate: canivote could not measure a rule. It is not a "no": it stays on the
+    # could-not-check path, and the entry page says which rule (#529, refusal_detail).
     return Decision(False, 'unavailable', detail)
 
 
@@ -366,3 +366,66 @@ def _last_or_unavailable(row: EligibilityVerdict | None, keep_last: bool) -> Dec
     if keep_last and row is not None and row.verdict is not None:
         return _decision(row)
     return _unavailable()
+
+
+@dataclass(frozen=True)
+class RefusalDetail:
+    """What a refused person is told about their own check (#529).
+
+    ``outcome``: ``not_eligible`` (with the rules not met), ``no_account`` (canivote found
+    no account: not eligible with no criteria), ``indeterminate`` (with the rules that could
+    not be measured) or ``unavailable`` (canivote did not answer). ``rule_refs`` are the
+    stored ``{index, metric}`` entries, for pairing with the policy's rules. ``retry_at``
+    is when the next call can happen, as the stored row and the shared wait already say;
+    None when that is not later than now.
+    """
+    outcome: str
+    rule_refs: list[dict]
+    retry_at: datetime | None
+
+
+def refusal_detail(participant, policy_id: str, *, reason: str | None, certainty: str,
+                   now: datetime | None = None) -> RefusalDetail | None:
+    """The refusal detail for ``participant``'s own refusal, from the stored row only.
+
+    Never calls canivote. ``reason`` and ``certainty`` are the wiki-based provider's
+    answer; None when it is not one this check gave (an access-code account, an account
+    with no stored verdict) or the row no longer matches it.
+    """
+    now = now or _now()
+    row = EligibilityVerdict.query.filter_by(
+        participant_id=participant.id, policy_id=policy_id,
+    ).first()
+    if reason == 'access-wiki-ineligible':
+        if row is None or row.verdict != 'not_eligible':
+            return None
+        failed = list(row.failed_rules or [])
+        # canivote answers "no such account" as not_eligible with no criteria at all
+        # (owner, 2026-12-02, answer 5): nothing was not met, and nothing unmeasured.
+        outcome = 'no_account' if not failed and not row.unmeasured_rules else 'not_eligible'
+        return RefusalDetail(outcome, failed, _next_call(row, now))
+    if reason == 'access-could-not-confirm' and certainty == 'inconclusive':
+        if row is None or row.verdict != 'indeterminate':
+            return None
+        return RefusalDetail('indeterminate', list(row.unmeasured_rules or []),
+                             _next_call(row, now))
+    if reason == 'access-could-not-confirm' and certainty == 'temporary':
+        return RefusalDetail('unavailable', [], _next_call(row, now))
+    return None
+
+
+def _next_call(row: EligibilityVerdict | None, now: datetime) -> datetime | None:
+    """The earliest time ``check_eligibility`` would ask canivote again for this row:
+    after the hour a refusal is reused, the row's own wait, and the shared wait."""
+    times = []
+    if row is not None:
+        checked_at = _utc(row.checked_at)
+        if row.verdict in ('not_eligible', 'indeterminate') and checked_at is not None:
+            times.append(checked_at + REFUSAL_REUSE)
+        if row.retry_at is not None:
+            times.append(_utc(row.retry_at))
+    backoff = _backoff_until()
+    if backoff is not None:
+        times.append(backoff)
+    later = max(times) if times else None
+    return later if later is not None and later > now else None
