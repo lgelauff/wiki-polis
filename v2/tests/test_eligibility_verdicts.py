@@ -306,3 +306,172 @@ def test_migration_adds_verdicts_keeps_deprecated_columns_and_downgrades():
             participations_columns)
         assert connection.execute(sa.text(
             "SELECT eligibility_status FROM participations WHERE id = 1")).scalar() == 'eligible'
+
+
+# ── One call at a time, and one shared wait (#406 part b review) ─────────────
+
+def test_a_second_request_while_a_call_is_in_flight_makes_no_call(app, participant):
+    """The claim is committed before the call, so a request that arrives meanwhile
+    answers as "not due yet" instead of calling canivote too."""
+    during = []
+
+    def upstream(*args, **kwargs):
+        during.append(_check(participant, NOW + timedelta(seconds=2)))
+        return _answer('eligible')
+
+    with patch(UPSTREAM, side_effect=upstream) as fake:
+        first = _check(participant, NOW)
+        later = [_check(participant, NOW + timedelta(seconds=s)) for s in (3, 4, 5)]
+
+    assert fake.call_count == 1
+    assert [d.status for d in during] == ['unavailable']
+    assert first.allowed is True
+    assert all(d.allowed for d in later)
+
+
+def test_an_in_flight_recheck_keeps_a_joined_persons_last_verdict(app, participant):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW)
+    day2 = NOW + timedelta(days=1)
+    during = []
+
+    def upstream(*args, **kwargs):
+        during.append(_check(participant, day2 + timedelta(seconds=1), keep_last=True))
+        return _answer('eligible')
+
+    with patch(UPSTREAM, side_effect=upstream) as fake:
+        _check(participant, day2, keep_last=True)
+
+    assert fake.call_count == 1
+    assert [d.status for d in during] == ['eligible']
+
+
+def test_a_claim_older_than_the_hold_is_taken_over(app, participant):
+    """A request that died mid-call does not hold the account for ever."""
+    db.session.add(EligibilityVerdict(
+        participant_id=participant.id, policy_id=POLICY, failed_rules=[],
+        unmeasured_rules=[], attempted_at=NOW.replace(tzinfo=None),
+    ))
+    db.session.commit()
+
+    with patch(UPSTREAM, return_value=_answer('eligible')) as fake:
+        assert _check(participant, NOW + timedelta(seconds=5)).status == 'unavailable'
+        assert fake.call_count == 0
+        assert _check(participant, NOW + timedelta(seconds=16)).allowed is True
+        assert fake.call_count == 1
+
+
+def _other(n=1):
+    other = Participant(mw_user_id=7000 + n, mw_username=f'Someone{n}', xid=f'o{n}')
+    db.session.add(other)
+    db.session.commit()
+    return other
+
+
+@pytest.mark.parametrize('failure', (
+    {'return_value': _answer(None, status_code=429, headers={'Retry-After': '120'})},
+    {'return_value': _answer(None, status_code=503, headers={'Retry-After': '120'})},
+    {'side_effect': requests.Timeout('timed out')},
+), ids=('429', '503', 'timeout'))
+def test_after_canivote_is_overloaded_no_account_is_called_until_the_wait_ends(
+    app, participant, failure,
+):
+    other = _other()
+    with patch(UPSTREAM, **failure):
+        _check(participant, NOW)
+    wait = 120 if 'return_value' in failure else 60
+
+    with patch(UPSTREAM, return_value=_answer('eligible')) as fake:
+        held = _check(other, NOW + timedelta(seconds=wait - 1))
+        assert fake.call_count == 0
+        assert held.status == 'unavailable'
+        assert _check(other, NOW + timedelta(seconds=wait)).allowed is True
+        assert fake.call_count == 1
+
+
+def test_the_shared_wait_answers_a_joined_person_from_the_last_verdict(app, participant):
+    other = _other()
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(other, NOW)
+    with patch(UPSTREAM, return_value=_answer(None, status_code=429)):
+        _check(participant, NOW + timedelta(days=1))
+
+    with patch(UPSTREAM, return_value=_answer('not_eligible')) as fake:
+        kept = _check(other, NOW + timedelta(days=1, seconds=30), keep_last=True)
+    assert fake.call_count == 0
+    assert kept.allowed is True
+
+
+def test_a_refusal_for_one_account_does_not_hold_the_others(app, participant):
+    """Only an overloaded or absent canivote starts the shared wait; an unreadable
+    answer about one account does not."""
+    other = _other()
+    with patch(UPSTREAM, return_value=_answer('maybe')):
+        _check(participant, NOW)
+    with patch(UPSTREAM, return_value=_answer('eligible')) as fake:
+        assert _check(other, NOW + timedelta(seconds=1)).allowed is True
+    assert fake.call_count == 1
+
+
+def test_ask_false_with_keep_last_answers_from_the_last_verdict(app, participant):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW)
+    with patch(UPSTREAM) as fake:
+        day2 = NOW + timedelta(days=1)
+        assert _check(participant, day2, ask=False, keep_last=True).allowed is True
+        assert _check(participant, day2, ask=False).status == 'unavailable'
+    assert fake.call_count == 0
+
+
+def test_a_row_pruned_by_another_request_mid_call_is_not_an_error(app, participant):
+    """Another request's prune deletes the row this one is updating (StaleDataError at
+    the flush): the save gives way, and the answer still stands."""
+    def upstream(*args, **kwargs):
+        # The other request's DELETE, in this transaction so the ORM row goes stale.
+        db.session.execute(EligibilityVerdict.__table__.delete())
+        return _answer('eligible')
+
+    with patch(UPSTREAM, side_effect=upstream):
+        decision = _check(participant, NOW)
+
+    assert decision.allowed is True
+
+
+# ── R10: indeterminate after eligible, for someone who has joined ─────────────
+
+def test_indeterminate_after_eligible_is_a_failed_recheck_for_a_joined_person(
+    app, participant, caplog,
+):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW, keep_last=True)
+    checked_at = _row(participant).checked_at
+    day2 = NOW + timedelta(days=1)
+
+    with patch(UPSTREAM, return_value=_answer('indeterminate')), caplog.at_level(logging.WARNING):
+        kept = _check(participant, day2, keep_last=True)
+
+    assert kept.allowed is True
+    row = _row(participant)
+    assert (row.verdict, row.checked_at) == ('eligible', checked_at)
+    assert row.attempted_at.replace(tzinfo=timezone.utc) == day2
+    assert row.retry_at.replace(tzinfo=timezone.utc) == day2 + timedelta(hours=1)
+    assert 'kept eligible' in caplog.text
+    assert participant.mw_username not in caplog.text
+
+    with patch(UPSTREAM, return_value=_answer('eligible')) as fake:
+        assert _check(participant, day2 + timedelta(minutes=59), keep_last=True).allowed
+        assert fake.call_count == 0
+        assert _check(participant, day2 + timedelta(hours=1), keep_last=True).allowed
+        assert fake.call_count == 1
+
+
+def test_indeterminate_after_eligible_is_a_new_verdict_for_someone_not_joined(
+    app, participant,
+):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW)
+    with patch(UPSTREAM, return_value=_answer('indeterminate')):
+        decision = _check(participant, NOW + timedelta(days=1))
+
+    assert decision.allowed is False
+    assert _row(participant).verdict == 'indeterminate'

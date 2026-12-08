@@ -265,6 +265,108 @@ def test_without_a_policy_or_a_checker_nobody_is_admitted_and_nothing_is_sent(
     assert canivote.calls == []
 
 
+def test_without_a_checker_a_joined_person_keeps_the_stored_verdict(
+    app, canivote, wiki_conv, participant, caplog,
+):
+    """An empty ACCOUNT_ELIGIBILITY_URL answers from the stored verdicts instead of
+    locking everyone out, and says so in the log once."""
+    _join(participant, wiki_conv)
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant).allowed is True
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+
+    with patch(CLOCK, return_value=DAY2):
+        first = _check(wiki_conv, participant)
+        second = _check(wiki_conv, participant)
+
+    assert (first.allowed, second.allowed) == (True, True)
+    assert len(canivote.calls) == 1
+    missing = [r for r in caplog.records if 'ACCOUNT_ELIGIBILITY_URL' in r.getMessage()]
+    assert len(missing) == 1
+
+
+def test_without_a_checker_a_fresh_stored_verdict_serves_the_entry_page(
+    app, canivote, wiki_conv, participant,
+):
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+        app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    assert len(canivote.calls) == 1
+
+
+def test_a_verdict_pruned_mid_call_does_not_fail_the_entry_page(
+    app, client, canivote, wiki_conv, participant,
+):
+    """Another request's 30-day prune deleting the row in use is no 500 (StaleDataError)."""
+    answer = canivote.__call__
+
+    def pruned_meanwhile(url, params=None, headers=None, timeout=None):
+        db.session.execute(EligibilityVerdict.__table__.delete())
+        return answer(url, params=params, headers=headers, timeout=timeout)
+
+    login(client, participant.mw_username)
+    with patch(UPSTREAM, side_effect=pruned_meanwhile):
+        response = client.get('/api/v1/conversations/wiki-conv/participation-entry')
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()['data']['state'] == 'join'
+
+
+def test_after_canivote_fails_for_one_account_another_is_not_sent_in_the_wait(
+    app, canivote, wiki_conv, participant,
+):
+    other = Participant(mw_user_id=4343, mw_username='waiting-user', xid=_xid(4343))
+    db.session.add(other)
+    db.session.commit()
+    canivote.answers[participant.mw_username] = 'failure'
+
+    with patch(CLOCK, return_value=DAY1):
+        _check(wiki_conv, participant, live_check=True)
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
+        held = _check(wiki_conv, other, live_check=True)
+    assert canivote.calls == [participant.mw_username]
+    assert (held.allowed, held.reason, held.certainty) == (
+        False, 'access-could-not-confirm', 'temporary')
+
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=61)):
+        assert _check(wiki_conv, other, live_check=True).allowed is True
+    assert canivote.calls == [participant.mw_username, 'waiting-user']
+
+
+# ── R11: a closed consultation never asks ─────────────────────────────────────
+
+def test_a_closed_consultation_answers_a_former_participant_from_the_last_verdict(
+    app, client, canivote, wiki_conv, participant,
+):
+    _join(participant, wiki_conv)
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant).allowed is True
+    wiki_conv.closed_at, wiki_conv.active, wiki_conv.paused = DAY1.replace(tzinfo=None), False, False
+    db.session.commit()
+    canivote.default = 'not_eligible'
+
+    with patch(CLOCK, return_value=DAY2 + timedelta(days=200)):
+        assert _check(wiki_conv, participant).allowed is True
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_a_closed_consultation_sends_no_username_from_any_route(
+    app, client, canivote, wiki_conv, participant,
+):
+    wiki_conv.closed_at, wiki_conv.active, wiki_conv.paused = DAY1.replace(tzinfo=None), False, False
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    for path in ('participation-entry', 'pseudonym-suggestions', 'workspace', 'about'):
+        client.get(f'/api/v1/conversations/wiki-conv/{path}')
+    client.post('/api/v1/conversations/wiki-conv/participation',
+                json={'consent': True, 'pseudonym': 'calm-otter'})
+
+    assert canivote.calls == []
+
+
 def test_the_overview_makes_no_call(app, client, canivote, wiki_conv, participant):
     _join(participant, wiki_conv)
     login(client, participant.mw_username)
@@ -286,6 +388,35 @@ def test_a_signed_in_non_participant_opening_about_makes_no_call(
     assert response.get_json()['error']['details']['viewer'] == 'refused'
     assert canivote.calls == []
     assert EligibilityVerdict.query.count() == 0
+
+
+@pytest.mark.parametrize('page', ('workspace', 'about'))
+def test_a_signed_in_non_participant_is_told_the_check_has_not_run(
+    app, client, canivote, wiki_conv, participant, page,
+):
+    """Not "try again in a few minutes": that read never asks, so waiting would never
+    help. Its own reason lets the refusal point to the entry page, where the check runs."""
+    login(client, participant.mw_username)
+
+    response = client.get(f'/api/v1/conversations/wiki-conv/{page}')
+
+    assert response.status_code == 403
+    details = response.get_json()['error']['details']
+    assert (details['viewer'], details['reason']) == ('refused', 'access-not-checked-yet')
+    assert canivote.calls == []
+
+
+def test_a_stored_refusal_still_answers_a_non_participant_s_read(
+    app, client, canivote, wiki_conv, participant,
+):
+    canivote.default = 'not_eligible'
+    login(client, participant.mw_username)
+    client.get('/api/v1/conversations/wiki-conv/participation-entry')
+
+    response = client.get('/api/v1/conversations/wiki-conv/workspace')
+
+    assert response.get_json()['error']['details']['reason'] == 'access-wiki-ineligible'
+    assert len(canivote.calls) == 1
 
 
 def test_a_fresh_stored_verdict_serves_a_non_participant_s_about_without_a_call(

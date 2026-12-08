@@ -41,16 +41,16 @@ export type SettingsTab = 'basics' | 'access' | 'invitations' | 'vouchers' | 'ro
  * that is gated with no stored type; such a row may be saved unchanged (the server's own
  * exception for it), so the page carries that state rather than silently rewriting it.
  * `wiki_based` is stored and accepted, and admits by an invitation or the account's
- * canivote verdict (`services/access.py`, #406 part b), but it is not offered here until
- * Batch 5 part f gives it its controls.
+ * canivote verdict (`services/access.py`, #406 part b), but it is not offered to a new
+ * row here until Batch 5 part f gives it its controls; a row already storing it shows it
+ * as a fourth, selected radio, so the organizer sees the answer and can come back to it.
  *
  * Neither appears as a greyed control: a control that cannot be operated is still a tab
  * stop, is still announced as a radio, and invites a click that does nothing. What is
  * genuinely missing is said once in prose at the foot of the group instead (`COMING_*`
  * below -- inside the fieldset, so it closes its own question rather than running into the
- * next legend), so the group contains only answers that work. A row already storing one of the two keeps
- * it -- nothing here rewrites it -- but it shows as no answer selected, the same as today
- * for `unset`. */
+ * next legend), so the group contains only answers that work. A row already storing `unset`
+ * keeps it -- nothing here rewrites it -- but it shows as no answer selected. */
 type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
 
 /** What does not exist yet, said in prose rather than mimed with a dead control.
@@ -672,7 +672,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
           </> : <section aria-label={msg('admin-access-heading')}>
             {/* A practice item has no admission choice: the server stores one fixed answer
                 whatever is sent, and the Practice Environment section on Basics states it.
-                Only the admission group is left out; the eligibility fields stay. */}
+                It is never wiki-based, so the eligibility fields do not show either. */}
             {!practice && (admissionLocked || !canEdit ? <div className="access-answer">
               <p className="access-answer-legend">{msg('admin-access-admission-legend')}</p>
               <p className="access-answer-value">
@@ -693,6 +693,10 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 <input type="radio" name="admission" value="voucher" checked={admission === 'voucher'} {...admissionInvalid} onChange={() => edit({admission: 'voucher'})} />
                 <span>{msg('admin-access-admission-voucher')}</span>
               </label>
+              {stored === 'wiki_based' && <label className="access-choice">
+                <input type="radio" name="admission" value="wiki_based" checked={admission === 'wiki_based'} {...admissionInvalid} onChange={() => edit({admission: 'wiki_based'})} />
+                <span>{msg('admin-access-admission-wiki')}</span>
+              </label>}
             </fieldset>)}
             {admissionMessages.length > 0 &&<p className="access-field-error" id={`${ids}-gated-error`}>{admissionMessages.join(' ')}</p>}
             {locked && <p className="access-field-error" role="alert">{serverMessage}</p>}
