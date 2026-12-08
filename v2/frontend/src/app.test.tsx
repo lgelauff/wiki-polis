@@ -245,6 +245,18 @@ test('pauses and resumes from the legacy lifecycle control', async () => {
 test('edits settings and legacy eligibility through one typed command', async () => {
   // #478: the bare .../settings path is the old URL and lands on Basics; the eligibility
   // fields are on Access. Both tabs PUT the one complete settings representation.
+  // The eligibility fields show only under wiki-based access (#406 part b), so the stored
+  // row here is wiki-based.
+  server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy'},
+    recommendations: {tier: 'medium', tiers: [
+      {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
+      {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
+      {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12, featured_statements: 24}},
+    ]},
+    eligibility: {configured: true, eventId: 'nlwiki-stemprocedure', label: 'Stemgerechtigd op nl.wikipedia', policy: null},
+    capabilities: {edit: true, switchDemo: true}, locks: {gated: false, gatingType: false, showUsernames: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
+  }})));
   const access = render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/app/admin/conversations/7/settings/access']}><App /></MemoryRouter></QueryClientProvider>);
   expect(await screen.findByRole('heading', {name: 'Settings', level: 1})).toBeVisible();
   expect(screen.queryByRole('heading', {name: 'Access'})).toBeNull();
