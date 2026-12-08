@@ -511,6 +511,9 @@ def test_an_account_canivote_does_not_admit_gets_the_refusal_not_the_join_form(
     assert 'pseudonyms' not in data
     assert suggestions.status_code == 409
     assert Participation.query.count() == 0
+    # The suggestions request answers from the entry page's verdict (reused, or inside
+    # the retry wait after a failure): canivote is asked once.
+    assert canivote.calls == [participant.mw_username]
 
 
 def test_an_eligible_account_gets_the_join_form(
@@ -527,19 +530,31 @@ def test_an_eligible_account_gets_the_join_form(
     assert canivote.calls == [participant.mw_username]
 
 
-@pytest.mark.parametrize('verdict', ('eligible', 'not_eligible'))
+# verdict -> (gap between the loads, entry state). A refusal or an indeterminate answer is
+# reused for an hour and eligible until midnight UTC; after a failed call the next call
+# waits at least 60 s (retry_at and the shared wait), so its second load comes 30 s later.
+REPEAT_LOADS = {
+    'eligible': (timedelta(minutes=30), 'join'),
+    'not_eligible': (timedelta(minutes=30), 'invite_denied'),
+    'indeterminate': (timedelta(minutes=30), 'invite_denied'),
+    'failure': (timedelta(seconds=30), 'invite_denied'),
+}
+
+
+@pytest.mark.parametrize('verdict', REPEAT_LOADS)
 def test_two_entry_page_loads_on_one_day_make_one_call(
     app, client, canivote, wiki_conv, participant, verdict,
 ):
     canivote.default = verdict
+    gap, state = REPEAT_LOADS[verdict]
     login(client, participant.mw_username)
 
     with patch(CLOCK, return_value=DAY1):
         first = client.get(ENTRY).get_json()['data']['state']
-    with patch(CLOCK, return_value=DAY1 + timedelta(minutes=30)):
+    with patch(CLOCK, return_value=DAY1 + gap):
         second = client.get(ENTRY).get_json()['data']['state']
 
-    assert first == second == ('join' if verdict == 'eligible' else 'invite_denied')
+    assert first == second == state
     assert canivote.calls == [participant.mw_username]
 
 
