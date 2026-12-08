@@ -718,6 +718,8 @@ moves the file, which is not normally needed.
 > build: on a Toolforge bastion there is no `npm`, so the script opens an ephemeral
 > `node20` runtime shell and runs `npm ci` plus `npm run build` inside it. Dependency
 > sync, `toolforge jobs load` and the webservice restart account for the rest.
+> When the lock files are unchanged, the installs are skipped (see
+> [Skipped installs](#skipped-installs) below) and only the build itself remains.
 >
 > Wait it out rather than interrupting — a deploy killed midway can leave dependencies
 > synced against a revision whose assets were never built. The `--expect` guard only
@@ -783,6 +785,32 @@ Python dependencies are installed from `v2/requirements-deploy.txt`, an exact
 production snapshot exported from `v2/uv.lock`; the editable app install then uses
 `--no-deps` so pip cannot silently re-resolve a different graph on Toolforge.
 
+### Skipped installs
+
+`deploy.sh` skips installs whose inputs have not changed since the last successful
+install (#536 part a). The helpers are in `v2/ops/deps-stamp.sh`; a stamp file holds a
+sha256 of the inputs and is written only after the install succeeds.
+
+| Install | Skipped when unchanged | Stamp file |
+|---|---|---|
+| Both `pip install` commands | `v2/requirements-deploy.txt`, `v2/pyproject.toml` and the venv's `python -VV` | `~/www/python/venv/.wiki-polis-deps.sha256` |
+| `npm ci` (in `v2/bin/build-spa.sh`) | `v2/frontend/package-lock.json` and `node --version` | `~/wiki-polis/v2/frontend/node_modules/.wiki-polis-lock.sha256` |
+
+`npm run build` runs on every deploy. A skipped install prints "requirements unchanged;
+skipping pip install" or "package-lock.json unchanged; skipping npm ci". If hashing fails
+(no `sha256sum`, an unreadable file), the deploy does a full install, as before. A new venv
+or a deleted `node_modules` has no stamp, so it also gets a full install.
+
+To force a full install, for instance after changing the venv or `node_modules` by hand,
+delete the stamp before deploying:
+
+```bash
+rm -f ~/www/python/venv/.wiki-polis-deps.sha256                          # pip
+rm -f ~/wiki-polis/v2/frontend/node_modules/.wiki-polis-lock.sha256      # npm ci
+```
+
+The manual steps above always run both `pip install` commands and do not touch the stamps.
+
 `deploy.sh` also runs `toolforge jobs load ~/wiki-polis/jobs.yaml` on every deploy, re-asserting
 the `phase-scheduler` scheduled job (see [One-time tool setup](#one-time-tool-setup) above). This
 step is non-fatal but loud — if `toolforge jobs load` fails, the script prints an error and
@@ -811,9 +839,11 @@ A Node security release on 2026-10-20 (relayed via a WMCS notice) fixed Node 22.
 and 26.12.1. Node 20 reached end of life in April 2026 and gets no fix, so the `node20` shell
 that `deploy.sh` opens stays below the patched versions. Toolforge only offers the runtimes WMCS
 ships: on 2026-10-23 its registry had `toolforge-node20-*` images and no node22 or node24 ones.
+Last checked on 2026-10-23; #536 part a (2026-12) did not check again and kept `node20`.
+Check on the bastion with `toolforge jobs images`, which lists the available runtime images.
 
 The exposure is limited because the shell is **build-only**: it runs `v2/bin/build-spa.sh`
-(`npm ci`, then `npm run build`) with the tool's home mounted, and exits. It starts no server
+(`npm ci` unless the lock file is unchanged, then `npm run build`) with the tool's home mounted, and exits. It starts no server
 process, listens on no port and handles no user input. Its only outside input is the npm
 registry download, pinned by the integrity hashes in `v2/frontend/package-lock.json`. The app
 itself is served by the Python webservice. CI (`.github/workflows/test.yml`) builds and tests

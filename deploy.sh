@@ -152,16 +152,28 @@ echo "    Source : $DEPLOY_LABEL"
 echo "    Last   : $LAST_HASH $LAST_MSG ($LAST_AGO)"
 
 echo "==> Syncing dependencies (v2)..."
-~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt
-~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2
+# Skip both pip installs when requirements-deploy.txt, pyproject.toml and the
+# venv's Python are unchanged since the last successful install. The editable
+# install is metadata only ([tool.setuptools] packages = []), hence pyproject in
+# the hash. The stamp lives in the venv, so a new venv gets a full install;
+# delete the stamp to force one. See v2/ops/deps-stamp.sh.
+source ~/wiki-polis/v2/ops/deps-stamp.sh
+PIP_STAMP=~/www/python/venv/.wiki-polis-deps.sha256
+PIP_HASH=$(wiki_polis_deps_hash "$(~/www/python/venv/bin/python -VV 2>/dev/null || true)" \
+  ~/wiki-polis/v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)
+if wiki_polis_stamp_matches "$PIP_STAMP" "$PIP_HASH"; then
+  echo "    requirements unchanged; skipping pip install"
+else
+  rm -f -- "$PIP_STAMP"
+  ~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt
+  ~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2
+  wiki_polis_write_stamp "$PIP_STAMP" "$PIP_HASH"
+fi
 
 echo "==> Building React frontend..."
 if command -v npm >/dev/null 2>&1; then
-  (
-    cd ~/wiki-polis/v2/frontend
-    npm ci
-    npm run build
-  )
+  # Same script as the Node pod below: it skips `npm ci` when the lock file is unchanged.
+  bash ~/wiki-polis/v2/bin/build-spa.sh
 elif command -v toolforge >/dev/null 2>&1; then
   # Toolforge bastions intentionally do not provide application runtimes. Run
   # the build in an ephemeral Node pod; the shared home mount makes the output
