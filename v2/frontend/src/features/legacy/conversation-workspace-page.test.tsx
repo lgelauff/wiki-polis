@@ -389,6 +389,33 @@ test.each([
   },
 );
 
+test('an account nobody has checked yet is sent to the entry page, where the check runs', async () => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer: 'refused', certainty: 'temporary',
+    reason: 'access-not-checked-yet',
+  });
+  renderWorkspace('qqx');
+
+  // Catches the dead end of #406 part b: "try again in a few minutes" on a read that never
+  // runs the check, with no way to the page that does.
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  expect(document.body).toHaveTextContent('(forbidden-unchecked-body');
+  expect(document.body).not.toHaveTextContent('(forbidden-unconfirmed-temporary');
+  expect(screen.getByRole('link', {name: '(forbidden-unchecked-link)'}))
+    .toHaveAttribute('href', '/accept/community-strategy');
+});
+
+test.each([
+  ['access-could-not-confirm', 'temporary', 'forbidden-unconfirmed-heading'],
+  ['access-wiki-ineligible', 'known', 'forbidden-access-heading'],
+] as const)('a wiki-based refusal for %s has no entry link', async (reason, certainty, heading) => {
+  serveVoucherRefusal({gatingType: 'wiki_based', viewer: 'refused', certainty, reason});
+  renderWorkspace('qqx');
+
+  await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+});
+
 test('the cleanup pause has its own line, not the not-started one (#343)', async () => {
   serve({...workspace, scheduledTransition: null, tabs: [], defaultTab: null, cleanup: true});
   renderWorkspace();
