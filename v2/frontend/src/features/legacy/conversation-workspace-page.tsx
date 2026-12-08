@@ -20,6 +20,7 @@ import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
+import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
@@ -289,7 +290,7 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
           <button type="button" className="propose-submit-btn" disabled={mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => mutation.mutate()}>{msg('conv-composer-submit')}</button>
         </div>
       </div>
-      {mutation.error && <p className="error" id={errorId} role="alert">{statementErrorCopy(msg, mutation.error)}</p>}
+      {mutation.error && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
   );
 }
@@ -473,7 +474,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
     </div>
@@ -537,6 +538,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   return (
     <div className="container">
       <h1 className="sr-only">{data.title}</h1>
+      {data.accessLost && <AccessLostNotice accessLost={data.accessLost} title={data.title} />}
       {data.spaceWarning && <SpaceWarning space={data.spaceWarning} />}
       {data.space === 'demo' && <div className="mode-lock mode-lock--demo" style={{marginBottom: '1rem'}}><span className="mode-lock-dot" aria-hidden="true" />{msg('conv-demo-mode-lock')}</div>}
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
