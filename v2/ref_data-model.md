@@ -177,7 +177,8 @@ nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answ
 - Written by `services.eligibility.check_eligibility`, called by the wiki-based access
   provider (`services/access.py`): for someone who has joined, and on the entry page,
   pseudonym suggestions and the join for someone who has not; any other read answers from
-  a fresh stored row and never calls. One row serves every consultation with the same
+  a fresh stored row and never calls. Once the consultation is closed (`closed_at` set)
+  nobody is called; joined people keep their last verdict (R11). One row serves every consultation with the same
   policy.
 - **One call at a time:** a request claims the row (moves `attempted_at`, committed) before
   it calls; another that finds a claim under 15 s old does not call. After a 429, a 5xx or

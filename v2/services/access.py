@@ -174,7 +174,8 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     A read that may not ask and finds no stored verdict answers ``access-not-checked-yet``
     (unknown, temporary), so the refusal page can point to the entry page. A server with
     no canivote address answers from the stored verdicts the same way (joined people keep
-    their last one) and logs the missing address once.
+    their last one) and logs the missing address once. A closed consultation never
+    asks (R11): it answers from the stored verdicts the same way.
     """
     policy_id = (getattr(conversation, 'eligibility_event_id', None) or '').strip()
     if not policy_id:
@@ -193,9 +194,13 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     may_ask = joined or live_check
     if not base_url:
         _log_missing_checker_once()
+    # R11 (owner, 2026-12-08): once the consultation is closed (``closed_at`` set, the
+    # permanent close), nobody is sent to canivote any more: former participants opening
+    # results or About are answered from their last stored verdict.
+    closed = getattr(conversation, 'closed_at', None) is not None
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
-        keep_last=joined, ask=may_ask and bool(base_url),
+        keep_last=joined, ask=may_ask and bool(base_url) and not closed,
     )
     if decision.status == 'eligible':
         return AccessAnswer('authorised')

@@ -334,6 +334,39 @@ def test_after_canivote_fails_for_one_account_another_is_not_sent_in_the_wait(
     assert canivote.calls == [participant.mw_username, 'waiting-user']
 
 
+# ── R11: a closed consultation never asks ─────────────────────────────────────
+
+def test_a_closed_consultation_answers_a_former_participant_from_the_last_verdict(
+    app, client, canivote, wiki_conv, participant,
+):
+    _join(participant, wiki_conv)
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant).allowed is True
+    wiki_conv.closed_at, wiki_conv.active, wiki_conv.paused = DAY1.replace(tzinfo=None), False, False
+    db.session.commit()
+    canivote.default = 'not_eligible'
+
+    with patch(CLOCK, return_value=DAY2 + timedelta(days=200)):
+        assert _check(wiki_conv, participant).allowed is True
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_a_closed_consultation_sends_no_username_from_any_route(
+    app, client, canivote, wiki_conv, participant,
+):
+    wiki_conv.closed_at, wiki_conv.active, wiki_conv.paused = DAY1.replace(tzinfo=None), False, False
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    for path in ('participation-entry', 'pseudonym-suggestions', 'workspace', 'about'):
+        client.get(f'/api/v1/conversations/wiki-conv/{path}')
+    client.post('/api/v1/conversations/wiki-conv/participation',
+                json={'consent': True, 'pseudonym': 'calm-otter'})
+
+    assert canivote.calls == []
+
+
 def test_the_overview_makes_no_call(app, client, canivote, wiki_conv, participant):
     _join(participant, wiki_conv)
     login(client, participant.mw_username)
