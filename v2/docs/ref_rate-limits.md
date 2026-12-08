@@ -1,16 +1,17 @@
 # Rate limits on `/api/v1`
 
-> **Class: tracks-code reference.** Snapshot, verified against `795f42a0` (2026-11-27) by enumerating
-> the live `app.url_map` and reading Flask-Limiter's decorated limits for each view.
-> No test guards it yet: when a route under `/api/v1` is added, removed, or gains or loses a
-> limit, update its row and the stamp. A guard test comes back in part b (see "Decided by the
-> owner"). Reread the reasons in the "no limit" rows when a
-> route's behaviour changes.
+> **Class: tracks-code reference.** Snapshot, verified against `8e352918` with #350 part b applied (2026-12-08) by enumerating
+> the live `app.url_map` and reading each view's declared limits through
+> `declared_rate_limits(app)` in `app.py`.
+> Guarded by `tests/test_api_rate_limits.py::test_every_api_route_has_a_row`: a route under
+> `/api/v1` with no row, a row for a route that is gone, or a Limit cell that differs from the
+> code fails it. When a route is added, removed, or gains or loses a limit, update its row and
+> the stamp. Reread the reasons in the "no limit" rows when a route's behaviour changes.
 
-Part a of [#350](https://github.com/lgelauff/wiki-polis/issues/350): an endpoint-by-endpoint
-inventory. It changes no limit. The owner decided R1 to R5 on 2026-11-29 (see "Decided by
-the owner" at the end); the limits are built in #350 part b, a separate branch and PR, not
-in this one.
+An endpoint-by-endpoint inventory, from part a of
+[#350](https://github.com/lgelauff/wiki-polis/issues/350). The owner decided R1 to R5 on
+2026-11-29 (see "Decided by the owner" at the end); #350 part b built those limits and the
+guard test.
 
 Authorization per route is in [`route_authorization_matrix.md`](route_authorization_matrix.md);
 this file does not restate it beyond the few words a reason needs.
@@ -46,15 +47,15 @@ this file does not restate it beyond the few words a reason needs.
   reads it from the environment) for unauthenticated
   entry, plus their own per-route limits.
 
-Counted on `795f42a0` (a snapshot, 2026-11-27; the counts drift when a route changes):
-**69** method + path pairs under `/api/v1` (4 bootstrap and public, 21 participant, 44
-admin). **19** carry a limit; **50** do not. HEAD and OPTIONS are left
+Counted on `8e352918` with #350 part b applied (a snapshot, 2026-12-08; the counts drift when a route changes):
+**70** method + path pairs under `/api/v1` (4 bootstrap and public, 22 participant, 44
+admin). **25** carry a limit; **45** do not. HEAD and OPTIONS are left
 out: Flask answers HEAD with the GET view.
 
-How to read the **Limit** column: `limit: <value>` is the decorator's value.
-`no limit, because <reason>` is either a reason that holds today, or, where it says
-**none was ever set**, a route nobody decided about. Those carry an `R` number when the
-gap looks risky; the owner's decisions on them are at the end.
+How to read the **Limit** column: `limit: <value>` is the decorator's value, written
+exactly as in the code (the guard test parses it). `no limit, because <reason>` is a reason
+that holds today. A route whose row would say **none was ever set** is one nobody decided
+about; the five such gaps found in part a (R1 to R5) are decided and built, see the end.
 
 ---
 
@@ -65,7 +66,7 @@ gap looks risky; the owner's decisions on them are at the end.
 | GET | `/api/v1/session` | no limit, because every SPA page load calls it, and during maintenance every open tab rechecks it every 30 s; it reads the session and a few local rows, with no upstream call | local |
 | GET | `/api/v1/openapi.json` | no limit, because it returns a JSON document already held in memory | none |
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
-| GET | `/api/v1/conversations` | no limit, because none was ever set (R2, decided 2026-11-29: 120 per minute, built in #350 part b) | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
+| GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
 ## Participant — `/api/v1/conversations/<slug>/*`
 
@@ -80,8 +81,9 @@ gap looks risky; the owner's decisions on them are at the end.
 | GET | `/api/v1/conversations/<slug>/participation-entry` | no limit, because it needs a signed-in participant, and it is a local read | local |
 | GET | `/api/v1/conversations/<slug>/pseudonym-suggestions` | limit: 30 per minute | local |
 | POST | `/api/v1/conversations/<slug>/participation` | limit: 10 per minute | local write; canivote eligibility check |
+| POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
-| PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | no limit, because none was ever set (R1, decided 2026-11-29: 180 per minute per participant, built in #350 part b) | two Particiapi calls (statement list, then the vote) |
+| PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | limit: 180 per minute | two Particiapi calls (statement list, then the vote) |
 | POST | `/api/v1/conversations/<slug>/statements` | limit: 20 per minute | Particiapi write; may call Polis moderation |
 | GET | `/api/v1/conversations/<slug>/arguments` | limit: 120 per minute | Particiapi read |
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
@@ -117,8 +119,8 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/pause` | no limit, because staff only (site admin), and it is an idempotent flag | local write, plus a lifecycle read |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/schedule` | no limit, because staff only (organizer), and it stores dates | local write, plus a lifecycle read |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/phases` | no limit, because staff only (site admin), and it stores the phase set | local write, plus a lifecycle read |
-| PUT | `/api/v1/admin/conversations/<int:conversation_id>/phase` | no limit, because none was ever set (R5, decided 2026-11-29: 3 per minute, built in #350 part b) | local write; may set the Polis visualisation type or create the Phase 6 Polis conversation; plus a lifecycle read |
-| POST | `/api/v1/admin/conversations/<int:conversation_id>/phase6-initialization` | no limit, because none was ever set (R4, decided 2026-11-29: 3 per minute, built in #350 part b) | creates a Polis conversation and seeds it; refused once initialised |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/phase` | limit: 3 per minute | local write; may set the Polis visualisation type or create the Phase 6 Polis conversation; plus a lifecycle read |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/phase6-initialization` | limit: 3 per minute | creates a Polis conversation and seeds it; refused once initialised |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/publication` | no limit, because staff only (site admin), and it publishes one report | local write, plus a lifecycle read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/report-preview` | limit: 60 per minute | Polis and Particiapi reads |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
@@ -132,7 +134,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (organizer), and it adds invitations to the local list | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/invitations/<int:invite_id>` | no limit, because staff only (organizer), and it removes one row | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
-| POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because none was ever set (R3, decided 2026-11-29: 30 per minute, built in #350 part b) | Polis write (adds and approves a seed statement) |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 5 per minute | Polis writes, one per imported row |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statement-moderation-policy` | no limit, because staff only (organizer), and it stores one mode | Polis write (strict moderation on or off) |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/moderation` | no limit, because staff only (moderator), and a moderator works through a queue one click at a time, which a tight limit would interrupt | Particiapi and Polis reads, then a Polis write |
@@ -155,9 +157,8 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 
 ## Decided by the owner (2026-11-29)
 
-R1 to R5 were do-or-drop gaps. The owner decided all five: do. The limits below are **not
-in force yet**: they are built in #350 part b (a separate branch and PR, not this one), and
-the rows above still read "no limit" until that lands.
+R1 to R5 were do-or-drop gaps. The owner decided all five: do. They are built in #350
+part b, and the rows above state them.
 
 | Gap | Route | Decided limit |
 |---|---|---|

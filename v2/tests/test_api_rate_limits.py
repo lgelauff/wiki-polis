@@ -13,12 +13,15 @@ across several read endpoints does not concentrate consumption the way it would
 under a shared limit.
 """
 import os
+import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from cachelib.file import FileSystemCache
+from limits import parse as parse_limit
 
-from app import create_app
+from app import create_app, declared_rate_limits
 from db import db
 
 
@@ -135,3 +138,81 @@ def test_unauthenticated_site_budget_survives_session_rotation(limited_app):
 
     assert 429 not in statuses
     assert breach.status_code == 429
+
+
+# --- The inventory in docs/ref_rate-limits.md is guarded (#350 part b) -------------
+
+RATE_LIMITS_DOC = Path(__file__).resolve().parent.parent / 'docs' / 'ref_rate-limits.md'
+_HTTP_METHODS = {'GET', 'POST', 'PUT', 'PATCH', 'DELETE'}
+_ROUTE_CELL = re.compile(r'^`(/api/v1[^`]*)`$')
+
+
+def _documented_limits() -> dict[tuple[str, str], str]:
+    """(method, route) -> Limit cell, for every table row whose first cell is a method.
+
+    Lenient on whitespace, strict on the first cell: a row that does not start with
+    an HTTP method is not an inventory row (the "Decided by the owner" table starts
+    with an R number), so it is skipped.
+    """
+    rows: dict[tuple[str, str], str] = {}
+    for line in RATE_LIMITS_DOC.read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line.startswith('|'):
+            continue
+        cells = [cell.strip() for cell in line.strip('|').split('|')]
+        if len(cells) < 3 or cells[0] not in _HTTP_METHODS:
+            continue
+        match = _ROUTE_CELL.match(cells[1])
+        assert match, f'route cell is not a backticked /api/v1 path: {line}'
+        key = (cells[0], match.group(1))
+        assert key not in rows, f'two rows for {key}'
+        rows[key] = cells[2]
+    return rows
+
+
+def test_every_api_route_has_a_row(limited_app):
+    """Each /api/v1 method + route has one row in the doc, and the row's limit is the code's.
+
+    A new route without a row fails, a row for a route that is gone fails, and a
+    limit added, removed or changed on one side only fails.
+    """
+    declared = declared_rate_limits(limited_app)
+    documented = _documented_limits()
+
+    missing_rows = sorted(set(declared) - set(documented))
+    stale_rows = sorted(set(documented) - set(declared))
+    assert not missing_rows, f'routes with no row in {RATE_LIMITS_DOC.name}: {missing_rows}'
+    assert not stale_rows, f'rows for routes that do not exist: {stale_rows}'
+
+    mismatches = []
+    for key, cell in sorted(documented.items()):
+        if cell.startswith('limit:'):
+            expected = [parse_limit(cell.removeprefix('limit:').strip())]
+        elif cell.startswith('no limit, because'):
+            expected = []
+        else:
+            mismatches.append((key, f'unreadable Limit cell: {cell!r}'))
+            continue
+        if declared[key] != expected:
+            mismatches.append((key, f'doc says {expected}, code has {declared[key]}'))
+    assert not mismatches, mismatches
+
+
+# Phase 6 initialization (R4) creates and seeds a Polis conversation; its limit is
+# 3 per minute. The limiter runs before the view's own role check, so unauthenticated
+# calls spend the budget too, which is what lets this test reach the limit without
+# a staff session or a Polis backend.
+PHASE6_INIT_LIMIT = 3
+
+
+def test_phase6_initialization_returns_429_after_three(limited_app):
+    client = limited_app.test_client()
+    url = '/api/v1/admin/conversations/1/phase6-initialization'
+
+    statuses = [client.post(url, json={}).status_code for _ in range(PHASE6_INIT_LIMIT)]
+    assert 429 not in statuses, f'limit fired early, within its own budget: {statuses}'
+
+    breach = client.post(url, json={})
+    assert breach.status_code == 429
+    assert breach.mimetype == 'application/json'
+    assert breach.get_json()['error']['code'] == 'rate_limited'
