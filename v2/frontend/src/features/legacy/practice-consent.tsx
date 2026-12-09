@@ -1,4 +1,5 @@
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 
 import {ApiContractError} from '../../api/client';
@@ -6,6 +7,7 @@ import type {components} from '../../api/schema';
 import {conversationWorkspaceQuery, postPracticeConsent} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
+import {InternalLink} from '../../internal-link';
 import {maintenanceCopy} from '../../maintenance';
 
 type Prompt = components['schemas']['PracticeConsentPrompt'];
@@ -54,8 +56,8 @@ function focusedControl(box: HTMLElement | null): HTMLElement | null {
 
 /** The consent tick asked in the conversation (#518). Practice skips the join page, and a
  *  participation from before #517 joined without the tick (Q73), so the tick is asked here,
- *  once, before the next contribution, with the same privacy heading
- *  and CC0 link as the join page: the visitor can look around, but every contribution is
+ *  once, before the next contribution, with the same privacy heading, CC0
+ *  link and privacy-policy link as the join page: the visitor can look around, but every contribution is
  *  refused with `consent_required` until it is ticked. A refusal moves the focus to the
  *  tick; once the tick is saved, the focus goes back to the control that was refused. The
  *  box stays focusable while saving (aria-disabled, not disabled), so the focus is never
@@ -66,6 +68,10 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
   const box = useRef<HTMLInputElement>(null);
   const lastActive = useRef<HTMLElement | null>(null);
   const refused = useRef<HTMLElement | null>(null);
+  // Whether a contribution was refused for the missing tick. The refusal itself renders
+  // next to the refused control (role="alert"), but the focus lands on the tick first, so
+  // the tick also carries the reason (#659).
+  const [refusal, setRefusal] = useState(false);
   const record = useMutation({
     mutationKey: PRACTICE_CONSENT_MUTATION_KEY,
     mutationFn: () => postPracticeConsent(slug, csrfToken),
@@ -84,6 +90,8 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
     if (event.type === 'added') lastActive.current = focusedControl(box.current);
     if (event.type === 'updated' && isConsentRequired(event.mutation.state.error)) {
       refused.current = lastActive.current;
+      // Rendered before the focus moves, so the tick is announced with its description.
+      flushSync(() => setRefusal(true));
       box.current?.focus();
       box.current?.scrollIntoView?.({block: 'center'});
     }
@@ -95,12 +103,16 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
       <p dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
         `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
         + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+      {/* A new tab, so the conversation the visitor is in is not lost (as on the join page). */}
+      <p><InternalLink href="/privacy" target="_blank" rel="noopener">{msg('base-privacy-link')}<span className="sr-only"> {msg('common-opens-in-new-tab')}</span></InternalLink></p>
       <label className="consent-label" htmlFor="practice-consent-check">
         <input ref={box} type="checkbox" id="practice-consent-check" checked={busy}
           aria-disabled={busy || undefined} aria-required="true"
+          aria-describedby={refusal ? 'practice-consent-needed' : undefined}
           onChange={(event) => { if (event.target.checked && !busy) record.mutate(); }} />
         <span>{CONSENT_LABELS[prompt.messageKey](msg)}</span>
       </label>
+      {refusal && <p className="error" id="practice-consent-needed">{msg('conv-consent-needed')}</p>}
       {record.error && <p className="error" role="alert">{maintenanceCopy(msg, record.error) ?? msg('conv-practice-consent-error')}</p>}
     </section>
   );
