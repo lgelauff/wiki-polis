@@ -77,9 +77,12 @@ def canivote(app, monkeypatch):
 
     def fetch(base_url, *, user_agent, get=None):
         fake.policy_fetches.append(base_url)
+        shown = []  # as fetch_policies shows them: each rule once
+        for rule in fake.policy_rules:
+            if rule not in shown:
+                shown.append(rule)
         return [{'id': POLICY, 'title': 'Stemprocedure', 'wiki': 'nl.wikipedia.org',
-                 'rules': list(fake.policy_rules), 'raw_rules': list(fake.policy_rules),
-                 'sources': []}]
+                 'rules': shown, 'raw_rules': list(fake.policy_rules), 'sources': []}]
 
     from services import eligibility_policies
     monkeypatch.setattr(eligibility_policies, 'fetch_policies', fetch)
