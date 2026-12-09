@@ -67,7 +67,7 @@ Organizers and moderators also see each argument next to the pseudonym of the pe
 
 ## Moderation
 
-If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until the consultation closes, only the people who joined it, and its moderators, organizers and the site administrators, can read this log. After it closes, anyone can read it, without the dates and with "a participant" in place of each pseudonym; the moderator's username stays. The consultation's moderators, organizers and the site administrators still see the full log.
+If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until the consultation closes, only the people who joined it, and its moderators and organizers, can read this log. After it closes, anyone can read it, without the dates and with "a participant" in place of each pseudonym; the moderator's username stays. The consultation's moderators and organizers still see the full log.
 
 ## Email and notifications
 
