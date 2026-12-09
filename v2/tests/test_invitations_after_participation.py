@@ -205,3 +205,48 @@ def test_a_site_admin_cannot_add_after_the_end_either(admin_client, conversation
     assert roster.get_json()['data']['capabilities']['addInvitations'] is False
     assert added.status_code == 409
     assert ConversationInvite.query.count() == 0
+
+
+# ── Own moderators and organizers: always in, invited or not (owner, 2026-12-09) ──
+
+
+def _own_role(conversation, participant, role):
+    db.session.add(AdminRole(participant_id=participant.id,
+                             conversation_id=conversation.id, role=role))
+    db.session.commit()
+
+
+@pytest.mark.parametrize('role', ['moderator', 'organizer'])
+@pytest.mark.parametrize(('route', 'flag'), BEFORE_THE_END + AFTER_THE_END)
+def test_own_staff_get_in_at_every_stage_without_an_invitation(
+    auth_client, conversation, participant, route, flag, role,
+):
+    _invite_only(conversation, participant, invited=False)
+    _own_role(conversation, participant, role)
+    _at(conversation, route, flag)
+
+    assert _admitted(auth_client)[0] is True
+    assert check_access(conversation, participant).allowed is True
+
+
+@pytest.mark.parametrize(('route', 'flag'), BEFORE_THE_END + AFTER_THE_END)
+def test_a_site_admin_without_a_role_is_not_let_in_by_being_admin(
+    admin_client, conversation, admin_participant, route, flag,
+):
+    _invite_only(conversation, admin_participant, invited=False)
+    _at(conversation, route, flag)
+
+    assert _admitted(admin_client)[0] is False
+    assert check_access(conversation, admin_participant).allowed is False
+
+
+def test_a_role_on_another_consultation_does_not_count(app, conversation, participant):
+    from db import Conversation
+    other = Conversation(slug='other-conv', polis_id='zzz9876543', title='Other',
+                         active=True, access_policy='public')
+    db.session.add(other)
+    db.session.commit()
+    _invite_only(conversation, participant, invited=False)
+    _own_role(other, participant, 'organizer')
+
+    assert check_access(conversation, participant).allowed is False

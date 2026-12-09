@@ -155,11 +155,17 @@ def _invitation_admits(conversation, participant, *, participation,
 
 def answer_invite_only(conversation, participant, *, participation=None,
                        participation_ended: bool = False, **_context) -> AccessAnswer:
-    """Resolve invite-only access by the stable Wikimedia user id only.
+    """Resolve invite-only access by the stable Wikimedia user id, or a role on it.
+
+    The consultation's own moderators and organizers (an AdminRole on it; a site admin
+    without one is not) are admitted at every stage without an invitation: they can always
+    take part if they want to (owner, 2026-12-09).
 
     Once participation has ended, an invitation no longer admits someone who never
     joined (Q135): they are refused like anyone not on the list.
     """
+    if _holds_role(conversation, participant):
+        return AccessAnswer('authorised')
     if _invitation_admits(conversation, participant, participation=participation,
                           participation_ended=participation_ended):
         return AccessAnswer('authorised')
