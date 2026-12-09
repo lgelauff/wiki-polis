@@ -15,7 +15,7 @@ we collect, how your participation is kept private, and how long we keep it.
 - When you log in, we may verify your eligibility through the canivote service.
 - A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.
 - The opinions you submit — your votes, and any statements or arguments. We call these collectively your *opinions* below.
-- If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it.
+- If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.
 - When you tick the consent box: when you ticked it, and which wording you agreed to.
 - A notification preference, if you set one (see *Email and notifications*). The two options are wiki-mail and a message on your Wikimedia talk page.
 
