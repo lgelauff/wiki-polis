@@ -1785,7 +1785,7 @@ export interface components {
             accessChange: {
                 /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
                 roundStarted: boolean;
-                /** @description Whether a narrower admission answer could take access away from anybody: someone has joined, or an invitation is stored. */
+                /** @description Whether a narrower admission answer could take access away from anybody: someone has joined, an invitation is stored, or an access code has been redeemed. */
                 peopleAffected: boolean;
             };
             links: {

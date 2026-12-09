@@ -45,7 +45,7 @@ from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argumen
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, FeaturedStatement, Participant,
                 Participation, Reminder, ReminderDelivery, StatementProvenance,
-                StatementSimilarityScore, VoucherBatch, db)
+                StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
@@ -4581,11 +4581,18 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
             if conv.eligibility_event_id and not can_edit else None
         ),
         # Whether a narrower admission answer could take access away from anybody: someone
-        # joined, or an invitation is stored. One EXISTS each; no count leaves the server.
+        # joined, an invitation is stored, or an account holds a redeemed access code of
+        # this consultation. One EXISTS each; no count leaves the server.
         people_affected=db.session.query(
             Participation.query.filter_by(conversation_id=conv.id).exists(),
         ).scalar() or db.session.query(
             ConversationInvite.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar() or db.session.query(
+            VoucherCode.query.join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id).filter(
+                VoucherBatch.conversation_id == conv.id,
+                VoucherCode.status == 'redeemed',
+                VoucherCode.participant_id.isnot(None),
+            ).exists(),
         ).scalar(),
     )
 

@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 import pytest
 
 from db import (
-    AdminRole, AuditEvent, Conversation, ConversationInvite, Participation, db,
+    AdminRole, AuditEvent, Conversation, ConversationInvite, Participation, VoucherBatch,
+    VoucherCode, db,
 )
+from services.identity import create_voucher_participant
 from tests.conftest import login
 
 
@@ -225,6 +227,50 @@ def test_access_settings_may_change_after_explore_starts(
     db.session.refresh(conversation)
     for field, value in stored.items():
         assert getattr(conversation, field) == value
+
+
+def _voucher_code(conversation, *, status, holder):
+    batch = VoucherBatch(conversation_id=conversation.id)
+    db.session.add(batch)
+    db.session.flush()
+    account = None
+    if holder:
+        account = create_voucher_participant(
+            conversation_id=conversation.id, xid=f'{batch.id:064d}')
+        db.session.add(account)
+        db.session.flush()
+    db.session.add(VoucherCode(
+        batch_id=batch.id, code_hmac=f'{batch.id:064d}', status=status,
+        participant_id=account.id if account else None,
+    ))
+    db.session.commit()
+
+
+def test_a_redeemed_access_code_makes_an_access_change_affect_people(
+    admin_client, conversation,
+):
+    """The account that redeemed a code has access before it has joined."""
+    _voucher_code(conversation, status='redeemed', holder=True)
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is True
+
+
+def test_an_unused_access_code_affects_nobody(admin_client, conversation):
+    _voucher_code(conversation, status='unused', holder=False)
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is False
+
+
+def test_another_consultation_s_redeemed_code_does_not_count(admin_client, conversation):
+    other = Conversation(
+        slug='code-conv', polis_id='ccc7654321', title='Codes', active=True,
+        access_policy='invite_only', gated=True, gating_type='voucher',
+    )
+    db.session.add(other)
+    db.session.commit()
+    _voucher_code(other, status='redeemed', holder=True)
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is False
 
 
 def _access_change(admin_client, conversation):
