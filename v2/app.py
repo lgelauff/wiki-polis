@@ -2997,6 +2997,7 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         can_moderate=_can_moderate(conv, participant),
+        moderation_log_staff=_holds_conversation_role(conv, participant),
     )
 
 
@@ -5412,20 +5413,16 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     )
     reveal = _reveal_context(conv, participation=None)
     # The groups go through the same live moderation filter as the rows. With excluded
-    # participants the groups are withheld, as in the published report, and the preview
-    # says so.
-    group_filters = []
+    # participants the groups are withheld, as in the published report.
     initial_groups = []
     if _round_finished(conv, phases, 'submission'):
         initial_filter = _hidden_statements_filter(conv, conv.polis_id)
-        group_filters.append(initial_filter)
         initial_groups = _report_opinion_groups(
             conv.polis_id, preview=True, filt=initial_filter,
         )
     informed_groups = []
     if _round_finished(conv, phases, 'informed_voting'):
         informed_filter = _current_phase6_results_filter(conv)
-        group_filters.append(informed_filter)
         informed_groups = _report_opinion_groups(
             conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
         )
@@ -5445,7 +5442,6 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         full_view=True,
         opinion_groups=informed_groups,
         initial_opinion_groups=initial_groups,
-        opinion_groups_withheld=any(filt.excluded_pids for filt in group_filters),
         phases=phases,
         preview=True,
         informed_in_route=_route_has_phase(conv, 'informed_voting'),
