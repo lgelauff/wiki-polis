@@ -475,7 +475,11 @@ def test_the_stored_policy_does_not_block_other_changes_while_canivote_is_down(
     assert conversation.eligibility_event_id == 'nlwiki-stemprocedure'
 
 
-def test_no_policy_clears_the_label(admin_client, conversation, canivote_policies):
+def test_clearing_the_policy_under_wiki_based_access_is_refused(
+    admin_client, conversation, canivote_policies,
+):
+    """Owner, 2026-12-09 (Q126): wiki-based access needs a policy; a save that empties it
+    is refused, and the stored pair stays."""
     _wiki_based(conversation)
     conversation.eligibility_event_id = 'meta-global'
     conversation.eligibility_label = 'Not blocked'
@@ -485,9 +489,12 @@ def test_no_policy_clears_the_label(admin_client, conversation, canivote_policie
         conversation, eligibilityEventId='', eligibilityLabel='Not blocked',
     ))
 
-    assert response.status_code == 200
-    assert conversation.eligibility_event_id is None
-    assert conversation.eligibility_label is None
+    assert response.status_code == 400
+    assert response.get_json()['error']['details']['codes'] == {
+        'eligibilityEventId': 'eligibility_policy_unlisted'}
+    db.session.refresh(conversation)
+    assert conversation.eligibility_event_id == 'meta-global'
+    assert conversation.eligibility_label == 'Not blocked'
 
 
 def test_the_policy_may_change_after_explore_opens(

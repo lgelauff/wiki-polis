@@ -475,3 +475,40 @@ def test_indeterminate_after_eligible_is_a_new_verdict_for_someone_not_joined(
 
     assert decision.allowed is False
     assert _row(participant).verdict == 'indeterminate'
+
+
+# ── R13: a kept verdict is honoured for at most 7 days without a successful check ──
+
+@pytest.mark.parametrize('failure', (
+    {'return_value': _answer(None, status_code=502)},
+    {'return_value': _answer('indeterminate')},
+))
+def test_a_kept_verdict_is_honoured_for_at_most_seven_days(app, participant, failure):
+    """R13 (owner, 2026-12-09): for someone who has joined, a kept verdict counts for at
+    most KEPT_VERDICT_CAP after the last successful check, while canivote fails, cannot
+    measure a rule, or is not due; then it is "could not confirm"."""
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW, keep_last=True)
+
+    with patch(UPSTREAM, **failure):
+        kept = _check(participant, NOW + timedelta(days=6, hours=23), keep_last=True)
+        assert kept.allowed is True
+        assert _check(participant, NOW + timedelta(days=6, hours=23, minutes=1),
+                      ask=False, keep_last=True).allowed is True
+    with patch(UPSTREAM, **failure):
+        late = NOW + timedelta(days=7, seconds=1)
+        refused = _check(participant, late, keep_last=True)
+        assert (refused.allowed, refused.status) == (False, 'unavailable')
+        assert 'policy' not in refused.detail
+        assert _check(participant, late, ask=False, keep_last=True).allowed is False
+    assert _row(participant).verdict == 'eligible'
+
+
+def test_a_successful_check_restarts_the_seven_days(app, participant):
+    with patch(UPSTREAM, return_value=_answer('eligible')):
+        _check(participant, NOW, keep_last=True)
+        _check(participant, NOW + timedelta(days=5), keep_last=True)
+    with patch(UPSTREAM, return_value=_answer(None, status_code=502)):
+        assert _check(participant, NOW + timedelta(days=11), keep_last=True).allowed is True
+        assert _check(participant, NOW + timedelta(days=12, seconds=1),
+                      keep_last=True).allowed is False

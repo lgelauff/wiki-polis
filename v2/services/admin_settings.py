@@ -6,7 +6,9 @@ from collections.abc import Callable
 
 from db import GATING_TYPES, Participation
 from services.access import conversation_gating_type, is_gated_conversation
-from services.eligibility_policies import find_policy, resolve_policy_choice
+from services.eligibility_policies import (
+    EligibilityPolicyRefused, find_policy, resolve_policy_choice,
+)
 
 
 class AccessSettingsLocked(ValueError):
@@ -212,6 +214,10 @@ def update_conversation_settings(
                 continue
             if current != desired:
                 raise AccessSettingsLocked(field)
+    # Wiki-based access with no policy would admit nobody: refused (owner, 2026-12-09,
+    # Q126), after the Explore lock, which is the more basic answer.
+    if gating_type == 'wiki_based' and not choice.event_id:
+        raise EligibilityPolicyRefused('eligibility_policy_unlisted')
 
     legacy_policy = (
         'demo' if access_policy == 'demo'

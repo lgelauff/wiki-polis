@@ -24,6 +24,12 @@ consultation does not ask canivote again for every request (owner, 2026-12-02):
   2026-12-02, answer 3). An ``indeterminate`` answer for such a person whose stored
   verdict is ``eligible`` counts as a failed re-check: ``eligible`` stays and the next
   try is an hour later (owner, 2026-12-08, R10);
+- a kept verdict counts for at most ``KEPT_VERDICT_CAP`` (7 days) after its last
+  successful check (``checked_at``); after that, while canivote still fails, cannot
+  measure a rule or is not due, a joined person is answered as with no verdict at all:
+  not admitted, "could not confirm" (owner, 2026-12-09, R13). A successful check
+  starts the 7 days again. Not for a closed consultation, which never asks again and
+  answers from the last verdict (R11);
 - ``ask=False`` never calls canivote: a fresh stored verdict, or with ``keep_last`` the
   last one, else unavailable. For reads by someone who has not joined (#406 part b: only
   participants and people trying to join are checked), and for a server with no
@@ -50,6 +56,8 @@ REFUSAL_REUSE = timedelta(hours=1)
 RETRY_MIN = timedelta(seconds=60)
 RETRY_MAX = timedelta(hours=1)
 REFUSED_KEEP = timedelta(days=30)
+# How long a joined person's kept verdict counts without a successful re-check (R13).
+KEPT_VERDICT_CAP = timedelta(days=7)
 TIMEOUT_SECONDS = 5
 # How long a claimed row stays claimed: longer than one call can take (TIMEOUT_SECONDS).
 CLAIM_HOLD = timedelta(seconds=15)
@@ -298,7 +306,7 @@ def _save(row: EligibilityVerdict, now: datetime) -> None:
 
 def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent: str,
                       now: datetime | None = None, keep_last: bool = False,
-                      ask: bool = True) -> Decision:
+                      ask: bool = True, cap_kept: bool = True) -> Decision:
     """Return the decision for ``participant`` under ``policy_id``, asking canivote if due.
 
     ``keep_last``: when canivote cannot answer now (a failed call, ``retry_at`` or the
@@ -307,6 +315,9 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     who has joined (answer 3); with no stored verdict the answer stays unavailable.
     ``ask=False``: never call canivote; a fresh stored verdict, the last one under
     ``keep_last``, or "unavailable".
+    ``cap_kept``: the kept verdict counts for at most ``KEPT_VERDICT_CAP`` (R13). False
+    for a closed consultation, which never asks again and answers from the last verdict
+    for good (R11).
     """
     now = now or _now()
     row = EligibilityVerdict.query.filter_by(
@@ -315,14 +326,14 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     if row is not None and _is_fresh(row, now):
         return _decision(row)
     if not ask:
-        return _last_or_unavailable(row, keep_last)
+        return _last_or_unavailable(row, keep_last, now, cap_kept)
     if row is not None and row.retry_at is not None and now < _utc(row.retry_at):
-        return _last_or_unavailable(row, keep_last)
+        return _last_or_unavailable(row, keep_last, now, cap_kept)
     backoff = _backoff_until()
     if backoff is not None and now < backoff:
-        return _last_or_unavailable(row, keep_last)
+        return _last_or_unavailable(row, keep_last, now, cap_kept)
 
-    last = _last_or_unavailable(row, keep_last)
+    last = _last_or_unavailable(row, keep_last, now, cap_kept)
     claimed = _claim(participant.id, policy_id, now)
     if claimed is None:
         # Another request is asking canivote for this account right now.
@@ -334,7 +345,7 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     if payload is None:
         # Keep whatever verdict the row holds; only the attempt and the wait move.
         row.retry_at = now + retry_delay
-        decision = _last_or_unavailable(row, keep_last)
+        decision = _last_or_unavailable(row, keep_last, now, cap_kept)
         _save(row, now)
         return decision
 
@@ -344,7 +355,7 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
         # "could not measure a rule" is a failed re-check, not a new verdict. The
         # eligible verdict stays; the next try is the hourly re-check.
         row.retry_at = now + REFUSAL_REUSE
-        decision = _decision(row)
+        decision = _last_or_unavailable(row, keep_last, now, cap_kept)
         _log_indeterminate(policy_id, participant.id, _rules(criteria, None),
                            kept='eligible')
         _save(row, now)
@@ -361,10 +372,17 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     return decision
 
 
-def _last_or_unavailable(row: EligibilityVerdict | None, keep_last: bool) -> Decision:
-    """A joined person's last verdict while canivote cannot answer; else unavailable."""
+def _last_or_unavailable(row: EligibilityVerdict | None, keep_last: bool,
+                         now: datetime, cap_kept: bool) -> Decision:
+    """A joined person's last verdict while canivote cannot answer; else unavailable.
+
+    With ``cap_kept``, the last verdict counts for at most ``KEPT_VERDICT_CAP`` after its
+    last successful check (R13); older, it is answered as no verdict at all.
+    """
     if keep_last and row is not None and row.verdict is not None:
-        return _decision(row)
+        checked_at = _utc(row.checked_at)
+        if not cap_kept or (checked_at is not None and now - checked_at <= KEPT_VERDICT_CAP):
+            return _decision(row)
     return _unavailable()
 
 
