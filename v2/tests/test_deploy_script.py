@@ -151,6 +151,7 @@ def _spa_layout(tmp_path):
     (root / 'v2' / 'ops' / 'deps-stamp.sh').write_text(
         DEPS_STAMP_SCRIPT.read_text(encoding='utf-8'), encoding='utf-8',
     )
+    (frontend / 'package.json').write_text('{"name": "spa"}\n', encoding='utf-8')
     (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3}\n', encoding='utf-8')
 
     bin_dir = tmp_path / 'fakebin'
@@ -160,6 +161,8 @@ def _spa_layout(tmp_path):
     npm.write_text(
         '#!/bin/sh\n'
         'printf "%s\\n" "$*" >> "$NPM_TEST_LOG"\n'
+        # A failing npm ci gives up before it removes node_modules.
+        'if [ "$1" = ci ] && [ -n "$FAKE_NPM_CI_FAIL" ]; then exit 1; fi\n'
         'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n',
         encoding='utf-8',
     )
@@ -168,15 +171,21 @@ def _spa_layout(tmp_path):
     node.write_text('#!/bin/sh\nprintf "%s\\n" "$FAKE_NODE_VERSION"\n', encoding='utf-8')
     node.chmod(0o755)
 
-    def run(node_version='v20.19.5'):
+    def run(node_version='v20.19.5', *, ci_fails=False):
         log.write_text('', encoding='utf-8')
         env = os.environ.copy()
         env.update({
             'PATH': f"{bin_dir}:{env.get('PATH', '')}",
             'NPM_TEST_LOG': str(log),
             'FAKE_NODE_VERSION': node_version,
+            'FAKE_NPM_CI_FAIL': '1' if ci_fails else '',
         })
-        subprocess.run(['bash', str(script)], check=True, env=env, cwd=tmp_path)
+        result = subprocess.run(['bash', str(script)], env=env, cwd=tmp_path,
+                                capture_output=True, text=True)
+        if ci_fails:
+            assert result.returncode != 0
+        else:
+            assert result.returncode == 0, result.stderr
         return log.read_text(encoding='utf-8').splitlines()
 
     return frontend, run
@@ -197,6 +206,32 @@ def test_build_spa_skips_npm_ci_while_the_lock_file_and_node_are_unchanged(tmp_p
 
     assert run(node_version='v22.12.0') == ['ci', 'run build']
     assert run(node_version='v22.12.0') == ['run build']
+
+
+def test_build_spa_runs_npm_ci_when_package_json_changes(tmp_path):
+    frontend, run = _spa_layout(tmp_path)
+
+    assert run() == ['ci', 'run build']
+    (frontend / 'package.json').write_text('{"name": "spa", "x": 1}\n', encoding='utf-8')
+    assert run() == ['ci', 'run build']
+    assert run() == ['run build']
+
+
+def test_a_failed_npm_ci_leaves_no_stamp_and_stops_the_build(tmp_path):
+    frontend, run = _spa_layout(tmp_path)
+    stamp = frontend / 'node_modules' / '.wiki-polis-lock.sha256'
+
+    assert run() == ['ci', 'run build']
+    assert stamp.is_file()
+
+    # The lock file changes and npm ci fails before touching node_modules:
+    # the old stamp must not survive, or a rollback of the lock file would
+    # skip npm ci on a half-installed tree.
+    (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3, "x": 1}\n', encoding='utf-8')
+    assert run(ci_fails=True) == ['ci']
+    assert not stamp.exists()
+    (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3}\n', encoding='utf-8')
+    assert run() == ['ci', 'run build']
 
 
 def _stamp_helpers(tmp_path, body, path):
