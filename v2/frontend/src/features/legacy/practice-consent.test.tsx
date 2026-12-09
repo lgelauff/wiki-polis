@@ -85,7 +85,12 @@ test('a practice vote refused for the missing tick moves the focus to the tick; 
   expect(tick).not.toBeChecked();
   const section = screen.getByRole('region', {name: testMessages['accept-privacy-heading']!});
   expect(section).toContainElement(tick);
-  expect(within(section).getByRole('link')).toHaveAttribute('href', 'https://creativecommons.org/publicdomain/zero/1.0/');
+  // The CC0 link and the privacy-policy link of the join page (#659), both in a new tab.
+  const links = within(section).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(['https://creativecommons.org/publicdomain/zero/1.0/', '/privacy']);
+  expect(links[1]).toHaveTextContent(testMessages['base-privacy-link']!);
+  expect(links[1]).toHaveAttribute('target', '_blank');
+  expect(tick).not.toHaveAttribute('aria-describedby');
 
   const agree = screen.getByRole('button', {name: 'Agree'});
   agree.focus();
@@ -93,6 +98,9 @@ test('a practice vote refused for the missing tick moves the focus to the tick; 
   await waitFor(() => expect(tick).toHaveFocus());
   // The refusal says what to do, in place of the generic "try again".
   expect(screen.getByRole('alert')).toHaveTextContent(testMessages['conv-consent-needed']!);
+  // The focus is on the tick, so the tick itself carries the reason for a screen reader (#659).
+  expect(tick).toHaveAccessibleDescription(testMessages['conv-consent-needed']!);
+  expect(section).toHaveTextContent(testMessages['conv-consent-needed']!);
 
   fireEvent.click(tick);
   await waitFor(() => expect(screen.queryByRole('checkbox', {name: testMessages['accept-consent-voucher']!})).toBeNull());

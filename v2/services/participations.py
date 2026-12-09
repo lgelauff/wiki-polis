@@ -106,7 +106,9 @@ def join_conversation(
     Pseudonyms remain globally unique and therefore produce a distinct conflict.
     ``consent`` is the join page's tick; it is required, so no caller can create a
     participation without it, and the new row records when it was given and to which
-    wording (#517). A replay returns the existing row unchanged.
+    wording (#517). A replay returns the existing row unchanged, except that a row with
+    no consent record yet (joined before #517) records this tick, as the in-conversation
+    tick would (record_practice_consent); a recorded consent is never overwritten.
     """
     if consent is not True:
         raise ConsentRequired()
@@ -115,6 +117,10 @@ def join_conversation(
         conversation_id=conversation.id,
     ).first()
     if existing is not None:
+        if existing.consent_at is None:
+            existing.consent_at = datetime.now(timezone.utc)
+            existing.consent_version = consent_version(consent_message_key(participant))
+            db.session.commit()
         return JoinResult(participation=existing, created=False)
     if not joining_open:
         raise JoinClosed()
