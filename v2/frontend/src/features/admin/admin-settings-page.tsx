@@ -374,6 +374,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // (the server's `_can_organize`). A moderator sees every answer as text.
   const canEdit = data.capabilities.edit;
   const [confirming, setConfirming] = useState(false);
+  // Which question the organizer answered with Continue for the Save now on its way:
+  // 'started', 'plain', or null when the Save was sent without a question.
+  const answered = useRef<'started' | 'plain' | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
@@ -433,7 +436,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // "already up to date"), then the policy request when the checkbox differs from what is
   // stored. A refused settings request stops the Save before the policy request is sent.
   const mutation = useMutation({
-    mutationFn: async (): Promise<{changed: boolean}> => {
+    mutationFn: async (): Promise<{changed: boolean; asked?: boolean}> => {
       const current = queryClient.getQueryData<Workspace>(workspaceOptions.queryKey);
       const storedStrict = current ? current.moderationPolicy.mode === 'moderate' : null;
       const policyChanged = tab === 'basics' && strictModeration !== null
@@ -446,6 +449,17 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         // organizer, or a copy older than the cache's staleTime may have changed it since.
         const fresh = await queryClient.fetchQuery({...options, staleTime: 0});
         const edits = ownEdits();
+        // The question before Save was decided from this page's copy. If the server's
+        // answer now calls for a question that was not asked -- somebody joined or was
+        // invited since, or the round started, which has its own question -- nothing is
+        // sent: the fresh answer is on the page (the read just put it in the cache) and the
+        // question opens. Continue then saves.
+        if (tab === 'access' && draft.admission !== undefined) {
+          const wouldAsk = admissionOf(fresh.conversation) !== draft.admission
+            && draft.admission !== 'anyone' && fresh.accessChange.peopleAffected;
+          const question = fresh.accessChange.roundStarted ? 'started' : 'plain';
+          if (wouldAsk && answered.current !== question) return {changed: false, asked: true};
+        }
         const receipt = await putAdminSettings(conversationId, {
           ...storedBody(fresh), ...edits,
         }, csrfToken);
@@ -485,6 +499,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         changed = changed || receipt.changed;
       }
       return {changed};
+    },
+    onSuccess: (result) => {
+      if (result.asked) setConfirming(true);
     },
     onError: (error) => refreshPoliciesAfterRefusal(queryClient, error),
   });
@@ -571,6 +588,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       setConfirming(true);
       return;
     }
+    answered.current = narrowing && confirming
+      ? (data.accessChange.roundStarted ? 'started' : 'plain') : null;
     setConfirming(false);
     mutation.mutate();
   }
@@ -610,7 +629,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   ];
   // A partial save -- the settings went through, the moderation policy did not -- says
   // both outcomes on the one status line.
-  const saved = mutation.data ? mutation.data.changed
+  const saved = mutation.data ? (mutation.data.asked ? null : mutation.data.changed)
     : policyFailure ? policyFailure.settingsChanged : null;
 
   return (

@@ -462,6 +462,48 @@ test('after the organizer chose no eligibility check, the default is not put bac
   expect(sent[0]).toMatchObject({gatingType: 'wiki_based', eligibilityEventId: '', eligibilityLabel: ''});
 });
 
+test('a Save the fresh read would have asked about is not sent: the question opens first', async () => {
+  // Loaded while nobody could lose access, so Save asks nothing.
+  serve({...settings, accessChange: {roundStarted: false, peopleAffected: false}});
+  const sent = recordPuts();
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
+  // Somebody joined since.
+  serve(settings);
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  const question = await screen.findByRole('group', {name: testMessages['admin-access-narrowing-confirm']!});
+  await waitFor(() => expect(question).toHaveFocus());
+  expect(sent).toHaveLength(0);
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({gated: true, gatingType: 'invite_only'});
+});
+
+test('the plain question does not stand for the one asked once the round has started', async () => {
+  serve(settings);
+  const sent = recordPuts();
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!})).toBeVisible();
+  // The round started while the plain question was open.
+  serve({...settings, accessChange: {roundStarted: true, peopleAffected: true}});
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
+
+  await screen.findByRole('group', {name: testMessages['admin-access-started-confirm']!});
+  expect(sent).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
+  await waitFor(() => expect(sent).toHaveLength(1));
+});
+
 test('once the round has started the question before Save says so', async () => {
   serve(startedSettings);
   const sent = recordPuts();
