@@ -113,13 +113,25 @@ class ExploreGateway:
     def _adopt_unowned(self) -> None:
         """Stamp a stored session that has no owner yet with this participant, once.
 
-        Only state stored before the owner field existed (#354) has no owner. Every real
-        login starts from an emptied Flask session, so such a state was stored for the
-        participant holding that session. It is kept, not re-bound: without trusted-sub
-        an unbound re-bind that drops the cookie mints a new anonymous Polis uid, which
-        would split someone who is mid-round at deploy time over two uids. Once stamped
-        (and saved by the caller) the state is owned, and the owner check applies to it
-        like to any other. An empty state is not stamped: the first bind does that.
+        Only state stored before the owner field existed (#354) has no owner. It is kept,
+        not re-bound: without trusted-sub an unbound re-bind that drops the cookie mints a
+        new anonymous Polis uid, which would split someone who is mid-round at deploy time
+        over two uids. Once stamped (and saved by the caller) the state is owned, and the
+        owner check applies to it like to any other. An empty state is not stamped: the
+        first bind does that.
+
+        Whose such a state is cannot be read from it. In production every identity change
+        (Wikimedia login, logout, access code) already emptied the Flask session before
+        #354, so it was stored for the participant holding that session. On staging that
+        does not hold for one case: a browser that switched dev-login users before the
+        #354 deploy, and is still the second user after it, holds the first user's
+        unowned state and adopts it. Logging in again through the dev login after the
+        deploy empties the session and ends that.
+
+        Unowned states are only ever used up, never made: each is stamped on first use,
+        and one that is not used goes when its Flask session expires. That session lives
+        30 days from its last request, not from the deploy, so a session that stays in
+        use can keep an unowned state for a conversation its holder has not reopened.
         """
         if self.state.owner is None and (self.state.cookie or self.state.csrf_token):
             self.state.owner = self.owner
