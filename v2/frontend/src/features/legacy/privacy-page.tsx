@@ -128,10 +128,10 @@ export function PrivacyPage() {
           <p>
             If a moderator bans or unbans someone in a conversation, the conversation&apos;s moderation log records the
             date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until
-            the consultation closes, only the people who joined it, and its moderators, organizers and the site
-            administrators, can read this log. After it closes, anyone can read it, without the dates and with
+            the consultation closes, only the people who joined it, and its moderators and organizers, can read this
+            log. After it closes, anyone can read it, without the dates and with
             &quot;a participant&quot; in place of each pseudonym; the moderator&apos;s username stays. The
-            consultation&apos;s moderators, organizers and the site administrators still see the full log.
+            consultation&apos;s moderators and organizers still see the full log.
           </p>
         </div>
 
