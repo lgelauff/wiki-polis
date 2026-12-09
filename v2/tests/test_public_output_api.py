@@ -325,3 +325,40 @@ def test_open_moderation_log_reaches_staff_without_joining(
         assert response.status_code == (
             401 if viewer == 'visitor' and access_policy == 'public' else 403
         )
+
+
+@pytest.mark.parametrize('closed', [False, True])
+def test_staff_of_another_consultation_is_not_staff_for_this_log(
+    app, conversation, participant, closed,
+):
+    """An AdminRole on a different consultation gives no staff access to this log.
+
+    Catches the staff check matching any AdminRole instead of one on this consultation:
+    before close such a viewer (not joined) gets 403, after close the redacted log.
+    """
+    from db import Conversation
+
+    _seed_ban_history(conversation, participant)
+    other = Conversation(slug='other-conv', polis_id='other12345',
+                         title='Other consultation', active=True, access_policy='public')
+    db.session.add(other)
+    db.session.commit()
+    person = _person('logothermoderator', 70007)
+    db.session.add(AdminRole(participant_id=person.id, conversation_id=other.id,
+                             role='organizer'))
+    db.session.commit()
+    if closed:
+        _close(conversation)
+    browser = app.test_client()
+    login(browser, person.mw_username)
+
+    response = browser.get('/api/v1/conversations/test-conv/moderation-log')
+
+    if not closed:
+        assert response.status_code == 403
+        return
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert data['anonymized'] is True
+    assert all(e['pseudonym'] is None for e in data['events'])
+    assert all(e['occurredAt'] is None for e in data['events'])
