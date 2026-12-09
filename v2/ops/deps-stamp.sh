@@ -9,13 +9,27 @@
 
 # wiki_polis_deps_hash <runtime-tag> <file>...
 # Prints the sha256 of the runtime tag followed by the files' contents, or
-# nothing if any part of that fails.
+# nothing if any part of that fails. A numbered separator line goes before each
+# file, so moving bytes from the tag into a file (or between files) changes the
+# hash.
 wiki_polis_deps_hash() {
   local tag="${1:-}" out
   shift || true
   [ -n "$tag" ] && [ "$#" -gt 0 ] || return 0
   command -v sha256sum >/dev/null 2>&1 || return 0
-  out=$( { printf '%s\n' "$tag" && cat -- "$@"; } 2>/dev/null | sha256sum 2>/dev/null ) || return 0
+  # pipefail is set inside the substitution, so a failed cat (an unreadable
+  # file) fails the hash whether or not the caller set it.
+  out=$(
+    set -o pipefail
+    {
+      printf '%s\n' "$tag" || exit 1
+      i=0
+      for f in "$@"; do
+        i=$((i + 1))
+        printf '\n--- wiki-polis deps-stamp file %d ---\n' "$i" && cat -- "$f" || exit 1
+      done
+    } 2>/dev/null | sha256sum 2>/dev/null
+  ) || return 0
   out="${out%% *}"
   if [[ "$out" =~ ^[0-9a-f]{64}$ ]]; then
     printf '%s\n' "$out"

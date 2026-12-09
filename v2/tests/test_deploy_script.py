@@ -255,6 +255,37 @@ def test_stamp_helpers_match_only_the_written_hash(tmp_path):
     assert not any('.tmp.' in name for name in lines[4:])
 
 
+def test_the_hash_fails_on_an_unreadable_file_without_the_callers_pipefail(tmp_path):
+    (tmp_path / 'lock').write_text('x\n', encoding='utf-8')
+    # bash -c without pipefail: the helper must not rely on the caller's options.
+    snippet = (
+        'set +o pipefail\n'
+        'printf "[%s]\\n" "$(wiki_polis_deps_hash v1 lock missing-file)"\n'
+        'printf "[%s]\\n" "$(wiki_polis_deps_hash v1 missing-file lock)"'
+    )
+    result = _stamp_helpers(tmp_path, snippet, os.environ.get('PATH', ''))
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ['[]', '[]']
+
+
+def test_the_hash_separates_the_tag_and_each_file(tmp_path):
+    (tmp_path / 'ab').write_text('a\nb\n', encoding='utf-8')
+    (tmp_path / 'a').write_text('a\n', encoding='utf-8')
+    (tmp_path / 'b').write_text('b\n', encoding='utf-8')
+    snippet = (
+        'wiki_polis_deps_hash v1 ab\n'
+        'wiki_polis_deps_hash v1 a b\n'
+        "wiki_polis_deps_hash $'v1\\na' b"
+    )
+    result = _stamp_helpers(tmp_path, snippet, os.environ.get('PATH', ''))
+
+    assert result.returncode == 0, result.stderr
+    hashes = result.stdout.splitlines()
+    assert len(hashes) == 3 and all(len(h) == 64 for h in hashes)
+    assert len(set(hashes)) == 3
+
+
 def test_deploy_script_keeps_both_pip_installs_behind_the_stamp():
     source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
     pip_requirements = '~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt'
