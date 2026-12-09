@@ -3070,10 +3070,12 @@ def _entry_eligibility(entry) -> dict | None:
     policy_id = (entry.conversation.eligibility_event_id or '').strip()
     if not policy_id:
         return None
-    # No call can happen again without a canivote address or once the consultation is
-    # closed (R11): the rules still show, but no time and no "try again" (#529).
+    # No call can happen again without a canivote address, once the consultation is closed
+    # (R11), or once participation has ended for someone who never joined (Q141, the
+    # provider's ``shut_out``): the rules still show, but no time and no "try again" (#529).
     can_call = (_eligibility_configured()
-                and getattr(entry.conversation, 'closed_at', None) is None)
+                and getattr(entry.conversation, 'closed_at', None) is None
+                and (entry.participation is not None or _joining_open(entry.conversation)))
     detail = eligibility_refusal_detail(entry.participant, policy_id,
                                         reason=access.reason, certainty=access.certainty,
                                         can_call=can_call)

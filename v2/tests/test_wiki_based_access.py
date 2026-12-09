@@ -831,6 +831,54 @@ def test_a_closed_consultation_s_entry_page_offers_no_try_again(
     assert canivote.calls == [participant.mw_username]
 
 
+@pytest.mark.parametrize(('verdict', 'reason', 'outcome'), (
+    ('not_eligible', 'access-wiki-ineligible', 'not_eligible'),
+    ('indeterminate', 'access-could-not-confirm', 'indeterminate'),
+))
+def test_once_participation_ended_a_never_joined_account_s_stored_refusal_offers_no_try_again(
+    app, client, canivote, wiki_conv, participant, verdict, reason, outcome,
+):
+    """S10: past the last participation phase, not closed, never joined: nobody is sent to
+    canivote for this account again, so the stored refusal keeps its rules but names no
+    time and offers no Try again."""
+    canivote.default = verdict
+    login(client, participant.mw_username)
+    with patch(CLOCK, return_value=DAY1):
+        before = client.get(ENTRY).get_json()['data']
+    assert before['eligibility']['checksAgain'] is True
+    assert before['eligibility']['retryAt'] is not None
+    wiki_conv.phase_public_results = True
+    db.session.commit()
+    assert wiki_conv.closed_at is None
+
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
+        data = client.get(ENTRY).get_json()['data']
+
+    assert (data['state'], data['reason']) == ('invite_denied', reason)
+    assert data['eligibility'] == {'outcome': outcome, 'rules': [EDITS_RULE],
+                                   'retryAt': None, 'checksAgain': False}
+    assert canivote.calls == [participant.mw_username]
+
+
+def test_once_participation_ended_someone_who_joined_still_gets_the_time_of_the_next_check(
+    app, client, canivote, wiki_conv, participant,
+):
+    """The other side of the same condition: a joined person is still re-checked after
+    participation ended (until close), so their refusal keeps its time."""
+    _join(participant, wiki_conv)
+    canivote.default = 'not_eligible'
+    wiki_conv.phase_public_results = True
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=DAY1):
+        data = client.get(ENTRY).get_json()['data']
+
+    assert data['state'] == 'access_lost'
+    assert data['eligibility']['checksAgain'] is True
+    assert data['eligibility']['retryAt'] is not None
+
+
 def test_a_closed_consultation_s_entry_page_says_no_check_runs_after_a_failed_one(
     app, client, canivote, wiki_conv, participant,
 ):
