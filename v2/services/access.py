@@ -15,7 +15,7 @@ from typing import Literal
 
 from flask import current_app
 
-from db import ACCOUNT_KIND_VOUCHER, ConversationInvite, VoucherBatch, VoucherCode
+from db import ACCOUNT_KIND_VOUCHER, AdminRole, ConversationInvite, VoucherBatch, VoucherCode
 from services import MW_USER_AGENT
 from services.eligibility import check_eligibility
 
@@ -147,6 +147,14 @@ def answer_invite_only(conversation, participant, **_context) -> AccessAnswer:
     )
 
 
+def _holds_role(conversation, participant) -> bool:
+    """A moderator or organizer role on this consultation; no site-admin shortcut."""
+    return AdminRole.query.filter(
+        AdminRole.participant_id == participant.id,
+        AdminRole.conversation_id == conversation.id,
+    ).first() is not None
+
+
 def answer_wiki_based(conversation, participant, *, participation=None,
                       live_check: bool = False) -> AccessAnswer:
     """Wiki-based provider (#406 part b): an invitation, or the canivote verdict.
@@ -158,6 +166,9 @@ def answer_wiki_based(conversation, participant, *, participation=None,
       refused, never sent to canivote;
     - an account invited to this consultation (by user id): admitted, never sent to
       canivote ("either one is enough");
+    - once the consultation is closed, its own moderators and organizers (an AdminRole on
+      this consultation; a site admin without one is not): admitted without a verdict,
+      like the people who joined (owner, 2026-12-09, S3);
     - otherwise the account's verdict from ``services.eligibility``: stored and reused
       (eligible until the next UTC day, a refusal for an hour).
 
@@ -169,7 +180,9 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     trying to join").
 
     For someone who has joined, a failed or not-yet-due re-check keeps their last
-    verdict (owner, 2026-12-02, answer 3); with no verdict they are not admitted.
+    verdict (owner, 2026-12-02, answer 3) for at most 7 days after its last successful
+    check (R13); with no verdict, or past that, they are not admitted ("could not
+    confirm").
 
     A read that may not ask and finds no stored verdict answers ``access-not-checked-yet``
     (unknown, temporary), so the refusal page can point to the entry page. A server with
@@ -188,6 +201,9 @@ def answer_wiki_based(conversation, participant, *, participation=None,
         return AccessAnswer('refused', reason='access-wiki-ineligible')
     if _is_invited(conversation, participant):
         return AccessAnswer('authorised')
+    closed = getattr(conversation, 'closed_at', None) is not None
+    if closed and _holds_role(conversation, participant):
+        return AccessAnswer('authorised')
 
     base_url = (current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip()
     joined = participation is not None
@@ -197,10 +213,11 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     # R11 (owner, 2026-12-08): once the consultation is closed (``closed_at`` set, the
     # permanent close), nobody is sent to canivote any more: former participants opening
     # results or About are answered from their last stored verdict.
-    closed = getattr(conversation, 'closed_at', None) is not None
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
         keep_last=joined, ask=may_ask and bool(base_url) and not closed,
+        # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
+        cap_kept=not closed,
     )
     if decision.status == 'eligible':
         return AccessAnswer('authorised')

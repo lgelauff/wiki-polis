@@ -37,20 +37,17 @@ export type SettingsTab = 'basics' | 'access' | 'invitations' | 'vouchers' | 'ro
  * -- unreachable from the page: the server refuses it for any row that is not already
  * gated ("a gated conversation needs a gating type", `services/admin_settings.py`).
  *
- * Two of the five are carried but never offered. `unset` is the read-back of a legacy row
+ * One of the five is carried but never offered: `unset` is the read-back of a legacy row
  * that is gated with no stored type; such a row may be saved unchanged (the server's own
- * exception for it), so the page carries that state rather than silently rewriting it.
- * `wiki_based` is stored and accepted, and admits by an invitation or the account's
- * canivote verdict (`services/access.py`, #406 part b), but it is not offered to a new
- * row here until Batch 5 part f gives it its controls; a row already storing it shows it
- * as a fourth, selected radio, so the organizer sees the answer and can come back to it.
+ * exception for it), so the page carries that state rather than silently rewriting it. It
+ * does not appear as a greyed control: a control that cannot be operated is still a tab
+ * stop, is still announced as a radio, and invites a click that does nothing. A row already
+ * storing `unset` keeps it -- nothing here rewrites it -- but it shows as no answer selected.
  *
- * Neither appears as a greyed control: a control that cannot be operated is still a tab
- * stop, is still announced as a radio, and invites a click that does nothing. What is
- * genuinely missing is said once in prose at the foot of the group instead (`COMING_*`
- * below -- inside the fieldset, so it closes its own question rather than running into the
- * next legend), so the group contains only answers that work. A row already storing `unset`
- * keeps it -- nothing here rewrites it -- but it shows as no answer selected. */
+ * `wiki_based` admits by an invitation or the account's canivote verdict
+ * (`services/access.py`, #406 part b). It is offered on every consultation that is not a
+ * practice one (owner, 2026-12-09, S1), with the policy picker under it; the server refuses
+ * a wiki-based save with no policy (Q126). */
 type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
 
 /** What does not exist yet, said in prose rather than mimed with a dead control.
@@ -69,7 +66,6 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
  * Hardcoded English on purpose: a placeholder for unshipped functionality gets no message
  * key and no qqq entry, so translators are not asked to carry a string that leaves again
  * when the functionality lands (`.claude/admin-review/message-key-convention.md`). */
-const COMING_ADMISSION = {what: 'a policy based on wiki activity', issue: 406};
 const COMING_VISIBILITY = {what: 'choosing what people without access can see, and what to tell them', issue: 405};
 const COMING_REVEAL = {what: 'participants choosing to show their username', issue: 405};
 
@@ -594,8 +590,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   const canSave = canEdit;
   // A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b), and the
   // server clears the eligibility pair on any other save (`services/admin_settings.py`). A
-  // field the save would empty is not shown, so the picker shows only for a row already
-  // stored as wiki-based until Batch 5 part f offers that answer.
+  // field the save would empty is not shown, so the picker shows only while wiki-based is
+  // the chosen answer.
   const eligibilityShown = admission === 'wiki_based';
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
@@ -604,7 +600,6 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     {what: 'keeping the submission form open while new statements are no longer shown', issue: 473},
     {what: 'publishing the moderation log', issue: 473},
   ] : practice ? [] : [
-    ...(canEdit && !admissionLocked ? [COMING_ADMISSION] : []),
     ...(gated ? [COMING_VISIBILITY, COMING_REVEAL] : []),
   ];
   // A partial save -- the settings went through, the moderation policy did not -- says
@@ -695,10 +690,10 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 <input type="radio" name="admission" value="voucher" checked={admission === 'voucher'} {...admissionInvalid} onChange={() => edit({admission: 'voucher'})} />
                 <span>{msg('admin-access-admission-voucher')}</span>
               </label>
-              {stored === 'wiki_based' && <label className="access-choice">
+              <label className="access-choice">
                 <input type="radio" name="admission" value="wiki_based" checked={admission === 'wiki_based'} {...admissionInvalid} onChange={() => edit({admission: 'wiki_based'})} />
                 <span>{msg('admin-access-admission-wiki')}</span>
-              </label>}
+              </label>
             </fieldset>)}
             {admissionMessages.length > 0 &&<p className="access-field-error" id={`${ids}-gated-error`}>{admissionMessages.join(' ')}</p>}
             {locked && <p className="access-field-error" role="alert">{serverMessage}</p>}
