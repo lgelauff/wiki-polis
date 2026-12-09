@@ -12,7 +12,10 @@ from services.eligibility_policies import (
 
 
 class AccessSettingsLocked(ValueError):
-    """Raised when a preparation-only access setting changes after Explore."""
+    """Raised when a setting can no longer change because the round has started.
+
+    Today only ``access_policy``: a practice consultation cannot become a real one (Q117).
+    """
 
     def __init__(self, field: str):
         super().__init__(field)
@@ -71,6 +74,7 @@ def build_admin_settings(
     *, conversation, recommendation_tiers: dict, recommendation_profile: dict,
     phase_route_label: str, can_edit: bool, self_link: str, lifecycle_link: str,
     can_switch_demo: bool = False, eligibility_policies: list[dict] | None = None,
+    people_affected: bool = False,
 ) -> dict:
     event_id = conversation.eligibility_event_id or ''
     return {
@@ -116,10 +120,13 @@ def build_admin_settings(
         # the switch is not offered; moving into practice is unchanged.
         'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo and not (
             conversation.access_policy == 'demo' and round_has_started(conversation))},
-        'locks': {
-            'gated': bool(conversation.phase_submission),
-            'gatingType': bool(conversation.phase_submission),
-            'showUsernames': bool(conversation.phase_submission),
+        # What a change of the admission answer can touch (owner Q134: a warning, not a
+        # ban). ``peopleAffected``: someone has joined or an invitation is stored, so a
+        # narrower answer can take access away from somebody; only the yes or no leaves
+        # the server.
+        'accessChange': {
+            'roundStarted': round_has_started(conversation),
+            'peopleAffected': bool(people_affected),
         },
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
     }
@@ -211,24 +218,11 @@ def update_conversation_settings(
         configured=eligibility_configured,
     )
 
-    locked_fields = {
-        'gated': gated,
-        'gating_type': gating_type,
-        'show_usernames': bool(show_usernames),
-    }
-    if conversation.phase_submission:
-        for field, desired in locked_fields.items():
-            current = getattr(conversation, field, None)
-            # A public+event migration is deliberately gated but has no
-            # provider selected. It may choose its first provider after
-            # Explore starts; subsequent provider changes remain locked.
-            if (field == 'gating_type' and current is None
-                    and getattr(conversation, 'gated', False)):
-                continue
-            if current != desired:
-                raise AccessSettingsLocked(field)
+    # ``gated``, ``gating_type`` and ``show_usernames`` may change at any stage (owner
+    # Q134, 2026-12-09): the console warns before a narrower answer, the server does not
+    # refuse it.
     # Wiki-based access with no policy would admit nobody: refused (owner, 2026-12-09,
-    # Q126), after the Explore lock, which is the more basic answer.
+    # Q126).
     if gating_type == 'wiki_based' and not choice.event_id:
         raise EligibilityPolicyRefused('eligibility_policy_unlisted')
 

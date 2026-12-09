@@ -4578,6 +4578,13 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
             _eligibility_policies()
             if conv.eligibility_event_id and not can_edit else None
         ),
+        # Whether a narrower admission answer could take access away from anybody: someone
+        # joined, or an invitation is stored. One EXISTS each; no count leaves the server.
+        people_affected=db.session.query(
+            Participation.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar() or db.session.query(
+            ConversationInvite.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar(),
     )
 
 

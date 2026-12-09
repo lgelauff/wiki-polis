@@ -1782,10 +1782,11 @@ export interface components {
                 /** @description Whether this viewer may move the consultation into or out of demo (site admins only). */
                 switchDemo: boolean;
             };
-            locks: {
-                gated: boolean;
-                gatingType: boolean;
-                showUsernames: boolean;
+            accessChange: {
+                /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
+                roundStarted: boolean;
+                /** @description Whether a narrower admission answer could take access away from anybody: someone has joined, or an invitation is stored. */
+                peopleAffected: boolean;
             };
             links: {
                 self: string;

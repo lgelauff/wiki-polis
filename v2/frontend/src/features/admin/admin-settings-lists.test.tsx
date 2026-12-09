@@ -37,7 +37,7 @@ const settings: Settings = {
   ]},
   eligibility: {configured: false, eventId: '', label: null, policy: null},
   capabilities: {edit: true, switchDemo: false},
-  locks: {gated: false, gatingType: false, showUsernames: false},
+  accessChange: {roundStarted: false, peopleAffected: false},
   links: {self: SETTINGS_URL, lifecycle: '/admin/conversations/7'},
 };
 
