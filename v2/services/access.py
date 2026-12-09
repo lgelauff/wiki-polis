@@ -168,7 +168,8 @@ def answer_wiki_based(conversation, participant, *, participation=None,
       canivote ("either one is enough");
     - once the consultation is closed, its own moderators and organizers (an AdminRole on
       this consultation; a site admin without one is not): admitted without a verdict,
-      like the people who joined (owner, 2026-12-09, S3);
+      like the people who joined (owner, 2026-12-09, S3); someone who never joined is
+      refused then, whatever their stored verdict (owner Q131);
     - otherwise the account's verdict from ``services.eligibility``: stored and reused
       (eligible until the next UTC day, a refusal for an hour).
 
@@ -218,6 +219,9 @@ def answer_wiki_based(conversation, participant, *, participation=None,
         keep_last=joined, ask=may_ask and bool(base_url) and not closed,
         # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
         cap_kept=not closed,
+        # Q131 (owner, 2026-12-09): after close only the people who joined (and the staff,
+        # above) get in; a same-day passing verdict from the entry page admits nobody else.
+        admit_fresh=joined or not closed,
     )
     if decision.status == 'eligible':
         return AccessAnswer('authorised')

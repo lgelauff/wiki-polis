@@ -306,7 +306,8 @@ def _save(row: EligibilityVerdict, now: datetime) -> None:
 
 def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent: str,
                       now: datetime | None = None, keep_last: bool = False,
-                      ask: bool = True, cap_kept: bool = True) -> Decision:
+                      ask: bool = True, cap_kept: bool = True,
+                      admit_fresh: bool = True) -> Decision:
     """Return the decision for ``participant`` under ``policy_id``, asking canivote if due.
 
     ``keep_last``: when canivote cannot answer now (a failed call, ``retry_at`` or the
@@ -318,12 +319,17 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     ``cap_kept``: the kept verdict counts for at most ``KEPT_VERDICT_CAP`` (R13). False
     for a closed consultation, which never asks again and answers from the last verdict
     for good (R11).
+    ``admit_fresh``: False for someone who never joined a closed consultation (owner Q131):
+    an eligible verdict from earlier the same day does not admit them; with ``ask=False``
+    and no ``keep_last`` the answer is "unavailable", as for an older verdict. A fresh
+    refusal is still returned as it is (its rules still show on the entry page).
     """
     now = now or _now()
     row = EligibilityVerdict.query.filter_by(
         participant_id=participant.id, policy_id=policy_id,
     ).first()
-    if row is not None and _is_fresh(row, now):
+    if (row is not None and _is_fresh(row, now)
+            and (admit_fresh or row.verdict != 'eligible')):
         return _decision(row)
     if not ask:
         return _last_or_unavailable(row, keep_last, now, cap_kept)

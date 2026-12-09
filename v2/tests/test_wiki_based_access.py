@@ -952,3 +952,61 @@ def test_after_close_an_account_that_never_joined_is_still_not_admitted(
 
     with patch(CLOCK, return_value=DAY2):
         assert _check(wiki_conv, participant).allowed is False
+
+
+# ── Q131: after close, a same-day passing verdict admits only people who joined ──
+
+SAME_DAY = DAY1 + timedelta(hours=3)
+
+
+@pytest.mark.parametrize('live_check', (False, True))
+def test_after_close_a_same_day_passing_verdict_does_not_admit_someone_who_never_joined(
+    app, canivote, wiki_conv, participant, live_check,
+):
+    """Owner Q131: someone who passed the entry check earlier the same UTC day but never
+    joined is refused once the consultation has closed, whatever their stored verdict."""
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    calls = len(canivote.calls)
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=SAME_DAY):
+        decision = _check(wiki_conv, participant, live_check=live_check)
+    assert decision.allowed is False
+    assert decision.viewer == 'refused'
+    assert decision.reason == ('access-could-not-confirm' if live_check
+                               else 'access-not-checked-yet')
+    assert len(canivote.calls) == calls
+
+
+@pytest.mark.parametrize('when', (SAME_DAY, DAY1 + timedelta(days=10)))
+def test_after_close_someone_who_joined_keeps_their_last_verdict(
+    app, canivote, wiki_conv, participant, when,
+):
+    """Q131 leaves R11 as it was: a person who joined is answered from their last verdict,
+    the same day and with no 7-day cap after close."""
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    _join(participant, wiki_conv)
+    calls = len(canivote.calls)
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=when):
+        assert _check(wiki_conv, participant).allowed is True
+    assert len(canivote.calls) == calls
+
+
+@pytest.mark.parametrize('role', ('moderator', 'organizer'))
+def test_after_close_staff_with_a_same_day_verdict_stay_admitted(
+    app, canivote, wiki_conv, participant, role,
+):
+    """Q131 does not touch the consultation's own staff after close (S3 staff)."""
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=wiki_conv.id,
+                             role=role))
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=SAME_DAY):
+        assert _check(wiki_conv, participant).allowed is True
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
