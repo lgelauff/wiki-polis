@@ -497,6 +497,7 @@ test.each([
   // The entry read answers "join" until the POST refuses; from then on it is the refusal,
   // with the rule detail the POST's error does not carry.
   let refused = false;
+  let posts = 0;
   const reads: boolean[] = [];
   server.use(
     http.get(ENTRY_URL, () => {
@@ -516,6 +517,7 @@ test.each([
       }});
     }),
     http.post(PARTICIPATION_URL, () => {
+      posts += 1;
       refused = true;
       return HttpResponse.json({error: {
         code, message: 'Server-side English that must not reach the page.', details,
@@ -528,6 +530,8 @@ test.each([
 
   await waitFor(() => expect(document.querySelectorAll('#refusal-rules li')).toHaveLength(1), {timeout: 10_000});
   expect(reads).toEqual([false, true]);
+  // The re-read is a read: the join itself is not sent again.
+  expect(posts).toBe(1);
   expect(document.querySelector('.container')!.textContent).toContain('(forbidden-elig-rules-not-met');
   const heading = screen.getByRole('heading', {name: '(forbidden-access-heading)'});
   await waitFor(() => expect(heading).toHaveFocus());

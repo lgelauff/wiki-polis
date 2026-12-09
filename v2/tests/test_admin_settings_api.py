@@ -229,6 +229,36 @@ def test_access_settings_may_change_after_explore_starts(
         assert getattr(conversation, field) == value
 
 
+@pytest.mark.parametrize(('change', 'stored'), [
+    pytest.param({'gated': False, 'gatingType': None, 'accessPolicy': 'public'},
+                 {'gated': False, 'gating_type': None}, id='gated'),
+    pytest.param({'gatingType': 'voucher'}, {'gating_type': 'voucher'}, id='gating_type'),
+])
+def test_an_organizer_may_change_access_after_explore_starts(
+    client, conversation, participant, change, stored,
+):
+    """Q134 holds for the consultation's own organizer, not only for a site admin."""
+    conversation.gated = True
+    conversation.gating_type = 'invite_only'
+    conversation.access_policy = 'invite_only'
+    conversation.phase_submission = True
+    db.session.add(AdminRole(
+        participant_id=participant.id, conversation_id=conversation.id, role='organizer',
+    ))
+    db.session.commit()
+    login(client, 'testuser')
+
+    response = client.put(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+        json=_settings_body(conversation, **change),
+    )
+
+    assert response.status_code == 200, response.get_json()
+    db.session.refresh(conversation)
+    for field, value in stored.items():
+        assert getattr(conversation, field) == value
+
+
 def _voucher_code(conversation, *, status, holder):
     batch = VoucherBatch(conversation_id=conversation.id)
     db.session.add(batch)
