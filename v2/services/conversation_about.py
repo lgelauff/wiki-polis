@@ -89,7 +89,8 @@ class ConversationAbout:
             ],
             'moderation': (
                 {'eventCount': self.moderation_log_count, 'href': moderation_log_link}
-                if self.participation or self.conversation.closed_at else None
+                if (self.participation or self.conversation.closed_at
+                    or self.moderation_log_count is not None) else None
             ),
             'capabilities': {
                 'participate': bool(self.participation) and participant_can_act(
@@ -114,7 +115,11 @@ def build_conversation_about(
     polis_client,
     participant_subject: Callable[[Participant, Conversation], str | None],
     can_moderate: bool,
+    moderation_log_staff: bool = False,
 ) -> ConversationAbout:
+    """``moderation_log_staff``: the viewer holds a moderator or organizer role on this
+    consultation. They see the moderation-log count without joining (owner Q121); a site
+    admin without such a role does not (owner Q110)."""
     phase_keys = active_phases(conversation)
     ordered_phase_keys = [key for key in phase_labels if key in phase_keys]
     ordered_phase_keys.extend(sorted(phase_keys - set(ordered_phase_keys)))
@@ -167,7 +172,7 @@ def build_conversation_about(
             AuditEvent.conversation_id == conversation.id,
             AuditEvent.operation.in_(('participant.ban', 'participant.unban')),
         ).count()
-        if participation else None
+        if participation or moderation_log_staff else None
     )
     return ConversationAbout(
         conversation=conversation,

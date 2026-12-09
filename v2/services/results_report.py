@@ -80,7 +80,6 @@ def build_results_report(
     phases: list[dict],
     opinion_groups: list[dict] | None = None,
     initial_opinion_groups: list[dict] | None = None,
-    opinion_groups_withheld: bool = False,
     preview: bool = False,
     informed_in_route: bool = True,
 ) -> dict:
@@ -90,9 +89,7 @@ def build_results_report(
     may hold the Explore round's (``'informed_round': False``, #598), and the payload says
     which rounds it uses (``context.sources``, ``dataAvailability.informedRound``) and
     carries each statement's arguments. ``informed_in_route`` says whether the process
-    has that round at all. ``opinion_groups_withheld`` says the live filter excludes
-    participants, so the groups are withheld, as in the published report. Without
-    ``preview`` the payload is as before #598.
+    has that round at all. Without ``preview`` the payload is as before #598.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
@@ -215,5 +212,4 @@ def build_results_report(
             sources.insert(0, 'submission')
         payload['context']['sources'] = sources
         payload['dataAvailability']['informedRound'] = informed_round
-        payload['dataAvailability']['opinionGroupsWithheld'] = bool(opinion_groups_withheld)
     return payload
