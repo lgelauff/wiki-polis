@@ -113,6 +113,43 @@ def test_about_moderation_count_for_own_staff_without_joining(app, conversation,
         assert moderation is None
 
 
+@pytest.mark.parametrize('gate', ['invite_only', 'wiki_based'])
+@pytest.mark.parametrize('viewer', ['moderator', 'organizer', 'site_admin', 'plain'])
+def test_about_before_close_is_open_to_own_staff_the_gate_refuses(app, conversation, participant,
+                                                                  admin_participant, gate,
+                                                                  viewer):
+    """Owner Q130: before close, About on a gated consultation is open to its own moderators
+    and organizers whom the entry rule would not admit, with the moderation-log count. A site
+    admin without a role there (Q110) and a plain account the gate refuses stay refused."""
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+    conversation.gated = True
+    conversation.gating_type = gate
+    if gate == 'invite_only':
+        conversation.access_policy = 'invite_only'
+    else:
+        # No stored verdict and no checker: the wiki-based rule cannot admit anyone here.
+        conversation.eligibility_event_id = 'nlwiki-stemprocedure'
+    account = admin_participant if viewer == 'site_admin' else participant
+    if viewer in ('moderator', 'organizer'):
+        db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                                 role=viewer))
+    db.session.add(AuditEvent(conversation_id=conversation.id, operation='participant.ban',
+                              target_type='participant', target_id='1'))
+    db.session.commit()
+
+    browser = app.test_client()
+    login(browser, account.mw_username)
+    with patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 22}):
+        response = browser.get('/api/v1/conversations/test-conv/about')
+
+    if viewer in ('moderator', 'organizer'):
+        assert response.status_code == 200
+        assert response.get_json()['data']['moderation']['eventCount'] == 1
+    else:
+        assert response.status_code == 403
+        assert response.get_json()['error']['code'] == 'access_required'
+
+
 def test_closed_gated_conversation_only_shares_public_projection(client, conversation, participant):
     conversation.access_policy = 'invite_only'
     conversation.active = False

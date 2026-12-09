@@ -2870,7 +2870,11 @@ def _conversation_about_api_payload(slug: str) -> dict:
     access = _conversation_access_decision(conv, participant)
     # A participant who lost access reads the introduction, phase and dates (#405 part c).
     readable = access.allowed or _access_lost_read_allowed(access, participant)
-    if not conv.closed_at and not readable:
+    # Before close, the consultation's own moderators and organizers (an AdminRole on it)
+    # open About even when the entry rule would not admit them (owner Q130); a site admin
+    # without such a role does not (Q110). After close About is open to everyone anyway.
+    staff = _holds_conversation_role(conv, participant)
+    if not conv.closed_at and not readable and not staff:
         raise AccessRequired(conv, access)
     return _conversation_about_model(conv, participant).to_api(
         self_link=url_for('api_v1.get_conversation_about', slug=slug),
