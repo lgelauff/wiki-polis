@@ -385,9 +385,9 @@ def world(app):
         AdminRole(participant_id=organizer.id, conversation_id=conv_a.id, role='organizer'),
         AdminRole(participant_id=organizer_b.id, conversation_id=conv_b.id, role='organizer'),
         Participation(participant_id=joined.id, conversation_id=conv_a.id,
-                      pseudonym='joined-one', eligibility_status='not_required'),
+                      pseudonym='joined-one'),
         Participation(participant_id=demo_guest.id, conversation_id=practice.id,
-                      pseudonym='demo-one', eligibility_status='not_required'),
+                      pseudonym='demo-one'),
     ])
     db.session.commit()
     usernames = {NO_ROLE: 'no-role', AS_MODERATOR: 'moderator-a', AS_ORGANIZER: 'organizer-a',

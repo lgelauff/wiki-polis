@@ -141,12 +141,6 @@ def join_conversation(
         pseudonym=pseudonym,
         notify_email=bool(notify_email and emailable),
         notify_talk_page=bool(notify_talk_page),
-        eligibility_status=eligibility_status,
-        eligibility_checked_at=(
-            datetime.now(timezone.utc)
-            if eligibility_status != 'not_required' else None
-        ),
-        eligibility_detail=eligibility_detail or None,
         consent_at=datetime.now(timezone.utc),
         consent_version=consent_version(consent_message_key(participant)),
     )

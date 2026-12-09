@@ -11,6 +11,7 @@ import pytest
 from db import (
     ACCOUNT_KIND_VOUCHER,
     Conversation,
+    EligibilityVerdict,
     Participant,
     Participation,
     VoucherBatch,
@@ -738,16 +739,15 @@ def test_voucher_account_joins_without_the_wikimedia_eligibility_check(
     _make_voucher(voucher_conv)
     _redeem(client, voucher_conv)
 
-    with patch('app.requests.get') as upstream:
+    with patch('services.eligibility.requests.get') as upstream:
         joined = client.post(
             f'/api/v1/conversations/{voucher_conv.slug}/participation',
             json={'consent': True, 'pseudonym': 'quiet-otter'},
         )
     assert joined.status_code == 201, joined.get_data(as_text=True)
-    assert joined.get_json()['data']['eligibilityStatus'] == 'not_required'
     upstream.assert_not_called()
-    participation = Participation.query.filter_by(conversation_id=voucher_conv.id).one()
-    assert participation.eligibility_detail == {'reason': 'voucher admission'}
+    assert Participation.query.filter_by(conversation_id=voucher_conv.id).count() == 1
+    assert EligibilityVerdict.query.count() == 0
 
 
 # ── Access provider ───────────────────────────────────────────────────────────
