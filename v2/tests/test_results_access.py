@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from db import AuditEvent, Participation, db
+from db import AdminRole, AuditEvent, Participation, db
 from tests.conftest import login
 from tests.test_results_report_api import _results
 
@@ -78,6 +78,39 @@ def test_results_access_by_phase_and_viewer(app, conversation, participant, admi
         assert (report['statements'][0]['informed']['counts'] is not None) == (
             viewer in ('joined', 'admin')
         )
+
+
+@pytest.mark.parametrize('closed', [False, True])
+@pytest.mark.parametrize('role', ['moderator', 'organizer', None])
+def test_about_moderation_count_for_own_staff_without_joining(app, conversation, participant,
+                                                              admin_participant, role, closed):
+    """Owner Q121: the consultation's own moderators and organizers see the moderation-log
+    count on About without joining; a site admin without a role does not (owner Q110)."""
+    viewer = participant if role else admin_participant
+    if role:
+        db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                                 role=role))
+    db.session.add(AuditEvent(conversation_id=conversation.id, operation='participant.ban',
+                              target_type='participant', target_id='1'))
+    if closed:
+        conversation.closed_at = datetime.now(timezone.utc)
+        conversation.active = False
+    db.session.commit()
+
+    browser = app.test_client()
+    login(browser, viewer.mw_username)
+    with patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 22}):
+        response = browser.get('/api/v1/conversations/test-conv/about')
+
+    assert response.status_code == 200
+    moderation = response.get_json()['data']['moderation']
+    if role:
+        assert moderation['eventCount'] == 1
+        assert response.get_json()['data']['pseudonym'] is None
+    elif closed:
+        assert moderation['eventCount'] is None
+    else:
+        assert moderation is None
 
 
 def test_closed_gated_conversation_only_shares_public_projection(client, conversation, participant):

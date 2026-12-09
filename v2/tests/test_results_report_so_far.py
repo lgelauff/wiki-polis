@@ -513,12 +513,12 @@ def test_preview_groups_leave_out_statements_the_live_filter_excludes(admin_clie
             ['Kept statement'], ['Kept statement'],
         ], key
     assert 'Excluded statement' not in json.dumps(data)
-    assert data['dataAvailability']['opinionGroupsWithheld'] is False
 
 
-def test_preview_says_groups_are_withheld_while_participants_are_excluded(admin_client, conversation):
+def test_preview_withholds_groups_while_participants_are_excluded(admin_client, conversation):
     """pr-check Batch 2 must-fix 5: as in the published report, excluded participants
-    withhold the informed round's groups, and the preview says so."""
+    withhold the informed round's groups. The preview carries no flag or line about it
+    (owner S13, Q125)."""
     from app import Phase6ResultsFilter
 
     _after_informed_round(conversation)
@@ -531,4 +531,4 @@ def test_preview_says_groups_are_withheld_while_participants_are_excluded(admin_
         data = admin_client.get(_url(conversation)).get_json()['data']
 
     assert data['opinionGroups'] == []
-    assert data['dataAvailability']['opinionGroupsWithheld'] is True
+    assert 'opinionGroupsWithheld' not in data['dataAvailability']
