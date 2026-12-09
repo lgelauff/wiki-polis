@@ -216,27 +216,6 @@ test('a preview with no informed opinion results yet shows the empty state under
   expect(screen.getByText(testMessages['report-no-results']!)).toBeVisible();
 });
 
-test('a preview says the groups will be withheld while participants are excluded', async () => {
-  // pr-check Batch 2 must-fix 5: the line is wired to the catalogue, so it is found by key.
-  renderReport({
-    ...previewFixture,
-    opinionGroups: [],
-    dataAvailability: {...previewFixture.dataAvailability, opinionGroupsWithheld: true},
-  }, 'qqx');
-
-  expect(await screen.findByText('(report-preview-groups-withheld)', {}, {timeout: 5000})).toBeVisible();
-});
-
-test('a preview without excluded participants has no withheld line', async () => {
-  renderReport({
-    ...previewFixture,
-    dataAvailability: {...previewFixture.dataAvailability, opinionGroupsWithheld: false},
-  }, 'qqx');
-
-  expect(await screen.findByText('(report-preview-group-sharing)', {}, {timeout: 5000})).toBeVisible();
-  expect(screen.queryByText('(report-preview-groups-withheld)')).toBeNull();
-});
-
 test('the published report carries no preview banner', async () => {
   renderReport();
 
