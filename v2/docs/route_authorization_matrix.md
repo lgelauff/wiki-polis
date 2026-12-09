@@ -101,7 +101,7 @@ on those routes — send a schema-valid body when sweeping.
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|
 | `/api/v1/conversations` | GET | public; personalised when logged in | `_conversation_lane_api_payload` (app.py:2395) |
-| `/api/v1/conversations/<slug>/about` | GET | conversation access policy before close; figures and the moderation-log count require participation. After close everyone can read the round participation totals | `_conversation_about_api_payload` |
+| `/api/v1/conversations/<slug>/about` | GET | conversation access policy before close; figures require participation; the moderation-log count requires participation or a moderator or organizer role on this consultation (a site admin without one does not get it). After close everyone can read the round participation totals | `_conversation_about_api_payload` |
 | `/api/v1/conversations/<slug>/workspace` | GET | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py:2421) |
 | `/api/v1/conversations/<slug>/moderation-log` | GET | before close: staff of the consultation (its moderators and organizers; a site admin only with a role on it) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay) | `_moderation_log_api_payload` |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py:2574) |
