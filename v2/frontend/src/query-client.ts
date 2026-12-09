@@ -12,6 +12,13 @@ function endsTheSession(error: unknown): boolean {
   return details?.reason === 'access-voucher-revoked';
 }
 
+/** An action refused because the person joined and has since lost access (#405 part c). */
+function losesAccess(error: unknown): boolean {
+  if (!(error instanceof ApiContractError) || error.code !== 'access_required') return false;
+  const details = error.details as {viewer?: unknown} | undefined;
+  return details?.viewer === 'access_lost';
+}
+
 export function createQueryClient(): QueryClient {
   const onError = (error: unknown) => {
     // A maintenance refusal (#619) also re-reads the session, so its `maintenance` flag (and a
@@ -27,7 +34,13 @@ export function createQueryClient(): QueryClient {
   };
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({onError}),
-    mutationCache: new MutationCache({onError}),
+    mutationCache: new MutationCache({onError: (error) => {
+      onError(error);
+      // An action refused for lost access mid-session: re-read the workspace, so the
+      // access-lost notice appears without a reload. Mutations only: the workspace read
+      // itself still loads for such a person, and a read refused this way must not loop.
+      if (losesAccess(error)) void client.invalidateQueries({queryKey: ['conversation-workspace']});
+    }}),
     defaultOptions: {
       queries: {
         retry: (failureCount, error) => {

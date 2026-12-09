@@ -1169,5 +1169,9 @@
     "admin-staff-reminder-running": "Running the dry run…",
     "admin-staff-reminder-busy": "Not run: another reminder run is in progress. Try again in a few minutes.",
     "admin-staff-reminder-unknown-wiki": "Not run: the bot does not know this consultation's wiki.",
-    "admin-staff-reminder-not-due": "No reminder is due for this consultation now."
+    "admin-staff-reminder-not-due": "No reminder is due for this consultation now.",
+    "conv-access-lost-kept": "Everything you contributed so far is kept.",
+    "conv-access-lost-ask-heading": "How to ask for access",
+    "conv-access-lost-refused-invite": "This was not saved: you are no longer on the invite list for this consultation.",
+    "conv-access-lost-refused": "This was not saved: you no longer meet the access conditions of this consultation."
 }

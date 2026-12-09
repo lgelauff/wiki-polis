@@ -20,6 +20,7 @@ import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
+import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
@@ -199,7 +200,7 @@ export const VOTE_INPUT_GUARD_MS = 500;
  *  the focus, so a held or repeated Enter from the Move on button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
 
-function VoteChoices({disabled, onVote}: {disabled: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
+function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
   const msg = useMessage();
   // A keyboard activation is a click with `detail === 0` that follows an Enter or Space keydown
   // on the same button. Assistive technology also clicks with `detail === 0`, but without a
@@ -215,7 +216,7 @@ function VoteChoices({disabled, onVote}: {disabled: boolean; onVote: (choice: Vo
   };
   return (
     <div className="vote-choice-row" id="vote-choice-row">
-      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
+      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus={focus}><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
       <button type="button" className="vote-choice" data-type="neutral" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('pass')}><span className="vote-dot vote-dot--pass" />{msg('conv-vote-pass')}</button>
       <button type="button" className="vote-choice" data-type="disagree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('disagree')}><span className="vote-dot vote-dot--disagree" />{msg('conv-vote-disagree')}</button>
     </div>
@@ -299,7 +300,7 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
           <button type="button" className="propose-submit-btn" disabled={mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => mutation.mutate()}>{msg('conv-composer-submit')}</button>
         </div>
       </div>
-      {mutation.error && <p className="error" id={errorId} role="alert">{statementErrorCopy(msg, mutation.error)}</p>}
+      {mutation.error && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
   );
 }
@@ -346,7 +347,7 @@ function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining,
   );
 }
 
-function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
+function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: string; accessLost: boolean}) {
   const msg = useMessage();
   const {data, refetch} = useSuspenseQuery(exploreStateQuery(slug));
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
@@ -463,7 +464,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
             </div>
             {!receipt && data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
             {!receipt ? <p id="statement-text" className="statement-text">{data.currentStatement.text}</p> : <p id="voted-stmt-text" className="voted-stmt-text">{data.currentStatement.text}</p>}
-            {!receipt && <VoteChoices disabled={vote.isPending} onVote={castVote} />}
+            {!receipt && <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
           </div>
         )}
 
@@ -483,7 +484,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
     </div>
@@ -548,6 +549,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   return (
     <div className="container">
       <h1 className="sr-only">{data.title}</h1>
+      {data.accessLost && <AccessLostNotice accessLost={data.accessLost} title={data.title} />}
       {data.spaceWarning && <SpaceWarning space={data.spaceWarning} />}
       {data.space === 'demo' && <div className="mode-lock mode-lock--demo mode-lock--banner" style={{marginBottom: '1rem'}}><span className="mode-lock-dot" aria-hidden="true" />{msg('conv-demo-mode-lock')}</div>}
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
@@ -559,7 +561,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
         <>
           {data.practiceConsent && <PracticeConsent slug={data.slug} prompt={data.practiceConsent} csrfToken={csrfToken} />}
           {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}>{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
-          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
+          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
         </>
       )}
       {data.outroHtml && <div className="outro-text" dangerouslySetInnerHTML={{__html: data.outroHtml}} />}

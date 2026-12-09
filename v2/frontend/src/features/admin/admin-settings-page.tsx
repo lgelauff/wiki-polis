@@ -54,12 +54,14 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
  *
  * A control that saves a value nothing reads is the same bug as a control the server
  * silently ignores: the organizer is told their answer took effect and no page ever acts
- * on it. `announce`, `information`, `results_shared`, `show_usernames` and
- * `access_request_text` are written and read back by the settings endpoint and by nothing
- * else -- no participant-facing page, lane query, about payload, results report or
- * identity-reveal step consults them -- so what they promise is named here instead of
- * offered. The stored values still travel out and back untouched (see the mutation below):
- * the page stops asking about them, it does not clear them.
+ * on it. `announce`, `information`, `results_shared` and `show_usernames` are written and
+ * read back by the settings endpoint and by nothing else -- no participant-facing page,
+ * lane query, about payload, results report or identity-reveal step consults them -- so
+ * what they promise is named here instead of offered. `access_request_text` is the
+ * exception: a participant who joined and lost access sees it as written, in the
+ * access-lost notice of the workspace (#405 part c); this page does not edit it yet. The
+ * stored values still travel out and back untouched (see the mutation below): the page
+ * stops asking about them, it does not clear them.
  *
  * Hardcoded English on purpose: a placeholder for unshipped functionality gets no message
  * key and no qqq entry, so translators are not asked to carry a string that leaves again

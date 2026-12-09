@@ -178,6 +178,22 @@ ROUTE_ACCESS = {
     ('PUT', f'{_FS}/informed-vote'): PARTICIPANT,
 }
 
+# The reads a participant who joined and lost access still gets (#405 part c): each passes
+# ``allow_access_lost_read`` in app.py. Every other participant route, including any GET
+# added later, refuses them with access_required until it is listed here on purpose.
+ACCESS_LOST_READS = frozenset({
+    ('GET', f'{_PART}/about'),
+    ('GET', f'{_PART}/moderation-log'),
+    ('GET', f'{_PART}/results'),
+    ('GET', f'{_PART}/intermediate-results'),
+    ('GET', f'{_PART}/workspace'),
+    ('GET', f'{_PART}/outputs/<output_key>'),
+    ('GET', f'{_PART}/identity-reveal'),
+    ('GET', f'{_PART}/explore'),
+    ('GET', f'{_PART}/arguments'),
+    ('GET', f'{_PART}/informed-voting'),
+})
+
 # Registered only in a debug or staging deployment, never in the test app; the table
 # still places them so a deployment that registers them is covered by the same check.
 CONDITIONAL_ROUTES = {
@@ -527,11 +543,19 @@ def _fake_canivote(url, params=None, headers=None, timeout=None):
     return resp
 
 
+def test_every_access_lost_read_is_a_participant_route():
+    # A misspelled entry would silently stop covering its route.
+    assert ACCESS_LOST_READS <= set(WIKI_ROUTES)
+
+
 @pytest.mark.parametrize('key', WIKI_ROUTES, ids=[f'{m} {r}' for m, r in WIKI_ROUTES])
 def test_wiki_based_route_answers_by_the_verdict(app, client, wiki_world, key):
+    # Joined and not eligible is "joined, access lost" (#405 part c): the listed reads load
+    # read-only, every other route is refused with the access reason.
+    lost = ALLOW if key in ACCESS_LOST_READS else ACCESS_REQUIRED
     wrong = []
     with patch('services.eligibility.requests.get', side_effect=_fake_canivote):
-        for caller, expected in ((WIKI_ELIGIBLE, ALLOW), (WIKI_INELIGIBLE, ACCESS_REQUIRED)):
+        for caller, expected in ((WIKI_ELIGIBLE, ALLOW), (WIKI_INELIGIBLE, lost)):
             with client.session_transaction() as sess:
                 sess.clear()
             g.pop('participant', None)

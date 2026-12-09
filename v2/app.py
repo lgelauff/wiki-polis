@@ -2755,7 +2755,8 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
             abort(401)
         participation = None
 
-    _check_conversation_access(conv, participant)
+    access = _check_conversation_access(conv, participant, allow_access_lost_read=True)
+    access_lost = not access.allowed
     if participation is None and participant is not None:
         participation = Participation.query.filter_by(
             participant_id=participant.id,
@@ -2807,9 +2808,18 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         space_warning=space_warning,
         reveal=reveal,
         links=links,
+        # The tick cannot be saved while access is lost, so it is not asked for.
         practice_consent_key=(
             practice_consent_key(participant)
-            if practice_consent_needed(conv, participation) else None
+            if not access_lost and practice_consent_needed(conv, participation) else None
+        ),
+        access_lost=(
+            {
+                'gatingType': access.gating_type,
+                'reason': access.reason,
+                'requestText': getattr(conv, 'access_request_text', None),
+            }
+            if access_lost else None
         ),
     )
 
@@ -2858,13 +2868,15 @@ def _conversation_about_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     access = _conversation_access_decision(conv, participant)
-    if not conv.closed_at and not access.allowed:
+    # A participant who lost access reads the introduction, phase and dates (#405 part c).
+    readable = access.allowed or _access_lost_read_allowed(access, participant)
+    if not conv.closed_at and not readable:
         raise AccessRequired(conv, access)
     return _conversation_about_model(conv, participant).to_api(
         self_link=url_for('api_v1.get_conversation_about', slug=slug),
         conversation_link=_path_conversation(slug),
         moderation_log_link=_path_conversation(slug, page='moderation-log'),
-        show_description=access.allowed,
+        show_description=readable,
     )
 
 
@@ -2878,7 +2890,7 @@ def _moderation_log_api_payload(slug: str) -> dict:
     staff = _holds_conversation_role(conv, participant)
     anonymized = conv.closed_at is not None and not staff
     if conv.closed_at is None and not staff:
-        _check_conversation_access(conv, participant)
+        _check_conversation_access(conv, participant, allow_access_lost_read=True)
         _require_results_participation(conv, participant)
 
     def utc_iso(value):
@@ -2915,7 +2927,7 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(conv, participant, allow_access_lost_read=True)
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -2944,12 +2956,13 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     }
 
 
-def _identity_reveal_api_context(slug: str):
+def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(conv, participant,
+                               allow_access_lost_read=allow_access_lost_read)
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -2996,7 +3009,10 @@ def _identity_reveal_dto(conv, participant, participation) -> dict:
 
 
 def _identity_reveal_api_payload(slug: str) -> dict:
-    return _identity_reveal_dto(*_identity_reveal_api_context(slug))
+    # Reading the reveal page is allowed after lost access; revealing is not (#405 part c).
+    return _identity_reveal_dto(
+        *_identity_reveal_api_context(slug, allow_access_lost_read=True),
+    )
 
 
 def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
@@ -3124,12 +3140,15 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     }, 201 if result.created else 200)
 
 
-def _require_explore_api_context(slug: str, *, allow_banned_read: bool = False):
+def _require_explore_api_context(slug: str, *, allow_banned_read: bool = False,
+                                 allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(
+        conv, participant, allow_access_lost_read=allow_access_lost_read,
+    )
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -3226,7 +3245,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
 
 def _explore_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_explore_api_context(
-        slug, allow_banned_read=True,
+        slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     gateway, states = _explore_gateway(conv, participant)
     try:
@@ -3271,13 +3290,15 @@ def _explore_vote_api_payload(
 
 
 def _require_informed_voting_api_context(
-    slug: str, *, allow_banned_read: bool = False,
+    slug: str, *, allow_banned_read: bool = False, allow_access_lost_read: bool = False,
 ):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(
+        conv, participant, allow_access_lost_read=allow_access_lost_read,
+    )
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -3365,7 +3386,7 @@ def _save_phase6_gateway(
 
 def _informed_voting_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(
-        slug, allow_banned_read=True,
+        slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     gateway, key, states = _phase6_gateway(conv, participant)
     try:
@@ -3507,7 +3528,7 @@ def _results_report_api_payload(slug: str) -> dict:
     if conv.closed_at:
         participation = _results_participation(conv, participant)
     else:
-        _check_conversation_access(conv, participant)
+        _check_conversation_access(conv, participant, allow_access_lost_read=True)
         participation = _require_results_participation(conv, participant)
         if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
@@ -3560,7 +3581,7 @@ def _results_report_api_payload(slug: str) -> dict:
 def _intermediate_results_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(conv, participant, allow_access_lost_read=True)
     _require_results_participation(conv, participant)
     if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
         abort(409, description='Intermediate results are available from the end of Explore until close.')
@@ -3577,7 +3598,7 @@ def _intermediate_results_api_payload(slug: str) -> dict:
 
 def _argument_mapping_api_payload(slug: str) -> dict:
     conv, _participant, participation = _require_argument_api_context(
-        slug, allow_banned_read=True,
+        slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     can_moderate = _can_moderate(conv)
     links = {
@@ -3598,12 +3619,15 @@ def _argument_mapping_api_payload(slug: str) -> dict:
     )
 
 
-def _require_argument_api_context(slug: str, *, allow_banned_read: bool = False):
+def _require_argument_api_context(slug: str, *, allow_banned_read: bool = False,
+                                  allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(
+        conv, participant, allow_access_lost_read=allow_access_lost_read,
+    )
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -5479,15 +5503,38 @@ def _conversation_access_denial(conversation, participant):
     return None if decision.allowed else decision
 
 
-def _check_conversation_access(conversation, participant):
+def _access_lost_read_allowed(decision, participant) -> bool:
+    """Whether this refusal still lets the person read the process (#405 part c).
+
+    "Joined, access lost" reads the process as a participant, like a ban
+    (``allow_banned_read``), and every action stays refused with the access reason.
+    Only a known refusal of someone who joined: an answer that could not be confirmed
+    is never lost access. Never a voucher account: #514 logs it out where a withdrawn
+    code is found (owner, 2026-12-02, answer 9).
+    """
+    return (
+        decision.viewer == 'access_lost'
+        and decision.certainty == 'known'
+        and decision.gating_type != 'voucher'
+        and participant is not None
+        and getattr(participant, 'account_kind', None) != ACCOUNT_KIND_VOUCHER
+    )
+
+
+def _check_conversation_access(conversation, participant, *,
+                               allow_access_lost_read: bool = False):
     """Abort 403 when this participant may not see this conversation.
 
     Every caller receives the same ``access_required`` envelope, including the
     viewer state and provider certainty. In particular, an existing participation
-    is not an access shortcut.
+    is not an access shortcut. A read endpoint passes ``allow_access_lost_read`` to
+    let a participant who lost access read on (#405 part c); the returned decision
+    then still says ``allowed=False``, so the caller can tell.
     """
     decision = _conversation_access_decision(conversation, participant)
-    if not decision.allowed:
+    if not decision.allowed and not (
+        allow_access_lost_read and _access_lost_read_allowed(decision, participant)
+    ):
         raise AccessRequired(conversation, decision)
     return decision
 

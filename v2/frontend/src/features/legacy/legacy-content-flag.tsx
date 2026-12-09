@@ -6,6 +6,7 @@ import {createContentFlag} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import {maintenanceCopy} from '../../maintenance';
 import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
+import {accessLostRefusalCopy} from './access-lost';
 
 type ContentType = components['schemas']['CreateContentFlagRequest']['contentType'];
 
@@ -89,7 +90,7 @@ export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
     }, csrfToken),
   });
   useClearedByConsent(mutation.error, mutation.reset);
-  const refusal = consentRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error);
+  const refusal = accessLostRefusalCopy(msg, mutation.error) ?? consentRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error);
   useEffect(() => {
     if (!mutation.data) return;
     // The form just hid under the focus: put it back on the trigger, which stays.
