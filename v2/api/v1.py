@@ -300,6 +300,7 @@ def create_api_v1_blueprint(
     )
 
     @bp.get('/conversations')
+    @limiter.limit('120 per minute')
     def get_conversation_lane():
         space = request.args.get('space', 'real')
         if space not in {'real', 'demo'}:
@@ -639,6 +640,7 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data})), status
 
     @bp.put('/conversations/<slug>/statements/<int:statement_id>/vote')
+    @limiter.limit('180 per minute')
     def put_explore_vote(slug: str, statement_id: int):
         body = request.get_json(silent=True)
         choice = body.get('choice') if isinstance(body, dict) else None

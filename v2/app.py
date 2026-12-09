@@ -33,7 +33,8 @@ from flask import (Flask, abort, current_app, g, jsonify, make_response,
 from flask_migrate import Migrate
 from flask_session import Session
 from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
+from flask_limiter.util import get_qualified_name, get_remote_address
+from limits import RateLimitItem
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 from sqlalchemy import text as _sa_text
 from sqlalchemy.engine import make_url
@@ -2281,6 +2282,35 @@ def _ratelimit_digest(value: str) -> str:
 
 
 limiter = Limiter(key_func=_ratelimit_identity_key, default_limits=[])
+
+
+def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem]]:
+    """The per-route limits declared on ``/api/v1``, keyed by (method, rule).
+
+    One entry per method and URL rule under ``/api/v1`` (HEAD and OPTIONS left out:
+    Flask answers them without a view of their own), listing the limits that
+    ``@limiter.limit`` put on that view; an empty list means no limit. This is the one
+    place that reads the limits back from Flask-Limiter, so the guard test in
+    ``tests/test_api_rate_limits.py`` checks ``docs/ref_rate-limits.md`` against it
+    rather than against the library's internals (#350 part b).
+
+    It reads only the limits a ``@limiter.limit`` decorator put on the view itself.
+    A blueprint-wide limit (``limiter.limit`` on a blueprint) or a ``shared_limit``
+    would not show here, nor would a decorator's ``key_func``, ``scope`` or
+    ``methods``; none of those is used on ``/api/v1`` today. It calls
+    ``limit_manager.decorated_limits``, which is not a documented API: on a
+    Flask-Limiter upgrade, this is the one place to check and fix.
+    """
+    declared: dict[tuple[str, str], list[RateLimitItem]] = {}
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith('/api/v1'):
+            continue
+        view = app.view_functions[rule.endpoint]
+        items = [lim.limit for lim in
+                 limiter.limit_manager.decorated_limits(get_qualified_name(view))]
+        for method in sorted((rule.methods or set()) - {'HEAD', 'OPTIONS'}):
+            declared[(method, rule.rule)] = list(items)
+    return declared
 
 
 def _short_title(text: str, max_len: int = 80) -> str:

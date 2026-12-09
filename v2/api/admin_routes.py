@@ -614,6 +614,7 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.post('/admin/conversations/<int:conversation_id>/statements')
+    @limiter.limit('30 per minute')
     def post_admin_seed_statement(conversation_id: int):
         body = request.get_json(silent=True)
         # isMeta is optional, so a page loaded before this release can still add seeds.
@@ -769,6 +770,7 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.put('/admin/conversations/<int:conversation_id>/phase')
+    @limiter.limit('3 per minute')
     def put_admin_conversation_phase(conversation_id: int):
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
@@ -838,6 +840,7 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.post('/admin/conversations/<int:conversation_id>/phase6-initialization')
+    @limiter.limit('3 per minute')
     def create_admin_phase6_initialization(conversation_id: int):
         try:
             data = initialize_admin_phase6(conversation_id)
