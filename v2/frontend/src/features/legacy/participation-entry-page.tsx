@@ -18,7 +18,7 @@ import {joinErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {LoginPrompt} from './login-prompt';
 import {maintenanceCopy} from '../../maintenance';
-import {ruleCode, ruleText} from '../admin/eligibility-policy-field';
+import {ruleText} from '../admin/eligibility-policy-field';
 
 function requiredSlug(value: string | undefined) {
   if (!value) throw new Error('Missing route parameter: slug');
@@ -201,8 +201,9 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
         {copy.rules && copy.rules.length > 0 && (
           <ul id="refusal-rules" style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
             {copy.rules.map((rule, index) => {
-              const text = ruleText(msg, rule);
-              return <li key={index}>{text ?? <code>{ruleCode(rule)}</code>}</li>;
+              // A rule Proto has no words for is one generic line, never its raw code (S7);
+              // the admin console keeps showing the code.
+              return <li key={index}>{ruleText(msg, rule) ?? msg('forbidden-elig-rule-unknown')}</li>;
             })}
           </ul>
         )}

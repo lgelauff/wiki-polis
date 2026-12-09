@@ -656,6 +656,20 @@ test('a rule list names the count it lists, for PLURAL', async () => {
   expect(document.querySelector('.container')!.textContent).toContain(`(forbidden-elig-rules-not-met: ${TITLE}, 2)`);
 });
 
+test('a rule this site has no words for is one generic line, not its raw code (S7)', async () => {
+  renderAsQqx();
+  const unknown = {metric: 'some_future_metric', wiki: WIKI, operator: 'at_least', value: 3};
+  serveWikiRefusal({outcome: 'not_eligible', rules: [EDITS_RULE, unknown]});
+  renderJoin();
+
+  await screen.findByRole('heading', {name: '(forbidden-access-heading)'});
+  const listed = Array.from(document.querySelectorAll('#refusal-rules li')).map((item) => item.textContent ?? '');
+  expect(listed.map((text) => /^\(([a-z0-9-]+)/.exec(text)?.[1]))
+    .toEqual(['admin-policy-rule-edits-more-than', 'forbidden-elig-rule-unknown']);
+  expect(document.querySelector('#refusal-rules code')).toBeNull();
+  expect(document.querySelector('.container')!.textContent).not.toContain('some_future_metric');
+});
+
 test('Try again loads the entry page again', async () => {
   renderAsQqx();
   const requests = serveWikiRefusal({outcome: 'unavailable'}, TEMPORARY);

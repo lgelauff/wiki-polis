@@ -118,6 +118,7 @@
     "forbidden-elig-retry-in": "You can try again in $1 {{PLURAL:$1|minute|minutes}}.",
     "forbidden-elig-check-again-in": "The check can run again in $1 {{PLURAL:$1|minute|minutes}}.",
     "forbidden-elig-try-again": "Try again",
+    "forbidden-elig-rule-unknown": "A condition that cannot be described here",
     "guidance-statement-doc-title": "Writing good statements",
     "guidance-statement-crumb": "statement guide",
     "guidance-statement-heading": "Writing good statements",
