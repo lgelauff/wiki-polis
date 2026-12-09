@@ -11,7 +11,9 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
   each round's responses (both must pass).
 - ``label_share`` (0.7): agree share of agree + disagree at which a statement is marked.
 - ``MIN_GROUP_MEMBERS`` (10): an opinion group's positions and size are shown only if it
-  has at least this many members (D10).
+  has at least this many members (D10). Outside the site-admin preview the groups are
+  shown only if every group has at least this many members; if any group is smaller,
+  all groups are withheld.
 - ``MIN_INTERMEDIATE_PARTICIPANTS`` (25): intermediate results show opinion groups only once
   the round has at least this many participants (D10).
 - ``min_cell`` (5): not used yet. A table that crosses opinion with a subgroup (opinion
@@ -62,7 +64,8 @@ def _round_half_away(value: Fraction) -> int:
 
 
 def percent(n: int, base: int) -> int | None:
-    """``n`` of ``base`` as a whole percent, rounded once (halves up). None for an empty base."""
+    """``n`` of ``base`` as a whole percent, rounded once (halves away from zero). None for
+    an empty base."""
     if base <= 0:
         return None
     return _round_half_away(Fraction(100 * int(n), int(base)))
