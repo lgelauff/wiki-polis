@@ -789,6 +789,42 @@ def test_could_not_check_says_when_and_try_again_makes_no_early_call(
     assert canivote.calls == [participant.mw_username] * 2
 
 
+def test_without_a_checker_the_entry_page_offers_no_try_again(
+    app, client, canivote, wiki_conv, participant,
+):
+    """No canivote address: no later visit can ask either, so no detail (no Try again,
+    no time) and the general copy stands."""
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+    login(client, participant.mw_username)
+
+    data = client.get(ENTRY).get_json()['data']
+
+    assert (data['state'], data['reason'], data['certainty']) == (
+        'invite_denied', 'access-could-not-confirm', 'temporary')
+    assert 'eligibility' not in data
+    assert canivote.calls == []
+
+
+@pytest.mark.parametrize('verdict', ('failure', 'not_eligible'))
+def test_a_closed_consultation_s_entry_page_offers_no_try_again(
+    app, client, canivote, wiki_conv, participant, verdict,
+):
+    """R11: once closed, nobody is sent to canivote again, so no detail promises a check."""
+    canivote.default = verdict
+    login(client, participant.mw_username)
+    with patch(CLOCK, return_value=DAY1):
+        assert client.get(ENTRY).get_json()['data']['eligibility'] is not None
+    wiki_conv.closed_at, wiki_conv.active, wiki_conv.paused = DAY1.replace(tzinfo=None), False, False
+    db.session.commit()
+
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
+        data = client.get(ENTRY).get_json()['data']
+
+    assert data['state'] == 'invite_denied'
+    assert 'eligibility' not in data
+    assert canivote.calls == [participant.mw_username]
+
+
 def test_an_invite_only_refusal_has_no_eligibility_detail(app, client, participant):
     conv = Conversation(slug='invite-conv', polis_id='inv123456', title='Invite', active=True,
                         access_policy='invite_only', gated=True, gating_type='invite_only')

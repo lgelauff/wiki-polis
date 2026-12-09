@@ -385,13 +385,18 @@ class RefusalDetail:
 
 
 def refusal_detail(participant, policy_id: str, *, reason: str | None, certainty: str,
+                   can_call: bool = True,
                    now: datetime | None = None) -> RefusalDetail | None:
     """The refusal detail for ``participant``'s own refusal, from the stored row only.
 
     Never calls canivote. ``reason`` and ``certainty`` are the wiki-based provider's
     answer; None when it is not one this check gave (an access-code account, an account
-    with no stored verdict) or the row no longer matches it.
+    with no stored verdict) or the row no longer matches it. ``can_call`` is False when
+    no later visit can ask canivote either (no canivote address, or a closed consultation,
+    R11): then None too, so the page offers no Try again and names no time.
     """
+    if not can_call:
+        return None
     now = now or _now()
     row = EligibilityVerdict.query.filter_by(
         participant_id=participant.id, policy_id=policy_id,

@@ -3062,7 +3062,8 @@ def _entry_eligibility(entry) -> dict | None:
     the verdict row says which positions were not met or not measured, and canivote's
     cached policy list (``GET /policies/<id>``) turns those into rules. Never a new
     ``/check`` call, never an observed value. ``rules`` is null when the rules cannot be
-    paired (list unavailable, or the policy changed since the check).
+    paired (list unavailable, or a rule's metric at that position changed since the
+    check; a changed threshold on the same metric is not detected).
     """
     access = entry.access
     if access.allowed or access.gating_type != 'wiki_based':
@@ -3070,8 +3071,13 @@ def _entry_eligibility(entry) -> dict | None:
     policy_id = (entry.conversation.eligibility_event_id or '').strip()
     if not policy_id:
         return None
+    # No call can happen again without a canivote address or once the consultation is
+    # closed (R11): no "try again" then (#529).
+    can_call = (_eligibility_configured()
+                and getattr(entry.conversation, 'closed_at', None) is None)
     detail = eligibility_refusal_detail(entry.participant, policy_id,
-                                        reason=access.reason, certainty=access.certainty)
+                                        reason=access.reason, certainty=access.certainty,
+                                        can_call=can_call)
     if detail is None:
         return None
     rules = None
