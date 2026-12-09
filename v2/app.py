@@ -2293,6 +2293,13 @@ def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem
     place that reads the limits back from Flask-Limiter, so the guard test in
     ``tests/test_api_rate_limits.py`` checks ``docs/ref_rate-limits.md`` against it
     rather than against the library's internals (#350 part b).
+
+    It reads only the limits a ``@limiter.limit`` decorator put on the view itself.
+    A blueprint-wide limit (``limiter.limit`` on a blueprint) or a ``shared_limit``
+    would not show here, nor would a decorator's ``key_func``, ``scope`` or
+    ``methods``; none of those is used on ``/api/v1`` today. It calls
+    ``limit_manager.decorated_limits``, which is not a documented API: on a
+    Flask-Limiter upgrade, this is the one place to check and fix.
     """
     declared: dict[tuple[str, str], list[RateLimitItem]] = {}
     for rule in app.url_map.iter_rules():

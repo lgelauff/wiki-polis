@@ -32,6 +32,11 @@ this file does not restate it beyond the few words a reason needs.
   first `access_route` entry when `TRUST_PROXY_HEADERS` is on). The key is always a keyed
   hash. So on the deployed site, authenticated routes are **already** keyed per
   participant, not per IP.
+  Before login the key is the session, and a client that drops its session cookie gets a
+  new session, so a fresh bucket, on every request. Anonymous per-route limits (for example
+  `GET /api/v1/conversations`, 120 per minute) therefore hold only for clients that keep
+  their cookie. Signed-in limits key on the account and hold whatever the client does with
+  its cookie.
 - **Storage.** Redis in production (`RATELIMIT_STORAGE_URI`, Toolforge `TOOL_REDIS_URI`);
   production refuses to start without it.
 - **Breach.** A breach on `/api/v1` answers 429 with the JSON error envelope
