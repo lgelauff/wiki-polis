@@ -63,12 +63,12 @@ class ParticiapiSessionState:
     # Epoch seconds of the bind that produced ``cookie``. None for state cached before this
     # field existed: its age is unknown, so it is re-bound on first use.
     bound_at: float | None = None
-    # The xid of the participant this session was bound for (#354). A session whose owner
-    # is not the participant asking, or is unknown, is never used: an identity change that
+    # The xid of the participant this session was bound for (#354). A session owned by
+    # someone other than the participant asking is never used: an identity change that
     # left the stored state behind would otherwise cast votes under the previous owner's
     # Polis uid. Kept only here, in the server-side session state; never logged. State
-    # stored before this field existed is unowned and re-bound once: a bound (trusted-sub)
-    # session comes back with the same uid, an unbound one with a new anonymous uid.
+    # stored before this field existed has no owner: the first participant to use it
+    # adopts it (ExploreGateway._adopt_unowned), and from then on it is theirs alone.
     owner: str | None = None
 
     @classmethod
@@ -108,6 +108,22 @@ class ExploreGateway:
         self.log_context = log_context
         self.clock = clock
         self._bound_in_this_request = False
+        self._adopt_unowned()
+
+    def _adopt_unowned(self) -> None:
+        """Stamp a stored session that has no owner yet with this participant, once.
+
+        Only state stored before the owner field existed (#354) has no owner. Every real
+        login starts from an emptied Flask session, so such a state was stored for the
+        participant holding that session. It is kept, not re-bound: without trusted-sub
+        an unbound re-bind that drops the cookie mints a new anonymous Polis uid, which
+        would split someone who is mid-round at deploy time over two uids. Once stamped
+        (and saved by the caller) the state is owned, and the owner check applies to it
+        like to any other. An empty state is not stamped: the first bind does that.
+        """
+        if self.state.owner is None and (self.state.cookie or self.state.csrf_token):
+            self.state.owner = self.owner
+            logger.info('Particiapi session adopted: %s', self.log_context)
 
     def _cookies(self) -> dict:
         return {'session': self.state.cookie} if self.state.cookie else {}
@@ -115,7 +131,9 @@ class ExploreGateway:
     def rebind_reason(self) -> str | None:
         """Why the cached session cannot be used as it is, or None when it can."""
         # Before 'missing': a half-stored state (a cookie without its token) of someone
-        # else's must not be re-bound with its cookie sent on.
+        # else's must not be re-bound with its cookie sent on. A state without an owner
+        # was adopted when this gateway was built; one that is put in place later (the
+        # Phase 6 process cache) and has none is refused here like someone else's.
         if (self.state.cookie or self.state.csrf_token) and self.state.owner != self.owner:
             return 'owner'
         if not (self.state.cookie and self.state.csrf_token):

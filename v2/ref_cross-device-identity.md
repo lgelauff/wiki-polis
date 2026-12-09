@@ -346,3 +346,15 @@ earlier vote (production, 2026-10-02). `ExploreGateway` (`v2/services/explore.py
 all-empty participant; each re-bind logs its reason, phase and conversation id only. The progress
 queries in `v2/polis_admin.py` map the conversation-scoped subject through `particiapi_users`
 (issuer `wiki-polis`) instead of `xids`, which nothing writes under trusted-sub.
+
+## A stored session belongs to one participant (#354)
+
+The cached Particiapi sessions (Explore and Informed voting) are keyed by conversation in the
+wiki-polis session. The state also stores `owner`, the xid it was bound for, and
+`ExploreGateway` uses a state only for that participant: a state owned by someone else is
+dropped and bound afresh, and its cookie is never sent on (staging, 2026-09-05: after a dev-login
+switch the second test user voted under the first one's Polis uid). Both dev logins now empty
+the session like a real login. State stored before `owner` existed has none: the first
+participant to use it adopts it once (it is stamped and kept, not re-bound), so an unbound
+session keeps its anonymous uid across the deploy; from then on it is theirs alone. The owner is
+never logged.
