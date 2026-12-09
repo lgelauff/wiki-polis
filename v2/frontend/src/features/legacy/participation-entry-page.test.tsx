@@ -594,6 +594,54 @@ test.each([
   expect(screen.queryByText(testMessages['accept-err-join']!)).toBeNull();
 });
 
+test('after a refused join the entry page is read again and lists the rules not met, focused on the heading', async () => {
+  renderAsQqx();
+  // The entry read answers "join" until the POST refuses; from then on it is the refusal,
+  // with the rule detail the POST's error does not carry.
+  let refused = false;
+  const reads: boolean[] = [];
+  server.use(
+    http.get(ENTRY_URL, () => {
+      reads.push(refused);
+      return HttpResponse.json({data: refused ? {
+        state: 'invite_denied', viewer: 'refused', reason: 'access-wiki-ineligible', certainty: 'known',
+        conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+        sharedResults: [], canModerate: false,
+        links: {home: '/', manageInvites: null},
+        eligibility: {outcome: 'not_eligible', rules: [JOIN_REFUSAL_RULE], retryAt: null, checksAgain: true},
+      } : {
+        state: 'join',
+        conversation: {id: 7, slug: 'community-strategy', title: TITLE, descriptionHtml: '', eligibilityLabel: null},
+        pseudonyms: [PSEUDONYM], emailable: true,
+        reveal: {cooldownDays: 30, windowEndDays: 60},
+        links: {home: '/', conversation: '/c/community-strategy'},
+      }});
+    }),
+    http.post(PARTICIPATION_URL, () => {
+      refused = true;
+      return HttpResponse.json({error: {
+        code: 'access_required', message: 'Access to this consultation is required.',
+        details: {
+          slug: 'community-strategy', title: TITLE, gatingType: 'wiki_based', viewer: 'refused',
+          certainty: 'known', reason: 'access-wiki-ineligible', loginOptions: [], sharedResults: [],
+        },
+      }}, {status: 403});
+    }),
+  );
+  renderJoin();
+
+  await submitJoin();
+
+  await waitFor(() => expect(document.querySelectorAll('#refusal-rules li')).toHaveLength(1), {timeout: 10_000});
+  expect(reads).toEqual([false, true]);
+  expect(document.querySelector('.container')!.textContent).toContain('(forbidden-elig-rules-not-met');
+  const heading = screen.getByRole('heading', {name: '(forbidden-access-heading)'});
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(document.getElementById('accept-form')).toBeNull();
+});
+
+const JOIN_REFUSAL_RULE = {metric: 'edit_count', wiki: 'nl.wikipedia.org', operator: 'more_than', value: 100};
+
 // #529: a wiki-based refusal says which rule was not met (or could not be measured), that no
 // account was found, or that the check did not answer, and when it can run again.
 const WIKI = 'nl.wikipedia.org';

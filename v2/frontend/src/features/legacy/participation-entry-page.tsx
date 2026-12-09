@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
 
@@ -37,15 +37,25 @@ function AuthenticatedParticipationEntry({slug, csrfToken, voucher}: {
   csrfToken: string;
   voucher: boolean;
 }) {
+  const queryClient = useQueryClient();
   const {data} = useSuspenseQuery(participationEntryQuery(slug));
+  // The join itself was refused (`access_required`): the page reads its own data again, so
+  // the refusal comes with what the entry read carries and the error does not -- the rules
+  // not met. Until that read arrives the join form's own refusal page stands; the page that
+  // replaces it takes the focus on its heading, as the first one did.
+  const [joinRefused, setJoinRefused] = useState(false);
+  const onJoinRefused = useCallback(() => {
+    setJoinRefused(true);
+    void queryClient.invalidateQueries({queryKey: participationEntryQuery(slug).queryKey});
+  }, [queryClient, slug]);
   switch (data.state) {
     case 'redirect':
       return <NavigationRedirect href={data.href} />;
     case 'join':
-      return <JoinPage data={data} csrfToken={csrfToken} voucher={voucher} />;
+      return <JoinPage data={data} csrfToken={csrfToken} voucher={voucher} onRefused={onJoinRefused} />;
     case 'invite_denied':
     case 'access_lost':
-      return <InviteDeniedPage data={data} />;
+      return <InviteDeniedPage data={data} focusHeading={joinRefused} />;
   }
 }
 
@@ -238,7 +248,11 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
   );
 }
 
-function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: string; voucher: boolean}) {
+function JoinPage({data, csrfToken, voucher, onRefused}: {
+  data: JoinEntry; csrfToken: string; voucher: boolean;
+  /** Called when the join is refused with `access_required`. */
+  onRefused: () => void;
+}) {
   const msg = useMessage();
   const [pseudonyms, setPseudonyms] = useState(data.pseudonyms);
   const [pseudonym, setPseudonym] = useState(data.pseudonyms[0] ?? '');
@@ -269,6 +283,7 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
       consent,
     }, csrfToken),
     onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'access_required') onRefused();
       if (error instanceof ApiContractError && error.code === 'pseudonym_unavailable') {
         setNotifyEmail(false);
         setNotifyTalkPage(false);
