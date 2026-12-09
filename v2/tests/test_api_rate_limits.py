@@ -17,8 +17,9 @@ from unittest.mock import patch
 
 import pytest
 from cachelib.file import FileSystemCache
+from flask import session
 
-from app import create_app
+from app import _ratelimit_identity_key, create_app
 from db import db
 
 
@@ -163,7 +164,35 @@ def test_two_accounts_do_not_share_a_limit_on_toolforge(limited_app):
         other_account = account_b.post(REVEAL_URL, json={}, environ_base=same_address)
 
     assert breach.status_code == 429
-    assert other_account.status_code != 429
+    # The other account is not limited: the reveal POST rejects its empty body
+    # with the usual 400.
+    assert other_account.status_code == 400
+
+
+def test_a_signed_in_request_is_keyed_on_the_account_on_toolforge(limited_app):
+    """Guards the two tests around it: they hold only if the key is the account."""
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        with limited_app.test_request_context(REVEAL_URL, method='POST'):
+            session['xid'] = 'd' * 64
+            key = _ratelimit_identity_key()
+
+    assert key.startswith('account:')
+
+
+def test_one_account_shares_its_limit_across_browsers_on_toolforge(limited_app):
+    """The same xid in two separate clients (two sessions) spends one budget."""
+    first_browser = _signed_in_client(limited_app, 'e' * 64)
+    second_browser = _signed_in_client(limited_app, 'e' * 64)
+
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        statuses = [
+            first_browser.post(REVEAL_URL, json={}).status_code
+            for _ in range(REVEAL_LIMIT)
+        ]
+        past_the_limit = second_browser.post(REVEAL_URL, json={})
+
+    assert statuses == [400] * REVEAL_LIMIT
+    assert past_the_limit.status_code == 429
 
 
 def test_forged_forwarded_for_does_not_reset_a_limit_on_toolforge(limited_app):
