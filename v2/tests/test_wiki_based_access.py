@@ -587,3 +587,19 @@ def test_a_joined_person_past_seven_days_without_a_successful_check_is_not_confi
     assert decision.allowed is False
     assert (decision.viewer, decision.reason, decision.certainty) == (
         'refused', 'access-could-not-confirm', 'temporary')
+
+
+def test_a_wiki_based_save_with_no_policy_is_refused(admin_client, conversation, canivote_policies):
+    """Owner, 2026-12-09 (Q126): wiki-based access with no policy would admit nobody, so the
+    save is refused with the unlisted-policy code, and nothing is stored."""
+    response = admin_client.put(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+        json=_settings_body(conversation, gated=True, gatingType='wiki_based',
+                            eligibilityEventId='', eligibilityLabel=''),
+    )
+
+    assert response.status_code == 400, response.get_data(as_text=True)
+    error = response.get_json()['error']
+    assert error['details']['codes'] == {'eligibilityEventId': 'eligibility_policy_unlisted'}
+    db.session.refresh(conversation)
+    assert (conversation.gated, conversation.gating_type) != (True, 'wiki_based')
