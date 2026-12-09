@@ -8,6 +8,7 @@ site admin may move a consultation into or out of demo.
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -324,3 +325,54 @@ def test_new_demo_consultation_stores_the_fixed_answers(admin_client):
     assert response.status_code == 201
     conversation = Conversation.query.filter_by(slug='new-demo').one()
     assert _stored(conversation) == FIXED
+
+
+# ── Q117: leaving practice is refused once a round has started ──────────────
+
+LEAVE_PRACTICE = (
+    pytest.param(False, None, '', id='open-no-policy'),
+    pytest.param(False, None, 'nlwiki-stemprocedure', id='open-with-policy'),
+    pytest.param(True, 'invite_only', '', id='gated-no-policy'),
+    pytest.param(True, 'wiki_based', 'nlwiki-stemprocedure', id='gated-with-policy'),
+)
+
+
+@pytest.mark.parametrize(('gated', 'gating_type', 'policy'), LEAVE_PRACTICE)
+def test_leaving_practice_before_the_first_round_is_allowed(
+    admin_client, conversation, canivote_policies, gated, gating_type, policy,
+):
+    conversation.access_policy = 'demo'
+    conversation.eligibility_event_id = policy or None
+    db.session.commit()
+
+    response = admin_client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy='invite_only' if gated else 'public',
+        gated=gated, gatingType=gating_type, eligibilityEventId=policy,
+    ))
+
+    assert response.status_code == 200, response.get_json()
+    db.session.refresh(conversation)
+    assert conversation.access_policy != 'demo'
+
+
+@pytest.mark.parametrize(('gated', 'gating_type', 'policy'), LEAVE_PRACTICE)
+def test_leaving_practice_after_a_round_has_started_is_refused(
+    admin_client, conversation, canivote_policies, gated, gating_type, policy,
+):
+    """Owner Q117/Q119 (2026-12-09): once a round has started (Explore opened), a practice
+    consultation cannot become a real one, with or without a policy or a gate. The refusal
+    is the existing access_settings_locked."""
+    conversation.access_policy = 'demo'
+    conversation.eligibility_event_id = policy or None
+    conversation.phase_submission = True
+    db.session.commit()
+
+    response = admin_client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy='invite_only' if gated else 'public',
+        gated=gated, gatingType=gating_type, eligibilityEventId=policy,
+    ))
+
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()['error']['code'] == 'access_settings_locked'
+    db.session.refresh(conversation)
+    assert conversation.access_policy == 'demo'
