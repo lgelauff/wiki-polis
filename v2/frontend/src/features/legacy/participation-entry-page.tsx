@@ -42,7 +42,10 @@ function AuthenticatedParticipationEntry({slug, csrfToken, voucher}: {
   // The join itself was refused (`access_required`): the page reads its own data again, so
   // the refusal comes with what the entry read carries and the error does not -- the rules
   // not met. Until that read arrives the join form's own refusal page stands; the page that
-  // replaces it takes the focus on its heading, as the first one did.
+  // replaces it takes the focus on its heading, as the first one did. The same re-read
+  // follows `eligibility_denied` / `eligibility_unavailable`, the join's second look at the
+  // same access check, which can only refuse when the answer changed within the request:
+  // the form shows its general error line until the entry read says what the answer is now.
   const [joinRefused, setJoinRefused] = useState(false);
   const onJoinRefused = useCallback(() => {
     setJoinRefused(true);
@@ -160,6 +163,10 @@ function joinRefusal(data: JoinEntry, error: unknown): InviteDeniedEntry | null 
   };
 }
 
+/** The join POST's codes that mean the access check refused; each makes the entry page read
+ *  its own data again. */
+const JOIN_REFUSAL_CODES = ['access_required', 'eligibility_denied', 'eligibility_unavailable'];
+
 /** Whole minutes until `retryAt`, rounded up; 0 once it has passed. Ticks while waiting, so
  *  the sentence and the Try again button follow the clock. */
 function useMinutesUntil(retryAt: string | null | undefined) {
@@ -250,7 +257,8 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
 
 function JoinPage({data, csrfToken, voucher, onRefused}: {
   data: JoinEntry; csrfToken: string; voucher: boolean;
-  /** Called when the join is refused with `access_required`. */
+  /** Called when the join is refused by the access check: `access_required`, or the join's
+   *  own second look at it (`eligibility_denied`, `eligibility_unavailable`). */
   onRefused: () => void;
 }) {
   const msg = useMessage();
@@ -283,7 +291,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
       consent,
     }, csrfToken),
     onError: (error) => {
-      if (error instanceof ApiContractError && error.code === 'access_required') onRefused();
+      if (error instanceof ApiContractError && JOIN_REFUSAL_CODES.includes(error.code)) onRefused();
       if (error instanceof ApiContractError && error.code === 'pseudonym_unavailable') {
         setNotifyEmail(false);
         setNotifyTalkPage(false);
@@ -296,10 +304,6 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
   if (join.data) return <NavigationRedirect href={join.data.links.conversation} />;
   const refused = joinRefusal(data, join.error);
   if (refused) return <InviteDeniedPage data={refused} focusHeading />;
-  if (join.error instanceof ApiContractError
-      && ['eligibility_denied', 'eligibility_unavailable'].includes(join.error.code)) {
-    return <EligibilityDeniedPage data={data} error={join.error} />;
-  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -410,36 +414,6 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
             <InternalLink href={data.links.home} style={{color: 'var(--muted)', fontSize: 13, textDecoration: 'none'}}>{msg('accept-not-now')}</InternalLink>
           </div>
         </form>
-      </div>
-    </LegacyShell>
-  );
-}
-
-function EligibilityDeniedPage({data, error}: {data: JoinEntry; error: ApiContractError}) {
-  const msg = useMessage();
-  // The error's `details.displayMessage` is Proto's own English diagnostic about the checker,
-  // not a reason written for the participant, so the reason comes from the code alone.
-  const message = error.code === 'eligibility_unavailable'
-    ? msg('forbidden-elig-unavailable')
-    : msg('forbidden-elig-criteria');
-  // This page replaces the form the participant just submitted, so focus would otherwise fall
-  // to the document body and a screen reader would announce nothing.
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
-  return (
-    <LegacyShell title={msg('forbidden-elig-doc-title', data.conversation.title)}>
-      <div className="container">
-        <div className="landing-section">
-          <h1 ref={heading} tabIndex={-1}>{msg('forbidden-elig-heading')}</h1>
-          <p className="muted">
-            {data.conversation.eligibilityLabel
-              ? <span dangerouslySetInnerHTML={richHtml(msg('forbidden-elig-requirement-named',
-                  `<strong>${escapeHtml(data.conversation.eligibilityLabel)}</strong>`))} />
-              : msg('forbidden-elig-requirement')}
-          </p>
-          <p className="muted">{message}</p>
-          <p style={{marginTop: '1rem'}}><InternalLink href={data.links.home}>{msg('common-return-home')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></p>
-        </div>
       </div>
     </LegacyShell>
   );

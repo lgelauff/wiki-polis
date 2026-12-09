@@ -245,8 +245,9 @@ const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
   _fallback: 'conv-unavailable-body',
 };
 
-/** `POST /conversations/<slug>/participation`, on the join form. The eligibility refusals
- *  never reach this: they replace the form with the not-eligible page. */
+/** `POST /conversations/<slug>/participation`, on the join form. An access refusal
+ *  (`access_required`) replaces the form with the refusal page; the join's own eligibility
+ *  codes get the general line while the entry page is read again. */
 const JOIN_ERROR_MESSAGES: Record<string, string> = {
   pseudonym_unavailable: 'accept-js-taken',
   join_closed: 'accept-err-closed',
