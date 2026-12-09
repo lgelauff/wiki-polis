@@ -83,6 +83,24 @@ DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DEPLOY_SCRIPT_DIR/v2/ops/toolforge-account-guard.sh"
 wiki_polis_require_tool_account 'deploy.sh' || exit 1
 
+# One deploy at a time: two concurrent runs would fight over the checkout, and
+# one could write a dependency stamp for the other's install. The lock is an
+# open file descriptor (9) on a file in the tool's home. The self-restart below
+# uses exec, which keeps fd 9 and so the lock; the new run checks that it
+# still holds it instead of opening the file again.
+DEPLOY_LOCK="$HOME/.wiki-polis-deploy.lock"
+if ! command -v flock >/dev/null 2>&1; then
+  echo "!!  ERROR: flock is not available; cannot make sure no other deploy is running." >&2
+  exit 1
+fi
+if [ -z "${DEPLOY_REEXEC:-}" ] || ! { true >&9; } 2>/dev/null; then
+  exec 9>>"$DEPLOY_LOCK"
+fi
+if ! flock -n 9; then
+  echo "!!  ERROR: another deploy.sh is running (lock: $DEPLOY_LOCK). Wait for it to finish; nothing was changed." >&2
+  exit 1
+fi
+
 echo "==> Resolving deployment revision..."
 cd ~/wiki-polis
 if [ -n "$PULL_REQUEST" ]; then

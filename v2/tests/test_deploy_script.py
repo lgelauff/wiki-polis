@@ -508,3 +508,30 @@ def test_a_venv_changed_outside_deploy_sh_gets_a_full_install(tmp_path):
     result, lines = deploy.run()
     assert result.returncode == 0, result.stderr
     assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+
+
+def test_a_second_deploy_is_refused_while_one_is_running(tmp_path):
+    import fcntl
+
+    deploy = _FakeDeploy(tmp_path)
+    with open(deploy.home / '.wiki-polis-deploy.lock', 'a') as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result, lines = deploy.run()
+
+    assert result.returncode == 1
+    assert 'another deploy.sh is running' in result.stderr
+    assert lines == []
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_self_restart_keeps_the_deploy_lock(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+
+    result, lines = deploy.run(self_changes=True)
+
+    assert result.returncode == 0, result.stderr
+    assert 'restarting with the new version' in result.stdout
+    assert lines.count('git fetch --prune origin') == 2
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
