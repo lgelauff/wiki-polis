@@ -101,6 +101,7 @@ function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
   const msg = useMessage();
   const title = escapeHtml(details.title);
   const entry = details.reason === 'access-not-checked-yet' && Boolean(details.slug);
+  const seeWhy = details.reason === 'access-wiki-ineligible' && Boolean(details.slug);
   const copy = entry
     ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unchecked-body', title)}
     : details.reason === 'access-check-not-running'
@@ -123,6 +124,12 @@ function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
         {entry && (
           <p style={{margin: '0 0 1.5rem'}}>
             <InternalLink className="btn-primary" href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-unchecked-link')}</InternalLink>
+          </p>
+        )}
+        {/* A refused account reaches the rules it does not meet: the entry page lists them. */}
+        {seeWhy && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <InternalLink href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-elig-see-why')}</InternalLink>
           </p>
         )}
         <InternalLink href={details.links?.home ?? '/'} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('forbidden-invite-back-home')}</InternalLink>

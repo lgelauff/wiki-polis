@@ -421,14 +421,29 @@ test('when no check can run the refusal says so, with no entry link and no "try 
   expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
 });
 
+test('a wiki-based refusal the check could not confirm has no entry link', async () => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer: 'refused', certainty: 'temporary', reason: 'access-could-not-confirm',
+  });
+  renderWorkspace('qqx');
+
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+  expect(screen.queryByRole('link', {name: '(forbidden-elig-see-why)'})).toBeNull();
+});
+
 test.each([
-  ['access-could-not-confirm', 'temporary', 'forbidden-unconfirmed-heading'],
-  ['access-wiki-ineligible', 'known', 'forbidden-access-heading'],
-] as const)('a wiki-based refusal for %s has no entry link', async (reason, certainty, heading) => {
-  serveVoucherRefusal({gatingType: 'wiki_based', viewer: 'refused', certainty, reason});
+  ['refused', 'forbidden-access-heading'],
+  ['access_lost', 'forbidden-lost-heading'],
+] as const)('an account the check refused (%s) is given the way to the rules it does not meet (S8)', async (viewer, heading) => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer, certainty: 'known', reason: 'access-wiki-ineligible',
+  });
   renderWorkspace('qqx');
 
   await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+  expect(screen.getByRole('link', {name: '(forbidden-elig-see-why)'}))
+    .toHaveAttribute('href', '/accept/community-strategy');
   expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
 });
 

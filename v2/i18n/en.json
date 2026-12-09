@@ -106,6 +106,7 @@
     "forbidden-unconfirmed-inconclusive": "<strong>$1</strong> checks who may take part, and that check could not decide about your account.",
     "forbidden-unchecked-body": "<strong>$1</strong> is open only to people who meet its access conditions, and your account has not been checked yet. The check runs when you ask to take part.",
     "forbidden-unchecked-link": "Check whether I can take part",
+    "forbidden-elig-see-why": "See why you cannot take part",
     "forbidden-elig-rules-not-met": "<strong>$1</strong> is open only to accounts that meet its conditions. Your account does not meet {{PLURAL:$2|this one|these}}:",
     "forbidden-elig-no-account": "<strong>$1</strong> is open only to accounts that meet its conditions, and the check found no Wikimedia account with your username.",
     "forbidden-elig-rules-unmeasured": "<strong>$1</strong> checks who may take part, and that check could not measure {{PLURAL:$2|this condition|these conditions}} for your account:",
