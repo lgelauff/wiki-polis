@@ -51,6 +51,19 @@ class PseudonymUnavailable(RuntimeError):
     """Another participant already owns the requested pseudonym."""
 
 
+class PseudonymSuggestionsUnavailable(RuntimeError):
+    """The generator did not find enough free names within its try limit (#560).
+
+    Carries counts only: no name, used or free, belongs in a log line or an answer.
+    """
+
+    def __init__(self, *, wanted: int, found: int, tried: int):
+        super().__init__(f'{found} of {wanted} free pseudonyms after {tried} tries')
+        self.wanted = wanted
+        self.found = found
+        self.tried = tried
+
+
 class JoinClosed(RuntimeError):
     """Joining has ended: no stage is left in which a new participant could take part.
 

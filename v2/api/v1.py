@@ -20,7 +20,7 @@ from api.admin_routes import register_admin_routes
 from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, db
 from services.participations import (EligibilityDenied, InvalidPseudonym,
                                      JoinClosed, PracticeConsentRequired,
-                                     PseudonymUnavailable)
+                                     PseudonymSuggestionsUnavailable, PseudonymUnavailable)
 from services.explore import ExploreUpstreamError, StatementAlreadyExists
 from services.idempotency import (CommandOutcomeUnknown, IdempotencyConflict,
                                   InvalidIdempotencyKey,
@@ -841,6 +841,16 @@ def register_api_error_handlers(app: Flask) -> None:
             'consent_required',
             'Tick the consent box before you take part.',
             409,
+        )
+
+    @app.errorhandler(PseudonymSuggestionsUnavailable)
+    def handle_pseudonym_suggestions_unavailable(exc):
+        # The join form and its reroll get five suggestions or this, never a short list
+        # (#560). Only those two API reads raise it; the counts stay in the log.
+        return error_response(
+            'pseudonyms_unavailable',
+            'Could not generate pseudonym suggestions. Try again.',
+            503,
         )
 
     @app.errorhandler(HTTPException)
