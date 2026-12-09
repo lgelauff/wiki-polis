@@ -48,7 +48,8 @@ does now, not a decision: a practice session on a public consultation
 (`PRACTICE_ON_PUBLIC`), the two SIGNED_IN rows, a site admin on a gated consultation,
 and a signed-out visitor of a gated workspace (`OVERRIDES`). The other `OVERRIDES` rows
 are decided: a signed-out visitor of a gated consultation's results routes gets
-`access_required` (#645), and a site admin reads any consultation's moderation log (Q83).
+`access_required` (#645), and a site admin reads a consultation's moderation log only with
+a role on it, like anyone else (Q83, Q110).
 """
 
 import re
@@ -301,12 +302,10 @@ OVERRIDES = {
     # of a gated consultation gets `access_required`, not the login.
     ('GET', f'{_PART}/results'): {(SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED},
     ('GET', f'{_PART}/intermediate-results'): {(SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED},
-    ('GET', f'{_PART}/moderation-log'): {
-        (SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED,
-        # Staff of a consultation read its log before close without joining, whatever its
-        # access policy (owner Q83); a site admin is staff of every consultation.
-        (AS_SITE_ADMIN, 'conv-g'): ALLOW,
-    },
+    # Staff of a consultation read its log before close without joining, whatever its
+    # access policy (owner Q83); a site admin without a role on it is not staff (Q110)
+    # and follows the participant rule.
+    ('GET', f'{_PART}/moderation-log'): {(SIGNED_OUT, 'conv-g'): ACCESS_REQUIRED},
 }
 
 
