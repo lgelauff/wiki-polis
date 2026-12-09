@@ -11,8 +11,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from db import (ACCOUNT_KIND_VOUCHER, Conversation, ConversationInvite, EligibilityVerdict,
-                Participant, Participation, db)
+from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationInvite,
+                EligibilityVerdict, Participant, Participation, db)
 from services.access import check_access
 from tests.conftest import _xid, login
 
@@ -603,3 +603,54 @@ def test_a_wiki_based_save_with_no_policy_is_refused(admin_client, conversation,
     assert error['details']['codes'] == {'eligibilityEventId': 'eligibility_policy_unlisted'}
     db.session.refresh(conversation)
     assert (conversation.gated, conversation.gating_type) != (True, 'wiki_based')
+
+
+# ── S3 + staff: after close, the consultation's own moderators and organizers ──
+
+def _close(conv):
+    conv.closed_at, conv.active, conv.paused = DAY1.replace(tzinfo=None), False, False
+    db.session.commit()
+
+
+@pytest.mark.parametrize('role', ('moderator', 'organizer'))
+def test_after_close_the_consultations_staff_are_admitted_without_joining(
+    app, canivote, wiki_conv, participant, role,
+):
+    """Owner, 2026-12-09 (S3 plus staff): after close the consultation's own moderators
+    and organizers get in like the people who joined, with no verdict and no call."""
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=wiki_conv.id,
+                             role=role))
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=DAY2):
+        assert _check(wiki_conv, participant).allowed is True
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    assert canivote.calls == []
+
+
+def test_after_close_a_site_admin_without_a_role_is_not_admitted(
+    app, canivote, wiki_conv, admin_participant,
+):
+    """A site admin is not the consultation's staff as such (owner Q110)."""
+    other = Conversation(slug='other-conv', polis_id='other123456', title='Other')
+    db.session.add(other)
+    db.session.flush()
+    db.session.add(AdminRole(participant_id=admin_participant.id, conversation_id=other.id,
+                             role='organizer'))
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=DAY2):
+        decision = _check(wiki_conv, admin_participant)
+    assert decision.allowed is False
+    assert canivote.calls == []
+
+
+def test_after_close_an_account_that_never_joined_is_still_not_admitted(
+    app, canivote, wiki_conv, participant,
+):
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=DAY2):
+        assert _check(wiki_conv, participant).allowed is False
