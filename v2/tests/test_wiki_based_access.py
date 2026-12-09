@@ -565,3 +565,25 @@ def test_a_participant_of_another_account_is_checked_by_its_own_username(
     assert _check(wiki_conv, participant).allowed is True
     assert _check(wiki_conv, other).allowed is False
     assert canivote.calls == [participant.mw_username, 'other-user']
+
+
+# ── R13: a kept verdict counts for at most 7 days without a successful check ──
+
+def test_a_joined_person_past_seven_days_without_a_successful_check_is_not_confirmed(
+    app, canivote, wiki_conv, participant,
+):
+    """R13 (owner, 2026-12-09): after KEPT_VERDICT_CAP without a successful re-check, a
+    joined person is answered as with no verdict at all: could not confirm, temporary."""
+    _join(participant, wiki_conv)
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant).allowed is True
+
+    canivote.default = 'failure'
+    with patch(CLOCK, return_value=DAY1 + timedelta(days=6, hours=23)):
+        assert _check(wiki_conv, participant).allowed is True
+    with patch(CLOCK, return_value=DAY1 + timedelta(days=7, seconds=1)):
+        decision = _check(wiki_conv, participant)
+
+    assert decision.allowed is False
+    assert (decision.viewer, decision.reason, decision.certainty) == (
+        'refused', 'access-could-not-confirm', 'temporary')

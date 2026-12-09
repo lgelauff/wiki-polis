@@ -169,7 +169,9 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     trying to join").
 
     For someone who has joined, a failed or not-yet-due re-check keeps their last
-    verdict (owner, 2026-12-02, answer 3); with no verdict they are not admitted.
+    verdict (owner, 2026-12-02, answer 3) for at most 7 days after its last successful
+    check (R13); with no verdict, or past that, they are not admitted ("could not
+    confirm").
 
     A read that may not ask and finds no stored verdict answers ``access-not-checked-yet``
     (unknown, temporary), so the refusal page can point to the entry page. A server with
@@ -201,6 +203,8 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
         keep_last=joined, ask=may_ask and bool(base_url) and not closed,
+        # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
+        cap_kept=not closed,
     )
     if decision.status == 'eligible':
         return AccessAnswer('authorised')
