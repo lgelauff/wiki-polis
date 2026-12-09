@@ -24,6 +24,14 @@ class InviteBatchSaveError(RuntimeError):
     """The batch transaction failed and no new invitation was persisted."""
 
 
+class InvitationsClosed(RuntimeError):
+    """No invitation may be added: the last participation phase has ended (owner Q135).
+
+    Invitations are possible only while at least one participation round is still
+    expected; an invitee added later could never join. Removing one stays allowed.
+    """
+
+
 def _utc_iso(value) -> str:
     aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
@@ -31,7 +39,7 @@ def _utc_iso(value) -> str:
 
 def build_invitation_roster(
     *, conversation: Conversation, self_link: str, conversation_link: str,
-    can_manage: bool,
+    can_manage: bool, joining_open: bool = True,
 ) -> dict:
     rows = (
         ConversationInvite.query
@@ -56,8 +64,13 @@ def build_invitation_roster(
             # carry an id too. It says nothing about this consultation.
             'signedIn': row.mw_user_id is not None,
         } for row in rows],
-        # Organizers (and site admins) manage the list; a moderator only reads it.
-        'capabilities': {'manageInvitations': can_manage},
+        # Organizers (and site admins) manage the list; a moderator only reads it. Adding
+        # is possible only while a participation round is still expected (Q135); removing
+        # stays possible.
+        'capabilities': {
+            'manageInvitations': can_manage,
+            'addInvitations': can_manage and joining_open,
+        },
         'links': {'self': self_link, 'conversation': conversation_link},
     }
 

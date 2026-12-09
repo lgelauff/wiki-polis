@@ -136,7 +136,7 @@ def test_moderator_reads_invitations_with_usernames_but_cannot_change_them(
 
     assert roster.status_code == 200
     assert [row['username'] for row in roster.get_json()['data']['invitations']] == ['Keep']
-    assert roster.get_json()['data']['capabilities'] == {'manageInvitations': False}
+    assert roster.get_json()['data']['capabilities'] == {'manageInvitations': False, 'addInvitations': False}
     assert added.status_code == 403
     assert removed.status_code == 403
     assert [row.mw_username for row in ConversationInvite.query.all()] == ['Keep']
@@ -152,7 +152,7 @@ def test_organizer_manages_invitations(client, conversation, participant):
     invite_id = added.get_json()['data']['invitations'][0]['id']
     removed = client.delete(f'{endpoint}/{invite_id}')
 
-    assert roster.get_json()['data']['capabilities'] == {'manageInvitations': True}
+    assert roster.get_json()['data']['capabilities'] == {'manageInvitations': True, 'addInvitations': True}
     assert added.status_code == 200
     assert removed.status_code == 200
     assert ConversationInvite.query.count() == 0
@@ -162,7 +162,7 @@ def test_site_admin_still_manages_invitations(admin_client, conversation):
     roster = admin_client.get(
         f'/api/v1/admin/conversations/{conversation.id}/invitations',
     )
-    assert roster.get_json()['data']['capabilities'] == {'manageInvitations': True}
+    assert roster.get_json()['data']['capabilities'] == {'manageInvitations': True, 'addInvitations': True}
 
 
 def test_admin_invitation_roster_reports_whether_the_account_has_signed_in(

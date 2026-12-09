@@ -931,6 +931,7 @@
           "400": {"description": "Invalid usernames", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "The last participation phase has ended: no invitation can be added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "503": {"description": "Invitations could not be saved atomically", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
@@ -1513,7 +1514,7 @@
             }
           },
           "invitations": {"type": "array", "items": {"$ref": "#/components/schemas/AdminInvitation"}},
-          "capabilities": {"type": "object", "required": ["manageInvitations"], "additionalProperties": false, "properties": {"manageInvitations": {"type": "boolean"}}},
+          "capabilities": {"type": "object", "required": ["manageInvitations", "addInvitations"], "additionalProperties": false, "properties": {"manageInvitations": {"type": "boolean"}, "addInvitations": {"type": "boolean"}}},
           "links": {"type": "object", "required": ["self", "conversation"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "conversation": {"type": "string"}}}
         }
       },

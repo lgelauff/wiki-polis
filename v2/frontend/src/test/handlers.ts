@@ -267,7 +267,7 @@ export const handlers = [
     () => HttpResponse.json({data: {
       conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'invite_only'},
       invitations: [{id: 51, username: 'Existing editor', createdAt: '2026-08-01T10:00:00Z', signedIn: true}],
-      capabilities: {manageInvitations: true},
+      capabilities: {manageInvitations: true, addInvitations: true},
       links: {self: '/api/v1/admin/conversations/7/invitations', conversation: '/admin/conversations/7'},
     }}),
   ),

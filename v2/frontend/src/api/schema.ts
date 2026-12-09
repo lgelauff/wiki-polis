@@ -2080,6 +2080,7 @@ export interface components {
             invitations: components["schemas"]["AdminInvitation"][];
             capabilities: {
                 manageInvitations: boolean;
+                addInvitations: boolean;
             };
             links: {
                 self: string;
@@ -5466,6 +5467,15 @@ export interface operations {
             };
             /** @description Organizer permission required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The last participation phase has ended: no invitation can be added */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

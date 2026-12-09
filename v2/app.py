@@ -76,8 +76,8 @@ from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
-    InvitationNotInConversation, add_conversation_invites, build_invitation_roster,
-    claim_username_invites,
+    InvitationNotInConversation, InvitationsClosed, add_conversation_invites,
+    build_invitation_roster, claim_username_invites,
     remove_conversation_invite,
 )
 from services.conversation_about import build_conversation_about
@@ -4070,6 +4070,7 @@ def _admin_invitation_roster_api_payload(conv_id: int) -> dict:
         self_link=self_link,
         conversation_link=conversation_link,
         can_manage=_can_organize(conv),
+        joining_open=_joining_open(conv),
     )
 
 
@@ -5411,6 +5412,9 @@ def _replace_admin_roles_api_payload(
 def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
     # Invitations are access: organizers (and site admins) only (owner, 2026-10-09).
     conv = _require_organizer_for_conv(conv_id)
+    if not _joining_open(conv):
+        # Q135: past the last participation phase an invitee could never join.
+        raise InvitationsClosed()
     usernames = [username.strip() for username in body['usernames']]
     result = add_conversation_invites(
         db.session, conversation_id=conv.id, usernames=usernames,
@@ -5491,6 +5495,8 @@ def _conversation_access_decision(conversation, participant):
         demo_session=_is_demo_session(),
         demo_conversation_id=_demo_bound_conversation_id(),
         live_check=bool(g.get('eligibility_live_check')),
+        # Q135: past the last participation phase an invitation admits only who joined.
+        participation_ended=not _joining_open(conversation),
     )
     if decision.reason == 'access-voucher-revoked':
         current = _signed_in_voucher_account()

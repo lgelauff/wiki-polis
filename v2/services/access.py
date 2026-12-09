@@ -137,9 +137,31 @@ def _is_invited(conversation, participant) -> bool:
     ).first() is not None
 
 
-def answer_invite_only(conversation, participant, **_context) -> AccessAnswer:
-    """Resolve invite-only access by the stable Wikimedia user id only."""
-    if _is_invited(conversation, participant):
+def _invitation_admits(conversation, participant, *, participation,
+                       participation_ended: bool) -> bool:
+    """Whether an invitation admits this account (owner Q135, 2026-12-09).
+
+    Participants respond only in Explore (submission), Arguments (argument_mapping) and
+    the informed vote (informed_voting). Participation has ended once the current stage
+    is past the last of those in the consultation's route (default_7: informed_voting;
+    no_informed_vote: argument_mapping; short_results: submission), or once it is closed;
+    the caller says which (``participation_ended``). From then on an invitation admits only
+    an account that joined: someone who never joined has nothing left to take part in.
+    """
+    if participation_ended and participation is None:
+        return False
+    return _is_invited(conversation, participant)
+
+
+def answer_invite_only(conversation, participant, *, participation=None,
+                       participation_ended: bool = False, **_context) -> AccessAnswer:
+    """Resolve invite-only access by the stable Wikimedia user id only.
+
+    Once participation has ended, an invitation no longer admits someone who never
+    joined (Q135): they are refused like anyone not on the list.
+    """
+    if _invitation_admits(conversation, participant, participation=participation,
+                          participation_ended=participation_ended):
         return AccessAnswer('authorised')
     return AccessAnswer(
         'refused',
@@ -156,7 +178,8 @@ def _holds_role(conversation, participant) -> bool:
 
 
 def answer_wiki_based(conversation, participant, *, participation=None,
-                      live_check: bool = False) -> AccessAnswer:
+                      live_check: bool = False,
+                      participation_ended: bool = False) -> AccessAnswer:
     """Wiki-based provider (#406 part b): an invitation, or the canivote verdict.
 
     In order:
@@ -165,7 +188,8 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     - an access-code (voucher) or practice account, or one with no Wikimedia username:
       refused, never sent to canivote;
     - an account invited to this consultation (by user id): admitted, never sent to
-      canivote ("either one is enough");
+      canivote ("either one is enough"); once participation has ended, only if it joined
+      (owner Q135): a never-joined invitee is then answered like anyone else, below;
     - once the consultation is closed, its own moderators and organizers (an AdminRole on
       this consultation; a site admin without one is not): admitted without a verdict,
       like the people who joined (owner, 2026-12-09, S3); someone who never joined is
@@ -200,7 +224,8 @@ def answer_wiki_based(conversation, participant, *, participation=None,
             or getattr(participant, 'is_demo', False)
             or not getattr(participant, 'mw_username', None)):
         return AccessAnswer('refused', reason='access-wiki-ineligible')
-    if _is_invited(conversation, participant):
+    if _invitation_admits(conversation, participant, participation=participation,
+                          participation_ended=participation_ended):
         return AccessAnswer('authorised')
     closed = getattr(conversation, 'closed_at', None) is not None
     if closed and _holds_role(conversation, participant):
@@ -303,6 +328,7 @@ def check_access(
     participation=None,
     providers: Mapping[str, AccessProvider] | None = None,
     live_check: bool = False,
+    participation_ended: bool | None = None,
 ) -> AccessDecision:
     """Return one shared access decision for every read and action endpoint.
 
@@ -312,6 +338,9 @@ def check_access(
     is ``unknown`` (could not confirm) is never reported as lost access.
     ``live_check`` is set by the entry page, pseudonym suggestions and the join, the
     only places someone who has not joined may be sent to canivote.
+    ``participation_ended``: whether the consultation is past its last participation
+    phase (Q135; app's ``_joining_open`` answers it from the route). Left out, it is taken
+    as "closed", so a caller that does not know the route still ends invitations at close.
     """
     if demo_session:
         if (is_demo_conversation(conversation)
@@ -364,11 +393,14 @@ def check_access(
             conversation_id=conversation.id,
         ).first()
 
+    if participation_ended is None:
+        participation_ended = getattr(conversation, 'closed_at', None) is not None
     provider_map = providers or DEFAULT_PROVIDERS
     provider = provider_map.get(gating_type)
     answer = (
         provider(conversation, participant,
-                 participation=participation, live_check=live_check)
+                 participation=participation, live_check=live_check,
+                 participation_ended=participation_ended)
         if provider is not None
         else AccessAnswer(
             'unknown', reason='access-policy-not-configured',

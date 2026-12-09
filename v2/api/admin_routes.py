@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from flask import Blueprint, jsonify, request
 
-from services.invites import InviteBatchSaveError
+from services.invites import InvitationsClosed, InviteBatchSaveError
 from services.admin_lifecycle import (
     Phase6InitializationConflict, Phase6InitializationSaveFailed,
     Phase6InitializationUnavailable,
@@ -356,6 +356,12 @@ def register_admin_routes(
         except InviteBatchSaveError:
             return error_response(
                 'save_failed', 'The invitations could not be saved safely.', 503,
+            )
+        except InvitationsClosed:
+            # The join refusal's code: an invitee added now could never join (Q135).
+            return error_response(
+                'join_closed',
+                'Joining has closed: there are no more rounds to take part in.', 409,
             )
         return _no_store(jsonify({'data': data}))
 

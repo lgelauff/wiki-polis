@@ -1010,3 +1010,103 @@ def test_after_close_staff_with_a_same_day_verdict_stay_admitted(
     with patch(CLOCK, return_value=SAME_DAY):
         assert _check(wiki_conv, participant).allowed is True
         assert _check(wiki_conv, participant, live_check=True).allowed is True
+
+
+# ── Q135: past the last participation phase an invitation admits only who joined ──
+
+def _invite(participant, conv):
+    db.session.add(ConversationInvite(conversation_id=conv.id,
+                                      mw_username=participant.mw_username,
+                                      mw_user_id=participant.mw_user_id))
+    db.session.commit()
+
+
+# (route, flag of the current stage, or None for closed)
+Q135_BEFORE = [
+    pytest.param('default_7', 'phase_informed_voting', id='default_7-informed-vote'),
+    pytest.param('no_informed_vote', 'phase_argument_mapping', id='no_informed_vote-arguments'),
+]
+Q135_AFTER = [
+    pytest.param('default_7', 'phase_public_results', id='default_7-report'),
+    pytest.param('no_informed_vote', 'phase_cleanup', id='no_informed_vote-cleanup'),
+    pytest.param('default_7', None, id='closed'),
+]
+
+
+Q135_INTRO = '<p>What this consultation is about.</p>'
+
+
+def _q135_admitted(client):
+    """About admits the viewer: before close a refusal is a 403; after close About is open
+    to everyone, and only an admitted viewer gets the description."""
+    response = client.get('/api/v1/conversations/wiki-conv/about')
+    if response.status_code == 403:
+        return False
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()['data']['descriptionHtml'] == Q135_INTRO
+
+
+def _at_stage(conv, route, flag):
+    conv.intro_text = Q135_INTRO
+    conv.phase_route = route
+    if flag is None:
+        conv.phase_public_results = True
+        _close(conv)
+    else:
+        setattr(conv, flag, True)
+        db.session.commit()
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q135_BEFORE)
+def test_q135_an_invitee_who_never_joined_gets_in_before_the_end(
+    app, client, canivote, wiki_conv, participant, route, flag,
+):
+    canivote.default = 'not_eligible'
+    _invite(participant, wiki_conv)
+    _at_stage(wiki_conv, route, flag)
+    login(client, participant.mw_username)
+
+    assert _q135_admitted(client) is True
+    assert canivote.calls == []
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q135_AFTER)
+def test_q135_an_invitee_who_never_joined_is_refused_after_the_end(
+    app, client, canivote, wiki_conv, participant, route, flag,
+):
+    """Owner Q135: the invitation no longer counts for someone who never joined; they are
+    answered like anyone else, and canivote's refusal stands."""
+    canivote.default = 'not_eligible'
+    _invite(participant, wiki_conv)
+    _at_stage(wiki_conv, route, flag)
+    login(client, participant.mw_username)
+
+    assert _q135_admitted(client) is False
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q135_AFTER)
+def test_q135_an_invitee_who_joined_stays_in_after_the_end(
+    app, client, canivote, wiki_conv, participant, route, flag,
+):
+    canivote.default = 'not_eligible'
+    _invite(participant, wiki_conv)
+    _join(participant, wiki_conv)
+    _at_stage(wiki_conv, route, flag)
+    login(client, participant.mw_username)
+
+    assert _q135_admitted(client) is True
+    assert canivote.calls == []
+
+
+@pytest.mark.parametrize('role', ('moderator', 'organizer'))
+def test_q135_invited_staff_who_never_joined_stay_in_after_close(
+    app, client, canivote, wiki_conv, participant, role,
+):
+    canivote.default = 'not_eligible'
+    _invite(participant, wiki_conv)
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=wiki_conv.id,
+                             role=role))
+    _at_stage(wiki_conv, 'default_7', None)
+
+    assert _check(wiki_conv, participant).allowed is True
+    assert canivote.calls == []
