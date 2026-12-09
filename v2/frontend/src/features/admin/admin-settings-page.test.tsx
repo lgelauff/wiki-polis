@@ -14,7 +14,7 @@ import {
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
-import {testMessages} from '../../test/handlers';
+import {testMessages, testPolicies} from '../../test/handlers';
 
 type Settings = components['schemas']['AdminSettings'];
 
@@ -371,6 +371,95 @@ test('choosing wiki-based and a policy saves both', async () => {
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({gated: true, gatingType: 'wiki_based', eligibilityEventId: 'meta-global'});
+});
+
+const POLICIES_URL = new URL(
+  '/api/v1/admin/eligibility-policies', globalThis.location.origin,
+).toString();
+const META_GLOBAL = testPolicies.find((policy) => policy.id === 'meta-global')!;
+
+function policyBox() {
+  return screen.findByRole('combobox', {name: testMessages['admin-access-policy-label']!});
+}
+
+async function saveNarrowing(sent: Record<string, unknown>[]) {
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+  fireEvent.click(await screen.findByRole('button', {name: testMessages['admin-access-narrowing-continue']!}));
+  await waitFor(() => expect(sent).toHaveLength(1));
+}
+
+test('picking wiki-based starts the picker on the default policy, labelled with its title', async () => {
+  serve(settings);
+  const sent = recordPuts();
+  renderPage('access');
+
+  fireEvent.click(await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000}));
+  const box = await policyBox();
+  await waitFor(() => expect(box).toHaveValue(META_GLOBAL.title));
+  await saveNarrowing(sent);
+
+  expect(sent[0]).toMatchObject({
+    gated: true, gatingType: 'wiki_based', eligibilityEventId: 'meta-global',
+    eligibilityLabel: META_GLOBAL.title,
+  });
+});
+
+test('a stored policy is kept when wiki-based is picked', async () => {
+  serve({...settings, eligibility: {
+    ...settings.eligibility, configured: true, eventId: 'nlwiki-stemprocedure', label: 'Dutch voters',
+  }});
+  const sent = recordPuts();
+  renderPage('access');
+
+  fireEvent.click(await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000}));
+  const stored = testPolicies.find((policy) => policy.id === 'nlwiki-stemprocedure')!;
+  await waitFor(async () => expect(await policyBox()).toHaveValue(stored.title));
+  await saveNarrowing(sent);
+
+  expect(sent[0]).toMatchObject({eligibilityEventId: 'nlwiki-stemprocedure', eligibilityLabel: 'Dutch voters'});
+});
+
+test('a list without the default policy leaves the picker empty', async () => {
+  server.use(http.get(POLICIES_URL, () => HttpResponse.json({data: {
+    available: true, configured: true,
+    policies: testPolicies.filter((policy) => policy.id !== 'meta-global'),
+  }})));
+  serve(settings);
+  const sent = recordPuts();
+  renderPage('access');
+
+  fireEvent.click(await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000}));
+  const box = await policyBox();
+  // The list is there -- "no eligibility check" and the two other policies are offered --
+  // and none of them was chosen.
+  fireEvent.click(box);
+  expect(await screen.findAllByRole('option')).toHaveLength(1 + (testPolicies.length - 1));
+  expect(box).toHaveValue('');
+  await saveNarrowing(sent);
+
+  expect(sent[0]).toMatchObject({gatingType: 'wiki_based', eligibilityEventId: '', eligibilityLabel: ''});
+});
+
+test('after the organizer chose no eligibility check, the default is not put back', async () => {
+  serve(settings);
+  const sent = recordPuts();
+  renderPage('access');
+
+  const wiki = await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000});
+  fireEvent.click(wiki);
+  const box = await policyBox();
+  await waitFor(() => expect(box).toHaveValue(META_GLOBAL.title));
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole('option', {name: testMessages['admin-access-policy-none']!}));
+  expect(box).toHaveValue('');
+
+  // Away from wiki-based and back, in the same visit: still none.
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
+  fireEvent.click(wiki);
+  expect(await policyBox()).toHaveValue('');
+  await saveNarrowing(sent);
+
+  expect(sent[0]).toMatchObject({gatingType: 'wiki_based', eligibilityEventId: '', eligibilityLabel: ''});
 });
 
 test('once the round has started the question before Save says so', async () => {

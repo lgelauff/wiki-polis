@@ -1,9 +1,10 @@
 import {useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode} from 'react';
-import {useMutation, useQueryClient, useSuspenseQuery, type QueryClient} from '@tanstack/react-query';
+import {useMutation, useQuery, useQueryClient, useSuspenseQuery, type QueryClient} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
+  adminEligibilityPoliciesQuery,
   adminLifecycleQuery,
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
@@ -14,7 +15,9 @@ import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
-import {EligibilityPolicyField, EligibilityPolicyValue, refreshPoliciesAfterRefusal} from './eligibility-policy-field';
+import {
+  DEFAULT_POLICY_ID, EligibilityPolicyField, EligibilityPolicyValue, refreshPoliciesAfterRefusal,
+} from './eligibility-policy-field';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useMessage, type Message} from '../../i18n/messages';
 import {refusedFields} from '../../i18n/server-labels';
@@ -522,6 +525,26 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     : settingsError instanceof ApiContractError
       ? (fieldMessages.length ? null : settingsError.message)
       : settingsError ? msg('adminconv-command-failed') : null;
+
+  // The organizer picked wiki-based access and no policy is stored or chosen yet: the picker
+  // starts on canivote's default policy, labelled with its title. `draft.eligibilityEventId`
+  // is undefined until a policy -- or "No eligibility check", which is '' -- is chosen in
+  // this visit, so a choice of none is never overridden; a stored policy never is either.
+  // Applied when canivote's list is there, which may be after the radio was picked, and
+  // only when the list carries that policy.
+  const wantsDefaultPolicy = tab === 'access' && canEdit && draft.admission === 'wiki_based'
+    && draft.eligibilityEventId === undefined && data.eligibility.eventId === '';
+  const {data: policyList} = useQuery({...adminEligibilityPoliciesQuery(), enabled: wantsDefaultPolicy});
+  const defaultPolicy = wantsDefaultPolicy && policyList?.available
+    ? policyList.policies.find((policy) => policy.id === DEFAULT_POLICY_ID) ?? null : null;
+  useEffect(() => {
+    if (!defaultPolicy) return;
+    setDraft((current) => (
+      current.admission === 'wiki_based' && current.eligibilityEventId === undefined
+        ? {...current, eligibilityEventId: defaultPolicy.id, eligibilityLabel: defaultPolicy.title}
+        : current
+    ));
+  }, [defaultPolicy, setDraft]);
 
   // The question takes focus when it opens; when it closes, by Cancel or by Continue, the
   // buttons that held focus are gone, so focus goes back to the Save button.
