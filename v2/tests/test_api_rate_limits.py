@@ -19,9 +19,10 @@ from unittest.mock import patch
 
 import pytest
 from cachelib.file import FileSystemCache
+from flask import session
 from limits import parse as parse_limit
 
-from app import create_app, declared_rate_limits
+from app import _ratelimit_identity_key, create_app, declared_rate_limits
 from db import db
 
 
@@ -216,3 +217,96 @@ def test_phase6_initialization_returns_429_after_three(limited_app):
     assert breach.status_code == 429
     assert breach.mimetype == 'application/json'
     assert breach.get_json()['error']['code'] == 'rate_limited'
+
+
+# #411: Toolforge does not pass a client address that tells visitors apart, and
+# it keeps a forged X-Forwarded-For as the first entry. Limits there are keyed
+# on the signed-in account (or the browser session), never on forwarded headers.
+TOOLFORGE_ENV = {'TOOL_TOOLFORGE_API_URL': 'https://toolforge.example.test'}
+REVEAL_URL = '/api/v1/conversations/anything/identity-reveal'
+
+
+def _signed_in_client(app, xid):
+    client = app.test_client()
+    with client.session_transaction() as browser_session:
+        browser_session['xid'] = xid
+    return client
+
+
+def test_two_accounts_do_not_share_a_limit_on_toolforge(limited_app):
+    account_a = _signed_in_client(limited_app, 'a' * 64)
+    account_b = _signed_in_client(limited_app, 'b' * 64)
+    same_address = {'REMOTE_ADDR': '192.0.2.10'}
+
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        for _ in range(REVEAL_LIMIT):
+            account_a.post(REVEAL_URL, json={}, environ_base=same_address)
+        breach = account_a.post(REVEAL_URL, json={}, environ_base=same_address)
+        other_account = account_b.post(REVEAL_URL, json={}, environ_base=same_address)
+
+    assert breach.status_code == 429
+    # The other account is not limited: the reveal POST rejects its empty body
+    # with the usual 400.
+    assert other_account.status_code == 400
+
+
+def test_a_signed_in_request_is_keyed_on_the_account_on_toolforge(limited_app):
+    """Guards the two tests around it: they hold only if the key is the account."""
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        with limited_app.test_request_context(REVEAL_URL, method='POST'):
+            session['xid'] = 'd' * 64
+            key = _ratelimit_identity_key()
+
+    assert key.startswith('account:')
+
+
+def test_one_account_shares_its_limit_across_browsers_on_toolforge(limited_app):
+    """The same xid in two separate clients (two sessions) spends one budget."""
+    first_browser = _signed_in_client(limited_app, 'e' * 64)
+    second_browser = _signed_in_client(limited_app, 'e' * 64)
+
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        statuses = [
+            first_browser.post(REVEAL_URL, json={}).status_code
+            for _ in range(REVEAL_LIMIT)
+        ]
+        past_the_limit = second_browser.post(REVEAL_URL, json={})
+
+    assert statuses == [400] * REVEAL_LIMIT
+    assert past_the_limit.status_code == 429
+
+
+def test_forged_forwarded_for_does_not_reset_a_limit_on_toolforge(limited_app):
+    client = _signed_in_client(limited_app, 'c' * 64)
+
+    with patch.dict(os.environ, TOOLFORGE_ENV, clear=False):
+        statuses = [
+            client.post(
+                REVEAL_URL,
+                json={},
+                headers={'X-Forwarded-For': f'203.0.113.{index}, 172.16.0.4'},
+                environ_base={'REMOTE_ADDR': '192.0.2.10'},
+            ).status_code
+            for index in range(REVEAL_LIMIT + 1)
+        ]
+
+    assert 429 not in statuses[:REVEAL_LIMIT]
+    assert statuses[REVEAL_LIMIT] == 429
+
+
+def test_forged_forwarded_for_does_not_reset_a_limit_without_trusted_proxy(limited_app):
+    """Off Toolforge, with TRUST_PROXY_HEADERS off, the socket address is the key."""
+    client = limited_app.test_client()
+
+    statuses = [
+        client.post(
+            REVEAL_URL,
+            json={},
+            headers={'X-Forwarded-For': f'203.0.113.{index}'},
+            environ_base={'REMOTE_ADDR': '192.0.2.10'},
+        ).status_code
+        for index in range(REVEAL_LIMIT + 1)
+    ]
+
+    assert 429 not in statuses[:REVEAL_LIMIT]
+    assert statuses[REVEAL_LIMIT] == 429
