@@ -3006,6 +3006,7 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         can_moderate=_can_moderate(conv, participant),
+        moderation_log_staff=_holds_conversation_role(conv, participant),
     )
 
 
