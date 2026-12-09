@@ -2576,6 +2576,8 @@ export interface components {
              * @description When the check can run again, when that is later than now.
              */
             retryAt: string | null;
+            /** @description False when no later visit can run the check (no checker configured, or the consultation is closed): then retryAt is null and the page offers no Try again. */
+            checksAgain: boolean;
         };
         ParticipationEntryResponse: {
             data: components["schemas"]["JoinParticipationEntry"] | components["schemas"]["RedirectParticipationEntry"] | components["schemas"]["InviteDeniedParticipationEntry"];

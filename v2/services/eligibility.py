@@ -377,11 +377,14 @@ class RefusalDetail:
     not be measured) or ``unavailable`` (canivote did not answer). ``rule_refs`` are the
     stored ``{index, metric}`` entries, for pairing with the policy's rules. ``retry_at``
     is when the next call can happen, as the stored row and the shared wait already say;
-    None when that is not later than now.
+    None when that is not later than now, or when no call can happen. ``checks_again`` is
+    False when no later visit can ask canivote (no canivote address, or a closed
+    consultation, R11).
     """
     outcome: str
     rule_refs: list[dict]
     retry_at: datetime | None
+    checks_again: bool = True
 
 
 def refusal_detail(participant, policy_id: str, *, reason: str | None, certainty: str,
@@ -393,11 +396,17 @@ def refusal_detail(participant, policy_id: str, *, reason: str | None, certainty
     answer; None when it is not one this check gave (an access-code account, an account
     with no stored verdict) or the row no longer matches it. ``can_call`` is False when
     no later visit can ask canivote either (no canivote address, or a closed consultation,
-    R11): then None too, so the page offers no Try again and names no time.
+    R11): the outcome and rules stay, but there is no time and no Try again.
     """
-    if not can_call:
-        return None
-    now = now or _now()
+    detail = _refusal_detail(participant, policy_id, reason=reason, certainty=certainty,
+                             now=now or _now())
+    if detail is None or can_call:
+        return detail
+    return RefusalDetail(detail.outcome, detail.rule_refs, None, checks_again=False)
+
+
+def _refusal_detail(participant, policy_id: str, *, reason: str | None, certainty: str,
+                    now: datetime) -> RefusalDetail | None:
     row = EligibilityVerdict.query.filter_by(
         participant_id=participant.id, policy_id=policy_id,
     ).first()

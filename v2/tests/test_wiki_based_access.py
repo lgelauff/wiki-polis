@@ -711,7 +711,7 @@ def test_a_not_eligible_entry_names_only_the_rules_not_met(
     assert data['eligibility'] == {
         'outcome': 'not_eligible', 'rules': shown,
         # A refusal is asked again after an hour, not before.
-        'retryAt': '2026-12-03T11:00:00Z',
+        'retryAt': '2026-12-03T11:00:00Z', 'checksAgain': True,
     }
     # Never canivote's observed values or its prose.
     body = response.get_data(as_text=True)
@@ -777,7 +777,7 @@ def test_could_not_check_says_when_and_try_again_makes_no_early_call(
         again = client.get(ENTRY).get_json()['data']
 
     assert first['eligibility'] == {'outcome': 'unavailable', 'rules': None,
-                                    'retryAt': '2026-12-03T10:01:00Z'}
+                                    'retryAt': '2026-12-03T10:01:00Z', 'checksAgain': True}
     assert again['eligibility'] == first['eligibility']
     assert canivote.calls == [participant.mw_username]
     assert canivote.policy_fetches == []
@@ -792,8 +792,8 @@ def test_could_not_check_says_when_and_try_again_makes_no_early_call(
 def test_without_a_checker_the_entry_page_offers_no_try_again(
     app, client, canivote, wiki_conv, participant,
 ):
-    """No canivote address: no later visit can ask either, so no detail (no Try again,
-    no time) and the general copy stands."""
+    """No canivote address: no later visit can ask either, so the detail keeps its
+    outcome but names no time and offers no Try again."""
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
     login(client, participant.mw_username)
 
@@ -801,15 +801,20 @@ def test_without_a_checker_the_entry_page_offers_no_try_again(
 
     assert (data['state'], data['reason'], data['certainty']) == (
         'invite_denied', 'access-could-not-confirm', 'temporary')
-    assert 'eligibility' not in data
+    assert data['eligibility'] == {'outcome': 'unavailable', 'rules': None, 'retryAt': None,
+                                   'checksAgain': False}
     assert canivote.calls == []
 
 
-@pytest.mark.parametrize('verdict', ('failure', 'not_eligible'))
+@pytest.mark.parametrize(('verdict', 'outcome', 'rules'), (
+    ('failure', 'unavailable', None),
+    ('not_eligible', 'not_eligible', [EDITS_RULE]),
+))
 def test_a_closed_consultation_s_entry_page_offers_no_try_again(
-    app, client, canivote, wiki_conv, participant, verdict,
+    app, client, canivote, wiki_conv, participant, verdict, outcome, rules,
 ):
-    """R11: once closed, nobody is sent to canivote again, so no detail promises a check."""
+    """R11: once closed, nobody is sent to canivote again: the rules not met still show,
+    but no time and no Try again."""
     canivote.default = verdict
     login(client, participant.mw_username)
     with patch(CLOCK, return_value=DAY1):
@@ -821,7 +826,8 @@ def test_a_closed_consultation_s_entry_page_offers_no_try_again(
         data = client.get(ENTRY).get_json()['data']
 
     assert data['state'] == 'invite_denied'
-    assert 'eligibility' not in data
+    assert data['eligibility'] == {'outcome': outcome, 'rules': rules, 'retryAt': None,
+                                   'checksAgain': False}
     assert canivote.calls == [participant.mw_username]
 
 

@@ -3072,7 +3072,7 @@ def _entry_eligibility(entry) -> dict | None:
     if not policy_id:
         return None
     # No call can happen again without a canivote address or once the consultation is
-    # closed (R11): no "try again" then (#529).
+    # closed (R11): the rules still show, but no time and no "try again" (#529).
     can_call = (_eligibility_configured()
                 and getattr(entry.conversation, 'closed_at', None) is None)
     detail = eligibility_refusal_detail(entry.participant, policy_id,
@@ -3090,6 +3090,7 @@ def _entry_eligibility(entry) -> dict | None:
         'rules': rules,
         'retryAt': (retry_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
                     if retry_at is not None else None),
+        'checksAgain': detail.checks_again,
     }
 
 

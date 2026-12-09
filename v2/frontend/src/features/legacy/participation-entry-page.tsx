@@ -165,7 +165,8 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
   const copy = refusalCopy(data, msg);
   // When the check can run again, as the server already knows it (#529); never a guess here.
   const minutes = useMinutesUntil(copy.wait ? data.eligibility?.retryAt : null);
-  const tryAgainOffered = copy.wait === 'retry';
+  // No Try again when no later visit can run the check (no checker, or a closed consultation).
+  const tryAgainOffered = copy.wait === 'retry' && data.eligibility?.checksAgain !== false;
   const [retrying, setRetrying] = useState(false);
   // When this page replaces the join form just submitted, focus would otherwise fall to the
   // document body and a screen reader would announce nothing.

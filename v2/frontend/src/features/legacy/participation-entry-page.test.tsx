@@ -609,7 +609,7 @@ function serveWikiRefusal(eligibility: Record<string, unknown>, overrides: Recor
       conversation: {id: 7, slug: 'community-strategy', title: TITLE},
       canModerate: false,
       links: {home: '/', manageInvites: null},
-      eligibility: {rules: null, retryAt: null, ...eligibility},
+      eligibility: {rules: null, retryAt: null, checksAgain: true, ...eligibility},
       ...overrides,
     }});
   }));
@@ -737,4 +737,20 @@ test.each([
 
   await screen.findByRole('heading', {name: '(forbidden-lost-heading)'});
   expect(document.querySelector('.container')!.textContent).toContain(`(${body}`);
+});
+
+test.each([
+  ['unavailable', null, TEMPORARY, 'forbidden-elig-no-answer'],
+  ['indeterminate', [EDITS_RULE], INCONCLUSIVE, 'forbidden-elig-rules-unmeasured'],
+  ['not_eligible', [EDITS_RULE], {}, 'forbidden-elig-rules-not-met'],
+] as const)('when no later visit can run the check, a %s refusal keeps its copy but offers no Try again', async (outcome, rules, overrides, body) => {
+  renderAsQqx();
+  serveWikiRefusal({outcome, rules, checksAgain: false}, overrides);
+  renderJoin();
+
+  await screen.findByRole('heading');
+  expect(document.querySelector('.container')!.textContent).toContain(`(${body}`);
+  expect(document.querySelectorAll('#refusal-rules li')).toHaveLength(rules ? rules.length : 0);
+  expect(document.getElementById('refusal-retry-in')).toBeNull();
+  expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
 });
