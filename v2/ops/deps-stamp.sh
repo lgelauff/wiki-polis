@@ -1,7 +1,8 @@
 # Sourced by deploy.sh and v2/bin/build-spa.sh (#536 part a).
 #
 # A stamp file records the hash of the lock files plus the runtime version that
-# the last successful install used. When the hash still matches, the install is
+# the last successful install used (for pip, also what is installed in the venv
+# after that install). When the hash still matches, the install is
 # skipped. Any doubt (no sha256sum, an unreadable file, an empty runtime tag)
 # yields an empty hash, which never matches, so the deploy does a full install.
 # To force a full install by hand, delete the stamp file.
@@ -20,6 +21,40 @@ wiki_polis_deps_hash() {
     printf '%s\n' "$out"
   fi
   return 0
+}
+
+# wiki_polis_venv_state <venv-dir>
+# Prints the sorted names of the venv's *.dist-info and *.egg-info entries. The
+# names carry the installed versions, so any pip install that changes what is
+# installed changes this list, including one this script did not run (an older
+# deploy.sh, a manual pip step). Prints nothing if there are none.
+wiki_polis_venv_state() {
+  local venv="${1:-}"
+  [ -n "$venv" ] || return 0
+  (
+    shopt -s nullglob
+    for entry in "$venv"/lib/python*/site-packages/*.dist-info \
+                 "$venv"/lib/python*/site-packages/*.egg-info; do
+      printf '%s\n' "${entry##*/}"
+    done
+  ) | LC_ALL=C sort
+  return 0
+}
+
+# wiki_polis_pip_hash <venv-dir> <file>...
+# The pip stamp hash: the venv's `python -VV`, what is installed in the venv
+# (wiki_polis_venv_state) and the given files. Prints nothing if the venv's
+# Python or installed state cannot be read, so the install is never skipped
+# then. deploy.sh computes it before the install to decide, and again after
+# the install for the stamp it writes.
+wiki_polis_pip_hash() {
+  local venv="${1:-}" python_version state
+  shift || true
+  [ -n "$venv" ] || return 0
+  python_version=$("$venv/bin/python" -VV 2>/dev/null) || return 0
+  state=$(wiki_polis_venv_state "$venv")
+  [ -n "$python_version" ] && [ -n "$state" ] || return 0
+  wiki_polis_deps_hash "$python_version"$'\n--- installed ---\n'"$state" "$@"
 }
 
 # wiki_polis_stamp_matches <stamp-file> <hash>

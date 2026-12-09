@@ -152,22 +152,26 @@ echo "    Source : $DEPLOY_LABEL"
 echo "    Last   : $LAST_HASH $LAST_MSG ($LAST_AGO)"
 
 echo "==> Syncing dependencies (v2)..."
-# Skip both pip installs when requirements-deploy.txt, pyproject.toml and the
-# venv's Python are unchanged since the last successful install. The editable
-# install is metadata only ([tool.setuptools] packages = []), hence pyproject in
-# the hash. The stamp lives in the venv, so a new venv gets a full install;
-# delete the stamp to force one. See v2/ops/deps-stamp.sh.
+# Skip both pip installs when requirements-deploy.txt, pyproject.toml, the
+# venv's Python and what is installed in the venv are all unchanged since the
+# last successful install. The editable install is metadata only
+# ([tool.setuptools] packages = []), hence pyproject in the hash. The installed
+# state catches a venv changed by something other than this script (an older
+# deploy.sh after a rollback or --pr deploy, a manual pip step). The stamp lives
+# in the venv, so a new venv gets a full install; delete the stamp to force one.
+# See v2/ops/deps-stamp.sh.
 source ~/wiki-polis/v2/ops/deps-stamp.sh
-PIP_STAMP=~/www/python/venv/.wiki-polis-deps.sha256
-PIP_HASH=$(wiki_polis_deps_hash "$(~/www/python/venv/bin/python -VV 2>/dev/null || true)" \
-  ~/wiki-polis/v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)
-if wiki_polis_stamp_matches "$PIP_STAMP" "$PIP_HASH"; then
+PIP_VENV=~/www/python/venv
+PIP_STAMP="$PIP_VENV/.wiki-polis-deps.sha256"
+PIP_INPUTS=(~/wiki-polis/v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)
+if wiki_polis_stamp_matches "$PIP_STAMP" "$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"; then
   echo "    requirements unchanged; skipping pip install"
 else
   rm -f -- "$PIP_STAMP"
   ~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt
   ~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2
-  wiki_polis_write_stamp "$PIP_STAMP" "$PIP_HASH"
+  # Hash again: the stamp records the installed state after this install.
+  wiki_polis_write_stamp "$PIP_STAMP" "$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"
 fi
 
 echo "==> Building React frontend..."

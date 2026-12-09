@@ -259,15 +259,16 @@ def test_deploy_script_keeps_both_pip_installs_behind_the_stamp():
     source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
     pip_requirements = '~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt'
     pip_editable = '~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2'
-    guard = 'if wiki_polis_stamp_matches "$PIP_STAMP" "$PIP_HASH"; then'
+    pip_hash = '"$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"'
+    guard = f'if wiki_polis_stamp_matches "$PIP_STAMP" {pip_hash}; then'
     otherwise = '  echo "    requirements unchanged; skipping pip install"\nelse\n'
-    write = 'wiki_polis_write_stamp "$PIP_STAMP" "$PIP_HASH"'
+    write = f'wiki_polis_write_stamp "$PIP_STAMP" {pip_hash}'
 
     assert source.count(pip_requirements) == 1
     assert source.count(pip_editable) == 1
-    assert 'PIP_STAMP=~/www/python/venv/.wiki-polis-deps.sha256' in source
-    assert 'v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)' in source
-    assert 'venv/bin/python -VV' in source
+    assert 'PIP_VENV=~/www/python/venv\n' in source
+    assert 'PIP_STAMP="$PIP_VENV/.wiki-polis-deps.sha256"' in source
+    assert 'PIP_INPUTS=(~/wiki-polis/v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)' in source
     else_at = source.index(guard) + len(guard) + 1
     assert source.index(otherwise) == else_at
     assert else_at < source.index(pip_requirements) < source.index(pip_editable) < source.index(write)
@@ -281,3 +282,163 @@ def test_deploy_script_builds_the_spa_with_build_spa_sh_on_both_paths():
     assert 'npm ci' not in source.replace('`npm ci`', '')
     # node20 stays until a node22 Toolforge image is confirmed (#536 part a).
     assert '--mem 2Gi node20 shell' in source
+
+
+# --- A whole deploy.sh run against fakes (no network, no Toolforge, no real pip) ---
+
+ACCOUNT_GUARD_SCRIPT = REPO_ROOT / 'v2' / 'ops' / 'toolforge-account-guard.sh'
+_SITE = 'www/python/venv/lib/python3.13/site-packages'
+
+
+def _fake_tool(bin_dir, name, body):
+    path = bin_dir / name
+    path.write_text('#!/bin/sh\n' + body, encoding='utf-8')
+    path.chmod(0o755)
+
+
+class _FakeDeploy:
+    """A tool home with a copy of deploy.sh and fakes for git, pip, npm and toolforge.
+
+    The fake pip records its calls and creates the dist-info entry a real
+    install would, so the venv's installed state changes as it would.
+    """
+
+    def __init__(self, tmp_path):
+        self.tmp_path = tmp_path
+        self.home = tmp_path / 'home'
+        repo = self.home / 'wiki-polis'
+        for rel, source in (
+            ('deploy.sh', DEPLOY_SCRIPT),
+            ('v2/ops/deps-stamp.sh', DEPS_STAMP_SCRIPT),
+            ('v2/ops/toolforge-account-guard.sh', ACCOUNT_GUARD_SCRIPT),
+            ('v2/bin/build-spa.sh', BUILD_SPA_SCRIPT),
+        ):
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source.read_text(encoding='utf-8'), encoding='utf-8')
+        self.deploy = repo / 'deploy.sh'
+        self.requirements = repo / 'v2' / 'requirements-deploy.txt'
+        self.requirements.write_text('flask==3.1.0\n', encoding='utf-8')
+        (repo / 'v2' / 'pyproject.toml').write_text('[project]\nname = "wiki-polis"\n', encoding='utf-8')
+        frontend = repo / 'v2' / 'frontend'
+        frontend.mkdir(parents=True)
+        (frontend / 'package.json').write_text('{"name": "spa"}\n', encoding='utf-8')
+        (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3}\n', encoding='utf-8')
+
+        self.site = self.home / _SITE
+        (self.site / 'pip-24.0.dist-info').mkdir(parents=True)
+        venv_bin = self.home / 'www/python/venv/bin'
+        venv_bin.mkdir(parents=True)
+        self.stamp = self.home / 'www/python/venv/.wiki-polis-deps.sha256'
+        self.log = tmp_path / 'commands.log'
+
+        _fake_tool(venv_bin, 'python', 'echo "Python 3.13.0 (fake)"\n')
+        _fake_tool(venv_bin, 'pip', (
+            'echo "pip $*" >> "$DEPLOY_TEST_LOG"\n'
+            '[ -z "$FAKE_PIP_FAIL" ] || exit 1\n'
+            f'site="$HOME/{_SITE}"\n'
+            'case "$*" in\n'
+            '  "install -r "*) mkdir -p "$site/flask-3.1.0.dist-info" ;;\n'
+            '  "install --no-deps -e "*) mkdir -p "$site/wiki_polis-0.1.dist-info" ;;\n'
+            'esac\n'
+        ))
+
+        bin_dir = tmp_path / 'fakebin'
+        bin_dir.mkdir()
+        self.bin_dir = bin_dir
+        _fake_tool(bin_dir, 'whoami', 'echo tools.wiki-polis-dev\n')
+        _fake_tool(bin_dir, 'git', (
+            'echo "git $*" >> "$DEPLOY_TEST_LOG"\n'
+            'case "$1" in\n'
+            '  rev-parse) case "$2" in --abbrev-ref) echo main ;; *) echo 0123456789abcdef0123456789abcdef01234567 ;; esac ;;\n'
+            '  ls-files) exit 1 ;;\n'
+            '  log) echo fake ;;\n'
+            # deploy.sh compares its own hash before and after the checkout.
+            '  hash-object) n=$(cat "$FAKE_GIT_HASHES" 2>/dev/null || echo 0); '
+            'echo $((n + 1)) > "$FAKE_GIT_HASHES"; '
+            'if [ -n "$FAKE_SELF_CHANGES" ] && [ "$n" = 0 ]; then echo before; else echo after; fi ;;\n'
+            'esac\n'
+            'exit 0\n'
+        ))
+        _fake_tool(bin_dir, 'toolforge', 'echo "toolforge $*" >> "$DEPLOY_TEST_LOG"\n')
+        _fake_tool(bin_dir, 'node', 'echo v20.19.5\n')
+        _fake_tool(bin_dir, 'npm', (
+            'echo "npm $*" >> "$DEPLOY_TEST_LOG"\n'
+            'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n'
+        ))
+
+    def run(self, *, pip_fails=False, self_changes=False):
+        self.log.write_text('', encoding='utf-8')
+        hashes = self.tmp_path / 'git-hashes'
+        hashes.unlink(missing_ok=True)
+        env = os.environ.copy()
+        env.pop('DEPLOY_REEXEC', None)
+        env.update({
+            'HOME': str(self.home),
+            'PATH': f"{self.bin_dir}:{env.get('PATH', '')}",
+            'DEPLOY_TEST_LOG': str(self.log),
+            'FAKE_GIT_HASHES': str(hashes),
+            'FAKE_PIP_FAIL': '1' if pip_fails else '',
+            'FAKE_SELF_CHANGES': '1' if self_changes else '',
+        })
+        result = subprocess.run(
+            ['bash', str(self.deploy), 'main'],
+            cwd=self.tmp_path, env=env, capture_output=True, text=True,
+        )
+        return result, self.log.read_text(encoding='utf-8').splitlines()
+
+    @staticmethod
+    def pip_calls(lines):
+        # 'pip install -r <path>' -> '-r'; 'pip install --no-deps -e <path>' -> '--no-deps -e'
+        return [line.split(' ', 2)[2].rsplit(' ', 1)[0]
+                for line in lines if line.startswith('pip ')]
+
+
+def test_deploy_installs_once_then_skips_pip_while_nothing_changed(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+    assert 'toolforge webservice --backend=kubernetes python3.13 restart' in lines
+    assert deploy.stamp.is_file()
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == []
+    assert 'requirements unchanged; skipping pip install' in result.stdout
+
+    deploy.requirements.write_text('flask==3.1.1\n', encoding='utf-8')
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+
+
+def test_a_failed_pip_install_leaves_no_stamp_and_stops_the_deploy(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    assert deploy.run()[0].returncode == 0
+    assert deploy.stamp.is_file()
+    deploy.requirements.write_text('flask==3.1.1\n', encoding='utf-8')
+
+    result, lines = deploy.run(pip_fails=True)
+
+    assert result.returncode != 0
+    assert deploy.pip_calls(lines) == ['-r']
+    assert not deploy.stamp.exists()
+    assert not any(line.startswith('toolforge webservice') for line in lines)
+
+
+def test_a_venv_changed_outside_deploy_sh_gets_a_full_install(tmp_path):
+    # Deploying a pre-#536 revision re-execs that revision's deploy.sh, which
+    # installs its own requirements without touching the stamp; so does the
+    # guide's manual pip step. The lock files are back to what the stamp
+    # recorded, but the venv is not: the next deploy must install again.
+    deploy = _FakeDeploy(tmp_path)
+    assert deploy.run()[0].returncode == 0
+
+    shutil.rmtree(deploy.site / 'flask-3.1.0.dist-info')
+    (deploy.site / 'flask-2.3.0.dist-info').mkdir()
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
