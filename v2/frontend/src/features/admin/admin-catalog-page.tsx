@@ -13,7 +13,6 @@ import {
 import {AdminComing} from './admin-coming';
 import {AdminReminderTest} from './admin-reminder-test';
 import {AdminShell} from './admin-shell';
-import {EligibilityPolicyField, refreshPoliciesAfterRefusal} from './eligibility-policy-field';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
@@ -149,10 +148,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
       const said = Object.values(refusedFields(msg, error)).flat();
       setCreateError(said.length ? said.join(' ')
         : errorMessage(error) ?? msg('adminconv-command-failed'));
-      refreshPoliciesAfterRefusal(queryClient, error);
     },
   });
-  const createFields = refusedFields(msg, creation.error);
   const grant = useMutation({
     mutationFn: () => postGlobalAdminGrant({username}, csrfToken),
     onSuccess: (result) => {
@@ -248,17 +245,10 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
             <label className="admin-field">{msg('admin-label-title')}<input type="text" required value={draft.title} onChange={(event) => setDraft({...draft, title: event.target.value})} /></label>
             <label className="admin-field admin-field--medium">{msg('admin-label-access')}<select value={draft.accessPolicy} onChange={(event) => setDraft({...draft, accessPolicy: event.target.value as CreateRequest['accessPolicy']})}><option value="public">{msg('admin-common-policy-open')}</option><option value="invite_only">{msg('admin-common-policy-invited')}</option><option value="demo">{msg('admin-common-policy-practice')}</option></select></label>
             <label className="admin-field admin-field--medium">{msg('admin-label-route')}<select value={draft.phaseRoute} onChange={(event) => setDraft({...draft, phaseRoute: event.target.value})}>{data.phaseRoutes.map((route) => <option key={route.key} value={route.key}>{route.label}</option>)}</select></label>
-            {/* The policy is chosen from canivote's list, never typed (#530). Not offered
-                with the invitation list, which is the whole admission check then: the
-                server would drop it, as Settings does. The draft keeps it, so switching back
-                brings it back. Only while the fold is open, so canivote's list is read
-                when someone may choose from it, not on every visit to this page. */}
-            {newOpen && draft.accessPolicy !== 'invite_only' && <div className="admin-field--medium">
-              <EligibilityPolicyField labelClassName="admin-field"
-                value={{eventId: draft.eligibilityEventId, label: draft.eligibilityLabel}}
-                errors={{eventId: createFields.eligibilityEventId}}
-                onChange={(next) => setDraft({...draft, eligibilityEventId: next.eventId, eligibilityLabel: next.label})} />
-            </div>}
+            {/* No eligibility policy here: a policy is checked only under wiki-based access
+                (owner, 2026-12-02, answer 2b), which a new consultation does not have, and the
+                server ignores one sent. It is chosen in Settings, under the wiki-based answer
+                (owner, 2026-12-09, S1). */}
             <label className="admin-field">{msg('admin-label-intro')}<textarea rows={4} value={draft.introHtml} onChange={(event) => setDraft({...draft, introHtml: event.target.value})} /></label>
             <label className="admin-field">{msg('admin-label-outro')}<textarea rows={4} value={draft.outroHtml} onChange={(event) => setDraft({...draft, outroHtml: event.target.value})} /></label>
             <div className="admin-form__actions">

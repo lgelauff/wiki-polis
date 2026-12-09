@@ -83,8 +83,8 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | GET | `/api/v1/conversations/<slug>/identity-reveal` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | POST | `/api/v1/conversations/<slug>/identity-reveal` | limit: 5 per minute | local write |
-| GET | `/api/v1/conversations/<slug>/participation-entry` | no limit, because it needs a signed-in participant, and it is a local read | local |
-| GET | `/api/v1/conversations/<slug>/pseudonym-suggestions` | limit: 30 per minute | local |
+| GET | `/api/v1/conversations/<slug>/participation-entry` | limit: 30 per minute (per account), because it may ask canivote for an account that has not joined (#406 part b) | local; canivote eligibility check on a wiki-based consultation when no fresh verdict is stored |
+| GET | `/api/v1/conversations/<slug>/pseudonym-suggestions` | limit: 30 per minute | local; canivote eligibility check on a wiki-based consultation when no fresh verdict is stored |
 | POST | `/api/v1/conversations/<slug>/participation` | limit: 10 per minute | local write; canivote eligibility check |
 | POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |

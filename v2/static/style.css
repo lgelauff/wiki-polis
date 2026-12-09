@@ -2723,8 +2723,9 @@ a { color: var(--pass); }
   font-family: var(--sans);
   cursor: pointer;
 }
-.btn-primary:hover:not(:disabled) { opacity: 0.88; }
-.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary:hover:not(:disabled):not([aria-disabled="true"]) { opacity: 0.88; }
+.btn-primary:disabled,
+.btn-primary[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 
 .btn-secondary {
   background: var(--surface);

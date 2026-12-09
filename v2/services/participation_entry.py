@@ -34,7 +34,9 @@ class ParticipationEntry:
         return 'join'
 
     def to_api(self, *, conversation_link: str, home_link: str,
-               manage_invites_link: str | None) -> dict:
+               manage_invites_link: str | None, eligibility: dict | None = None) -> dict:
+        """The entry payload. ``eligibility`` is the person's own wiki-based refusal detail
+        (#529), added to a refusal only."""
         if self.state == 'redirect':
             return {
                 'state': 'redirect',
@@ -50,7 +52,7 @@ class ParticipationEntry:
             'eligibilityLabel': self.conversation.eligibility_label,
         }
         if self.state in {'invite_denied', 'access_lost'}:
-            return {
+            refusal = {
                 'state': self.state,
                 'conversation': {
                     'id': conversation['id'],
@@ -67,6 +69,9 @@ class ParticipationEntry:
                     'manageInvites': manage_invites_link if self.can_moderate else None,
                 },
             }
+            if eligibility is not None:
+                refusal['eligibility'] = eligibility
+            return refusal
         return {
             'state': 'join',
             'conversation': conversation,

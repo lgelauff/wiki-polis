@@ -6,7 +6,9 @@ from collections.abc import Callable
 
 from db import GATING_TYPES
 from services.access import conversation_gating_type, is_gated_conversation
-from services.eligibility_policies import find_policy, resolve_policy_choice
+from services.eligibility_policies import (
+    EligibilityPolicyRefused, find_policy, resolve_policy_choice,
+)
 
 
 class AccessSettingsLocked(ValueError):
@@ -171,10 +173,12 @@ def update_conversation_settings(
     if not gated:
         gating_type = None
 
-    # Invite membership is the complete eligibility source for this provider.
-    # Do not leave the legacy event checker active as a second, contradictory
-    # admission gate when an organizer selects invite-only access.
-    if gating_type == 'invite_only':
+    # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b):
+    # an open, invite-only, access-code or practice consultation never asks canivote, so
+    # its save clears the pair rather than keep a policy nothing reads. A legacy row that
+    # is gated with no provider yet keeps its stored pair until a provider is chosen.
+    keeps_policy = gating_type == 'wiki_based' or (gated and gating_type is None)
+    if not keeps_policy:
         eligibility_event_id = ''
         eligibility_label = ''
     # Only a policy on canivote's list is stored (#530); raises EligibilityPolicyRefused.
@@ -200,6 +204,10 @@ def update_conversation_settings(
                 continue
             if current != desired:
                 raise AccessSettingsLocked(field)
+    # Wiki-based access with no policy would admit nobody: refused (owner, 2026-12-09,
+    # Q126), after the Explore lock, which is the more basic answer.
+    if gating_type == 'wiki_based' and not choice.event_id:
+        raise EligibilityPolicyRefused('eligibility_policy_unlisted')
 
     legacy_policy = (
         'demo' if access_policy == 'demo'

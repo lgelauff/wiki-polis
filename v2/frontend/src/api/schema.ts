@@ -2565,6 +2565,21 @@ export interface components {
                 home: string;
                 manageInvites: string | null;
             };
+            eligibility?: components["schemas"]["ParticipationEntryEligibility"];
+        };
+        /** @description Why a wiki-based check refused this person, sent only to them and only on a wiki-based refusal (#529). Never an observed value. */
+        ParticipationEntryEligibility: {
+            /** @enum {string} */
+            outcome: "not_eligible" | "no_account" | "indeterminate" | "unavailable";
+            /** @description The policy's rules not met (not_eligible) or not measured (indeterminate), each once; null when there are none to name or they cannot be paired with the policy. */
+            rules: components["schemas"]["EligibilityPolicyRule"][] | null;
+            /**
+             * Format: date-time
+             * @description When the check can run again, when that is later than now.
+             */
+            retryAt: string | null;
+            /** @description False when no later visit can run the check (no checker configured, or the consultation is closed): then retryAt is null and the page offers no Try again. */
+            checksAgain: boolean;
         };
         ParticipationEntryResponse: {
             data: components["schemas"]["JoinParticipationEntry"] | components["schemas"]["RedirectParticipationEntry"] | components["schemas"]["InviteDeniedParticipationEntry"];

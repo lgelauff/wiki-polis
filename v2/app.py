@@ -118,8 +118,9 @@ from services.admin_settings import (
     apply_demo_access_settings, build_admin_settings,
     update_conversation_settings, update_recommendation_tier,
 )
-from services.eligibility import check_eligibility
-from services.eligibility_policies import POLICY_CACHE, resolve_policy_choice
+from services import MW_USER_AGENT
+from services.eligibility_policies import POLICY_CACHE, find_policy, public_policy, rules_at
+from services.eligibility import refusal_detail as eligibility_refusal_detail
 from services.admin_termination import (
     build_termination_state,
     delete_empty_conversation,
@@ -172,7 +173,7 @@ from services.wiki_bot import WIKI_HOSTS
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
 
-_MW_USER_AGENT   = 'wiki-polis/2.0 (Toolforge tool; https://wiki-polis.toolforge.org)'
+_MW_USER_AGENT   = MW_USER_AGENT
 _SPA_BUILD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'spa')
 
 # ── SPA shell: locale bootstrap ───────────────────────────────────────────────
@@ -2466,27 +2467,22 @@ def _is_emailable(username: str) -> bool:
 
 
 def _check_join_eligibility(conversation, participant) -> tuple[bool, str, dict]:
-    """Return (allowed, status, detail) for the optional join-time gate (#146).
+    """Return (allowed, status, detail) for the join-time gate (#146, #406 part b).
 
-    The verdict comes from canivote through services.eligibility, which stores it per
-    account and policy and reuses it (#406 part a).
+    Only a wiki-based consultation checks a policy (owner, 2026-12-02, answer 2b): an open
+    one never sends a username to canivote, whatever its stored policy. On a wiki-based
+    one the shared access check is the one gate; it has already run in this request (the
+    join route asks it first), and asking it again reuses the verdict it stored, so the
+    join makes no second canivote call. An invited account is admitted by the provider
+    without one.
     """
-    policy_id = (conversation.eligibility_event_id or '').strip()
-    if not policy_id:
+    if conversation_gating_type(conversation) != 'wiki_based':
         return True, 'not_required', {}
-    # Wikimedia eligibility is checked by username, which a voucher account does
-    # not have: holding the voucher for this process is its admission (#368).
-    # (The access check already refuses a voucher account elsewhere; the scope
-    # test here keeps the skip from ever widening beyond that.)
-    if (participant.account_kind == ACCOUNT_KIND_VOUCHER
-            and participant.conversation_id == conversation.id):
-        return True, 'not_required', {'reason': 'voucher admission'}
-    base_url = current_app.config.get('ACCOUNT_ELIGIBILITY_URL', '').strip()
-    if not base_url:
-        return False, 'unavailable', {'reason': 'eligibility checker is not configured'}
-    decision = check_eligibility(participant, policy_id, base_url=base_url,
-                                 user_agent=_MW_USER_AGENT)
-    return decision.allowed, decision.status, decision.detail
+    decision = _conversation_access_decision(conversation, participant)
+    if decision.allowed:
+        return True, 'eligible', {}
+    status = 'ineligible' if decision.reason == 'access-wiki-ineligible' else 'unavailable'
+    return False, status, {}
 
 
 def _generate_pseudonyms(count: int = 5) -> list[str]:
@@ -3021,6 +3017,7 @@ def _participation_entry_read_model(slug: str):
     participant = _current_participant()
     if participant is None:
         abort(401)
+    _allow_live_eligibility_check()
     access = _conversation_access_decision(conv, participant)
     return build_participation_entry(
         conversation=conv,
@@ -3034,12 +3031,52 @@ def _participation_entry_read_model(slug: str):
     )
 
 
+def _entry_eligibility(entry) -> dict | None:
+    """Why a wiki-based check refused this person, and when it can run again (#529).
+
+    Only on a refusal, only to the person refused, and only from what is already stored:
+    the verdict row says which positions were not met or not measured, and canivote's
+    cached policy list (``GET /policies/<id>``) turns those into rules. Never a new
+    ``/check`` call, never an observed value. ``rules`` is null when the rules cannot be
+    paired (list unavailable, or a rule's metric at that position changed since the
+    check; a changed threshold on the same metric is not detected).
+    """
+    access = entry.access
+    if access.allowed or access.gating_type != 'wiki_based':
+        return None
+    policy_id = (entry.conversation.eligibility_event_id or '').strip()
+    if not policy_id:
+        return None
+    # No call can happen again without a canivote address or once the consultation is
+    # closed (R11): the rules still show, but no time and no "try again" (#529).
+    can_call = (_eligibility_configured()
+                and getattr(entry.conversation, 'closed_at', None) is None)
+    detail = eligibility_refusal_detail(entry.participant, policy_id,
+                                        reason=access.reason, certainty=access.certainty,
+                                        can_call=can_call)
+    if detail is None:
+        return None
+    rules = None
+    if detail.rule_refs:
+        rules = rules_at(find_policy(_cached_eligibility_policies(), policy_id),
+                         detail.rule_refs)
+    retry_at = detail.retry_at
+    return {
+        'outcome': detail.outcome,
+        'rules': rules,
+        'retryAt': (retry_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+                    if retry_at is not None else None),
+        'checksAgain': detail.checks_again,
+    }
+
+
 def _participation_entry_api_payload(slug: str) -> dict:
     entry = _participation_entry_read_model(slug)
     return entry.to_api(
         conversation_link=_path_conversation(slug),
         home_link='/',
         manage_invites_link=_path_admin_conversation(entry.conversation.id, page='invites'),
+        eligibility=_entry_eligibility(entry),
     )
 
 
@@ -3055,6 +3092,7 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     participant = _current_participant()
     if participant is None:
         abort(401)
+    _allow_live_eligibility_check()
     _check_conversation_access(conv, participant)
     if conv.access_policy == 'demo':
         abort(409, description='Demo conversations are joined automatically.')
@@ -4090,17 +4128,10 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         abort(400, description='Invalid conversation slug or phase route.')
     if not managed and not _valid_polis_id(body['polisId'] or ''):
         abort(400, description='A valid Polis conversation ID is required in manual mode.')
-    # The invitation list is the whole admission check, so the eligibility pair is cleared
-    # before it is checked, as a settings save does (`services/admin_settings.py`): a policy
-    # left in the form must not refuse a consultation that will never use it.
-    invited = body['accessPolicy'] == 'invite_only'
-    # Only a policy on canivote's list (#530); raises EligibilityPolicyRefused.
-    eligibility = resolve_policy_choice(
-        requested_id='' if invited else body['eligibilityEventId'],
-        requested_label='' if invited else body['eligibilityLabel'],
-        stored_id=None, policies=_eligibility_policies,
-        configured=_eligibility_configured(),
-    )
+    # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b), and
+    # a new consultation is open, invite-only or practice: the eligibility pair in the body
+    # is ignored, as a settings save clears it (`services/admin_settings.py`). The fields
+    # stay in the body so an older client is not refused.
 
     def new_conversation(polis_id):
         conversation = Conversation(
@@ -4109,8 +4140,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             phase_route=body['phaseRoute'],
             intro_text=_sanitise_text(body['introHtml']),
             outro_text=_sanitise_text(body['outroHtml']),
-            eligibility_event_id=eligibility.event_id or None,
-            eligibility_label=eligibility.label or None,
+            eligibility_event_id=None,
+            eligibility_label=None,
             statement_moderation_policy='moderate',
         )
         if conversation.access_policy == 'demo':
@@ -4455,12 +4486,17 @@ def _eligibility_configured() -> bool:
     return bool((current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip())
 
 
-def _eligibility_policies() -> list[dict] | None:
-    """canivote's policy list (#530), cached; None when it is not configured or down."""
+def _cached_eligibility_policies() -> list[dict] | None:
     return POLICY_CACHE.get(
         current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''),
         user_agent=_MW_USER_AGENT, logger=current_app.logger,
     )
+
+
+def _eligibility_policies() -> list[dict] | None:
+    """canivote's policy list (#530), cached; None when it is not configured or down."""
+    policies = _cached_eligibility_policies()
+    return None if policies is None else [public_policy(policy) for policy in policies]
 
 
 def _admin_eligibility_policies_api_payload() -> dict:
@@ -5405,6 +5441,15 @@ def _abort_if_banned(conversation, participant: 'Participant | None') -> None:
         abort(403)
 
 
+def _allow_live_eligibility_check() -> None:
+    """Let this request send a not-yet-joined account to canivote (#406 part b).
+
+    Set only by the entry page, pseudonym suggestions and the join: the places where
+    someone is trying to join. Every other read answers from a stored verdict.
+    """
+    g.eligibility_live_check = True
+
+
 def _conversation_access_decision(conversation, participant):
     """Resolve access once; a participation classifies refusal, never grants it.
 
@@ -5417,6 +5462,7 @@ def _conversation_access_decision(conversation, participant):
         participant,
         demo_session=_is_demo_session(),
         demo_conversation_id=_demo_bound_conversation_id(),
+        live_check=bool(g.get('eligibility_live_check')),
     )
     if decision.reason == 'access-voucher-revoked':
         current = _signed_in_voucher_account()
@@ -6952,6 +6998,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.before_request
     def _set_csp_nonce():
         g.csp_nonce = secrets.token_urlsafe(16)
+        # Per request only (#406 part b); a test's app context can outlive a request.
+        g.pop('eligibility_live_check', None)
 
     @app.before_request
     def _set_request_id():

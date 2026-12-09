@@ -370,6 +370,9 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data})), status
 
     @bp.get('/conversations/<slug>/participation-entry')
+    # It may ask canivote for a signed-in account that has not joined (#406 part b), so
+    # it gets the pseudonym-suggestions budget; the key is the account.
+    @limiter.limit('30 per minute')
     def get_participation_entry(slug: str):
         return _no_store(jsonify({'data': resolve_participation_entry(slug)}))
 

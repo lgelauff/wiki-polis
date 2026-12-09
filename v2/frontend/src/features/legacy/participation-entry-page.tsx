@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {useMutation, useSuspenseQuery} from '@tanstack/react-query';
+import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
 
 import {ApiContractError} from '../../api/client';
@@ -18,6 +18,7 @@ import {joinErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {LoginPrompt} from './login-prompt';
 import {maintenanceCopy} from '../../maintenance';
+import {ruleText} from '../admin/eligibility-policy-field';
 
 function requiredSlug(value: string | undefined) {
   if (!value) throw new Error('Missing route parameter: slug');
@@ -52,10 +53,52 @@ type ParticipationEntry = components['schemas']['ParticipationEntryResponse']['d
 type InviteDeniedEntry = Extract<ParticipationEntry, {state: 'invite_denied' | 'access_lost'}>;
 type JoinEntry = Extract<ParticipationEntry, {state: 'join'}>;
 
+type RefusalCopy = {
+  heading: string;
+  body: string;
+  invite: boolean;
+  /** The policy's rules to list under the body (#529): not met, or not measured. */
+  rules?: EntryEligibility['rules'];
+  /** When the wiki-based check runs again (#529): `note` says when, with nothing to do
+   *  (a "no" stays a "no" until then); `retry` says when and offers Try again (a check that
+   *  could not decide or did not answer). */
+  wait?: 'note' | 'retry';
+};
+type EntryEligibility = NonNullable<InviteDeniedEntry['eligibility']>;
+
+/** A wiki-based refusal that says which rule, or that the check found no account or did not
+ *  answer (#529). Null when the server sent no such detail, or rules it could not pair with the
+ *  policy: then the general copy below stands. */
+function eligibilityCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>): RefusalCopy | null {
+  const eligibility = data.eligibility;
+  if (!eligibility) return null;
+  const title = escapeHtml(data.conversation.title);
+  const rules = eligibility.rules ?? [];
+  // Someone who took part before reads that they lost access, whichever "no" it was.
+  const refusedHeading = msg(data.state === 'access_lost' ? 'forbidden-lost-heading' : 'forbidden-access-heading');
+  switch (eligibility.outcome) {
+    case 'not_eligible':
+      if (!rules.length) return null;
+      return {heading: refusedHeading, body: msg('forbidden-elig-rules-not-met', title, rules.length), invite: false, rules, wait: 'note'};
+    case 'no_account':
+      return {heading: refusedHeading, body: msg('forbidden-elig-no-account', title), invite: false, wait: 'note'};
+    case 'indeterminate':
+      if (!rules.length) return null;
+      return {
+        heading: msg('forbidden-unconfirmed-heading'),
+        body: msg('forbidden-elig-rules-unmeasured', title, rules.length), invite: false, rules, wait: 'retry',
+      };
+    case 'unavailable':
+      return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-answer', title), invite: false, wait: 'retry'};
+  }
+}
+
 // The server sends why access was refused and how sure it is; the page says that, rather than
 // reading every refusal as a missing invitation. A check that could not decide comes first:
 // telling someone they are not invited, when nobody knows, would be wrong in either direction.
-function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>) {
+function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>): RefusalCopy {
+  const wiki = eligibilityCopy(data, msg);
+  if (wiki) return wiki;
   const title = escapeHtml(data.conversation.title);
   if (data.certainty === 'temporary') {
     return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title), invite: false};
@@ -80,18 +123,103 @@ function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>
     : {heading: msg('forbidden-access-heading'), body: msg('forbidden-access-body', title), invite};
 }
 
-function InviteDeniedPage({data}: {data: InviteDeniedEntry}) {
+/** The join's own refusal: the access check runs again on the POST, and a verdict that went
+ *  stale since the entry page (at the UTC day boundary, say) can refuse there. Its
+ *  `access_required` details are the entry page's refusal fields, so the same page says it. */
+function joinRefusal(data: JoinEntry, error: unknown): InviteDeniedEntry | null {
+  if (!(error instanceof ApiContractError) || error.code !== 'access_required') return null;
+  const details = error.details as {viewer?: unknown; certainty?: unknown; reason?: unknown} | undefined;
+  if (!details) return null;
+  const viewer = details.viewer === 'access_lost' ? 'access_lost' : 'refused';
+  const certainty = details.certainty === 'temporary' || details.certainty === 'inconclusive'
+    ? details.certainty : 'known';
+  return {
+    state: viewer === 'access_lost' ? 'access_lost' : 'invite_denied',
+    conversation: {id: data.conversation.id, slug: data.conversation.slug, title: data.conversation.title},
+    viewer,
+    certainty,
+    reason: typeof details.reason === 'string' ? details.reason : null,
+    sharedResults: [],
+    canModerate: false,
+    links: {home: data.links.home, manageInvites: null},
+  };
+}
+
+/** Whole minutes until `retryAt`, rounded up; 0 once it has passed. Ticks while waiting, so
+ *  the sentence and the Try again button follow the clock. */
+function useMinutesUntil(retryAt: string | null | undefined) {
+  const target = retryAt ? Date.parse(retryAt) : Number.NaN;
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = Number.isFinite(target) && target > now;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  return waiting ? Math.ceil((target - now) / 60000) : 0;
+}
+
+function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry; focusHeading?: boolean}) {
   const msg = useMessage();
+  const queryClient = useQueryClient();
   const copy = refusalCopy(data, msg);
+  // When the check can run again, as the server already knows it (#529); never a guess here.
+  const minutes = useMinutesUntil(copy.wait ? data.eligibility?.retryAt : null);
+  // No Try again when no later visit can run the check (no checker, or a closed consultation).
+  const tryAgainOffered = copy.wait === 'retry' && data.eligibility?.checksAgain !== false;
+  const [retrying, setRetrying] = useState(false);
+  // When this page replaces the join form just submitted, focus would otherwise fall to the
+  // document body and a screen reader would announce nothing.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
+  // Try again is never `disabled` (that drops keyboard focus to the body and hides it from the
+  // tab order): it is aria-disabled while it waits, described by the wait sentence, and does
+  // nothing until then. After the page is loaded again, focus moves to the heading, which
+  // says the new answer.
+  const tryAgainBlocked = minutes > 0 || retrying;
+  async function tryAgain() {
+    if (tryAgainBlocked) return;
+    setRetrying(true);
+    try {
+      await queryClient.refetchQueries({queryKey: participationEntryQuery(data.conversation.slug).queryKey});
+    } finally {
+      setRetrying(false);
+      heading.current?.focus();
+    }
+  }
   return (
     <LegacyShell title={msg('forbidden-invite-doc-title')}>
       <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
-        <h1 style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>
+        <h1 ref={heading} tabIndex={focusHeading || tryAgainOffered ? -1 : undefined} style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>
           {copy.heading}
         </h1>
         <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
           <span dangerouslySetInnerHTML={richHtml(copy.body)} />
         </p>
+        {copy.rules && copy.rules.length > 0 && (
+          <ul id="refusal-rules" style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
+            {copy.rules.map((rule, index) => {
+              // A rule Proto has no words for is one generic line, never its raw code (S7);
+              // the admin console keeps showing the code.
+              return <li key={index}>{ruleText(msg, rule) ?? msg('forbidden-elig-rule-unknown')}</li>;
+            })}
+          </ul>
+        )}
+        {minutes > 0 && (
+          <p id="refusal-retry-in" style={{color: 'var(--muted)', fontSize: 14, margin: '0 0 1.5rem'}}>
+            {msg(copy.wait === 'retry' ? 'forbidden-elig-retry-in' : 'forbidden-elig-check-again-in', minutes)}
+          </p>
+        )}
+        {tryAgainOffered && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <button type="button" className="btn-primary" aria-disabled={tryAgainBlocked}
+              aria-describedby={minutes > 0 ? 'refusal-retry-in' : undefined} onClick={() => void tryAgain()}>
+              {msg('forbidden-elig-try-again')}
+            </button>
+          </p>
+        )}
         {copy.invite && data.canModerate && data.links.manageInvites && (
           <div style={{background: '#f0f4ff', border: '1px solid #c7d3f5', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
             <strong>{msg('forbidden-invite-mod-lead')}</strong>
@@ -146,6 +274,8 @@ function JoinPage({data, csrfToken, voucher}: {data: JoinEntry; csrfToken: strin
   });
 
   if (join.data) return <NavigationRedirect href={join.data.links.conversation} />;
+  const refused = joinRefusal(data, join.error);
+  if (refused) return <InviteDeniedPage data={refused} focusHeading />;
   if (join.error instanceof ApiContractError
       && ['eligibility_denied', 'eligibility_unavailable'].includes(join.error.code)) {
     return <EligibilityDeniedPage data={data} error={join.error} />;

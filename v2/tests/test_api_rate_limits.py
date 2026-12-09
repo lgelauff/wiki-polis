@@ -119,6 +119,21 @@ def test_each_endpoint_gets_its_own_budget(limited_app):
     assert other.status_code != 429
 
 
+# The entry page may ask canivote for an account that has not joined (#406 part b), so
+# it is limited like the pseudonym suggestions next to it.
+ENTRY_LIMIT = 30
+
+
+def test_participation_entry_returns_429_after_its_limit(limited_app):
+    client = limited_app.test_client()
+    url = '/api/v1/conversations/anything/participation-entry'
+
+    statuses = [client.get(url).status_code for _ in range(ENTRY_LIMIT)]
+    assert 429 not in statuses, f'limit fired early, within its own budget: {statuses}'
+
+    assert client.get(url).status_code == 429
+
+
 def test_unauthenticated_site_budget_survives_session_rotation(limited_app):
     """Discarding the session cookie cannot mint an unlimited login budget."""
     limited_app.config['UNAUTHENTICATED_SITE_RATE_LIMIT'] = '3 per minute'
