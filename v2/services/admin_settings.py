@@ -157,6 +157,10 @@ def update_conversation_settings(
     if (demo != (conversation.access_policy == 'demo')) and not may_switch_demo:
         # Switching is for correcting a mistake, so it stays with site admins.
         raise DemoSwitchForbidden()
+    if conversation.access_policy == 'demo' and not demo and conversation.phase_submission:
+        # Once a round has started, practice contributions are in it; a real consultation
+        # cannot start from them, with or without a policy or a gate (owner Q117, Q119).
+        raise AccessSettingsLocked('access_policy')
     if conversation.access_policy == 'demo' and not demo and Participation.query.filter_by(
             conversation_id=conversation.id, consent_at=None).first() is not None:
         raise DemoConsentMissing()
