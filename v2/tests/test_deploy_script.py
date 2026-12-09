@@ -2,6 +2,7 @@
 
 import os
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -129,3 +130,408 @@ def test_deploy_allows_an_unknown_tool_account_with_explicit_override(tmp_path):
     assert result.returncode == 91
     assert 'ALLOW_UNKNOWN_TOOL=1' in result.stderr
     assert log.read_text(encoding='utf-8') == 'git fetch --prune origin\n'
+
+
+# --- #536 part a: skip pip and npm installs when the lock files are unchanged ---
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BUILD_SPA_SCRIPT = REPO_ROOT / 'v2' / 'bin' / 'build-spa.sh'
+DEPS_STAMP_SCRIPT = REPO_ROOT / 'v2' / 'ops' / 'deps-stamp.sh'
+
+
+def _spa_layout(tmp_path):
+    """A tmp copy of build-spa.sh with a fake npm and node first on PATH."""
+    root = tmp_path / 'repo'
+    (root / 'v2' / 'bin').mkdir(parents=True)
+    (root / 'v2' / 'ops').mkdir(parents=True)
+    frontend = root / 'v2' / 'frontend'
+    frontend.mkdir(parents=True)
+    script = root / 'v2' / 'bin' / 'build-spa.sh'
+    script.write_text(BUILD_SPA_SCRIPT.read_text(encoding='utf-8'), encoding='utf-8')
+    (root / 'v2' / 'ops' / 'deps-stamp.sh').write_text(
+        DEPS_STAMP_SCRIPT.read_text(encoding='utf-8'), encoding='utf-8',
+    )
+    (frontend / 'package.json').write_text('{"name": "spa"}\n', encoding='utf-8')
+    (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3}\n', encoding='utf-8')
+
+    bin_dir = tmp_path / 'fakebin'
+    bin_dir.mkdir()
+    log = tmp_path / 'npm.log'
+    npm = bin_dir / 'npm'
+    npm.write_text(
+        '#!/bin/sh\n'
+        'printf "%s\\n" "$*" >> "$NPM_TEST_LOG"\n'
+        # A failing npm ci gives up before it removes node_modules.
+        'if [ "$1" = ci ] && [ -n "$FAKE_NPM_CI_FAIL" ]; then exit 1; fi\n'
+        'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n',
+        encoding='utf-8',
+    )
+    npm.chmod(0o755)
+    node = bin_dir / 'node'
+    node.write_text('#!/bin/sh\nprintf "%s\\n" "$FAKE_NODE_VERSION"\n', encoding='utf-8')
+    node.chmod(0o755)
+
+    def run(node_version='v20.19.5', *, ci_fails=False):
+        log.write_text('', encoding='utf-8')
+        env = os.environ.copy()
+        env.update({
+            'PATH': f"{bin_dir}:{env.get('PATH', '')}",
+            'NPM_TEST_LOG': str(log),
+            'FAKE_NODE_VERSION': node_version,
+            'FAKE_NPM_CI_FAIL': '1' if ci_fails else '',
+        })
+        result = subprocess.run(['bash', str(script)], env=env, cwd=tmp_path,
+                                capture_output=True, text=True)
+        if ci_fails:
+            assert result.returncode != 0
+        else:
+            assert result.returncode == 0, result.stderr
+        return log.read_text(encoding='utf-8').splitlines()
+
+    return frontend, run
+
+
+def test_build_spa_skips_npm_ci_while_the_lock_file_and_node_are_unchanged(tmp_path):
+    frontend, run = _spa_layout(tmp_path)
+
+    assert run() == ['ci', 'run build']
+    assert run() == ['run build']
+
+    (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3, "x": 1}\n', encoding='utf-8')
+    assert run() == ['ci', 'run build']
+    assert run() == ['run build']
+
+    shutil.rmtree(frontend / 'node_modules')
+    assert run() == ['ci', 'run build']
+
+    assert run(node_version='v22.12.0') == ['ci', 'run build']
+    assert run(node_version='v22.12.0') == ['run build']
+
+
+def test_build_spa_runs_npm_ci_when_package_json_changes(tmp_path):
+    frontend, run = _spa_layout(tmp_path)
+
+    assert run() == ['ci', 'run build']
+    (frontend / 'package.json').write_text('{"name": "spa", "x": 1}\n', encoding='utf-8')
+    assert run() == ['ci', 'run build']
+    assert run() == ['run build']
+
+
+def test_a_failed_npm_ci_leaves_no_stamp_and_stops_the_build(tmp_path):
+    frontend, run = _spa_layout(tmp_path)
+    stamp = frontend / 'node_modules' / '.wiki-polis-lock.sha256'
+
+    assert run() == ['ci', 'run build']
+    assert stamp.is_file()
+
+    # The lock file changes and npm ci fails before touching node_modules:
+    # the old stamp must not survive, or a rollback of the lock file would
+    # skip npm ci on a half-installed tree.
+    (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3, "x": 1}\n', encoding='utf-8')
+    assert run(ci_fails=True) == ['ci']
+    assert not stamp.exists()
+    (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3}\n', encoding='utf-8')
+    assert run() == ['ci', 'run build']
+
+
+def _stamp_helpers(tmp_path, body, path):
+    """Run a snippet with deps-stamp.sh sourced and the given PATH."""
+    script = f'source {shlex.quote(str(DEPS_STAMP_SCRIPT))}\n{body}\n'
+    return subprocess.run(
+        [shutil.which('bash') or '/bin/bash', '-c', script],
+        env={'PATH': path, 'HOME': str(tmp_path)},
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+
+
+def test_a_stamp_never_matches_without_a_hash(tmp_path):
+    (tmp_path / 'lock').write_text('x\n', encoding='utf-8')
+    (tmp_path / 'stamp').write_text('\n', encoding='utf-8')
+    empty_bin = tmp_path / 'empty'
+    empty_bin.mkdir()
+    silent_bin = tmp_path / 'silent'
+    silent_bin.mkdir()
+    for name in ('sha256sum', 'cat'):
+        fake = silent_bin / name
+        fake.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+        fake.chmod(0o755)
+    snippet = (
+        'h=$(wiki_polis_deps_hash v1 lock); printf "hash=[%s]\\n" "$h"\n'
+        'if wiki_polis_stamp_matches stamp "$h"; then echo MATCH; else echo NOMATCH; fi'
+    )
+
+    # No sha256sum (or cat) on PATH: no hash, no match.
+    no_command = _stamp_helpers(tmp_path, snippet, str(empty_bin))
+    # A sha256sum that prints nothing: no hash, no match.
+    empty_output = _stamp_helpers(tmp_path, snippet, str(silent_bin))
+
+    for result in (no_command, empty_output):
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == ['hash=[]', 'NOMATCH']
+
+
+def test_stamp_helpers_match_only_the_written_hash(tmp_path):
+    (tmp_path / 'lock').write_text('x\n', encoding='utf-8')
+    snippet = (
+        'h=$(wiki_polis_deps_hash v1 lock)\n'
+        'wiki_polis_stamp_matches stamp "$h" && echo before-write\n'
+        'wiki_polis_write_stamp stamp "$h"\n'
+        'wiki_polis_stamp_matches stamp "$h" && echo after-write\n'
+        'wiki_polis_stamp_matches stamp "$(wiki_polis_deps_hash v2 lock)" || echo other-tag\n'
+        'wiki_polis_stamp_matches stamp "$(wiki_polis_deps_hash v1 missing-file)" || echo missing-file\n'
+        'wiki_polis_stamp_matches stamp "$(wiki_polis_deps_hash "" lock)" || echo empty-tag\n'
+        'ls'
+    )
+    result = _stamp_helpers(tmp_path, snippet, os.environ.get('PATH', ''))
+
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[:4] == ['after-write', 'other-tag', 'missing-file', 'empty-tag']
+    assert not any('.tmp.' in name for name in lines[4:])
+
+
+def test_the_hash_fails_on_an_unreadable_file_without_the_callers_pipefail(tmp_path):
+    (tmp_path / 'lock').write_text('x\n', encoding='utf-8')
+    # bash -c without pipefail: the helper must not rely on the caller's options.
+    snippet = (
+        'set +o pipefail\n'
+        'printf "[%s]\\n" "$(wiki_polis_deps_hash v1 lock missing-file)"\n'
+        'printf "[%s]\\n" "$(wiki_polis_deps_hash v1 missing-file lock)"'
+    )
+    result = _stamp_helpers(tmp_path, snippet, os.environ.get('PATH', ''))
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ['[]', '[]']
+
+
+def test_the_hash_separates_the_tag_and_each_file(tmp_path):
+    (tmp_path / 'ab').write_text('a\nb\n', encoding='utf-8')
+    (tmp_path / 'a').write_text('a\n', encoding='utf-8')
+    (tmp_path / 'b').write_text('b\n', encoding='utf-8')
+    snippet = (
+        'wiki_polis_deps_hash v1 ab\n'
+        'wiki_polis_deps_hash v1 a b\n'
+        "wiki_polis_deps_hash $'v1\\na' b"
+    )
+    result = _stamp_helpers(tmp_path, snippet, os.environ.get('PATH', ''))
+
+    assert result.returncode == 0, result.stderr
+    hashes = result.stdout.splitlines()
+    assert len(hashes) == 3 and all(len(h) == 64 for h in hashes)
+    assert len(set(hashes)) == 3
+
+
+def test_deploy_script_keeps_both_pip_installs_behind_the_stamp():
+    source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
+    pip_requirements = '~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt'
+    pip_editable = '~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2'
+    pip_hash = '"$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"'
+    guard = f'if wiki_polis_stamp_matches "$PIP_STAMP" {pip_hash}; then'
+    otherwise = '  echo "    requirements unchanged; skipping pip install"\nelse\n'
+    write = f'wiki_polis_write_stamp "$PIP_STAMP" {pip_hash}'
+
+    assert source.count(pip_requirements) == 1
+    assert source.count(pip_editable) == 1
+    assert 'PIP_VENV=~/www/python/venv\n' in source
+    assert 'PIP_STAMP="$PIP_VENV/.wiki-polis-deps.sha256"' in source
+    assert 'PIP_INPUTS=(~/wiki-polis/v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)' in source
+    else_at = source.index(guard) + len(guard) + 1
+    assert source.index(otherwise) == else_at
+    assert else_at < source.index(pip_requirements) < source.index(pip_editable) < source.index(write)
+    assert source.index('\nfi\n', source.index(write)) < source.index('==> Building React frontend')
+
+
+def test_deploy_script_builds_the_spa_with_build_spa_sh_on_both_paths():
+    source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
+    assert 'bash ~/wiki-polis/v2/bin/build-spa.sh' in source
+    assert '"$HOME/wiki-polis/v2/bin/build-spa.sh"' in source
+    assert 'npm ci' not in source.replace('`npm ci`', '')
+    # node20 stays until a node22 Toolforge image is confirmed (#536 part a).
+    assert '--mem 2Gi node20 shell' in source
+
+
+# --- A whole deploy.sh run against fakes (no network, no Toolforge, no real pip) ---
+
+ACCOUNT_GUARD_SCRIPT = REPO_ROOT / 'v2' / 'ops' / 'toolforge-account-guard.sh'
+_SITE = 'www/python/venv/lib/python3.13/site-packages'
+
+
+def _fake_tool(bin_dir, name, body):
+    path = bin_dir / name
+    path.write_text('#!/bin/sh\n' + body, encoding='utf-8')
+    path.chmod(0o755)
+
+
+class _FakeDeploy:
+    """A tool home with a copy of deploy.sh and fakes for git, pip, npm and toolforge.
+
+    The fake pip records its calls and creates the dist-info entry a real
+    install would, so the venv's installed state changes as it would.
+    """
+
+    def __init__(self, tmp_path):
+        self.tmp_path = tmp_path
+        self.home = tmp_path / 'home'
+        repo = self.home / 'wiki-polis'
+        for rel, source in (
+            ('deploy.sh', DEPLOY_SCRIPT),
+            ('v2/ops/deps-stamp.sh', DEPS_STAMP_SCRIPT),
+            ('v2/ops/toolforge-account-guard.sh', ACCOUNT_GUARD_SCRIPT),
+            ('v2/bin/build-spa.sh', BUILD_SPA_SCRIPT),
+        ):
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source.read_text(encoding='utf-8'), encoding='utf-8')
+        self.deploy = repo / 'deploy.sh'
+        self.requirements = repo / 'v2' / 'requirements-deploy.txt'
+        self.requirements.write_text('flask==3.1.0\n', encoding='utf-8')
+        (repo / 'v2' / 'pyproject.toml').write_text('[project]\nname = "wiki-polis"\n', encoding='utf-8')
+        frontend = repo / 'v2' / 'frontend'
+        frontend.mkdir(parents=True)
+        (frontend / 'package.json').write_text('{"name": "spa"}\n', encoding='utf-8')
+        (frontend / 'package-lock.json').write_text('{"lockfileVersion": 3}\n', encoding='utf-8')
+
+        self.site = self.home / _SITE
+        (self.site / 'pip-24.0.dist-info').mkdir(parents=True)
+        venv_bin = self.home / 'www/python/venv/bin'
+        venv_bin.mkdir(parents=True)
+        self.stamp = self.home / 'www/python/venv/.wiki-polis-deps.sha256'
+        self.log = tmp_path / 'commands.log'
+
+        _fake_tool(venv_bin, 'python', 'echo "Python 3.13.0 (fake)"\n')
+        _fake_tool(venv_bin, 'pip', (
+            'echo "pip $*" >> "$DEPLOY_TEST_LOG"\n'
+            '[ -z "$FAKE_PIP_FAIL" ] || exit 1\n'
+            f'site="$HOME/{_SITE}"\n'
+            'case "$*" in\n'
+            '  "install -r "*) mkdir -p "$site/flask-3.1.0.dist-info" ;;\n'
+            '  "install --no-deps -e "*) mkdir -p "$site/wiki_polis-0.1.dist-info" ;;\n'
+            'esac\n'
+        ))
+
+        bin_dir = tmp_path / 'fakebin'
+        bin_dir.mkdir()
+        self.bin_dir = bin_dir
+        _fake_tool(bin_dir, 'whoami', 'echo tools.wiki-polis-dev\n')
+        _fake_tool(bin_dir, 'git', (
+            'echo "git $*" >> "$DEPLOY_TEST_LOG"\n'
+            'case "$1" in\n'
+            '  rev-parse) case "$2" in --abbrev-ref) echo main ;; *) echo 0123456789abcdef0123456789abcdef01234567 ;; esac ;;\n'
+            '  ls-files) exit 1 ;;\n'
+            '  log) echo fake ;;\n'
+            # deploy.sh compares its own hash before and after the checkout.
+            '  hash-object) n=$(cat "$FAKE_GIT_HASHES" 2>/dev/null || echo 0); '
+            'echo $((n + 1)) > "$FAKE_GIT_HASHES"; '
+            'if [ -n "$FAKE_SELF_CHANGES" ] && [ "$n" = 0 ]; then echo before; else echo after; fi ;;\n'
+            'esac\n'
+            'exit 0\n'
+        ))
+        _fake_tool(bin_dir, 'toolforge', 'echo "toolforge $*" >> "$DEPLOY_TEST_LOG"\n')
+        _fake_tool(bin_dir, 'node', 'echo v20.19.5\n')
+        _fake_tool(bin_dir, 'npm', (
+            'echo "npm $*" >> "$DEPLOY_TEST_LOG"\n'
+            'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n'
+        ))
+
+    def run(self, *, pip_fails=False, self_changes=False):
+        self.log.write_text('', encoding='utf-8')
+        hashes = self.tmp_path / 'git-hashes'
+        hashes.unlink(missing_ok=True)
+        env = os.environ.copy()
+        env.pop('DEPLOY_REEXEC', None)
+        env.update({
+            'HOME': str(self.home),
+            'PATH': f"{self.bin_dir}:{env.get('PATH', '')}",
+            'DEPLOY_TEST_LOG': str(self.log),
+            'FAKE_GIT_HASHES': str(hashes),
+            'FAKE_PIP_FAIL': '1' if pip_fails else '',
+            'FAKE_SELF_CHANGES': '1' if self_changes else '',
+        })
+        result = subprocess.run(
+            ['bash', str(self.deploy), 'main'],
+            cwd=self.tmp_path, env=env, capture_output=True, text=True,
+        )
+        return result, self.log.read_text(encoding='utf-8').splitlines()
+
+    @staticmethod
+    def pip_calls(lines):
+        # 'pip install -r <path>' -> '-r'; 'pip install --no-deps -e <path>' -> '--no-deps -e'
+        return [line.split(' ', 2)[2].rsplit(' ', 1)[0]
+                for line in lines if line.startswith('pip ')]
+
+
+def test_deploy_installs_once_then_skips_pip_while_nothing_changed(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+    assert 'toolforge webservice --backend=kubernetes python3.13 restart' in lines
+    assert deploy.stamp.is_file()
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == []
+    assert 'requirements unchanged; skipping pip install' in result.stdout
+
+    deploy.requirements.write_text('flask==3.1.1\n', encoding='utf-8')
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+
+
+def test_a_failed_pip_install_leaves_no_stamp_and_stops_the_deploy(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    assert deploy.run()[0].returncode == 0
+    assert deploy.stamp.is_file()
+    deploy.requirements.write_text('flask==3.1.1\n', encoding='utf-8')
+
+    result, lines = deploy.run(pip_fails=True)
+
+    assert result.returncode != 0
+    assert deploy.pip_calls(lines) == ['-r']
+    assert not deploy.stamp.exists()
+    assert not any(line.startswith('toolforge webservice') for line in lines)
+
+
+def test_a_venv_changed_outside_deploy_sh_gets_a_full_install(tmp_path):
+    # Deploying a pre-#536 revision re-execs that revision's deploy.sh, which
+    # installs its own requirements without touching the stamp; so does the
+    # guide's manual pip step. The lock files are back to what the stamp
+    # recorded, but the venv is not: the next deploy must install again.
+    deploy = _FakeDeploy(tmp_path)
+    assert deploy.run()[0].returncode == 0
+
+    shutil.rmtree(deploy.site / 'flask-3.1.0.dist-info')
+    (deploy.site / 'flask-2.3.0.dist-info').mkdir()
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+
+
+def test_a_second_deploy_is_refused_while_one_is_running(tmp_path):
+    import fcntl
+
+    deploy = _FakeDeploy(tmp_path)
+    with open(deploy.home / '.wiki-polis-deploy.lock', 'a') as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result, lines = deploy.run()
+
+    assert result.returncode == 1
+    assert 'another deploy.sh is running' in result.stderr
+    assert lines == []
+
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_self_restart_keeps_the_deploy_lock(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+
+    result, lines = deploy.run(self_changes=True)
+
+    assert result.returncode == 0, result.stderr
+    assert 'restarting with the new version' in result.stdout
+    assert lines.count('git fetch --prune origin') == 2
+    assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
