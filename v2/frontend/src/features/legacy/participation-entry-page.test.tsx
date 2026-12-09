@@ -753,8 +753,29 @@ test.each([
   expect(document.querySelector('.container')!.textContent).toContain(`(${body}`);
 });
 
+test('when no check can run, the entry page says so and offers nothing to try (S10)', async () => {
+  renderAsQqx();
+  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
+    state: 'invite_denied', viewer: 'refused', reason: 'access-check-not-running', certainty: 'temporary',
+    conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+    sharedResults: [], canModerate: false,
+    links: {home: '/', manageInvites: null},
+  }})));
+  renderJoin();
+
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'});
+  const container = document.querySelector('.container')!;
+  expect(container.textContent).toContain(`(forbidden-elig-no-check: ${TITLE})`);
+  // Not "did not answer just now" / "try again in a few minutes": no later visit asks.
+  expect(container.textContent).not.toContain('(forbidden-unconfirmed-temporary');
+  expect(container.textContent).not.toContain('(forbidden-elig-no-answer');
+  expect(document.getElementById('refusal-retry-in')).toBeNull();
+  expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+  expect(untranslatedCopy([container], [TITLE])).toEqual([]);
+});
+
 test.each([
-  ['unavailable', null, TEMPORARY, 'forbidden-elig-no-answer'],
   ['indeterminate', [EDITS_RULE], INCONCLUSIVE, 'forbidden-elig-rules-unmeasured'],
   ['not_eligible', [EDITS_RULE], {}, 'forbidden-elig-rules-not-met'],
 ] as const)('when no later visit can run the check, a %s refusal keeps its copy but offers no Try again', async (outcome, rules, overrides, body) => {

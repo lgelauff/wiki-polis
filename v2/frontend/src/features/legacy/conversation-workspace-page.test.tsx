@@ -405,6 +405,22 @@ test('an account nobody has checked yet is sent to the entry page, where the che
     .toHaveAttribute('href', '/accept/community-strategy');
 });
 
+test('when no check can run the refusal says so, with no entry link and no "try again"', async () => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer: 'refused', certainty: 'temporary',
+    reason: 'access-check-not-running',
+  });
+  renderWorkspace('qqx');
+
+  // S2: a closed consultation (or one with no checker) has no page where the check runs.
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  expect(document.body).toHaveTextContent('(forbidden-elig-no-check');
+  expect(document.body).not.toHaveTextContent('(forbidden-unchecked-body');
+  expect(document.body).not.toHaveTextContent('(forbidden-unconfirmed-temporary');
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+  expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
+});
+
 test.each([
   ['access-could-not-confirm', 'temporary', 'forbidden-unconfirmed-heading'],
   ['access-wiki-ineligible', 'known', 'forbidden-access-heading'],

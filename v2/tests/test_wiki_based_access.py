@@ -290,7 +290,7 @@ def test_without_a_policy_or_a_checker_nobody_is_admitted_and_nothing_is_sent(
 ):
     _join(participant, wiki_conv)
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
-    assert _check(wiki_conv, participant).reason == 'access-could-not-confirm'
+    assert _check(wiki_conv, participant).reason == 'access-check-not-running'
 
     wiki_conv.eligibility_event_id = None
     db.session.commit()
@@ -798,43 +798,161 @@ def test_could_not_check_says_when_and_try_again_makes_no_early_call(
 def test_without_a_checker_the_entry_page_offers_no_try_again(
     app, client, canivote, wiki_conv, participant,
 ):
-    """No canivote address: no later visit can ask either, so the detail keeps its
-    outcome but names no time and offers no Try again."""
+    """No canivote address: no visit can ask, so the refusal says no check runs (S10) and
+    carries no eligibility detail: no time, no Try again."""
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
     login(client, participant.mw_username)
 
     data = client.get(ENTRY).get_json()['data']
 
     assert (data['state'], data['reason'], data['certainty']) == (
-        'invite_denied', 'access-could-not-confirm', 'temporary')
-    assert data['eligibility'] == {'outcome': 'unavailable', 'rules': None, 'retryAt': None,
-                                   'checksAgain': False}
+        'invite_denied', 'access-check-not-running', 'temporary')
+    assert 'eligibility' not in data
     assert canivote.calls == []
 
 
-@pytest.mark.parametrize(('verdict', 'outcome', 'rules'), (
-    ('failure', 'unavailable', None),
-    ('not_eligible', 'not_eligible', [EDITS_RULE]),
-))
 def test_a_closed_consultation_s_entry_page_offers_no_try_again(
-    app, client, canivote, wiki_conv, participant, verdict, outcome, rules,
+    app, client, canivote, wiki_conv, participant,
 ):
     """R11: once closed, nobody is sent to canivote again: the rules not met still show,
     but no time and no Try again."""
-    canivote.default = verdict
+    canivote.default = 'not_eligible'
     login(client, participant.mw_username)
     with patch(CLOCK, return_value=DAY1):
         assert client.get(ENTRY).get_json()['data']['eligibility'] is not None
-    wiki_conv.closed_at, wiki_conv.active, wiki_conv.paused = DAY1.replace(tzinfo=None), False, False
-    db.session.commit()
+    _close(wiki_conv)
 
     with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
         data = client.get(ENTRY).get_json()['data']
 
     assert data['state'] == 'invite_denied'
-    assert data['eligibility'] == {'outcome': outcome, 'rules': rules, 'retryAt': None,
-                                   'checksAgain': False}
+    assert data['eligibility'] == {'outcome': 'not_eligible', 'rules': [EDITS_RULE],
+                                   'retryAt': None, 'checksAgain': False}
     assert canivote.calls == [participant.mw_username]
+
+
+def test_a_closed_consultation_s_entry_page_says_no_check_runs_after_a_failed_one(
+    app, client, canivote, wiki_conv, participant,
+):
+    """S10: a check that failed before close left no verdict; after close no check runs,
+    so the entry page does not say "did not answer just now" and offers no Try again."""
+    canivote.default = 'failure'
+    login(client, participant.mw_username)
+    with patch(CLOCK, return_value=DAY1):
+        before = client.get(ENTRY).get_json()['data']
+    assert before['reason'] == 'access-could-not-confirm'
+    assert before['eligibility']['checksAgain'] is True
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
+        data = client.get(ENTRY).get_json()['data']
+
+    assert (data['state'], data['reason'], data['certainty']) == (
+        'invite_denied', 'access-check-not-running', 'temporary')
+    assert 'eligibility' not in data
+    assert canivote.calls == [participant.mw_username]
+
+
+# ── S2, S10: one reason when no check can run for this account ────────────────
+
+@pytest.mark.parametrize('page', ('workspace', 'about', 'participation-entry'))
+def test_a_closed_consultation_tells_a_never_joined_account_no_check_runs(
+    app, client, canivote, wiki_conv, participant, page,
+):
+    """S2: not "not checked yet" with a way to the entry page: nothing runs there either."""
+    wiki_conv.phase_public_results = True
+    _close(wiki_conv)
+    login(client, participant.mw_username)
+
+    for live_check in (False, True):
+        decision = _check(wiki_conv, participant, live_check=live_check)
+        assert (decision.allowed, decision.viewer, decision.reason, decision.certainty) == (
+            False, 'refused', 'access-check-not-running', 'temporary')
+    response = client.get(f'/api/v1/conversations/wiki-conv/{page}')
+    if page == 'participation-entry':
+        data = response.get_json()['data']
+        assert (data['state'], data['reason']) == ('invite_denied', 'access-check-not-running')
+        assert 'eligibility' not in data
+    elif response.status_code == 403:
+        assert response.get_json()['error']['details']['reason'] == 'access-check-not-running'
+    else:
+        # After close About is open to everyone; it then carries no refusal to word.
+        assert (page, response.status_code) == ('about', 200)
+    assert canivote.calls == []
+
+
+@pytest.mark.parametrize('live_check', (False, True))
+def test_once_participation_ended_a_never_joined_account_with_no_verdict_is_told_no_check_runs(
+    app, canivote, wiki_conv, participant, live_check,
+):
+    decision = _check(wiki_conv, participant, live_check=live_check,
+                      participation_ended=True)
+
+    assert (decision.allowed, decision.viewer, decision.reason, decision.certainty) == (
+        False, 'refused', 'access-check-not-running', 'temporary')
+    assert canivote.calls == []
+
+
+def test_once_participation_ended_the_entry_page_offers_a_never_joined_account_no_try_again(
+    app, client, canivote, wiki_conv, participant,
+):
+    """pr-check-combined item 1: participation has ended, the consultation is not closed,
+    and the account passed the entry check the same day but never joined."""
+    login(client, participant.mw_username)
+    with patch(CLOCK, return_value=DAY1):
+        assert client.get(ENTRY).get_json()['data']['state'] == 'join'
+    wiki_conv.phase_public_results = True
+    db.session.commit()
+    assert wiki_conv.closed_at is None
+
+    with patch(CLOCK, return_value=SAME_DAY):
+        data = client.get(ENTRY).get_json()['data']
+        workspace = client.get('/api/v1/conversations/wiki-conv/workspace')
+
+    assert (data['state'], data['reason'], data['certainty']) == (
+        'invite_denied', 'access-check-not-running', 'temporary')
+    assert 'eligibility' not in data
+    assert workspace.status_code == 403
+    assert workspace.get_json()['error']['details']['reason'] == 'access-check-not-running'
+    assert canivote.calls == [participant.mw_username]
+
+
+@pytest.mark.parametrize('live_check', (False, True))
+def test_without_a_checker_an_account_with_no_verdict_is_told_no_check_runs(
+    app, canivote, wiki_conv, participant, live_check,
+):
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+
+    decision = _check(wiki_conv, participant, live_check=live_check)
+
+    assert (decision.allowed, decision.reason, decision.certainty) == (
+        False, 'access-check-not-running', 'temporary')
+    assert canivote.calls == []
+
+
+def test_an_open_consultation_with_a_checker_still_says_not_checked_yet_on_a_plain_read(
+    app, canivote, wiki_conv, participant,
+):
+    decision = _check(wiki_conv, participant)
+
+    assert (decision.allowed, decision.reason, decision.certainty) == (
+        False, 'access-not-checked-yet', 'temporary')
+    assert canivote.calls == []
+
+
+def test_a_stored_indeterminate_verdict_keeps_its_own_answer_when_no_check_runs(
+    app, canivote, wiki_conv, participant,
+):
+    """"Could not measure a rule" is about the account, not about the check running."""
+    canivote.default = 'indeterminate'
+    with patch(CLOCK, return_value=DAY1):
+        _check(wiki_conv, participant, live_check=True)
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=DAY1 + timedelta(seconds=30)):
+        decision = _check(wiki_conv, participant, live_check=True)
+
+    assert (decision.reason, decision.certainty) == ('access-could-not-confirm', 'inconclusive')
 
 
 def test_an_invite_only_refusal_has_no_eligibility_detail(app, client, participant):
@@ -974,8 +1092,7 @@ def test_after_close_a_same_day_passing_verdict_does_not_admit_someone_who_never
         decision = _check(wiki_conv, participant, live_check=live_check)
     assert decision.allowed is False
     assert decision.viewer == 'refused'
-    assert decision.reason == ('access-could-not-confirm' if live_check
-                               else 'access-not-checked-yet')
+    assert decision.reason == 'access-check-not-running'
     assert len(canivote.calls) == calls
 
 
@@ -1149,8 +1266,7 @@ def test_q141_a_fresh_passing_verdict_does_not_admit_someone_who_never_joined_on
                               participation_ended=True)
             assert decision.allowed is False
             assert decision.viewer == 'refused'
-            assert decision.reason == ('access-could-not-confirm' if live_check
-                                       else 'access-not-checked-yet')
+            assert decision.reason == 'access-check-not-running'
     assert len(canivote.calls) == calls
 
 
@@ -1169,7 +1285,7 @@ def test_q141_the_entry_check_does_not_ask_for_someone_who_never_joined_once_end
         decision = _check(wiki_conv, participant, live_check=True,
                           participation_ended=_ended(wiki_conv))
     assert decision.allowed is False
-    assert decision.reason == 'access-could-not-confirm'
+    assert decision.reason == 'access-check-not-running'
     assert len(canivote.calls) == calls
 
 

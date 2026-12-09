@@ -93,7 +93,8 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
 
 /** A wiki-based consultation (#406 part b) refuses in the general words, never as a
  *  missing invitation. An account nobody has checked yet is sent to the entry page, where
- *  the check runs (this page's read never runs it); then a check that could not decide,
+ *  the check runs (this page's read never runs it); when no check can run for the account
+ *  the page says so, with no link and no "try again"; then a check that could not decide,
  *  then lost access for someone who took part, then the plain refusal. The rule-by-rule
  *  text is #529. */
 function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
@@ -102,6 +103,8 @@ function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
   const entry = details.reason === 'access-not-checked-yet' && Boolean(details.slug);
   const copy = entry
     ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unchecked-body', title)}
+    : details.reason === 'access-check-not-running'
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-check', title)}
     : details.certainty === 'temporary'
     ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title)}
     : details.certainty === 'inconclusive'

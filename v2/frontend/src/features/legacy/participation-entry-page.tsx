@@ -100,6 +100,11 @@ function refusalCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMessage>
   const wiki = eligibilityCopy(data, msg);
   if (wiki) return wiki;
   const title = escapeHtml(data.conversation.title);
+  // No check can run for this account (no checker on the server, or taking part has ended):
+  // nothing to wait for, so no "try again" in words or as a button.
+  if (data.reason === 'access-check-not-running') {
+    return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-check', title), invite: false};
+  }
   if (data.certainty === 'temporary') {
     return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title), invite: false};
   }

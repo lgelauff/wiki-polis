@@ -115,6 +115,7 @@
     "forbidden-elig-no-account": "<strong>$1</strong> is open only to accounts that meet its conditions, and the check found no Wikimedia account with your username.",
     "forbidden-elig-rules-unmeasured": "<strong>$1</strong> checks who may take part, and that check could not measure {{PLURAL:$2|this condition|these conditions}} for your account:",
     "forbidden-elig-no-answer": "<strong>$1</strong> checks who may take part, and that check did not answer just now.",
+    "forbidden-elig-no-check": "<strong>$1</strong> checks who may take part, and that check cannot run now.",
     "forbidden-elig-retry-in": "You can try again in $1 {{PLURAL:$1|minute|minutes}}.",
     "forbidden-elig-check-again-in": "The check can run again in $1 {{PLURAL:$1|minute|minutes}}.",
     "forbidden-elig-try-again": "Try again",
