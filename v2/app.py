@@ -3013,8 +3013,7 @@ def _moderation_log_api_payload(slug: str) -> dict:
     # Staff of this consultation (moderators, organizers, site admins) always read the
     # full log, without joining (owner Q83, Q98). Everyone else follows the access policy
     # and must have joined before close, and gets the log without pseudonyms or times after.
-    # _can_moderate also covers an env-listed site admin (ADMIN_USERS) with no Participant row.
-    staff = _can_moderate(conv, participant)
+    staff = participant is not None and _can_moderate(conv, participant)
     anonymized = conv.closed_at is not None and not staff
     if conv.closed_at is None and not staff:
         _check_conversation_access(conv, participant)
