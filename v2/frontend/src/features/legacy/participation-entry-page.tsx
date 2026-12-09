@@ -59,8 +59,10 @@ type RefusalCopy = {
   invite: boolean;
   /** The policy's rules to list under the body (#529): not met, or not measured. */
   rules?: EntryEligibility['rules'];
-  /** A wiki-based check that did not answer: offer to run it again. */
-  tryAgain?: boolean;
+  /** When the wiki-based check runs again (#529): `note` says when, with nothing to do
+   *  (a "no" stays a "no" until then); `retry` says when and offers Try again (a check that
+   *  could not decide or did not answer). */
+  wait?: 'note' | 'retry';
 };
 type EntryEligibility = NonNullable<InviteDeniedEntry['eligibility']>;
 
@@ -72,23 +74,22 @@ function eligibilityCopy(data: InviteDeniedEntry, msg: ReturnType<typeof useMess
   if (!eligibility) return null;
   const title = escapeHtml(data.conversation.title);
   const rules = eligibility.rules ?? [];
+  // Someone who took part before reads that they lost access, whichever "no" it was.
+  const refusedHeading = msg(data.state === 'access_lost' ? 'forbidden-lost-heading' : 'forbidden-access-heading');
   switch (eligibility.outcome) {
     case 'not_eligible':
       if (!rules.length) return null;
-      return {
-        heading: msg(data.state === 'access_lost' ? 'forbidden-lost-heading' : 'forbidden-access-heading'),
-        body: msg('forbidden-elig-rules-not-met', title, rules.length), invite: false, rules,
-      };
+      return {heading: refusedHeading, body: msg('forbidden-elig-rules-not-met', title, rules.length), invite: false, rules, wait: 'note'};
     case 'no_account':
-      return {heading: msg('forbidden-access-heading'), body: msg('forbidden-elig-no-account', title), invite: false};
+      return {heading: refusedHeading, body: msg('forbidden-elig-no-account', title), invite: false, wait: 'note'};
     case 'indeterminate':
       if (!rules.length) return null;
       return {
         heading: msg('forbidden-unconfirmed-heading'),
-        body: msg('forbidden-elig-rules-unmeasured', title, rules.length), invite: false, rules,
+        body: msg('forbidden-elig-rules-unmeasured', title, rules.length), invite: false, rules, wait: 'retry',
       };
     case 'unavailable':
-      return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-answer', title), invite: false, tryAgain: true};
+      return {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-answer', title), invite: false, wait: 'retry'};
   }
 }
 
@@ -163,26 +164,34 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
   const queryClient = useQueryClient();
   const copy = refusalCopy(data, msg);
   // When the check can run again, as the server already knows it (#529); never a guess here.
-  const minutes = useMinutesUntil(copy.rules || copy.tryAgain ? data.eligibility?.retryAt : null);
+  const minutes = useMinutesUntil(copy.wait ? data.eligibility?.retryAt : null);
+  const tryAgainOffered = copy.wait === 'retry';
   const [retrying, setRetrying] = useState(false);
-  async function tryAgain() {
-    setRetrying(true);
-    try {
-      await queryClient.refetchQueries({queryKey: participationEntryQuery(data.conversation.slug).queryKey});
-    } finally {
-      setRetrying(false);
-    }
-  }
   // When this page replaces the join form just submitted, focus would otherwise fall to the
   // document body and a screen reader would announce nothing.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusHeading) heading.current?.focus();
   }, [focusHeading]);
+  // Try again is never `disabled` (that drops keyboard focus to the body and hides it from the
+  // tab order): it is aria-disabled while it waits, described by the wait sentence, and does
+  // nothing until then. After the page is loaded again, focus moves to the heading, which
+  // says the new answer.
+  const tryAgainBlocked = minutes > 0 || retrying;
+  async function tryAgain() {
+    if (tryAgainBlocked) return;
+    setRetrying(true);
+    try {
+      await queryClient.refetchQueries({queryKey: participationEntryQuery(data.conversation.slug).queryKey});
+    } finally {
+      setRetrying(false);
+      heading.current?.focus();
+    }
+  }
   return (
     <LegacyShell title={msg('forbidden-invite-doc-title')}>
       <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
-        <h1 ref={heading} tabIndex={focusHeading ? -1 : undefined} style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>
+        <h1 ref={heading} tabIndex={focusHeading || tryAgainOffered ? -1 : undefined} style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>
           {copy.heading}
         </h1>
         <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}>
@@ -198,12 +207,13 @@ function InviteDeniedPage({data, focusHeading = false}: {data: InviteDeniedEntry
         )}
         {minutes > 0 && (
           <p id="refusal-retry-in" style={{color: 'var(--muted)', fontSize: 14, margin: '0 0 1.5rem'}}>
-            {msg('forbidden-elig-retry-in', minutes)}
+            {msg(copy.wait === 'retry' ? 'forbidden-elig-retry-in' : 'forbidden-elig-check-again-in', minutes)}
           </p>
         )}
-        {copy.tryAgain && (
+        {tryAgainOffered && (
           <p style={{margin: '0 0 1.5rem'}}>
-            <button type="button" className="btn-primary" disabled={minutes > 0 || retrying} onClick={() => void tryAgain()}>
+            <button type="button" className="btn-primary" aria-disabled={tryAgainBlocked}
+              aria-describedby={minutes > 0 ? 'refusal-retry-in' : undefined} onClick={() => void tryAgain()}>
               {msg('forbidden-elig-try-again')}
             </button>
           </p>

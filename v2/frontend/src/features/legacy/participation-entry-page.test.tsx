@@ -642,8 +642,9 @@ test.each([
     const listed = Array.from(document.querySelectorAll('#refusal-rules li')).map((item) => item.textContent ?? '');
     expect(listed.map((text) => /^\(([a-z0-9-]+)/.exec(text)?.[1])).toEqual(ruleKeys);
     expect(untranslatedCopy([container], [TITLE, WIKI])).toEqual([]);
-    // Try again belongs to a check that did not answer only.
-    expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'}) !== null).toBe(outcome === 'unavailable');
+    // Try again belongs to a check that did not answer or could not decide, never to a "no".
+    expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'}) !== null)
+      .toBe(body === 'forbidden-elig-no-answer' || body === 'forbidden-elig-rules-unmeasured');
   },
 );
 
@@ -675,20 +676,65 @@ test('while the check has to wait, the page says how long and Try again waits to
   renderJoin();
 
   const button = await screen.findByRole('button', {name: '(forbidden-elig-try-again)'});
-  expect(button).toBeDisabled();
+  // Unavailable but not `disabled`: it stays in the tab order, and says why it waits.
+  expect(button).toBeEnabled();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(button).toHaveAccessibleDescription('(forbidden-elig-retry-in: 2)');
   expect(document.getElementById('refusal-retry-in')?.textContent).toBe('(forbidden-elig-retry-in: 2)');
   fireEvent.click(button);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(requests).toHaveLength(1);
 });
 
-test('a not-eligible refusal says when the check runs again, with no Try again', async () => {
+test('after Try again loads the page again, focus is on the heading', async () => {
+  renderAsQqx();
+  const requests = serveWikiRefusal({outcome: 'unavailable'}, TEMPORARY);
+  renderJoin();
+  const button = await screen.findByRole('button', {name: '(forbidden-elig-try-again)'});
+  button.focus();
+
+  fireEvent.click(button);
+
+  // While the page loads again the button keeps focus (it is never `disabled`).
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(document.activeElement).toBe(button);
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await waitFor(() => expect(screen.getByRole('heading', {name: '(forbidden-unconfirmed-heading)'})).toHaveFocus());
+});
+
+test('a check that could not decide offers Try again once its wait is over', async () => {
+  renderAsQqx();
+  const retryAt = new Date(Date.now() + 5 * 60_000).toISOString();
+  serveWikiRefusal({outcome: 'indeterminate', rules: [EDITS_RULE], retryAt}, INCONCLUSIVE);
+  renderJoin();
+
+  const button = await screen.findByRole('button', {name: '(forbidden-elig-try-again)'});
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(document.getElementById('refusal-retry-in')?.textContent).toBe('(forbidden-elig-retry-in: 5)');
+});
+
+test.each([
+  ['not_eligible', [EDITS_RULE]],
+  ['no_account', null],
+] as const)('a %s refusal says when the check runs again, names no action, and has no Try again', async (outcome, rules) => {
   renderAsQqx();
   const retryAt = new Date(Date.now() + 30 * 60_000).toISOString();
-  serveWikiRefusal({outcome: 'not_eligible', rules: [EDITS_RULE], retryAt});
+  serveWikiRefusal({outcome, rules, retryAt});
   renderJoin();
 
   await screen.findByRole('heading', {name: '(forbidden-access-heading)'});
-  expect(document.getElementById('refusal-retry-in')?.textContent).toBe('(forbidden-elig-retry-in: 30)');
+  expect(document.getElementById('refusal-retry-in')?.textContent).toBe('(forbidden-elig-check-again-in: 30)');
   expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
+});
+
+test.each([
+  ['not_eligible', [EDITS_RULE], 'forbidden-elig-rules-not-met'],
+  ['no_account', null, 'forbidden-elig-no-account'],
+] as const)('someone who took part before reads the lost heading for a %s refusal', async (outcome, rules, body) => {
+  renderAsQqx();
+  serveWikiRefusal({outcome, rules}, {state: 'access_lost', viewer: 'access_lost'});
+  renderJoin();
+
+  await screen.findByRole('heading', {name: '(forbidden-lost-heading)'});
+  expect(document.querySelector('.container')!.textContent).toContain(`(${body}`);
 });
