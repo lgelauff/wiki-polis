@@ -669,6 +669,21 @@ def test_a_joined_person_past_seven_days_without_a_successful_check_is_not_confi
         'refused', 'access-could-not-confirm', 'temporary')
 
 
+def test_after_close_the_seven_day_cap_does_not_apply(app, canivote, wiki_conv, participant):
+    """R13 caps a kept verdict only while the consultation is open; after close nothing is
+    re-checked (R11), so the last verdict keeps answering past seven days, with no call."""
+    _join(participant, wiki_conv)
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant).allowed is True
+    _close(wiki_conv)
+
+    with patch(CLOCK, return_value=DAY1 + timedelta(days=8)):
+        decision = _check(wiki_conv, participant)
+
+    assert (decision.allowed, decision.answer.state) == (True, 'authorised')
+    assert canivote.calls == [participant.mw_username]
+
+
 def test_a_wiki_based_save_with_no_policy_is_refused(admin_client, conversation, canivote_policies):
     """Owner, 2026-12-09 (Q126): wiki-based access with no policy would admit nobody, so the
     save is refused with the unlisted-policy code, and nothing is stored."""
