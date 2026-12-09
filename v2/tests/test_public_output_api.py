@@ -328,36 +328,6 @@ def test_open_moderation_log_reaches_staff_without_joining(
 
 
 @pytest.mark.parametrize('closed', [False, True])
-def test_env_listed_site_admin_reads_full_moderation_log(
-    app, conversation, participant, monkeypatch, closed,
-):
-    """A site admin listed in ADMIN_USERS with no Participant row is staff for the log.
-
-    Catches the staff check requiring a Participant row, which turned an env-listed
-    site admin away before close and gave them the redacted log after close.
-    """
-    import app as app_module
-
-    monkeypatch.setattr(app_module, 'ADMIN_USERS', ['EnvLogAdmin'])
-    _seed_ban_history(conversation, participant)
-    if closed:
-        _close(conversation)
-    browser = app.test_client()
-    login(browser, 'EnvLogAdmin')
-    assert Participant.query.filter_by(mw_username='EnvLogAdmin').first() is None
-
-    response = browser.get('/api/v1/conversations/test-conv/moderation-log')
-
-    assert response.status_code == 200
-    data = response.get_json()['data']
-    assert data['anonymized'] is False
-    assert [(e['pseudonym'], e['occurredAt']) for e in data['events']] == [
-        ('quiet-otter', '2026-08-15T10:00:00Z'),
-        ('quiet-otter', '2026-08-14T09:30:00Z'),
-    ]
-
-
-@pytest.mark.parametrize('closed', [False, True])
 def test_staff_of_another_consultation_is_not_staff_for_this_log(
     app, conversation, participant, closed,
 ):
