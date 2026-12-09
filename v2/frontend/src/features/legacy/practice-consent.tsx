@@ -1,4 +1,5 @@
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 
 import {ApiContractError} from '../../api/client';
@@ -6,6 +7,7 @@ import type {components} from '../../api/schema';
 import {conversationWorkspaceQuery, postPracticeConsent} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
+import {InternalLink} from '../../internal-link';
 import {maintenanceCopy} from '../../maintenance';
 
 type Prompt = components['schemas']['PracticeConsentPrompt'];
@@ -18,9 +20,33 @@ const CONSENT_LABELS = {
   'accept-consent-voucher': (msg) => msg('accept-consent-voucher'),
 } satisfies Record<Prompt['messageKey'], (msg: Message) => string>;
 
-/** Whether a failed request is the server asking for the practice consent tick (#518). */
+const PRACTICE_CONSENT_MUTATION_KEY = ['practice-consent'] as const;
+
+/** Whether a failed request is the server asking for the consent tick (#518). */
 export function isConsentRequired(error: unknown): boolean {
   return error instanceof ApiContractError && error.code === 'consent_required';
+}
+
+/** What a contribution refused for the missing tick says, in place of the generic error:
+ *  that nothing was saved, and what to do. Null for any other error. */
+export function consentRefusalCopy(msg: Message, error: unknown): string | null {
+  return isConsentRequired(error) ? msg('conv-consent-needed') : null;
+}
+
+/** Clears a contribution's `consent_required` error once the tick is saved, so the refusal
+ *  does not stay on screen after the participant did what it asked. */
+export function useClearedByConsent(error: unknown, reset: () => void) {
+  const queryClient = useQueryClient();
+  const refused = isConsentRequired(error);
+  const clear = useRef(reset);
+  clear.current = reset;
+  useEffect(() => {
+    if (!refused) return undefined;
+    return queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'success'
+          && event.mutation.options.mutationKey?.[0] === PRACTICE_CONSENT_MUTATION_KEY[0]) clear.current();
+    });
+  }, [queryClient, refused]);
 }
 
 function focusedControl(box: HTMLElement | null): HTMLElement | null {
@@ -28,9 +54,10 @@ function focusedControl(box: HTMLElement | null): HTMLElement | null {
   return active instanceof HTMLElement && active !== document.body && active !== box ? active : null;
 }
 
-/** The consent tick of a practice conversation (#518). Practice skips the join page, so the
- *  tick is asked here, once, before the first contribution, with the same privacy heading
- *  and CC0 link as the join page: the visitor can look around, but every contribution is
+/** The consent tick asked in the conversation (#518). Practice skips the join page, and a
+ *  participation from before #517 joined without the tick (Q73), so the tick is asked here,
+ *  once, before the next contribution, with the same privacy heading, CC0
+ *  link and privacy-policy link as the join page: the visitor can look around, but every contribution is
  *  refused with `consent_required` until it is ticked. A refusal moves the focus to the
  *  tick; once the tick is saved, the focus goes back to the control that was refused. The
  *  box stays focusable while saving (aria-disabled, not disabled), so the focus is never
@@ -41,12 +68,20 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
   const box = useRef<HTMLInputElement>(null);
   const lastActive = useRef<HTMLElement | null>(null);
   const refused = useRef<HTMLElement | null>(null);
+  // Whether a contribution was refused for the missing tick. The refusal itself renders
+  // next to the refused control (role="alert"), but the focus lands on the tick first, so
+  // the tick also carries the reason (#659).
+  const [refusal, setRefusal] = useState(false);
   const record = useMutation({
+    mutationKey: PRACTICE_CONSENT_MUTATION_KEY,
     mutationFn: () => postPracticeConsent(slug, csrfToken),
     onSuccess: async () => {
       await queryClient.invalidateQueries({queryKey: conversationWorkspaceQuery(slug).queryKey});
-      const target = refused.current;
-      if (target?.isConnected) target.focus();
+      // Back to the refused control; after a tick given first, this section is gone, so
+      // the focus goes to the active tab, else the page's main region, never to <body>.
+      const target = [refused.current, document.querySelector<HTMLElement>('.tab-btn--active'),
+        document.getElementById('main')].find((element) => element?.isConnected);
+      target?.focus();
     },
   });
   useEffect(() => queryClient.getMutationCache().subscribe((event) => {
@@ -55,6 +90,8 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
     if (event.type === 'added') lastActive.current = focusedControl(box.current);
     if (event.type === 'updated' && isConsentRequired(event.mutation.state.error)) {
       refused.current = lastActive.current;
+      // Rendered before the focus moves, so the tick is announced with its description.
+      flushSync(() => setRefusal(true));
       box.current?.focus();
       box.current?.scrollIntoView?.({block: 'center'});
     }
@@ -66,12 +103,16 @@ export function PracticeConsent({slug, prompt, csrfToken}: {slug: string; prompt
       <p dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
         `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
         + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+      {/* A new tab, so the conversation the visitor is in is not lost (as on the join page). */}
+      <p><InternalLink href="/privacy" target="_blank" rel="noopener">{msg('base-privacy-link')}<span className="sr-only"> {msg('common-opens-in-new-tab')}</span></InternalLink></p>
       <label className="consent-label" htmlFor="practice-consent-check">
         <input ref={box} type="checkbox" id="practice-consent-check" checked={busy}
           aria-disabled={busy || undefined} aria-required="true"
+          aria-describedby={refusal ? 'practice-consent-needed' : undefined}
           onChange={(event) => { if (event.target.checked && !busy) record.mutate(); }} />
         <span>{CONSENT_LABELS[prompt.messageKey](msg)}</span>
       </label>
+      {refusal && <p className="error" id="practice-consent-needed">{msg('conv-consent-needed')}</p>}
       {record.error && <p className="error" role="alert">{maintenanceCopy(msg, record.error) ?? msg('conv-practice-consent-error')}</p>}
     </section>
   );

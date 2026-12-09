@@ -7,7 +7,7 @@ import {LegacyShell} from './legacy-shell';
 export function PrivacyPage() {
   return (
     <LegacyShell crumb="privacy" title="Privacy & data handling - Proto">
-      <div className="container" style={{maxWidth: 760}}>
+      <div className="container" style={{maxWidth: 760}} lang="en">
         <div className="landing-section">
           <h1 style={{fontSize: 28, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.2, margin: '0 0 12px'}}>Privacy &amp; data handling</h1>
           <p className="muted" id="privacy-draft-banner" role="note">
@@ -30,6 +30,8 @@ export function PrivacyPage() {
             <li>If a consultation requires your account to meet a condition: at joining, your username is sent to the eligibility service (canivote) to check it. We keep the outcome and which rule was checked.</li>
             <li>A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.</li>
             <li>The opinions you submit — your votes, and any statements or arguments. We call these collectively your <em>opinions</em> below.</li>
+            <li>If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.</li>
+            <li>When you tick the consent box: when you ticked it, and which wording you agreed to.</li>
             <li>A notification preference, if you set one (see <em>Email and notifications</em>). The two options are wiki-mail and a message on your Wikimedia talk page.</li>
           </ul>
           <p>We never see or store your email address.</p>
@@ -47,7 +49,7 @@ export function PrivacyPage() {
         <div className="landing-section">
           <h2>What you write, and who may reuse it</h2>
           <p>
-            Statements and arguments you write are released under <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>,
+            Statements and arguments you write are released under <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0<span className="sr-only"> (opens in a new tab)</span></a>,
             which places them in the public domain. You agree to this on the join screen for a consultation you take part in directly.
           </p>
           <p>
@@ -68,8 +70,8 @@ export function PrivacyPage() {
           <h2>How your opinions stay private</h2>
           <p>
             While a conversation is collecting opinions, no screen shows who voted what on statements — not to other
-            participants, not to the public. Organizers and moderators can see how many statements each participant has
-            voted on, not how.
+            participants, not to the public. Organizers and moderators can see, for each participant, how many statements
+            they have voted on (not how), how many arguments they have written and prioritised, and when they last took part.
           </p>
           <p>
             Results are shown only in aggregate. The public view shows whole-number percentages per statement, with no

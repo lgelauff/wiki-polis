@@ -19,7 +19,7 @@ import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
-import {PracticeConsent} from './practice-consent';
+import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
 import {RevealTimeline} from './reveal-timeline';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
@@ -221,6 +221,7 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
     }, csrfToken, idempotencyKey),
     onSuccess: onSubmitted,
   });
+  useClearedByConsent(mutation.error, mutation.reset);
   const msg = useMessage();
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
@@ -344,6 +345,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
       setRecordedVoteFor(nextReceipt.statementId);
     },
   });
+  useClearedByConsent(vote.error, vote.reset);
   useLayoutEffect(() => {
     if (seenStatement.current === statementId) return;
     seenStatement.current = statementId;
@@ -441,7 +443,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
     </div>

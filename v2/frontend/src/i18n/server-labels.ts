@@ -230,6 +230,8 @@ const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: 'common-err-nologin',
   // Maintenance mode (#619): nothing was saved, and a retry after the pause will work.
   maintenance: 'maintenance-error',
+  // Refused until the consent is ticked (#518, Q73); the tick takes the focus.
+  consent_required: 'conv-consent-needed',
   _fallback: 'conv-err-submit-statement',
 };
 

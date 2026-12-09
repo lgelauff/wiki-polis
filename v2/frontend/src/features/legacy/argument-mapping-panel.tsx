@@ -10,6 +10,7 @@ import {
   skipArgumentContribution,
 } from '../../api/queries';
 import {LegacyContentFlag} from './legacy-content-flag';
+import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {richHtml} from '../../i18n/rich-html';
@@ -98,6 +99,8 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
       await refresh();
     },
   });
+  useClearedByConsent(submit.error, submit.reset);
+  useClearedByConsent(skip.error, skip.reset);
 
   function compose() {
     setState('composing');
@@ -139,7 +142,7 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
         {msg('conv-arg-skipped')}
         <button type="button" className="at-link contribute-changemind" onClick={compose}>{msg('conv-arg-changemind')}</button>
       </div>
-      {(submit.error || skip.error) && <p className="muted" id={errorId} role="alert">{maintenanceCopy(msg, submit.error ?? skip.error) ?? msg('conv-arg-save-error')}</p>}
+      {(submit.error || skip.error) && <p className="muted" id={errorId} role="alert">{consentRefusalCopy(msg, submit.error ?? skip.error) ?? maintenanceCopy(msg, submit.error ?? skip.error) ?? msg('conv-arg-save-error')}</p>}
     </div>
   );
 }
@@ -176,6 +179,8 @@ function ArgumentCard({mapping, slug, csrfToken, side, item, prioritization}: {
     },
     onSuccess: () => queryClient.invalidateQueries(argumentMappingQuery(slug)),
   });
+  useClearedByConsent(priority.error, priority.reset);
+  const priorityError = consentRefusalCopy(msg, priority.error) ?? maintenanceCopy(msg, priority.error);
   const moderate = useMutation({
     mutationFn: () => putAdminFeaturedArgument(
       mapping.conversationId, item.id, {hidden: !item.hidden}, csrfToken,
@@ -213,7 +218,7 @@ function ArgumentCard({mapping, slug, csrfToken, side, item, prioritization}: {
           {item.capabilities.moderate && <span style={{display: 'inline-flex', gap: 4, marginLeft: 'auto'}}><button type="button" className={`btn-small${item.hidden ? '' : ' btn-warn'}`} disabled={moderate.isPending} onClick={(event) => { event.stopPropagation(); moderate.mutate(); }}>{item.hidden ? msg('conv-arg-unhide') : msg('conv-arg-hide')}</button></span>}
         </div>
         {/* A refused mark is reverted; during maintenance (#619) say why, so it does not look ignored. */}
-        {maintenanceCopy(msg, priority.error) && <p className="muted" role="alert">{maintenanceCopy(msg, priority.error)}</p>}
+        {priorityError && <p className="muted" role="alert">{priorityError}</p>}
       </div>
     </div>
   );

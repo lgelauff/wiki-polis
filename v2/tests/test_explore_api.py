@@ -15,7 +15,7 @@ from polis_admin import PolisParticipantError, PolisServerError
 from services.explore import (ExploreGateway, ExploreUpstreamError,
                               ParticiapiSessionState, StatementAlreadyExists,
                               build_explore_state)
-from tests.conftest import particiapi_state
+from tests.conftest import CONSENTED, particiapi_state
 
 
 def _response(payload=None, *, status=200, cookies=None):
@@ -29,7 +29,7 @@ def _response(payload=None, *, status=200, cookies=None):
 
 
 def _join(participant, conversation):
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym='explore-otter',

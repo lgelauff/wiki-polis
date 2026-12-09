@@ -6,6 +6,7 @@ from unittest.mock import patch
 from db import (Argument, ArgumentSideState, ArgumentVote, AuditEvent,
                 ContentFlag, Conversation, ConversationBan, FeaturedStatement,
                 Participation, db)
+from tests.conftest import CONSENTED
 
 
 def _argument_fixture(participant):
@@ -16,7 +17,7 @@ def _argument_fixture(participant):
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='careful-heron',
     )
