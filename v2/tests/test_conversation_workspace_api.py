@@ -217,15 +217,29 @@ def test_workspace_returns_structured_invite_only_denial(
     }
 
 
-def test_workspace_invite_only_denial_exposes_moderator_recovery_link(
+def test_workspace_invite_only_admits_its_own_moderator_without_an_invitation(
     auth_client, participant, conversation,
 ):
+    """Owner, 2026-12-09: an invite-only consultation's own moderators and organizers can
+    always take part, invited or not (this test pinned the earlier refusal)."""
     conversation.access_policy = 'invite_only'
     db.session.add(AdminRole(
         participant_id=participant.id,
         conversation_id=conversation.id,
         role='moderator',
     ))
+    db.session.commit()
+
+    response = auth_client.get('/api/v1/conversations/test-conv/workspace')
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()['data']['viewer']['state'] == 'join_required'
+
+
+def test_workspace_invite_only_refuses_a_plain_account_that_is_not_invited(
+    auth_client, participant, conversation,
+):
+    conversation.access_policy = 'invite_only'
     db.session.commit()
 
     response = auth_client.get('/api/v1/conversations/test-conv/workspace')
