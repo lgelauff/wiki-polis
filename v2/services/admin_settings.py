@@ -14,7 +14,7 @@ from services.eligibility_policies import (
 class AccessSettingsLocked(ValueError):
     """Raised when a setting can no longer change because the round has started.
 
-    Today only ``access_policy``: a practice consultation cannot become a real one (Q117).
+    Today only ``access_policy``: a consultation cannot move into or out of practice.
     """
 
     def __init__(self, field: str):
@@ -116,10 +116,10 @@ def build_admin_settings(
             # the list from GET /admin/eligibility-policies instead.
             'policy': find_policy(eligibility_policies, event_id),
         },
-        # A practice consultation whose round has started cannot leave practice (Q117), so
-        # the switch is not offered; moving into practice is unchanged.
-        'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo and not (
-            conversation.access_policy == 'demo' and round_has_started(conversation))},
+        # Once the round has started a consultation moves neither out of practice (Q117)
+        # nor into it (the move could not be undone), so the switch is not offered.
+        'capabilities': {'edit': can_edit, 'switchDemo': (
+            can_edit and can_switch_demo and not round_has_started(conversation))},
         # What a change of the admission answer can touch (owner Q134: a warning, not a
         # ban). ``peopleAffected``: someone has joined or an invitation is stored, so a
         # narrower answer can take access away from somebody; only the yes or no leaves
@@ -177,10 +177,12 @@ def update_conversation_settings(
     if (demo != (conversation.access_policy == 'demo')) and not may_switch_demo:
         # Switching is for correcting a mistake, so it stays with site admins.
         raise DemoSwitchForbidden()
-    if conversation.access_policy == 'demo' and not demo and round_has_started(conversation):
+    if (demo != (conversation.access_policy == 'demo')) and round_has_started(conversation):
         # Once a round has started, practice contributions are in it; a real consultation
         # cannot start from them, with or without a policy or a gate (owner Q117, Q119).
         # Also later in the round and after close, when Explore's own flag is off again.
+        # The other way is refused from the same moment: a real consultation that moved
+        # into practice could never come back.
         raise AccessSettingsLocked('access_policy')
     if demo:
         if gated:

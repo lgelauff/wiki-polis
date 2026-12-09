@@ -467,7 +467,8 @@ def register_admin_routes(
         except AccessSettingsLocked as exc:
             return error_response(
                 'access_settings_locked',
-                'A practice consultation cannot become a real one after its round has started.',
+                'A consultation cannot move into or out of the Practice Environment after its round '
+                'has started.',
                 409,
                 details={'field': exc.field},
             )

@@ -719,15 +719,6 @@ test('a site admin sees the switch, not the fact, on a practice item', async () 
   fireEvent.change(mode, {target: {value: 'public'}});
 });
 
-test('no Practice switch once the round has started', async () => {
-  serve({...settings, capabilities: {edit: true, switchDemo: true},
-    accessChange: {roundStarted: true, peopleAffected: true}});
-  renderPage('basics');
-
-  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  expect(screen.queryByRole('combobox', {name: /^Access$/})).toBeNull();
-});
-
 test('on Access a role that may not edit sees the values as text and no Save', async () => {
   serve({...settings, capabilities: {edit: false, switchDemo: false},
     eligibility: {...settings.eligibility, configured: true, eventId: 'meta-global', label: 'Active editors'}});

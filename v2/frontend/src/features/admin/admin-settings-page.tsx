@@ -587,8 +587,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     return <p className="access-field-error" id={`${ids}-${field}-error`}>{messages.join(' ')}</p>;
   }
 
-  // The Practice switch is shown only to a site admin, and not once the round has started.
-  const canSwitchPractice = !gated && canSwitchDemo && !data.accessChange.roundStarted;
+  // The Practice switch is shown only to a site admin, and not once the round has started:
+  // both are the server's `capabilities.switchDemo`.
+  const canSwitchPractice = !gated && canSwitchDemo;
   const practiceSection = practice || canSwitchPractice;
   // One Save per tab, shown only to a role that may edit the settings (strict moderation
   // included): a moderator sees every answer as text and has nothing to save.

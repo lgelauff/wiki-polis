@@ -1779,7 +1779,7 @@ export interface components {
             };
             capabilities: {
                 edit: boolean;
-                /** @description Whether this viewer may move the consultation into or out of demo (site admins only). */
+                /** @description Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started). */
                 switchDemo: boolean;
             };
             accessChange: {

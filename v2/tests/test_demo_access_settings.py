@@ -391,6 +391,70 @@ def test_leaving_practice_after_a_round_has_started_is_refused(
     assert conversation.access_policy == 'demo'
 
 
+@pytest.mark.parametrize('stage', ROUND_STARTED)
+def test_moving_into_practice_after_a_round_has_started_is_refused(
+    admin_client, conversation, stage,
+):
+    """Runner decision P9 (2026-12-09): with the Explore lock gone (Q134) a site admin's
+    PUT could move a real consultation into practice once its round had started, and
+    Q117 would then keep it there for good. Refused with the same access_settings_locked."""
+    for field, value in stage.items():
+        setattr(conversation, field, value)
+    db.session.commit()
+
+    response = admin_client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy='demo',
+    ))
+
+    assert response.status_code == 409, response.get_json()
+    error = response.get_json()['error']
+    assert (error['code'], error['details']) == (
+        'access_settings_locked', {'field': 'access_policy'})
+    db.session.refresh(conversation)
+    assert conversation.access_policy == 'public'
+
+
+def test_moving_into_practice_before_the_round_starts_is_allowed(admin_client, conversation):
+    response = admin_client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy='demo',
+    ))
+
+    assert response.status_code == 200, response.get_json()
+    db.session.refresh(conversation)
+    assert conversation.access_policy == 'demo'
+
+
+@pytest.mark.parametrize('target', ('demo', 'public'))
+def test_an_organizer_is_told_the_switch_is_not_theirs_before_anything_about_the_round(
+    client, conversation, participant, target,
+):
+    """DemoSwitchForbidden (403) comes first, in both directions, also once started."""
+    conversation.access_policy = 'public' if target == 'demo' else 'demo'
+    conversation.phase_submission = True
+    db.session.commit()
+    _organizer(client, conversation, participant)
+
+    response = client.put(_endpoint(conversation), json=_body(
+        conversation, accessPolicy=target,
+    ))
+
+    assert response.status_code == 403, response.get_json()
+    assert response.get_json()['error']['code'] == 'forbidden'
+
+
+@pytest.mark.parametrize('stage', ROUND_STARTED)
+def test_the_switch_into_practice_is_not_offered_once_the_round_has_started(
+    admin_client, conversation, stage,
+):
+    for field, value in stage.items():
+        setattr(conversation, field, value)
+    db.session.commit()
+
+    caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
+
+    assert caps == {'edit': True, 'switchDemo': False}
+
+
 def test_practice_switch_is_offered_before_the_round_starts(admin_client, conversation):
     conversation.access_policy = 'demo'
     db.session.commit()
