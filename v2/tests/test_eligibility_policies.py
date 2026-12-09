@@ -611,7 +611,11 @@ def test_criteria_pair_with_the_raw_rules_by_position(refs, shown):
     [{'index': 5, 'metric': 'edit_count'}],      # past the end
     [{'index': 4, 'metric': 'edit_count'}, {'index': 9, 'metric': 'x'}],  # one of two
     [],
-), ids=('metric-differs', 'past-end', 'one-unpaired', 'none'))
+    # A stored metric of None (canivote sent no metric id): cannot be checked, so no rule.
+    [{'index': 4, 'metric': None}],
+    [{'index': 4, 'metric': 'edit_count'}, {'index': 3, 'metric': None}],
+), ids=('metric-differs', 'past-end', 'one-unpaired', 'none', 'metric-none',
+        'one-metric-none'))
 def test_criteria_that_do_not_pair_name_no_rule(refs):
     """Never a rule that is not the one the person did not meet: no partial list."""
     assert rules_at(_RAW_POLICY, refs) is None

@@ -107,8 +107,12 @@ def rules_at(policy: dict | None, refs) -> list[dict] | None:
     ``refs`` are a stored verdict's ``{index, metric}`` entries. Each is paired with the
     policy's raw list by position; a rule both the platform and the policy impose is then
     shown once. None when any of them cannot be paired: no raw list, a position past its
-    end, or a metric that differs (the policy changed since the check), so a person is
-    never told a rule that is not the one they did not meet.
+    end, a stored metric that is missing, or one that differs from the rule now at that
+    position, so a person is never told a rule that is not the one they did not meet.
+
+    The metric is the only guard: it catches a rule whose metric changed at that
+    position, not every policy change (a new threshold on the same metric pairs
+    unnoticed), because the verdict stores only ``{index, metric}``.
     """
     raw = policy.get('raw_rules') if isinstance(policy, dict) else None
     if not isinstance(raw, list) or not refs:
@@ -121,8 +125,8 @@ def rules_at(policy: dict | None, refs) -> list[dict] | None:
         rule = raw[index]
         if rule is None:
             return None
-        metric = ref.get('metric')
-        if metric is not None and metric != rule['metric']:
+        # A stored metric of None cannot be checked against the rule: unpairable.
+        if ref.get('metric') != rule['metric']:
             return None
         if rule not in shown:
             shown.append(rule)
