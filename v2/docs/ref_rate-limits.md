@@ -1,6 +1,6 @@
 # Rate limits on `/api/v1`
 
-> **Class: tracks-code reference.** Snapshot, verified against `0c7dd52a` (2026-12-08) by enumerating
+> **Class: tracks-code reference.** Snapshot, verified against `3a2348d6` (2026-12-09) by enumerating
 > the live `app.url_map` and reading each view's declared limits through
 > `declared_rate_limits(app)` in `app.py`.
 > Guarded by `tests/test_api_rate_limits.py::test_every_api_route_has_a_row`: a route under
@@ -52,7 +52,7 @@ this file does not restate it beyond the few words a reason needs.
   reads it from the environment) for unauthenticated
   entry, plus their own per-route limits.
 
-Counted on `0c7dd52a` (a snapshot, 2026-12-08; the counts drift when a route changes):
+Counted on `3a2348d6` (a snapshot, 2026-12-09; the counts drift when a route changes):
 **70** method + path pairs under `/api/v1` (4 bootstrap and public, 22 participant, 44
 admin). **25** carry a limit; **45** do not. HEAD and OPTIONS are left
 out: Flask answers HEAD with the GET view.
