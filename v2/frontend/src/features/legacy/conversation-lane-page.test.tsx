@@ -137,6 +137,39 @@ test('under qqx, nothing on the signed-out lane is English', async () => {
   expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'Dev editor'])).toEqual([]);
 });
 
+function serveSession(state: 'authenticated' | 'voucher') {
+  server.use(http.get(new URL('/api/v1/session', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    state, user: state === 'authenticated' ? {username: 'Example editor', emailable: true} : null,
+    voucherConsultation: state === 'voucher' ? {slug: 'community-strategy', title: 'Community strategy'} : null,
+    capabilities: {administerSite: false}, csrfToken: 'test-csrf-token', developerLogins: [],
+    gitVersion: 'test-version', locales: {current: 'en', available: [{code: 'en', name: 'English'}]},
+    links: {login: '/login', logout: '/logout'},
+  }})));
+}
+
+test('a single-consultation account gets one link to log in with another account', async () => {
+  server.use(everyState());
+  serveSession('voucher');
+  renderAsQqx();
+  renderLane();
+  await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
+
+  // The existing login route, with the way back to this page (#432).
+  const link = screen.getByRole('link', {name: '(home-single-account-login-more)'});
+  expect(link).toHaveAttribute('href', '/login?next=%2Fconsultations');
+  expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'quiet-otter', 'Aug 2026', '1 Oct 2026, 12:00 UTC'])).toEqual([]);
+});
+
+test('a Wikimedia account is not offered the other-account link', async () => {
+  server.use(everyState());
+  serveSession('authenticated');
+  renderAsQqx();
+  renderLane();
+  await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
+
+  expect(screen.queryByRole('link', {name: '(home-single-account-login-more)'})).not.toBeInTheDocument();
+});
+
 test('a card announces its state as one label, with the count pluralised', async () => {
   server.use(everyState());
   renderLane();
