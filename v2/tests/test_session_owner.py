@@ -182,6 +182,59 @@ def test_adopting_logs_phase_and_conversation_only(caplog):
         assert secret not in caplog.text
 
 
+def test_a_token_without_a_cookie_owned_by_someone_else_is_never_used():
+    state = ParticiapiSessionState(None, 'their-csrf', bound_at=time.time(),
+                                   owner='someone-else')
+    gateway, transport = _gateway(state, subject=None)
+    transport.put.return_value = _response({})
+
+    assert gateway.rebind_reason() == 'owner'
+    gateway.vote('zinvite1', 7, -1)
+
+    transport.post.assert_called_once()
+    assert transport.put.call_args.kwargs['cookies'] == {'session': 'fresh-cookie'}
+    assert transport.put.call_args.kwargs['headers']['X-CSRF-Token'] == 'fresh-csrf'
+    assert gateway.state.owner == 'me'
+
+
+def test_an_unowned_undated_session_is_bound_afresh_under_trusted_sub():
+    """With trusted-sub the uid follows the subject, so the adopter's bind is their own."""
+    legacy = ParticiapiSessionState.from_dict({'cookie': 'legacy-cookie', 'csrfToken': 't'})
+    gateway, transport = _gateway(legacy)
+
+    assert gateway.rebind_reason() == 'legacy'
+    gateway.read_participant('zinvite1')
+
+    transport.post.assert_called_once()
+    assert transport.post.call_args.kwargs['cookies'] == {}
+    assert transport.post.call_args.kwargs['headers']['X-Particiapi-Sub'] == 'scoped-subject'
+    assert transport.get.call_args.kwargs['cookies'] == {'session': 'fresh-cookie'}
+    assert gateway.state.owner == 'me'
+
+
+@pytest.mark.parametrize('subject', ['scoped-subject', None], ids=['bound', 'unbound'])
+def test_an_adopted_session_that_upstream_rejects_ends_up_fresh_and_owned(subject):
+    legacy = ParticiapiSessionState.from_dict(
+        {'cookie': 'legacy-cookie', 'csrfToken': 'legacy-csrf', 'boundAt': time.time()},
+    )
+    gateway, transport = _gateway(legacy, subject=subject)
+    transport.get.side_effect = [
+        _response({}, status=401), _response({'votes': [1], 'statements': []}),
+    ]
+
+    gateway.read_participant('zinvite1')
+
+    assert [call.kwargs['cookies'] for call in transport.get.call_args_list] == [
+        {'session': 'legacy-cookie'}, {'session': 'fresh-cookie'},
+    ]
+    transport.post.assert_called_once()
+    assert transport.post.call_args.kwargs['cookies'] == {}
+    stored = gateway.state.to_dict()
+    assert stored['cookie'] == 'fresh-cookie'
+    assert stored['csrfToken'] == 'fresh-csrf'
+    assert stored['owner'] == 'me'
+
+
 # ── Through the app: Phase 2 and Phase 6 ──────────────────────────────────────
 
 def test_explore_vote_does_not_use_another_participants_stored_session(
@@ -427,3 +480,155 @@ def test_access_code_account_does_not_use_another_participants_stored_session(
     with client.session_transaction() as browser_session:
         stored = browser_session['particiapi_api_sessions'][str(conversation.id)]
     assert stored['owner'] == account.xid
+
+
+# ── Informed voting: the process cache beside the stored state ────────────────
+
+@pytest.mark.parametrize('cached_owner', [None, OTHER_XID], ids=['unowned', 'other'])
+def test_informed_vote_never_takes_a_cached_session_that_is_not_the_participants(
+    bound_app, auth_client, participant, cached_owner,
+):
+    """The stored state is someone else's, and the process cache holds, under this
+    participant's key, a state that is not theirs either: neither is used."""
+    conversation = Conversation(
+        slug='cache-p6', polis_id='cachep2round', title='Cache P6', active=True,
+        access_policy='public', phase_informed_voting=True,
+        phase6_polis_conversation_id='cachep6round',
+    )
+    db.session.add(conversation)
+    db.session.flush()
+    featured = FeaturedStatement(
+        conversation_id=conversation.id, polis_statement_id=11,
+        phase6_polis_statement_id=51, statement_text='Featured', confirmed_by_admin=True,
+    )
+    db.session.add_all([featured, Participation(
+        participant_id=participant.id, conversation_id=conversation.id,
+        pseudonym='cache-fox', **CONSENTED,
+    )])
+    db.session.commit()
+    with auth_client.session_transaction() as browser_session:
+        browser_session['phase6_api_sessions'] = {
+            str(conversation.id): particiapi_state('their-p6-cookie', 'their-p6-csrf',
+                                                   owner=OTHER_XID),
+        }
+    cached = _legacy_state('cached-cookie', 'cached-csrf')
+    if cached_owner is not None:
+        cached['owner'] = cached_owner
+    app_module._p6_session_cache[(participant.xid, conversation.id)] = cached
+
+    with (
+        patch('app.polis_http.post', return_value=_session()) as post,
+        patch('app.polis_http.put', return_value=_response({})) as put,
+    ):
+        response = auth_client.put(
+            f'/api/v1/conversations/cache-p6/featured-statements/{featured.id}'
+            '/informed-vote',
+            json={'choice': 'pass'},
+        )
+
+    assert response.status_code == 200
+    post.assert_called_once()
+    assert post.call_args.kwargs['cookies'] == {}
+    assert post.call_args.kwargs['headers']['X-Particiapi-Sub'] == _subject(
+        participant.xid, conversation.id,
+    )
+    put.assert_called_once()
+    assert put.call_args.kwargs['cookies'] == {'session': 'fresh-cookie'}
+    assert put.call_args.kwargs['headers']['X-CSRF-Token'] == 'fresh-csrf'
+    after = app_module._p6_session_cache[(participant.xid, conversation.id)]
+    assert after['cookie'] == 'fresh-cookie'
+    assert after['owner'] == participant.xid
+
+
+# ── Statement submission ──────────────────────────────────────────────────────
+
+def test_statement_submission_does_not_use_another_participants_stored_session(
+    bound_app, auth_client, participant, conversation,
+):
+    db.session.add(Participation(participant_id=participant.id,
+                                 conversation_id=conversation.id, pseudonym='submit-otter',
+                                 **CONSENTED))
+    conversation.phase_submission = True
+    db.session.commit()
+    with auth_client.session_transaction() as browser_session:
+        browser_session['particiapi_api_sessions'] = {
+            str(conversation.id): particiapi_state('their-cookie', 'their-csrf',
+                                                   owner=OTHER_XID),
+        }
+    created = _response({'id': 901}, status=201)
+
+    with patch('app.polis_http.post', side_effect=[_session(), created]) as post:
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            headers={'Idempotency-Key': 'owner-key-901'},
+            json={'text': 'A statement of my own'},
+        )
+
+    assert response.status_code == 201, response.get_data(as_text=True)
+    bind, submit = post.call_args_list
+    assert bind.kwargs['cookies'] == {}
+    assert bind.kwargs['headers']['X-Particiapi-Sub'] == _subject(
+        participant.xid, conversation.id,
+    )
+    assert submit.kwargs['cookies'] == {'session': 'fresh-cookie'}
+    assert submit.kwargs['headers']['X-CSRF-Token'] == 'fresh-csrf'
+    with auth_client.session_transaction() as browser_session:
+        stored = browser_session['particiapi_api_sessions'][str(conversation.id)]
+    assert stored['cookie'] == 'fresh-cookie'
+    assert stored['owner'] == participant.xid
+
+
+# ── A practice guest minted into a session that already holds a state ─────────
+
+def _practice_guest_reads_explore(client, stored_state):
+    practice = Conversation(slug='practice-owner', polis_id='practicepolis', title='Practice',
+                            active=True, access_policy='demo', phase_submission=True)
+    db.session.add(practice)
+    db.session.commit()
+    with client.session_transaction() as browser_session:
+        browser_session['particiapi_api_sessions'] = {str(practice.id): stored_state}
+
+    assert client.get('/api/v1/conversations/practice-owner/workspace').status_code == 200
+    guest = Participant.query.filter_by(is_demo=True).one()
+    g.pop('participant', None)  # the app fixture's one app context outlives a request
+    with (
+        patch('app.polis_http.post', return_value=_session()) as post,
+        patch('app.polis_http.get', side_effect=[
+            _response({'7': {'id': 7, 'text': 'Vote on this'}}),
+            _response({'votes': [7], 'statements': []}),
+        ]) as get,
+    ):
+        response = client.get('/api/v1/conversations/practice-owner/explore')
+    assert response.status_code == 200, response.get_data(as_text=True)
+    with client.session_transaction() as browser_session:
+        assert browser_session['xid'] == guest.xid
+        stored = browser_session['particiapi_api_sessions'][str(practice.id)]
+    return guest, post, get, stored
+
+
+def test_a_practice_guest_never_uses_a_stored_session_owned_by_someone_else(app, client):
+    guest, post, get, stored = _practice_guest_reads_explore(
+        client, particiapi_state('their-cookie', 'their-csrf', owner=OTHER_XID),
+    )
+
+    post.assert_called_once()
+    assert post.call_args.kwargs['cookies'] == {}
+    assert [call.kwargs['cookies'] for call in get.call_args_list] == [
+        {'session': 'fresh-cookie'}, {'session': 'fresh-cookie'},
+    ]
+    assert stored['cookie'] == 'fresh-cookie'
+    assert stored['owner'] == guest.xid
+
+
+def test_a_practice_guest_adopts_an_unowned_stored_session(app, client):
+    """B5-1 for a guest: the session holding a state from before #354 keeps it."""
+    guest, post, get, stored = _practice_guest_reads_explore(
+        client, _legacy_state('legacy-cookie', 'legacy-csrf'),
+    )
+
+    post.assert_not_called()
+    assert [call.kwargs['cookies'] for call in get.call_args_list] == [
+        {'session': 'legacy-cookie'}, {'session': 'legacy-cookie'},
+    ]
+    assert stored['cookie'] == 'legacy-cookie'
+    assert stored['owner'] == guest.xid
