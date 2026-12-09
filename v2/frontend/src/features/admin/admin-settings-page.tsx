@@ -548,9 +548,11 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // is undefined until a policy -- or "No eligibility check", which is '' -- is chosen in
   // this visit, so a choice of none is never overridden; a stored policy never is either.
   // Applied when canivote's list is there, which may be after the radio was picked, and
-  // only when the list carries that policy.
+  // only when the list carries that policy. Not while the question before Save is open:
+  // what Continue saves is what was on the page when Save was pressed.
   const wantsDefaultPolicy = tab === 'access' && canEdit && draft.admission === 'wiki_based'
-    && draft.eligibilityEventId === undefined && data.eligibility.eventId === '';
+    && draft.eligibilityEventId === undefined && data.eligibility.eventId === ''
+    && !confirming;
   const {data: policyList} = useQuery({...adminEligibilityPoliciesQuery(), enabled: wantsDefaultPolicy});
   const defaultPolicy = wantsDefaultPolicy && policyList?.available
     ? policyList.policies.find((policy) => policy.id === DEFAULT_POLICY_ID) ?? null : null;

@@ -462,6 +462,34 @@ test('after the organizer chose no eligibility check, the default is not put bac
   expect(sent[0]).toMatchObject({gatingType: 'wiki_based', eligibilityEventId: '', eligibilityLabel: ''});
 });
 
+test('the default policy is not applied while the question before Save is open', async () => {
+  // canivote's list arrives only after Save was pressed.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  server.use(http.get(POLICIES_URL, async () => {
+    await held;
+    return HttpResponse.json({data: {available: true, configured: true, policies: testPolicies}});
+  }));
+  serve(settings);
+  const sent = recordPuts();
+  renderPage('access');
+
+  fireEvent.click(await screen.findByRole('radio', {name: testMessages['admin-access-admission-wiki']!}, {timeout: 10_000}));
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!})).toBeVisible();
+
+  release();
+  const box = await policyBox();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(box).toHaveValue('');
+  expect(screen.getByRole('group', {name: testMessages['admin-access-narrowing-confirm']!})).toBeVisible();
+  expect(sent).toHaveLength(0);
+
+  // The question gone, the default is applied as on any other visit.
+  fireEvent.click(screen.getByRole('button', {name: testMessages['common-cancel']!}));
+  await waitFor(() => expect(box).toHaveValue(META_GLOBAL.title));
+});
+
 test('a Save the fresh read would have asked about is not sent: the question opens first', async () => {
   // Loaded while nobody could lose access, so Save asks nothing.
   serve({...settings, accessChange: {roundStarted: false, peopleAffected: false}});
