@@ -319,7 +319,8 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     ``cap_kept``: the kept verdict counts for at most ``KEPT_VERDICT_CAP`` (R13). False
     for a closed consultation, which never asks again and answers from the last verdict
     for good (R11).
-    ``admit_fresh``: False for someone who never joined a closed consultation (owner Q131):
+    ``admit_fresh``: False for someone who never joined a consultation whose participation
+    has ended (past its last participation phase, or closed; owner Q131, Q141):
     an eligible verdict from earlier the same day does not admit them; with ``ask=False``
     and no ``keep_last`` the answer is "unavailable", as for an older verdict. A fresh
     refusal is still returned as it is (its rules still show on the entry page).

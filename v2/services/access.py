@@ -190,10 +190,12 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     - an account invited to this consultation (by user id): admitted, never sent to
       canivote ("either one is enough"); once participation has ended, only if it joined
       (owner Q135): a never-joined invitee is then answered like anyone else, below;
-    - once the consultation is closed, its own moderators and organizers (an AdminRole on
-      this consultation; a site admin without one is not): admitted without a verdict,
-      like the people who joined (owner, 2026-12-09, S3); someone who never joined is
-      refused then, whatever their stored verdict (owner Q131);
+    - once participation has ended (``participation_ended``: past the last participation
+      phase, or closed; the same moment as Q135), its own moderators and organizers (an
+      AdminRole on this consultation; a site admin without one is not): admitted without a
+      verdict, like the people who joined (owner S3, moved from close to this moment by
+      Q141); someone who never joined is refused from then on, whatever their stored
+      verdict, and is no longer sent to canivote (owner Q131, Q141);
     - otherwise the account's verdict from ``services.eligibility``: stored and reused
       (eligible until the next UTC day, a refusal for an hour).
 
@@ -228,12 +230,18 @@ def answer_wiki_based(conversation, participant, *, participation=None,
                           participation_ended=participation_ended):
         return AccessAnswer('authorised')
     closed = getattr(conversation, 'closed_at', None) is not None
-    if closed and _holds_role(conversation, participant):
+    # Q141 (owner, 2026-12-09): one moment for "only who joined, plus the staff": the end of
+    # the last participation phase (which includes close), as for invitations (Q135).
+    ended = participation_ended or closed
+    if ended and _holds_role(conversation, participant):
         return AccessAnswer('authorised')
 
     base_url = (current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip()
     joined = participation is not None
     may_ask = joined or live_check
+    # Once participation has ended nobody new can be admitted, so a never-joined account is
+    # not sent to canivote either (Q141).
+    shut_out = ended and not joined
     if not base_url:
         _log_missing_checker_once()
     # R11 (owner, 2026-12-08): once the consultation is closed (``closed_at`` set, the
@@ -241,12 +249,13 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     # results or About are answered from their last stored verdict.
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
-        keep_last=joined, ask=may_ask and bool(base_url) and not closed,
+        keep_last=joined, ask=may_ask and bool(base_url) and not closed and not shut_out,
         # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
         cap_kept=not closed,
-        # Q131 (owner, 2026-12-09): after close only the people who joined (and the staff,
-        # above) get in; a same-day passing verdict from the entry page admits nobody else.
-        admit_fresh=joined or not closed,
+        # Q131/Q141 (owner, 2026-12-09): once participation has ended only the people who
+        # joined (and the staff, above) get in; a same-day passing verdict from the entry
+        # page admits nobody else.
+        admit_fresh=not shut_out,
     )
     if decision.status == 'eligible':
         return AccessAnswer('authorised')

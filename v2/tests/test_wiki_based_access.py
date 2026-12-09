@@ -1110,3 +1110,113 @@ def test_q135_invited_staff_who_never_joined_stay_in_after_close(
 
     assert _check(wiki_conv, participant).allowed is True
     assert canivote.calls == []
+
+
+# ── Q141: from the end of the last participation phase, only who joined plus the staff ──
+
+# (route, flag of the current stage): past the last participation phase, not yet closed.
+Q141_ENDED = [
+    pytest.param('default_7', 'phase_public_results', id='default_7-report'),
+    pytest.param('no_informed_vote', 'phase_cleanup', id='no_informed_vote-cleanup'),
+]
+
+
+def _ended(conv):
+    """The moment the app passes to check_access (Q135, Q141)."""
+    from app import _joining_open
+    return not _joining_open(conv)
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q141_ENDED)
+def test_q141_a_fresh_passing_verdict_does_not_admit_someone_who_never_joined_once_ended(
+    app, client, canivote, wiki_conv, participant, route, flag,
+):
+    """Owner Q141: once the last participation phase has ended, even before close, someone
+    who never joined is refused whatever their same-day passing verdict, and is not sent
+    to canivote again."""
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    calls = len(canivote.calls)
+    _at_stage(wiki_conv, route, flag)
+    assert wiki_conv.closed_at is None
+    assert _ended(wiki_conv) is True
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=SAME_DAY):
+        assert _q135_admitted(client) is False
+        for live_check in (False, True):
+            decision = _check(wiki_conv, participant, live_check=live_check,
+                              participation_ended=True)
+            assert decision.allowed is False
+            assert decision.viewer == 'refused'
+            assert decision.reason == ('access-could-not-confirm' if live_check
+                                       else 'access-not-checked-yet')
+    assert len(canivote.calls) == calls
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q141_ENDED)
+def test_q141_the_entry_check_does_not_ask_for_someone_who_never_joined_once_ended(
+    app, canivote, wiki_conv, participant, route, flag,
+):
+    """Owner Q141: a live check on the entry page the next day (no fresh verdict) would
+    otherwise ask canivote and admit on a passing answer; nobody new can get in now."""
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    calls = len(canivote.calls)
+    _at_stage(wiki_conv, route, flag)
+
+    with patch(CLOCK, return_value=DAY2):
+        decision = _check(wiki_conv, participant, live_check=True,
+                          participation_ended=_ended(wiki_conv))
+    assert decision.allowed is False
+    assert decision.reason == 'access-could-not-confirm'
+    assert len(canivote.calls) == calls
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q141_ENDED)
+def test_q141_someone_who_joined_stays_in_once_ended(
+    app, client, canivote, wiki_conv, participant, route, flag,
+):
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    _join(participant, wiki_conv)
+    _at_stage(wiki_conv, route, flag)
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=SAME_DAY):
+        assert _q135_admitted(client) is True
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q141_ENDED)
+@pytest.mark.parametrize('role', ('moderator', 'organizer'))
+def test_q141_own_staff_without_a_verdict_are_admitted_once_ended(
+    app, canivote, wiki_conv, participant, route, flag, role,
+):
+    """Owner Q141: the S3 staff admission starts at the same moment, not only at close."""
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=wiki_conv.id,
+                             role=role))
+    _at_stage(wiki_conv, route, flag)
+
+    with patch(CLOCK, return_value=DAY2):
+        ended = _ended(wiki_conv)
+        assert _check(wiki_conv, participant, participation_ended=ended).allowed is True
+        assert _check(wiki_conv, participant, live_check=True,
+                      participation_ended=ended).allowed is True
+    assert canivote.calls == []
+
+
+@pytest.mark.parametrize(('route', 'flag'), Q135_BEFORE)
+def test_q141_before_the_end_a_fresh_passing_verdict_still_admits(
+    app, client, canivote, wiki_conv, participant, route, flag,
+):
+    """Before the last participation phase has ended nothing changes."""
+    with patch(CLOCK, return_value=DAY1):
+        assert _check(wiki_conv, participant, live_check=True).allowed is True
+    calls = len(canivote.calls)
+    _at_stage(wiki_conv, route, flag)
+    assert _ended(wiki_conv) is False
+    login(client, participant.mw_username)
+
+    with patch(CLOCK, return_value=SAME_DAY):
+        assert _q135_admitted(client) is True
+    assert len(canivote.calls) == calls
