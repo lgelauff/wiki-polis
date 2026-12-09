@@ -238,12 +238,13 @@
     "/conversations/{slug}/moderation-log": {
       "get": {
         "operationId": "getModerationLog",
-        "summary": "Return the public conversation ban and unban history",
+        "summary": "Return conversation ban and unban history with identities and times redacted at close",
         "parameters": [
           {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}
         ],
         "responses": {
-          "200": {"description": "Public moderation history", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModerationLogResponse"}}}},
+          "200": {"description": "Joined participant or anonymized public moderation history", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModerationLogResponse"}}}},
+          "401": {"description": "Authentication required before close", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
@@ -525,11 +526,11 @@
       "get": {
         "operationId": "getResultsReport",
         "summary": "Return privacy-safe preliminary or final aggregate results",
-        "description": "Uses the live moderation filter for preliminary results and the publication snapshot for a final report.",
+        "description": "Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report.",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
           "200": {"description": "Aggregate results report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
-          "401": {"description": "Authentication required for personal-only results", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Authentication required before close", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "409": {"description": "Results are not published", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
@@ -538,11 +539,11 @@
     "/conversations/{slug}/intermediate-results": {
       "get": {
         "operationId": "getIntermediateResults",
-        "summary": "Return privacy-safe initial-round consensus and opinion groups",
+        "summary": "Return initial-round results to joined participants between the end of Explore and close",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
           "200": {"description": "Current intermediate-results state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntermediateResultsResponse"}}}},
-          "401": {"description": "Authentication required for personal-only results", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Authentication required before close", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "409": {"description": "Intermediate results are not published", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
@@ -1229,7 +1230,8 @@
         "400": {"description": "Invalid confirmations", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-        "409": {"description": "Publication state or readiness conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        "409": {"description": "Publication state or readiness conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "503": {"description": "Explore moderation data unavailable for an Explore-only report; publication can be retried", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
     "/openapi.json": {
@@ -1958,11 +1960,12 @@
       },
       "ModerationLog": {
         "type": "object",
-        "required": ["slug", "title", "events", "links"],
+        "required": ["slug", "title", "anonymized", "events", "links"],
         "additionalProperties": false,
         "properties": {
           "slug": {"type": "string", "minLength": 1},
           "title": {"type": "string", "minLength": 1},
+          "anonymized": {"type": "boolean", "description": "Participant pseudonyms and event times are withheld after close."},
           "events": {"type": "array", "items": {"$ref": "#/components/schemas/ModerationLogEvent"}},
           "links": {"$ref": "#/components/schemas/ParticipantPageLinks"}
         }
@@ -2606,6 +2609,15 @@
           }
         }
       },
+      "ReportedParticipantCount": {
+        "description": "A live participant range, an exact count in admin or post-close views, or null when unavailable.",
+        "oneOf": [
+          {"type": "integer", "minimum": 0},
+          {"type": "object", "required": ["lower", "upper"], "additionalProperties": false,
+           "properties": {"lower": {"type": "integer", "minimum": 0}, "upper": {"type": "integer", "minimum": 0}}},
+          {"type": "null"}
+        ]
+      },
       "IntermediateResultsResponse": {
         "type": "object",
         "required": ["data"],
@@ -2619,8 +2631,8 @@
         "properties": {
           "slug": {"type": "string"},
           "title": {"type": "string"},
-          "state": {"type": "string", "enum": ["ready", "recomputing", "pending"]},
-          "participantCount": {"type": ["integer", "null"], "minimum": 0},
+          "state": {"type": "string", "enum": ["ready", "pending"], "description": "Pending when there are no intermediate results available to show."},
+          "participantCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "smallSample": {"type": "boolean"},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},
           "groups": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultGroup"}},
@@ -2691,12 +2703,12 @@
           },
           "participation": {
             "type": "object",
-            "required": ["initialRound", "informedRound", "matchedRounds"],
+            "required": ["initialRound", "informedRound"],
             "additionalProperties": false,
             "properties": {
-              "initialRound": {"type": ["integer", "null"], "minimum": 0},
-              "informedRound": {"type": ["integer", "null"], "minimum": 0},
-              "matchedRounds": {"type": ["integer", "null"], "minimum": 0}
+              "initialRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+              "informedRound": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+              "matchedRounds": {"type": ["integer", "null"], "minimum": 0, "description": "Count of people who responded in both rounds. Present only in the full report after close (null there when the count is not available); absent from every other view."}
             }
           },
           "dataAvailability": {
@@ -2708,7 +2720,7 @@
               "opinionGroups": {"type": "boolean"},
               "personalLens": {"type": "boolean"},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
-              "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Site-admin preview only. Whether the results include the informed opinion round: included; pending (not held yet; the results are the Explore round's so far); skipped (the process does not hold it, or closed without it)."}
+              "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."}
             }
           },
           "moderation": {
@@ -2716,12 +2728,13 @@
             "required": ["excludedStatements", "excludedParticipants"],
             "additionalProperties": false,
             "properties": {
-              "excludedStatements": {"type": "integer", "minimum": 0},
-              "excludedParticipants": {"type": "integer", "minimum": 0}
+              "excludedStatements": {"type": ["integer", "null"], "minimum": 0},
+              "excludedParticipants": {"type": ["integer", "null"], "minimum": 0}
             }
           },
           "statements": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsStatement"}},
           "opinionGroups": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsOpinionGroup"}},
+          "initialOpinionGroups": {"type": "array", "description": "Finished Explore groups in the site-admin preview.", "items": {"$ref": "#/components/schemas/ResultsOpinionGroup"}},
           "viewer": {
             "type": "object",
             "required": ["participating", "pseudonym", "revealState"],
@@ -2819,7 +2832,8 @@
         "additionalProperties": false,
         "properties": {
           "label": {"type": "string"},
-          "memberCount": {"type": ["integer", "null"], "minimum": 0},
+          "memberCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+          "belowFloor": {"type": "boolean", "description": "Small group shown in the admin preview without its size or positions."},
           "positions": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsGroupPosition"}}
         }
       },
@@ -3171,7 +3185,7 @@
             ]
           },
           "pseudonym": {"type": ["string", "null"]},
-          "statistics": {"$ref": "#/components/schemas/ConversationStatistics"},
+          "statistics": {"oneOf": [{"$ref": "#/components/schemas/ConversationStatistics"}, {"type": "null"}]},
           "personal": {
             "oneOf": [
               {"$ref": "#/components/schemas/PersonalContributions"},
@@ -3179,7 +3193,7 @@
             ]
           },
           "outputs": {"type": "array", "items": {"$ref": "#/components/schemas/ConversationOutput"}},
-          "moderation": {"$ref": "#/components/schemas/ConversationModeration"},
+          "moderation": {"oneOf": [{"$ref": "#/components/schemas/ConversationModeration"}, {"type": "null"}]},
           "capabilities": {"$ref": "#/components/schemas/ConversationAboutCapabilities"},
           "links": {"$ref": "#/components/schemas/ConversationAboutLinks"}
         }
@@ -3195,14 +3209,16 @@
       },
       "ConversationStatistics": {
         "type": "object",
-        "required": ["participants", "statementVotes", "statements", "arguments", "argumentContributors"],
+        "description": "Joined participants receive the full figures. After close, the public receives participant counts per round.",
+        "required": ["participants"],
         "additionalProperties": false,
         "properties": {
-          "participants": {"type": ["integer", "null"], "minimum": 0},
+          "participants": {"$ref": "#/components/schemas/ReportedParticipantCount"},
+          "informedParticipants": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "statementVotes": {"type": ["integer", "null"], "minimum": 0},
           "statements": {"type": ["integer", "null"], "minimum": 0},
           "arguments": {"type": "integer", "minimum": 0},
-          "argumentContributors": {"type": "integer", "minimum": 0}
+          "argumentContributors": {"$ref": "#/components/schemas/ReportedParticipantCount"}
         }
       },
       "PersonalContributions": {
@@ -3222,7 +3238,7 @@
         "required": ["eventCount", "href"],
         "additionalProperties": false,
         "properties": {
-          "eventCount": {"type": "integer", "minimum": 0},
+          "eventCount": {"type": ["integer", "null"], "minimum": 0},
           "href": {"type": "string"}
         }
       },

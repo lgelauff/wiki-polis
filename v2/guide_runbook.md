@@ -288,63 +288,36 @@ docker exec -it $CID psql -U polis -d polis -c \
     ORDER BY created DESC LIMIT 20;"
 ```
 
-## Diagnosing empty results
+## Diagnosing unavailable intermediate results
 
-The Results tab shows "Results will appear here once enough votes have been cast."
-when Particiapi returns all-empty arrays (`{"groups":[],"majority":{"agree":[],"disagree":[]}}`).
-This is normal Polis behaviour — clustering only runs once there is enough data.
+The intermediate-results page reads the saved initial-round snapshot in Polis
+Postgres. It shows "Intermediate results are currently unavailable" when there is
+no snapshot or when the snapshot has no positions that satisfy the
+[reporting rules](pub_privacy.md#how-your-opinions-stay-private).
 
-**Check the vote count for a conversation:**
+If the admin stats panel is also blank, check `POLIS_DATABASE_URL` first. Toolforge
+pods require the VPS private IP directly because they cannot resolve WMCS internal
+hostnames. Use port `5442` for staging.
 
-```bash
-# Staging
-CID=wiki-polis-staging_postgres_1
-# Production
-CID=particiapp-docker_postgres_1
-
-docker exec -it $CID psql -U polis -d polis -c \
-  "SELECT COUNT(*) FROM votes WHERE zid = (SELECT zid FROM zinvites WHERE zinvite='<ZINVITE>');"
-```
-
-Polis typically requires **≥ 7 participants** and a reasonable spread of votes before
-the math worker produces clusters. A conversation with only 2–4 participants will
-always return empty results.
-
-**Check `vis_type`** — Polis gates `/results/` on `vis_type <> 0`. If results are empty
-even with plenty of votes, `vis_type` may be 0 (not set). Fix: open the admin Phases
-form for that conversation and hit **Save** — this triggers `set_vis_type(1)`.
+Check how many participants responded and when Polis last processed the round:
 
 ```bash
-docker exec -it $CID psql -U polis -d polis -c \
-  "SELECT vis_type FROM conversations WHERE zinvite = '<ZINVITE>';"
+CID=wiki-polis-staging_postgres_1 # Use particiapp-docker_postgres_1 for production.
+docker exec -it "$CID" psql -U polis -d polis -c "
+  SELECT count(DISTINCT v.pid) AS voters,
+         to_timestamp(max(v.created) / 1000.0) AS latest_vote
+  FROM votes v JOIN zinvites z ON z.zid = v.zid
+  WHERE z.zinvite = '<ZINVITE>';
+
+  SELECT m.math_tick, to_timestamp(m.last_vote_timestamp / 1000.0) AS processed_vote
+  FROM math_main m JOIN zinvites z ON z.zid = m.zid
+  WHERE z.zinvite = '<ZINVITE>' AND m.math_env = 'prod';"
 ```
 
-Expected: `1`. If `0`, re-save Phases in the admin UI.
-
-**Auto-recompute trigger** — when the Results tab shows "Results will appear here once enough votes have been cast." but votes clearly exist, the app automatically inserts a `worker_tasks` row to wake the polismath worker (rate-limited to once per 10 minutes per conversation). This requires `POLIS_DATABASE_URL` to be set correctly on the Toolforge tool. If the admin stats panel is blank, `POLIS_DATABASE_URL` is misconfigured — the most common cause is using the WMCS hostname instead of the numeric IP. Toolforge pods cannot resolve `*.wikimedia.cloud` hostnames; the DSN must use the private IP directly (e.g. `172.16.19.44`). For staging, same IP, port `5442`.
-
-Verify a recompute was queued:
-
-```bash
-CID=wiki-polis-staging_postgres_1   # or particiapp-docker_postgres_1 for prod
-docker exec -it $CID psql -U polis -d polis -c \
-  "SELECT task_type, task_data, created, finished_time, attempts
-   FROM worker_tasks
-   WHERE task_data->>'zid' = (SELECT zid::text FROM zinvites WHERE zinvite='<ZINVITE>')
-   ORDER BY created DESC LIMIT 5;"
-```
-
-**That query cannot tell you whether the worker ran.** No code in polis writes
-`attempts` (it is the schema default), and no `update_math` dispatch path sets
-`finished_time` — so both columns look identical whether the row was consumed or ignored.
-Worse, on our deployment nothing consumes it at all: the math container runs polismath's
-`full` mode, and only `tasks` mode instantiates the poller that reads this table. Use the
-query to confirm the row was *written* (which is what the privilege grant below is about),
-never to conclude it was *processed*.
-
-To check a recompute actually happened, read `math_tick` in `math_main` for that zid before
-and after — it must advance. To force one, see the routes in
-[`ops/phase6-vote-sign-repair.md`](ops/phase6-vote-sign-repair.md) step 5b.
+The deployed math worker refreshes snapshots through its vote and moderation
+pollers. If math lags after votes or an operator needs to rebuild a snapshot, use
+the manual recompute procedure in
+[phase6-vote-sign-repair.md](ops/phase6-vote-sign-repair.md) step 5b.
 
 ### Did a repair actually reach the clusters?
 
@@ -360,26 +333,6 @@ So after a repair: open the Phase 6 results and read one opinion group against a
 whose direction you know. If it reads correctly, you are done. If not, work through the
 routes in [`ops/phase6-vote-sign-repair.md`](ops/phase6-vote-sign-repair.md) step 5b and
 look again after each — the page, not the tick.
-
-If rows are absent and the admin stats panel is blank, fix `POLIS_DATABASE_URL` first.
-
-If rows are absent and Flask logs `queue_math_recompute lacks worker_tasks privileges`,
-the `POLIS_DATABASE_URL` role can read Polis stats but cannot enqueue math work. Grant the
-minimum additional privileges on the VPS:
-
-```bash
-# Production
-~/wiki-polis/v2/ops/grant_polis_worker_tasks.sh \
-  --container particiapp-docker_postgres_1 --role wiki_polis_ro
-
-# Staging
-~/wiki-polis/v2/ops/grant_polis_worker_tasks.sh \
-  --container wiki-polis-staging_postgres_1 --role wiki_polis_ro
-```
-
-Then reload `/c/<slug>` after the 10-minute recompute cooldown or clear the cooldown by
-restarting the Flask pod. A successful trigger creates a fresh `worker_tasks` row — which
-confirms the grant works, and nothing more.
 
 ## Migration fails with "Duplicate column" (alembic drift)
 

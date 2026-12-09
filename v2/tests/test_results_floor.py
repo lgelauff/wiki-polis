@@ -37,7 +37,6 @@ def _results():
         ],
         'p2_participants': 30, 'p6_participants': 28, 'matched_participants': None,
         'filter': Phase6ResultsFilter.empty(),
-        'clusters': [{'agree': [{'statement_text': 'Shared', 'value': .8}], 'disagree': []}],
         'pg_available': True,
     }
 
@@ -53,7 +52,10 @@ def closed(conversation):
 
 
 def _report(client):
-    with patch('app._build_phase6_results', return_value=_results()):
+    groups = [{'label': 'Group 1', 'memberCount': 20,
+               'belowFloor': False, 'positions': []}]
+    with (patch('app._build_phase6_results', return_value=_results()),
+          patch('app._report_opinion_groups', return_value=groups)):
         response = client.get('/api/v1/conversations/test-conv/results')
     assert response.status_code == 200
     return response.get_json()['data']

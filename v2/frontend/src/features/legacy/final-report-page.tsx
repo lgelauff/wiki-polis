@@ -4,7 +4,7 @@ import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
-import {usePercentFormat} from '../../i18n/numbers';
+import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {rankOpinionStatements} from './statement-rankings';
@@ -14,8 +14,7 @@ type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
 
-/** Whether the results include the informed opinion round. Only a site admin's preview says
- *  (#598); the published report and the preliminary results always include it. */
+/** Previews report the round's status. Published reports specify when the route skipped it. */
 function informedRound(report: Report): InformedRound {
   return report.dataAvailability.informedRound ?? 'included';
 }
@@ -107,22 +106,23 @@ function ProcessTimeline({report}: {report: Report}) {
 
 function ParticipationSummary({report}: {report: Report}) {
   const msg = useMessage();
-  const statements = report.moderation.excludedStatements;
-  const participants = report.moderation.excludedParticipants;
+  const formatCount = useParticipantCountFormat();
+  const statements = report.moderation.excludedStatements ?? 0;
+  const participants = report.moderation.excludedParticipants ?? 0;
   const moderationSummary = `${msg('report-moderation-applied')} ${statements > 0 ? msg('report-moderation-stmts', statements) : ''}${participants > 0 ? ` ${msg('report-moderation-parts', participants)}` : ''}`;
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-participation-heading')}</h2>
     <div className="report-stats-row">
-      {!!report.participation.initialRound && <div className="report-stat">
-        <span className="report-stat-value">{report.participation.initialRound}</span>
+      {report.participation.initialRound !== null && <div className="report-stat">
+        <span className="report-stat-value">{formatCount(report.participation.initialRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p2')}</span>
       </div>}
-      {!!report.participation.informedRound && <div className="report-stat">
-        <span className="report-stat-value">{report.participation.informedRound}</span>
+      {report.participation.informedRound !== null && <div className="report-stat">
+        <span className="report-stat-value">{formatCount(report.participation.informedRound)}</span>
         <span className="report-stat-label">{msg('report-participation-p6')}</span>
       </div>}
-      {informedRound(report) !== 'skipped' && <div className="report-stat report-stat--placeholder">
-        <span className="report-stat-value">—</span>
+      {report.participation.matchedRounds != null && <div className="report-stat">
+        <span className="report-stat-value">{formatCount(report.participation.matchedRounds)}</span>
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
@@ -218,35 +218,61 @@ function OpinionShift({statements, floor}: {statements: Statement[]; floor: numb
   </div>;
 }
 
-function OpinionGroups({report}: {report: Report}) {
+function OpinionGroups({groups, heading, preview}: {
+  groups: Report['opinionGroups']; heading: string; preview: boolean;
+}) {
   const msg = useMessage();
   const percentage = usePercentFormat();
-  if (report.opinionGroups.length === 0) return null;
+  const formatCount = useParticipantCountFormat();
+  if (groups.length === 0) return null;
   return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-groups-heading')} <span className="report-section-sub">{msg('report-groups-sub', report.opinionGroups.length)}</span></h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>
-    {report.opinionGroups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
-      <p className="results-group-heading">{`\n        ${msg('report-group-label', groupIndex + 1)}\n        `}{!!group.memberCount && <span className="muted" style={{fontWeight: 400, fontSize: 12}}>{msg('report-group-members', group.memberCount)}</span>}{'\n      '}</p>
+    <h2 className="report-section-heading">{heading} <span className="report-section-sub">{msg('report-groups-sub', groups.length)}</span></h2>
+    {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>}
+    {groups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
+      <p className="results-group-heading">
+        {msg('report-group-label', groupIndex + 1)}{' '}
+        {group.belowFloor && <span className="muted">{msg('report-group-below-floor')}</span>}
+        {group.memberCount !== null && <span className="muted" style={{fontWeight: 400, fontSize: 12}}>
+          {typeof group.memberCount === 'number' ? msg('report-group-members', group.memberCount)
+            : msg('results-participant-range', formatCount(group.memberCount))}
+        </span>}
+      </p>
       {group.positions.map((position, index) => <div className="results-row" key={`${position.choice}-${index}`}>
         <span className={`results-badge results-${position.choice}`}>{position.choice === 'agree' ? msg('report-badge-agree') : msg('report-badge-disagree')}</span>
-        {!!position.percentage && <span className="results-pct">{percentage(Math.trunc(position.percentage), {digits: 0})}</span>}
+        {position.percentage !== null && <span className="results-pct">{percentage(position.percentage, {digits: 0})}</span>}
         <span className="results-text">{msg('conv-results-quoted', position.statement)}</span>
       </div>)}
     </div>)}
   </div>;
 }
 
-function Methodology() {
+function ReportOpinionGroups({report}: {report: Report}) {
+  const msg = useMessage();
+  const preview = report.publication === 'preview';
+  const initial = report.initialOpinionGroups ?? [];
+  if (!initial.length && !report.opinionGroups.length) return null;
+  return <>
+    {preview && (initial.length > 0 || report.opinionGroups.length > 0) && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
+    <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
+    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
+  </>;
+}
+
+function Methodology({informed}: {informed: InformedRound}) {
   const msg = useMessage();
   return <div className="report-section" id="methodology">
     <h2 className="report-section-heading">{msg('report-methodology-heading')}</h2>
     <h3 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-sources-body'))} />
-    <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
-    <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
-    <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
+    <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
+    <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-disclosure')}</p>
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-live-counts')}</p>
+    {informed !== 'skipped' && <>
+      <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
+      <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
+      <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>
+      <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
+      <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
+    </>}
     <h3 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h3>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
   </div>;
@@ -254,7 +280,11 @@ function Methodology() {
 
 function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
-  if (!report.resultsAvailable) return <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>;
+  if (!report.resultsAvailable) return <>
+    {report.participation.matchedRounds != null && <ParticipationSummary report={report} />}
+    <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
+    <ReportOpinionGroups report={report} />
+  </>;
   // Before the informed opinion round, the results are the Explore round's and the
   // arguments (#598); the sections built on the informed round say it has not happened.
   const informed = informedRound(report);
@@ -269,18 +299,13 @@ function ResultsBody({report}: {report: Report}) {
     <ArgumentMap statements={report.statements} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <OpinionShift statements={report.statements} floor={report.dataAvailability.responseFloor} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
-    {informed !== 'skipped' && <div className="report-section">
-      <h2 className="report-section-heading">{msg('report-matched-heading')}</h2>
-      <p className="report-placeholder"><em>{msg('report-matched-placeholder')}</em></p>
-      <p className="muted" style={{fontSize: 13}}>{msg('report-matched-note')}</p>
-    </div>}
-    <OpinionGroups report={report} />
+    <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}
     {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">
       <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
       <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>
     </div>}
-    <Methodology />
+    <Methodology informed={informed} />
   </>;
 }
 
@@ -290,6 +315,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
   // A site admin's preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
+  const exploreOnly = report.publication === 'final' && informedRound(report) === 'skipped';
   // A preview has the report's full shape, so it is read as the report is.
   const contextOutput = preview || report.publication === 'final' ? 'report' : 'preliminary-results';
   // The preview's tab title says it is a preview; the published report keeps the shell's.
@@ -326,6 +352,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           <div><dt>{msg('output-status-label')}</dt><dd>{msg(preview ? 'report-status-preview' : 'report-status-final')}</dd></div>
           <div><dt>{msg('output-method-label')}</dt><dd>{preview
             ? previewMethod(msg, report)
+            : exploreOnly ? msg('report-method-final-explore')
             : outputMethod(msg, contextOutput, report.context.method)}</dd></div>
         </dl>
       </div>

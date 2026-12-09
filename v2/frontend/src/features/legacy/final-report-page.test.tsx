@@ -178,7 +178,22 @@ test('the public view shows percentages without the number of responses', async 
   });
 
   expect((await screen.findAllByText('60% agree · 15% pass', {}, {timeout: 5000}))[0]).toBeVisible();
-  expect(document.body.textContent).not.toMatch(/\d+ responses/);
+  for (const label of document.querySelectorAll('.p6-bar-label')) {
+    expect(label).not.toHaveTextContent(/\d+ responses/);
+  }
+});
+
+test('the public view leaves out the both-rounds count when the server omits it', async () => {
+  // Outside the full report after close the server leaves matchedRounds out (not null).
+  const {matchedRounds: _omitted, ...publicParticipation} = reportFixture.participation;
+  renderReport({
+    ...reportFixture,
+    participation: publicParticipation,
+    viewer: {participating: false, pseudonym: null, revealState: null},
+  });
+
+  expect(await screen.findByRole('heading', {name: testMessages['report-participation-heading']!}, {timeout: 5000})).toBeVisible();
+  expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
 });
 
 const previewFixture: components['schemas']['ResultsReport'] = {
@@ -193,7 +208,8 @@ const previewFixture: components['schemas']['ResultsReport'] = {
 test('a site admin preview is marked as unpublished and never as final', async () => {
   renderReport(previewFixture);
 
-  const banner = await screen.findByRole('note', {}, {timeout: 5000});
+  const notes = await screen.findAllByRole('note', {}, {timeout: 5000});
+  const banner = notes.find(note => note.classList.contains('report-preview-banner'));
   expect(banner).toHaveTextContent(stripTags(testMessages['report-preview-banner']!));
   expect(document.querySelector('.report-badge--preview')).toHaveTextContent(testMessages['report-badge-preview']!);
   expect(screen.getByText(testMessages['report-subtitle-preview']!)).toBeVisible();
@@ -266,6 +282,22 @@ test('a report from a server that sends no phases still shows its timeline (#599
 function stripTags(html: string) {
   return html.replace(/<[^>]+>/g, '');
 }
+
+test('a published Explore-only report omits the informed-round sections', async () => {
+  renderReport({
+    ...reportFixture,
+    participation: {...reportFixture.participation, informedRound: null},
+    dataAvailability: {...reportFixture.dataAvailability, informedRound: 'skipped', opinionGroups: false},
+    statements: [{...reportFixture.statements[0]!, informed: null, agreementShift: null}],
+    opinionGroups: [],
+  });
+
+  expect(await screen.findByText(testMessages['report-method-final-explore']!)).toBeVisible();
+  expect(screen.getAllByText(reportFixture.statements[0]!.statement).length).toBeGreaterThan(0);
+  expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
+  expect(screen.queryByText(testMessages['report-methodology-shift-heading']!)).toBeNull();
+  expect(screen.queryByRole('table')).toBeNull();
+});
 
 /** A preview before the informed opinion round (#598): Explore tallies and arguments only. */
 const exploreOnlyFixture: components['schemas']['ResultsReport'] = {

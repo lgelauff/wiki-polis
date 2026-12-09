@@ -80,3 +80,12 @@ def test_settings_change_the_floor_and_share(app):
 def test_defaults_outside_an_app():
     assert rules.min_total() == 10
     assert rules.label_share() == 0.7
+
+
+def test_live_participant_counts_use_five_person_ranges():
+    assert rules.participant_count(None, exact=False) is None
+    assert rules.participant_count(0, exact=False) == {'lower': 0, 'upper': 4}
+    assert rules.participant_count(4, exact=False) == {'lower': 0, 'upper': 4}
+    assert rules.participant_count(5, exact=False) == {'lower': 5, 'upper': 9}
+    assert rules.participant_count(12, exact=False) == {'lower': 10, 'upper': 14}
+    assert rules.participant_count(12, exact=True) == 12

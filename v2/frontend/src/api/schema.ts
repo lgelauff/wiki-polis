@@ -277,7 +277,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return the public conversation ban and unban history */
+        /** Return conversation ban and unban history with identities and times redacted at close */
         get: operations["getModerationLog"];
         put?: never;
         post?: never;
@@ -444,7 +444,7 @@ export interface paths {
         };
         /**
          * Return privacy-safe preliminary or final aggregate results
-         * @description Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
+         * @description Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
          */
         get: operations["getResultsReport"];
         put?: never;
@@ -462,7 +462,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return privacy-safe initial-round consensus and opinion groups */
+        /** Return initial-round results to joined participants between the end of Explore and close */
         get: operations["getIntermediateResults"];
         put?: never;
         post?: never;
@@ -2353,6 +2353,8 @@ export interface components {
         ModerationLog: {
             slug: string;
             title: string;
+            /** @description Participant pseudonyms and event times are withheld after close. */
+            anonymized: boolean;
             events: components["schemas"]["ModerationLogEvent"][];
             links: components["schemas"]["ParticipantPageLinks"];
         };
@@ -2712,15 +2714,23 @@ export interface components {
                 informedVoting: string;
             };
         };
+        /** @description A live participant range, an exact count in admin or post-close views, or null when unavailable. */
+        ReportedParticipantCount: number | {
+            lower: number;
+            upper: number;
+        } | null;
         IntermediateResultsResponse: {
             data: components["schemas"]["IntermediateResults"];
         };
         IntermediateResults: {
             slug: string;
             title: string;
-            /** @enum {string} */
-            state: "ready" | "recomputing" | "pending";
-            participantCount: number | null;
+            /**
+             * @description Pending when there are no intermediate results available to show.
+             * @enum {string}
+             */
+            state: "ready" | "pending";
+            participantCount: components["schemas"]["ReportedParticipantCount"];
             smallSample: boolean;
             consensus: components["schemas"]["IntermediateResultPosition"][];
             groups: components["schemas"]["IntermediateResultGroup"][];
@@ -2765,9 +2775,10 @@ export interface components {
                 sources?: ("submission" | "argument_mapping" | "informed_voting")[];
             };
             participation: {
-                initialRound: number | null;
-                informedRound: number | null;
-                matchedRounds: number | null;
+                initialRound: components["schemas"]["ReportedParticipantCount"];
+                informedRound: components["schemas"]["ReportedParticipantCount"];
+                /** @description Count of people who responded in both rounds. Present only in the full report after close (null there when the count is not available); absent from every other view. */
+                matchedRounds?: number | null;
             };
             dataAvailability: {
                 detailedCounts: boolean;
@@ -2776,17 +2787,19 @@ export interface components {
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
                 /**
-                 * @description Site-admin preview only. Whether the results include the informed opinion round: included; pending (not held yet; the results are the Explore round's so far); skipped (the process does not hold it, or closed without it).
+                 * @description Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it.
                  * @enum {string}
                  */
                 informedRound?: "included" | "pending" | "skipped";
             };
             moderation: {
-                excludedStatements: number;
-                excludedParticipants: number;
+                excludedStatements: number | null;
+                excludedParticipants: number | null;
             };
             statements: components["schemas"]["ResultsStatement"][];
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
+            /** @description Finished Explore groups in the site-admin preview. */
+            initialOpinionGroups?: components["schemas"]["ResultsOpinionGroup"][];
             viewer: {
                 participating: boolean;
                 pseudonym: string | null;
@@ -2856,7 +2869,9 @@ export interface components {
         };
         ResultsOpinionGroup: {
             label: string;
-            memberCount: number | null;
+            memberCount: components["schemas"]["ReportedParticipantCount"];
+            /** @description Small group shown in the admin preview without its size or positions. */
+            belowFloor?: boolean;
             positions: components["schemas"]["ResultsGroupPosition"][];
         };
         ResultsGroupPosition: {
@@ -3069,10 +3084,10 @@ export interface components {
             phases: components["schemas"]["ConversationPhase"][];
             scheduledTransition: components["schemas"]["ScheduledTransition"] | null;
             pseudonym: string | null;
-            statistics: components["schemas"]["ConversationStatistics"];
+            statistics: components["schemas"]["ConversationStatistics"] | null;
             personal: components["schemas"]["PersonalContributions"] | null;
             outputs: components["schemas"]["ConversationOutput"][];
-            moderation: components["schemas"]["ConversationModeration"];
+            moderation: components["schemas"]["ConversationModeration"] | null;
             capabilities: components["schemas"]["ConversationAboutCapabilities"];
             links: components["schemas"]["ConversationAboutLinks"];
         };
@@ -3080,12 +3095,14 @@ export interface components {
             key: string;
             label: string;
         };
+        /** @description Joined participants receive the full figures. After close, the public receives participant counts per round. */
         ConversationStatistics: {
-            participants: number | null;
-            statementVotes: number | null;
-            statements: number | null;
-            arguments: number;
-            argumentContributors: number;
+            participants: components["schemas"]["ReportedParticipantCount"];
+            informedParticipants?: components["schemas"]["ReportedParticipantCount"];
+            statementVotes?: number | null;
+            statements?: number | null;
+            arguments?: number;
+            argumentContributors?: components["schemas"]["ReportedParticipantCount"];
         };
         PersonalContributions: {
             statementsSuggested: number;
@@ -3095,7 +3112,7 @@ export interface components {
             argumentsRated: number;
         };
         ConversationModeration: {
-            eventCount: number;
+            eventCount: number | null;
             href: string;
         };
         ConversationAboutCapabilities: {
@@ -3922,13 +3939,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Public moderation history */
+            /** @description Joined participant or anonymized public moderation history */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ModerationLogResponse"];
+                };
+            };
+            /** @description Authentication required before close */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Conversation access denied */
@@ -4439,7 +4465,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResultsReportResponse"];
                 };
             };
-            /** @description Authentication required for personal-only results */
+            /** @description Authentication required before close */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4488,7 +4514,7 @@ export interface operations {
                     "application/json": components["schemas"]["IntermediateResultsResponse"];
                 };
             };
-            /** @description Authentication required for personal-only results */
+            /** @description Authentication required before close */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -7055,6 +7081,15 @@ export interface operations {
             };
             /** @description Publication state or readiness conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Explore moderation data unavailable for an Explore-only report; publication can be retried */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

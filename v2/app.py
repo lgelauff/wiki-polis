@@ -71,7 +71,7 @@ from services.identity_reveal import (
     reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
-from services import reporting_rules
+from services import opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
@@ -892,7 +892,6 @@ ADMIN_USERS = [u.strip() for u in _read_secret('admin-users').split(',') if u.st
 
 _REVEAL_COOLDOWN_DAYS = REVEAL_COOLDOWN_DAYS
 _REVEAL_WINDOW_DAYS = REVEAL_WINDOW_DAYS
-_MATH_RECOMPUTE_COOLDOWN = 600  # seconds between auto-triggered recomputes per conversation
 _DEMO_MW_ID_MIN = -2_000_000_000
 _DEMO_MW_ID_MAX = -1_000_000_000
 _LAST_ENGAGEMENT_THROTTLE = timedelta(minutes=5)
@@ -1024,6 +1023,8 @@ def _build_phase6_results(
     conv,
     participation,
     results_filter: 'Phase6ResultsFilter | None' = None,
+    *,
+    include_initial: bool = True,
 ) -> dict | None:
     """Build the unified Phase 6 results object used by all result surfaces.
 
@@ -1038,13 +1039,12 @@ def _build_phase6_results(
                                      #   services.results_report applies the reporting rules
           'shift': int | None,       # aggregate: P6 minus P2 agree share in whole points, None
                                      #   below the floor in either round (population comparison,
-                                     #   NOT individual-level delta — see 'matched_participants')
+                                     #   rather than individual-level change)
           'my_p2_vote': int | None,  # raw Polis vote; None if participation absent or PG unavail
           'my_p6_vote': int | None,
         }],
         'p6_participants': int | None,
         'p2_participants': int | None,
-        'matched_participants': None,  # Report-only matched-round aggregate; not computed here.
         'filter': Phase6ResultsFilter,
         'source_divergence': float | None,  # abs diff between PG count and Particiapi count
         'is_preliminary': bool,   # True while conversation is still active
@@ -1084,7 +1084,10 @@ def _build_phase6_results(
     client = _polis_server_client()
 
     # Phase 2 counts keyed by polis_statement_id (Phase 2 tid).
-    p2_tids = [fs.polis_statement_id for fs in confirmed if fs.polis_statement_id is not None]
+    p2_tids = (
+        [fs.polis_statement_id for fs in confirmed if fs.polis_statement_id is not None]
+        if include_initial else []
+    )
 
     # ── Aggregate fetches (cached) ────────────────────────────────────────────
     # ~5 Postgres/Particiapi round trips, identical for every viewer. Memoise them
@@ -1189,7 +1192,7 @@ def _build_phase6_results(
         'statements':            statements,
         'p6_participants':       p6_total_participants,
         'p2_participants':       p2_total_participants,
-        'matched_participants': None,  # report-only aggregate, not computed in this slice.
+        'initial_round':         include_initial,
         'personal_lens_available': personal_lens_available,
         'filter':                filt,
         'source_divergence':     source_divergence,
@@ -1250,7 +1253,6 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         } for fs in confirmed],
         'p6_participants': None,
         'p2_participants': agg['total'],
-        'matched_participants': None,
         'personal_lens_available': False,
         'filter': filt,
         'source_divergence': None,
@@ -1290,58 +1292,48 @@ def _attach_report_arguments(results: dict | None) -> None:
         row['arguments'] = sides
 
 
-def _phase_ended(conv, key: str) -> bool:
-    """True once phase ``key`` of the process's route is over: the process has moved to a
-    later phase with that phase's own flag off, or it has closed."""
-    keys = [stage['key'] for stage in _phase_sequence_for(conv)]
-    if key not in keys:
-        return False
-    if conv.closed_at:
-        return True
-    flag = _PHASE_BY_KEY[key]['flag']
-    return not getattr(conv, flag) and _current_stage_index(conv) > keys.index(key)
-
-
-def _build_preview_results(conv, results_filter: 'Phase6ResultsFilter') -> dict | None:
-    """The site-admin preview's results so far (#598). Preview only: the public results
-    route has no audience gate for this yet (#568), so it never calls this.
-
-    The informed opinion round once it has results; before that, the Explore round's
-    tallies, but only once Explore is over. Arguments only once the Arguments phase is
-    over. ``results_filter`` is the live Phase 6 filter; the Explore round's own hidden
-    statements are read for the fallback.
-    """
-    results = _build_phase6_results(conv, participation=None, results_filter=results_filter)
-    if results is None and _phase_ended(conv, 'submission'):
+def _build_preview_results(conv, phases) -> dict | None:
+    """Preview the finished rounds and arguments available so far."""
+    initial_finished = _round_finished(conv, phases, 'submission')
+    results = None
+    if _round_finished(conv, phases, 'informed_voting'):
+        results = _build_phase6_results(
+            conv, participation=None, results_filter=_current_phase6_results_filter(conv),
+            include_initial=initial_finished,
+        )
+    if results is None and initial_finished:
         results = _build_explore_results(conv, _hidden_statements_filter(conv, conv.polis_id))
-    if _phase_ended(conv, 'argument_mapping'):
+    if _round_finished(conv, phases, 'argument_mapping'):
         _attach_report_arguments(results)
     return results
 
 
-def _hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter:
-    """The moderation filter for one Polis round: its hidden statements (mod=-1).
+def _read_hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter | None:
+    """Read hidden statements for one Polis round, distinguishing an unavailable read."""
+    if not zinvite:
+        return None
+    try:
+        rows = _polis_server_client().get_statements(zinvite)
+    except Exception:
+        current_app.logger.exception('Could not build the report filter for %s', conv.slug)
+        return None
+    if rows is None:
+        return None
+    return _hidden_filter_from_statement_rows(rows)
 
-    Hidden statements are sourced from the Polis stats DB when available.
-    Participant exclusions are reserved for #60; the field is intentionally present
-    in snapshots now so final reports do not need another schema change later.
-    """
-    excluded_tids: set[int] = set()
-    if zinvite:
-        try:
-            rows = _polis_server_client().get_statements(zinvite)
-        except Exception:
-            current_app.logger.exception(
-                'Could not build the report filter for %s', conv.slug)
-            rows = None
-        if rows:
-            _, _, hidden = rows
-            excluded_tids = {
-                int(row['tid']) for row in hidden
-                if row.get('tid') is not None
-            }
-    return Phase6ResultsFilter(excluded_tids=frozenset(excluded_tids),
-                               excluded_pids=frozenset())
+
+def _hidden_filter_from_statement_rows(rows) -> Phase6ResultsFilter:
+    """Build the moderation filter from one get_statements result."""
+    _, _, hidden = rows
+    return Phase6ResultsFilter(
+        excluded_tids=frozenset(int(row['tid']) for row in hidden if row.get('tid') is not None),
+        excluded_pids=frozenset(),
+    )
+
+
+def _hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter:
+    """Best-effort moderation filter for existing preview and informed-round callers."""
+    return _read_hidden_statements_filter(conv, zinvite) or Phase6ResultsFilter.empty()
 
 
 def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
@@ -1350,46 +1342,51 @@ def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
 
 
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
+    if not _route_has_phase(conv, 'informed_voting'):
+        filt = _read_hidden_statements_filter(conv, conv.polis_id)
+        if filt is None:
+            abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
+        conv.report_filter_snapshot = {'round': 'submission', **filt.to_snapshot()}
+        return filt
     filt = _current_phase6_results_filter(conv)
     conv.report_filter_snapshot = filt.to_snapshot()
     return filt
 
 
-_math_recompute_last: dict[int, float] = {}  # conv.id → epoch of last trigger
+def _published_explore_results(conv) -> dict | None:
+    snapshot = conv.report_filter_snapshot
+    if isinstance(snapshot, dict) and snapshot.get('round') == 'submission':
+        filt = Phase6ResultsFilter.from_snapshot(snapshot)
+    else:
+        # Older publications saved only a Phase 6 filter. Recover with the current
+        # Explore moderation decisions and keep the published record read-only.
+        filt = _read_hidden_statements_filter(conv, conv.polis_id)
+    return _build_explore_results(conv, filt) if filt is not None else None
 
 
-def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
-    """Load the Phase 2 result surfaces with the legacy recompute throttle."""
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        return None, None, False
-    raw = PolisParticipantClient(
-        current_app.config['PARTICIAPI_BASE'],
-    ).get_results(conv.polis_id)
-    results = raw if (
-        raw and (
-            raw.get('groups')
-            or raw.get('majority', {}).get('agree')
-            or raw.get('majority', {}).get('disagree')
-        )
-    ) else None
-    polis_stats = _polis_server_client().get_polis_stats(conv.polis_id)
-    recomputing = False
-    if results is None:
-        import time
-        now = time.monotonic()
-        last = _math_recompute_last.get(conv.id, 0)
-        if now - last > _MATH_RECOMPUTE_COOLDOWN:
-            # NOTE: this reports "recomputing" on the strength of the row being written,
-            # which is not the same as a recompute happening — our math container runs
-            # polismath's `full` mode, and only `tasks` mode consumes worker_tasks (see
-            # queue_math_recompute). The banner is shown on this response only, at most
-            # once per cooldown per worker, and only on a results-page load with empty
-            # results. So it is a message that is untrue when it appears, not a stuck
-            # state; and an empty results tab has other, more likely causes.
-            if _polis_server_client().queue_math_recompute(conv.polis_id):
-                _math_recompute_last[conv.id] = now
-                recomputing = True
-    return results, polis_stats, recomputing
+def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
+    """Read the Phase 2 snapshot and its participation statistics."""
+    client = _polis_server_client()
+    math = client.get_round_opinion_math(conv.polis_id)
+    polis_stats = client.get_polis_stats(conv.polis_id)
+    results = None
+    if math is not None:
+        # Statements a moderator hid stay out of the consensus and group lists. One
+        # statement read gives both the texts and the hidden tids.
+        rows = client.get_statements(conv.polis_id)
+        hidden = (_hidden_filter_from_statement_rows(rows) if rows is not None
+                  else Phase6ResultsFilter.empty())
+        texts = opinion_results.statement_texts(rows, excluded_tids=hidden.excluded_tids)
+        consensus = opinion_results.consensus(math, texts)
+        groups = opinion_results.opinion_groups(math, texts, intermediate=True)
+        if consensus or groups:
+            results = {
+                'consensus': consensus,
+                'groups': [{'label': group['label'], 'positions': group['positions']}
+                           for group in groups],
+                'smallSample': math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS,
+            }
+    return results, polis_stats
 
 
 # Canonical consultation phase sequence. One flag per stage; preparation = all off.
@@ -1770,12 +1767,13 @@ def _apply_phase_transition(conv, ctx: dict) -> tuple[str, str]:
 
 
 def _publish_final_report(conv) -> Phase6ResultsFilter:
+    result_filter = _snapshot_report_filter(conv)
     conv.phase_public_results = True
     conv.active = False
     conv.paused = False
     conv.closed_at = datetime.now(timezone.utc)
     _clear_scheduled_transition(conv)
-    return _snapshot_report_filter(conv)
+    return result_filter
 
 
 def _process_due_scheduled_transitions(now: datetime | None = None) -> dict:
@@ -1937,19 +1935,14 @@ OUTPUT_DEFINITIONS = [
 ]
 
 
-def _output_ready(conv, key: str) -> bool:
-    phases = _active_phases(conv)
+def _output_ready(conv, key: str, *, joined: bool, phases: list[dict]) -> bool:
     if key == 'initial-clustering':
-        return bool(phases & {
-            'featured_selection', 'argument_mapping', 'cleanup', 'informed_voting',
-            'public_results', 'cleanup_window', 'closed',
-        })
+        return joined and _intermediate_results_available(conv, phases)
     if key == 'argument-map':
-        return bool(phases & {'argument_mapping', 'cleanup', 'informed_voting',
-                              'public_results', 'cleanup_window', 'closed'})
+        return bool(_active_phases(conv) & {'argument_mapping', 'cleanup', 'informed_voting',
+                                            'public_results', 'cleanup_window', 'closed'})
     if key == 'preliminary-results':
-        return bool(phases & {'informed_voting', 'public_results',
-                              'cleanup_window', 'closed'})
+        return joined and _preliminary_results_available(conv, phases)
     if key == 'report':
         return bool(conv.closed_at)
     if key == 'dataset':
@@ -1964,10 +1957,11 @@ def _output_href(conv, key: str) -> str:
     return _path_conversation_output(conv.slug, key)
 
 
-def _output_items(conv) -> list[dict]:
+def _output_items(conv, *, joined: bool = True) -> list[dict]:
+    phases = _report_phase_timeline(conv) if joined and not conv.closed_at else []
     items = []
     for definition in OUTPUT_DEFINITIONS:
-        ready = _output_ready(conv, definition['key'])
+        ready = _output_ready(conv, definition['key'], joined=joined, phases=phases)
         status = definition['status']
         if definition['key'] == 'dataset' and ready:
             status = 'final'
@@ -1978,6 +1972,8 @@ def _output_items(conv) -> list[dict]:
             'state': 'ready' if ready else 'pending',
             'href': _output_href(conv, definition['key']),
         }
+        if definition['key'] == 'report' and not _route_has_phase(conv, 'informed_voting'):
+            item['method'] = 'This report uses the tallies and moderation exclusions from the Explore round.'
         items.append(item)
     return items
 
@@ -2542,6 +2538,16 @@ def _can_moderate(conversation, participant: 'Participant | None' = None) -> boo
     ).first() is not None
 
 
+def _holds_conversation_role(conversation, participant: 'Participant | None') -> bool:
+    """An AdminRole (moderator or organizer) on this consultation; no site-admin shortcut."""
+    if participant is None:
+        return False
+    return AdminRole.query.filter(
+        AdminRole.participant_id == participant.id,
+        AdminRole.conversation_id == conversation.id,
+    ).first() is not None
+
+
 def _can_organize(conversation, participant: 'Participant | None' = None) -> bool:
     if _is_global_admin(participant):
         return True
@@ -2775,14 +2781,7 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
     if participation is not None:
         session['space'] = conv_space
 
-    phase6_results_available = False
-    if (conv.phase_public_results and conv.phase6_polis_conversation_id
-            and participation is not None and not _informed_round_open(conv)):
-        phase6_results = _build_phase6_results(conv, participation)
-        phase6_results_available = bool(
-            phase6_results and phase6_results.get('statements')
-        )
-
+    phases = _report_phase_timeline(conv) if participation and not conv.closed_at else []
     links = {
         'self': url_for('api_v1.get_conversation_workspace', slug=slug),
         'conversation': _path_conversation(slug),
@@ -2797,12 +2796,10 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         links['informedVoting'] = url_for(
             'api_v1.get_informed_voting', slug=slug,
         )
-    if conv.phase_public_results or conv.phase_personal_results:
-        links['intermediateResults'] = url_for(
-            'api_v1.get_intermediate_results', slug=slug,
-        )
-        if not _informed_round_open(conv):
-            links['results'] = url_for('api_v1.get_results_report', slug=slug)
+    if participation and _intermediate_results_available(conv, phases):
+        links['intermediateResults'] = url_for('api_v1.get_intermediate_results', slug=slug)
+    if conv.closed_at or (participation and _preliminary_results_available(conv, phases)):
+        links['results'] = url_for('api_v1.get_results_report', slug=slug)
     if can_moderate:
         links['manage'] = _path_admin_conversation(conv.id)
 
@@ -2813,7 +2810,6 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         can_moderate=can_moderate,
         space_warning=space_warning,
         reveal=reveal,
-        phase6_results_available=phase6_results_available,
         links=links,
         practice_consent_key=(
             practice_consent_key(participant)
@@ -2845,13 +2841,7 @@ def _practice_consent_api_payload(slug: str) -> dict:
 
 
 def _conversation_about_model(conv: Conversation, participant: Participant | None):
-    participation = (
-        Participation.query.filter_by(
-            participant_id=participant.id,
-            conversation_id=conv.id,
-        ).first()
-        if participant else None
-    )
+    participation = _results_participation(conv, participant)
     phase_labels = {stage['key']: stage['label'] for stage in PHASE_SEQUENCE}
     phase_labels.update({'cleanup_window': 'Cleanup', 'closed': 'Closed'})
     return build_conversation_about(
@@ -2860,27 +2850,40 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
         participation=participation,
         active_phases=_active_phases,
         phase_labels=phase_labels,
-        output_items=_output_items,
+        output_items=lambda conv: _output_items(conv, joined=participation is not None),
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         can_moderate=_can_moderate(conv, participant),
+        moderation_log_staff=_holds_conversation_role(conv, participant),
     )
 
 
 def _conversation_about_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
+    access = _conversation_access_decision(conv, participant)
+    if not conv.closed_at and not access.allowed:
+        raise AccessRequired(conv, access)
     return _conversation_about_model(conv, participant).to_api(
         self_link=url_for('api_v1.get_conversation_about', slug=slug),
         conversation_link=_path_conversation(slug),
         moderation_log_link=_path_conversation(slug, page='moderation-log'),
+        show_description=access.allowed,
     )
 
 
 def _moderation_log_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    _check_conversation_access(conv, _current_participant())
+    participant = _current_participant()
+    # Staff of this consultation (its own moderators and organizers) always read the
+    # full log, without joining (owner Q83, Q98). A site admin counts only with an
+    # AdminRole on this consultation (owner Q110). Everyone else follows the access policy
+    # and must have joined before close, and gets the log without pseudonyms or times after.
+    staff = _holds_conversation_role(conv, participant)
+    anonymized = conv.closed_at is not None and not staff
+    if conv.closed_at is None and not staff:
+        _check_conversation_access(conv, participant)
+        _require_results_participation(conv, participant)
 
     def utc_iso(value):
         if value is None:
@@ -2891,11 +2894,12 @@ def _moderation_log_api_payload(slug: str) -> dict:
     return {
         'slug': conv.slug,
         'title': conv.title,
+        'anonymized': anonymized,
         'events': [
             {
-                'occurredAt': utc_iso(row['ts']),
+                'occurredAt': None if anonymized else utc_iso(row['ts']),
                 'action': row['action'],
-                'pseudonym': row['pseudonym'],
+                'pseudonym': None if anonymized else row['pseudonym'],
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
@@ -3393,11 +3397,6 @@ def _informed_vote_api_payload(
         _save_phase6_gateway(conv, gateway, key, states)
 
 
-def _informed_round_open(conv: Conversation) -> bool:
-    """True while the informed-vote round still takes responses: no results may show."""
-    return bool(conv.phase_informed_voting and not conv.closed_at)
-
-
 def _report_phase_timeline(conv: Conversation) -> list[dict]:
     """The report's Process timeline (#599): each route phase's dates, from the audit log."""
     events = (
@@ -3417,32 +3416,83 @@ def _report_phase_timeline(conv: Conversation) -> list[dict]:
     )
 
 
+def _results_participation(conv, participant):
+    if participant is None:
+        return None
+    return Participation.query.filter_by(
+        participant_id=participant.id, conversation_id=conv.id,
+    ).first()
+
+
+def _require_results_participation(conv, participant):
+    if participant is None:
+        abort(401)
+    participation = _results_participation(conv, participant)
+    if participation is None:
+        abort(403, description='Join this conversation to see its results.')
+    return participation
+
+
+def _round_finished(conv, phases, key):
+    # A reversible archive can mark a running round ended in the display timeline.
+    if not conv.closed_at and getattr(conv, _PHASE_BY_KEY[key]['flag']):
+        return False
+    return any(phase['key'] == key and phase['state'] == 'ended' for phase in phases)
+
+
+def _intermediate_results_available(conv, phases):
+    return not conv.closed_at and _round_finished(conv, phases, 'submission')
+
+
+def _preliminary_results_available(conv, phases):
+    return (not conv.closed_at and bool(conv.phase6_polis_conversation_id)
+            and _round_finished(conv, phases, 'informed_voting'))
+
+
+def _report_opinion_groups(zinvite, *, preview=False, filt=None):
+    if not zinvite or (filt and filt.excluded_pids):
+        return []
+    client = _polis_server_client()
+    math = client.get_round_opinion_math(zinvite)
+    if math is None:
+        return []
+    texts = opinion_results.visible_statement_texts(
+        client, zinvite, excluded_tids=filt.excluded_tids if filt else (),
+    )
+    return opinion_results.opinion_groups(math, texts, preview=preview)
+
+
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
-    # No live informed-round results: they appear once that round has ended (owner,
-    # 2026-10-13; spec_results-access C2). While informed voting is open nothing opens
-    # here, whichever results flag an organizer has set alongside it.
-    if _informed_round_open(conv):
-        abort(409, description='Results are not published while informed voting is open.')
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        abort(409, description='Results are not published for this conversation.')
-    if conv.phase_personal_results and not conv.phase_public_results and participant is None:
-        abort(401)
-    participation = (
-        Participation.query.filter_by(
-            participant_id=participant.id, conversation_id=conv.id,
-        ).first()
-        if participant else None
-    )
-    result_filter = (
-        Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
-        if conv.closed_at else _current_phase6_results_filter(conv)
-    )
-    results = _build_phase6_results(
-        conv, participation=participation, results_filter=result_filter,
-    )
+    phases = _report_phase_timeline(conv)
+    if conv.closed_at:
+        participation = _results_participation(conv, participant)
+    else:
+        _check_conversation_access(conv, participant)
+        participation = _require_results_participation(conv, participant)
+        if not _preliminary_results_available(conv, phases):
+            abort(409, description='Results are available after informed voting ends.')
+    informed_in_route = _route_has_phase(conv, 'informed_voting')
+    full_view = participation is not None or _can_organize(conv, participant)
+    matched_rounds = None
+    groups = []
+    if conv.closed_at and not informed_in_route:
+        results = _published_explore_results(conv)
+    else:
+        result_filter = (
+            Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
+            if conv.closed_at else _current_phase6_results_filter(conv)
+        )
+        results = _build_phase6_results(
+            conv, participation=participation, results_filter=result_filter,
+        )
+        if conv.closed_at and full_view and conv.phase6_polis_conversation_id:
+            matched_rounds = _polis_server_client().get_matched_round_participant_count(
+                conv.polis_id, conv.phase6_polis_conversation_id,
+                p6_excluded_pids=sorted(result_filter.excluded_pids),
+            )
+            groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
@@ -3461,11 +3511,11 @@ def _results_report_api_payload(slug: str) -> dict:
             _path_conversation(slug, page='reveal')
             if reveal else None
         ),
-        # Participants, the process's organizers and site admins see the full report (exact
-        # counts, groups); everyone else the public one (owner, 2026-10-31). No one gets a
-        # personalised view of someone else's.
-        full_view=participation is not None or _can_organize(conv, participant),
-        phases=_report_phase_timeline(conv),
+        full_view=full_view,
+        opinion_groups=groups,
+        matched_rounds=matched_rounds,
+        phases=phases,
+        informed_in_route=informed_in_route,
     )
 
 
@@ -3473,16 +3523,14 @@ def _intermediate_results_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     _check_conversation_access(conv, participant)
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        abort(409, description='Intermediate results are not published.')
-    if conv.phase_personal_results and not conv.phase_public_results and participant is None:
-        abort(401)
-    results, polis_stats, recomputing = _load_intermediate_results(conv)
+    _require_results_participation(conv, participant)
+    if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
+        abort(409, description='Intermediate results are available from the end of Explore until close.')
+    results, polis_stats = _load_intermediate_results(conv)
     return build_intermediate_results(
         conversation=conv,
         results=results,
         polis_stats=polis_stats,
-        recomputing=recomputing,
         self_link=url_for('api_v1.get_intermediate_results', slug=slug),
         conversation_link=_path_conversation(slug),
         about_link=_path_conversation(slug, page='about'),
@@ -4276,9 +4324,12 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
     polis_stats = client.get_polis_stats(conv.polis_id)
-    phase6_visible = (
-        conv.phase_informed_voting or _in_cleanup_window(conv)
-    ) and bool(conv.phase6_polis_conversation_id)
+    phases = _report_phase_timeline(conv) if conv.phase6_polis_conversation_id else []
+    informed_finished = _round_finished(conv, phases, 'informed_voting')
+    initial_finished = _round_finished(conv, phases, 'submission')
+    phase6_visible = bool(conv.phase6_polis_conversation_id) and (
+        conv.phase_informed_voting or informed_finished
+    )
     phase6_stats = (
         client.get_polis_stats(conv.phase6_polis_conversation_id)
         if phase6_visible else None
@@ -4287,8 +4338,8 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         polis_stats is None or (phase6_visible and phase6_stats is None)
     )
     phase6_results = (
-        _build_phase6_results(conv, participation=None)
-        if phase6_visible else None
+        _build_phase6_results(conv, participation=None, include_initial=initial_finished)
+        if informed_finished else None
     )
     phase_groups = _phase_stat_groups(conv, polis_stats, phase6_stats)
     confirmed_featured_count = FeaturedStatement.query.filter_by(
@@ -5195,8 +5246,7 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     Read-only by design: it reads the live moderation filter
     (``_current_phase6_results_filter``), never ``_snapshot_report_filter``, which writes
     the snapshot, and it never calls ``_publish_final_report``. The only write is the
-    audit row. It has the published report's full shape, sorted as the report is, even
-    while informed voting is open (where the public endpoint shows nothing). Once the
+    audit row. It shows finished rounds in the published report's layout. Once the
     report is published there is nothing to preview: ``ReportPublished`` carries the
     published report's link, and the console page goes there.
 
@@ -5210,7 +5260,8 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     conv = Conversation.query.get_or_404(conv_id)
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
-    results = _build_preview_results(conv, _current_phase6_results_filter(conv))
+    phases = _report_phase_timeline(conv)
+    results = _build_preview_results(conv, phases)
     if results:
         # The builder orders an open process's rows by id; the report orders them by shift.
         _sort_by_shift(results['statements'])
@@ -5218,6 +5269,20 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         item for item in _output_items(conv) if item['key'] == 'report'
     )
     reveal = _reveal_context(conv, participation=None)
+    # The groups go through the same live moderation filter as the rows. With excluded
+    # participants the groups are withheld, as in the published report.
+    initial_groups = []
+    if _round_finished(conv, phases, 'submission'):
+        initial_filter = _hidden_statements_filter(conv, conv.polis_id)
+        initial_groups = _report_opinion_groups(
+            conv.polis_id, preview=True, filt=initial_filter,
+        )
+    informed_groups = []
+    if _round_finished(conv, phases, 'informed_voting'):
+        informed_filter = _current_phase6_results_filter(conv)
+        informed_groups = _report_opinion_groups(
+            conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
+        )
     payload = build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -5232,7 +5297,9 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         about_link=_path_conversation(conv.slug, page='about'),
         identity_reveal_link=None,
         full_view=True,
-        phases=_report_phase_timeline(conv),
+        opinion_groups=informed_groups,
+        initial_opinion_groups=initial_groups,
+        phases=phases,
         preview=True,
         informed_in_route=_route_has_phase(conv, 'informed_voting'),
     )
