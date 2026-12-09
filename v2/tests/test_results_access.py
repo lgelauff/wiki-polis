@@ -119,9 +119,12 @@ def test_about_before_close_is_open_to_own_staff_the_gate_refuses(app, conversat
                                                                   admin_participant, gate,
                                                                   viewer):
     """Owner Q130: before close, About on a gated consultation is open to its own moderators
-    and organizers whom the entry rule would not admit, with the moderation-log count. A site
-    admin without a role there (Q110) and a plain account the gate refuses stay refused."""
+    and organizers whom the entry rule would not admit, with the moderation-log count, and
+    (Q140) with the description and closing text. A site admin without a role there (Q110)
+    and a plain account the gate refuses stay refused."""
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
+    conversation.intro_text = '<p>Gated description</p>'
+    conversation.outro_text = '<p>Gated closing text</p>'
     conversation.gated = True
     conversation.gating_type = gate
     if gate == 'invite_only':
@@ -144,10 +147,44 @@ def test_about_before_close_is_open_to_own_staff_the_gate_refuses(app, conversat
 
     if viewer in ('moderator', 'organizer'):
         assert response.status_code == 200
-        assert response.get_json()['data']['moderation']['eventCount'] == 1
+        about = response.get_json()['data']
+        assert about['moderation']['eventCount'] == 1
+        assert about['descriptionHtml'] == '<p>Gated description</p>'
+        assert about['outroHtml'] == '<p>Gated closing text</p>'
     else:
         assert response.status_code == 403
         assert response.get_json()['error']['code'] == 'access_required'
+
+
+@pytest.mark.parametrize('viewer', ['moderator', 'organizer', 'site_admin', 'plain'])
+def test_about_after_close_description_for_own_staff_only(app, conversation, participant,
+                                                          admin_participant, viewer):
+    """Owner Q140: after close a gated consultation's About is open to everyone, but its
+    description and closing text go only to people the rule admits and to its own
+    moderators and organizers; not to a site admin without a role there, nor a plain account."""
+    conversation.access_policy = 'invite_only'
+    conversation.gated = True
+    conversation.gating_type = 'invite_only'
+    conversation.intro_text = '<p>Gated description</p>'
+    conversation.outro_text = '<p>Gated closing text</p>'
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.active = False
+    account = admin_participant if viewer == 'site_admin' else participant
+    if viewer in ('moderator', 'organizer'):
+        db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                                 role=viewer))
+    db.session.commit()
+
+    browser = app.test_client()
+    login(browser, account.mw_username)
+    with patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 22}):
+        response = browser.get('/api/v1/conversations/test-conv/about')
+
+    assert response.status_code == 200
+    about = response.get_json()['data']
+    staff = viewer in ('moderator', 'organizer')
+    assert about['descriptionHtml'] == ('<p>Gated description</p>' if staff else None)
+    assert about['outroHtml'] == ('<p>Gated closing text</p>' if staff else None)
 
 
 def test_closed_gated_conversation_only_shares_public_projection(client, conversation, participant):

@@ -2880,7 +2880,10 @@ def _conversation_about_api_payload(slug: str) -> dict:
         self_link=url_for('api_v1.get_conversation_about', slug=slug),
         conversation_link=_path_conversation(slug),
         moderation_log_link=_path_conversation(slug, page='moderation-log'),
-        show_description=readable,
+        # The description and closing text go to people the access rule admits and to the
+        # consultation's own moderators and organizers (owner Q140); not to a site admin
+        # without a role here, nor to anyone else after close.
+        show_description=readable or staff,
     )
 
 
