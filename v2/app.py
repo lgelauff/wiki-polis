@@ -2686,6 +2686,16 @@ def _can_moderate(conversation, participant: 'Participant | None' = None) -> boo
     ).first() is not None
 
 
+def _holds_conversation_role(conversation, participant: 'Participant | None') -> bool:
+    """An AdminRole (moderator or organizer) on this consultation; no site-admin shortcut."""
+    if participant is None:
+        return False
+    return AdminRole.query.filter(
+        AdminRole.participant_id == participant.id,
+        AdminRole.conversation_id == conversation.id,
+    ).first() is not None
+
+
 def _can_organize(conversation, participant: 'Participant | None' = None) -> bool:
     if _is_global_admin(participant):
         return True
@@ -3024,10 +3034,11 @@ def _conversation_about_api_payload(slug: str) -> dict:
 def _moderation_log_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    # Staff of this consultation (moderators, organizers, site admins) always read the
-    # full log, without joining (owner Q83, Q98). Everyone else follows the access policy
+    # Staff of this consultation (its own moderators and organizers) always read the
+    # full log, without joining (owner Q83, Q98). A site admin counts only with an
+    # AdminRole on this consultation (owner Q110). Everyone else follows the access policy
     # and must have joined before close, and gets the log without pseudonyms or times after.
-    staff = participant is not None and _can_moderate(conv, participant)
+    staff = _holds_conversation_role(conv, participant)
     anonymized = conv.closed_at is not None and not staff
     if conv.closed_at is None and not staff:
         _check_conversation_access(conv, participant)
