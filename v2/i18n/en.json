@@ -693,7 +693,7 @@
     "admin-access-admission-wiki": "A policy based on wiki activity",
     "admin-access-narrowing-confirm": "Some people will lose access. Continue?",
     "admin-access-narrowing-continue": "Continue",
-    "admin-access-started-confirm": "Explore has started. People who already joined may lose access. Continue?",
+    "admin-access-started-confirm": "Explore has started. People who joined or were invited may lose access. Continue?",
     "admin-access-practice": "Practice Environment",
     "admin-label-intro": "Introduction (HTML, optional)",
     "admin-label-outro": "Closing text (HTML, optional)",
