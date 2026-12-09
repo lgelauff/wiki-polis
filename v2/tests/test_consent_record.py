@@ -2,7 +2,8 @@
 
 The join page's tick grants an irrevocable CC0 licence, so the participation keeps
 ``consent_at`` and ``consent_version`` ('<message key>@<first 8 hex of the sha256 of the
-English text>'). Rows from before the change stay NULL (no backfill).
+English text>'). Rows from before the change stay NULL (no backfill) until the
+participant ticks: in the conversation, or on a replayed join (#659).
 """
 
 import hashlib
@@ -133,18 +134,40 @@ def test_join_records_the_wording_in_force_at_the_time(auth_client, conversation
     assert row.consent_version == _expected_version(changed)
 
 
-def test_replay_keeps_an_existing_row_unchanged(auth_client, participant, conversation):
-    """No backfill: a row from before #517 keeps NULL, also when the join is replayed."""
+def test_replay_records_the_tick_on_a_row_without_one(auth_client, participant, conversation):
+    """A row from before #517 records the tick a replayed join carries (#659).
+
+    Catches the replay dropping the tick: the participant ticked the join page, yet the
+    row stayed NULL and the conversation asked for the tick again.
+    """
     old = Participation(participant_id=participant.id, conversation_id=conversation.id,
                         pseudonym='older-otter')
+    db.session.add(old)
+    db.session.commit()
+
+    before = _naive_utc_now()
+    response = auth_client.post(JOIN_URL, json={'pseudonym': 'older-otter', 'consent': True})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    db.session.refresh(old)
+    assert old.consent_at is not None
+    assert old.consent_at.replace(tzinfo=None) >= before
+    assert old.consent_version == consent_version()
+
+
+def test_replay_keeps_a_recorded_consent(auth_client, participant, conversation):
+    """A replay never overwrites the consent a row already records."""
+    given = datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
+    old = Participation(participant_id=participant.id, conversation_id=conversation.id,
+                        pseudonym='older-otter', consent_at=given,
+                        consent_version='accept-consent@00000000')
     db.session.add(old)
     db.session.commit()
 
     response = auth_client.post(JOIN_URL, json={'pseudonym': 'older-otter', 'consent': True})
     assert response.status_code == 200, response.get_data(as_text=True)
     db.session.refresh(old)
-    assert old.consent_at is None
-    assert old.consent_version is None
+    assert old.consent_at.replace(tzinfo=None) == given.replace(tzinfo=None)
+    assert old.consent_version == 'accept-consent@00000000'
 
 
 # ── Service contract ──────────────────────────────────────────────────────────
