@@ -5,6 +5,7 @@ see it, and usernames are never shown; these values are stored, not implied. Onl
 site admin may move a consultation into or out of demo.
 """
 
+from datetime import datetime, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -355,16 +356,28 @@ def test_leaving_practice_before_the_first_round_is_allowed(
     assert conversation.access_policy != 'demo'
 
 
+# Every stage of the round after Preparation, and close. The current stage's flag is turned
+# off when the round moves on, so from Featured selection on Explore's flag is off again.
+ROUND_STARTED = [
+    pytest.param({flag: True}, id=flag) for flag in (
+        'phase_submission', 'phase_personal_results', 'phase_argument_mapping',
+        'phase_cleanup', 'phase_informed_voting', 'phase_public_results',
+    )
+] + [pytest.param({'closed_at': datetime.now(timezone.utc), 'active': False}, id='closed')]
+
+
+@pytest.mark.parametrize('stage', ROUND_STARTED)
 @pytest.mark.parametrize(('gated', 'gating_type', 'policy'), LEAVE_PRACTICE)
 def test_leaving_practice_after_a_round_has_started_is_refused(
-    admin_client, conversation, canivote_policies, gated, gating_type, policy,
+    admin_client, conversation, canivote_policies, gated, gating_type, policy, stage,
 ):
-    """Owner Q117/Q119 (2026-12-09): once a round has started (Explore opened), a practice
-    consultation cannot become a real one, with or without a policy or a gate. The refusal
-    is the existing access_settings_locked."""
+    """Owner Q117/Q119 (2026-12-09): once a round has started, a practice consultation
+    cannot become a real one, with or without a policy or a gate, at any later stage and
+    after close. The refusal is the existing access_settings_locked."""
     conversation.access_policy = 'demo'
     conversation.eligibility_event_id = policy or None
-    conversation.phase_submission = True
+    for field, value in stage.items():
+        setattr(conversation, field, value)
     db.session.commit()
 
     response = admin_client.put(_endpoint(conversation), json=_body(
@@ -376,3 +389,37 @@ def test_leaving_practice_after_a_round_has_started_is_refused(
     assert response.get_json()['error']['code'] == 'access_settings_locked'
     db.session.refresh(conversation)
     assert conversation.access_policy == 'demo'
+
+
+def test_practice_switch_is_offered_before_the_round_starts(admin_client, conversation):
+    conversation.access_policy = 'demo'
+    db.session.commit()
+
+    caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
+
+    assert caps == {'edit': True, 'switchDemo': True}
+
+
+@pytest.mark.parametrize('stage', ROUND_STARTED)
+def test_practice_switch_is_not_offered_once_the_round_has_started(
+    admin_client, conversation, stage,
+):
+    """Leaving practice would be refused (Q117), so Basics does not offer the switch."""
+    conversation.access_policy = 'demo'
+    for field, value in stage.items():
+        setattr(conversation, field, value)
+    db.session.commit()
+
+    caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
+
+    assert caps == {'edit': True, 'switchDemo': False}
+
+
+def test_round_phase_flags_are_the_phase_sequence_flags_after_preparation():
+    """services cannot import app, so the list is kept there; it must stay app's list."""
+    import app as app_module
+    from services.admin_settings import ROUND_PHASE_FLAGS
+
+    assert list(ROUND_PHASE_FLAGS) == [
+        stage['flag'] for stage in app_module.PHASE_SEQUENCE if stage['key'] != 'preparation'
+    ]

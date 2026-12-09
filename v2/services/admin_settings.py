@@ -42,6 +42,25 @@ DEMO_ACCESS_SETTINGS = {
 }
 
 
+# The flags of the round's stages, every stage after Preparation in app.PHASE_SEQUENCE (a
+# structural test keeps the two equal; services cannot import app). The current one is
+# turned off when the round moves on, so no single flag says the round has started.
+ROUND_PHASE_FLAGS = (
+    'phase_submission', 'phase_personal_results', 'phase_argument_mapping',
+    'phase_cleanup', 'phase_informed_voting', 'phase_public_results',
+)
+
+
+def round_has_started(conversation) -> bool:
+    """Whether the round has ever started: closed, or any stage after Preparation is on.
+
+    Owner Q117: once it has, practice contributions are in it, so a practice consultation
+    can no longer become a real one, also from Featured selection on and after close.
+    """
+    return (getattr(conversation, 'closed_at', None) is not None
+            or any(getattr(conversation, flag, False) for flag in ROUND_PHASE_FLAGS))
+
+
 def apply_demo_access_settings(conversation) -> None:
     """Store demo's fixed access answers on a new demo conversation."""
     for field, value in DEMO_ACCESS_SETTINGS.items():
@@ -93,7 +112,10 @@ def build_admin_settings(
             # the list from GET /admin/eligibility-policies instead.
             'policy': find_policy(eligibility_policies, event_id),
         },
-        'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo},
+        # A practice consultation whose round has started cannot leave practice (Q117), so
+        # the switch is not offered; moving into practice is unchanged.
+        'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo and not (
+            conversation.access_policy == 'demo' and round_has_started(conversation))},
         'locks': {
             'gated': bool(conversation.phase_submission),
             'gatingType': bool(conversation.phase_submission),
@@ -148,9 +170,10 @@ def update_conversation_settings(
     if (demo != (conversation.access_policy == 'demo')) and not may_switch_demo:
         # Switching is for correcting a mistake, so it stays with site admins.
         raise DemoSwitchForbidden()
-    if conversation.access_policy == 'demo' and not demo and conversation.phase_submission:
+    if conversation.access_policy == 'demo' and not demo and round_has_started(conversation):
         # Once a round has started, practice contributions are in it; a real consultation
         # cannot start from them, with or without a policy or a gate (owner Q117, Q119).
+        # Also later in the round and after close, when Explore's own flag is off again.
         raise AccessSettingsLocked('access_policy')
     if demo:
         if gated:
