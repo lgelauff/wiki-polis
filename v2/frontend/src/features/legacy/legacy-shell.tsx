@@ -81,8 +81,10 @@ function useLegacyDocument({demo, title}: {demo: boolean; title: string}) {
  *
  *  Hidden until a second language exists, so it is not a dead control on every page. */
 
-function localeHref(location: {pathname: string; search: string; hash: string}, code: string) {
+/** An access code (`v`) is a credential: it never rides along when the language changes. */
+export function localeHref(location: {pathname: string; search: string; hash: string}, code: string) {
   const params = new URLSearchParams(location.search);
+  params.delete('v');
   params.set('uselang', code);
   return `${location.pathname}?${params.toString()}${location.hash}`;
 }
@@ -90,6 +92,7 @@ function localeHref(location: {pathname: string; search: string; hash: string}, 
 function preserveParams(location: {search: string}) {
   const params = new URLSearchParams(location.search);
   params.delete('uselang');
+  params.delete('v');
   return [...params.entries()].map(([k, v]) => (
     <input key={k} type="hidden" name={k} value={v} />
   ));

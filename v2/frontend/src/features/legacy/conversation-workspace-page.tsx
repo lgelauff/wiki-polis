@@ -81,7 +81,6 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
         />
         {copy.entry && (
           <p style={{margin: '0 0 1.5rem'}}>
-            {/* Served by Flask; InternalLink renders a full-page link for it. */}
             <InternalLink className="btn-primary" href={`/c/${encodeURIComponent(details.slug ?? '')}/v`}>{msg('forbidden-voucher-link')}</InternalLink>
           </p>
         )}
