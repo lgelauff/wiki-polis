@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 
 import type {Message} from './messages';
 import {ApiContractError} from '../api/client';
-import {accessPolicyLabel, joinErrorCopy, outputLabel, outputPending, outputTooltip, phaseLabel, refusedFields, roleLabel, routeLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from './server-labels';
+import {accessKindLabel, accessPolicyLabel, joinErrorCopy, outputLabel, outputPending, outputTooltip, phaseLabel, refusedFields, roleLabel, routeLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from './server-labels';
 import {maintenanceCopy} from '../maintenance';
 
 /** A catalogue whose values are deliberately UNLIKE the server's English. Every assertion
@@ -20,6 +20,9 @@ const CATALOGUE: Record<string, string> = {
   'output-report-pending': 'CATALOGUE report pending',
   'admin-common-policy-open': 'CATALOGUE anyone with an account',
   'admin-common-policy-invited': 'CATALOGUE only people given access',
+  'admin-access-admission-invited': 'CATALOGUE invitation list',
+  'admin-access-admission-voucher': 'CATALOGUE access codes',
+  'admin-access-admission-wiki': 'CATALOGUE wiki activity',
   'admin-shell-role-site-admin': 'CATALOGUE site admin',
   'admin-shell-role-organizer': 'CATALOGUE organizer',
   'admin-access-policy-refused-unlisted': 'CATALOGUE choose from the list',
@@ -123,6 +126,21 @@ describe('server identifier -> message', () => {
     // implementation would render the bare key 'admin-common-policy-practice'.
     expect(accessPolicyLabel(msg, 'demo')).toBe('demo');
     expect(accessPolicyLabel(msg, null)).toBe('');
+  });
+
+  test('a gated consultation is named by its kind of restriction, not by the access policy', () => {
+    // accessPolicy is 'invite_only' for all three kinds; the gating type tells them apart.
+    expect(accessKindLabel(msg, 'invite_only', 'invite_only')).toBe('CATALOGUE invitation list');
+    expect(accessKindLabel(msg, 'invite_only', 'voucher')).toBe('CATALOGUE access codes');
+    expect(accessKindLabel(msg, 'invite_only', 'wiki_based')).toBe('CATALOGUE wiki activity');
+    // No gating type -- open, or a migrated row gated with no type yet -- keeps the
+    // access-policy words; so does a kind this table does not know, and a prototype key.
+    expect(accessKindLabel(msg, 'public', null)).toBe('CATALOGUE anyone with an account');
+    expect(accessKindLabel(msg, 'invite_only', null)).toBe('CATALOGUE only people given access');
+    expect(accessKindLabel(msg, 'invite_only', 'some_new_kind')).toBe('CATALOGUE only people given access');
+    expect(accessKindLabel(msg, 'invite_only', 'constructor')).toBe('CATALOGUE only people given access');
+    // A practice item is never gated: a gating type sent with it is not shown.
+    expect(accessKindLabel(msg, 'demo', 'voucher')).toBe('demo');
   });
 });
 

@@ -16,7 +16,7 @@ import {AdminShell} from './admin-shell';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
-import {accessPolicyLabel, refusedFields} from '../../i18n/server-labels';
+import {accessKindLabel, refusedFields} from '../../i18n/server-labels';
 
 type Catalog = components['schemas']['AdminCatalog'];
 type CreateRequest = components['schemas']['AdminConversationCreateRequest'];
@@ -61,7 +61,7 @@ function ConversationRow({conversation}: {conversation: Row}) {
   return (
     <tr>
       <td><InternalLink href={conversation.links.participant}>{conversation.title}</InternalLink></td>
-      <td>{accessPolicyLabel(msg, conversation.accessPolicy)}</td>
+      <td>{accessKindLabel(msg, conversation.accessPolicy, conversation.gatingType)}</td>
       {/* The status is a word, not a badge: plain text in the spec's words. */}
       <td>{statusLabel(msg, conversation.status)}</td>
       <td>
