@@ -1,7 +1,8 @@
 """Reminder rules (#577): who may send, who receives, and when a reminder expires.
 
-Nothing here sends. The daily batch (a later PR) uses these rules to decide what
-to record; this module only reads the database.
+Nothing here sends. The daily batch (services/reminder_batch.py) and the staff
+run (services/reminder_staff_run.py) use these rules to decide what to record;
+this module only reads the database.
 """
 
 from collections.abc import Iterable

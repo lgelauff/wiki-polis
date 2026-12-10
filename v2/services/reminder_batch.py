@@ -20,9 +20,9 @@ Safety, in order of the steps:
   including one still being sent and one whose outcome is unknown.
 - The run checks that it still holds its lock before each message.
 
-The sender is passed in. In this version it is a dry run: it records what it
-would send and calls no wiki. Nothing here logs or returns a username or any
-message text.
+The sender is passed in (services/reminder_sender.py). Every caller passes the
+dry run, which records what it would send and calls no wiki. Nothing here logs
+or returns a username or any message text.
 """
 
 import logging
