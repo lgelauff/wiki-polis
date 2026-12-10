@@ -234,6 +234,12 @@ class PolicyCache:
                 self._entries[base_url] = (expires, policies)
             return policies
 
+    def peek(self, base_url: str) -> list[dict] | None:
+        """The list if it is cached and still fresh, else None. Never asks canivote: for a
+        page that must not start a request (the participant list, #406 part e)."""
+        cached = self._fresh((base_url or '').strip())
+        return cached[1] if cached is not None else None
+
     def _fresh(self, base_url: str) -> tuple[float, list[dict] | None] | None:
         with self._lock:
             cached = self._entries.get(base_url)

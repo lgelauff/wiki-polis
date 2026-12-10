@@ -133,7 +133,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (organizer), and it stores settings | local write; canivote list on a cache miss |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/roles` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/roles/<int:participant_id>` | no limit, because staff only (site admin), and it replaces one person's roles | local write |
-| GET | `/api/v1/admin/conversations/<int:conversation_id>/participants` | no limit, because staff only (moderator) | local; Polis Postgres progress per participant |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/participants` | no limit, because staff only (moderator) | local; Polis Postgres progress per participant; never a request to canivote (the wiki-based labels read stored checks, and name a rule only from an already cached policy list) |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access` | no limit, because staff only (moderator), and it sets one participant's ban state | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (organizer), and it adds invitations to the local list | local write |

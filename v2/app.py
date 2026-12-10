@@ -4034,26 +4034,38 @@ def _require_organizer_for_conv(conv_id: int) -> 'Conversation':
     return conv
 
 
-def _admin_participant_roster_model(conv: Conversation):
+def _admin_participant_roster_model(conv: Conversation, *, eligibility_labels: bool = False):
+    """``eligibility_labels``: also work out the wiki-based labels (#406 part e). Only for
+    a viewer who may see them. This page makes no request to canivote at all: nobody is
+    checked, and a rule not met is put into words only when the policy list is already
+    in this process's cache (otherwise it is not named; the label and the day stay)."""
+    policy_id = (conv.eligibility_event_id or '').strip()
     return build_admin_participant_roster(
         conversation=conv,
         polis_client=_polis_server_client(),
         polis_pg_configured=bool(current_app.config.get('POLIS_DATABASE_URL')),
         participant_subject=lambda participant: _progress_subject(participant, conv),
+        rules_at=(
+            (lambda refs: rules_at(
+                find_policy(_peek_eligibility_policies(), policy_id), refs))
+            if eligibility_labels else None
+        ),
     )
 
 
 def _admin_participant_roster_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
-    roster = _admin_participant_roster_model(conv)
+    # A moderator who does not also organize sees pseudonyms only, and no eligibility
+    # labels (owner, 2026-12-09, B5-10): those are for organizers and site admins.
+    organizes = _can_organize(conv)
+    roster = _admin_participant_roster_model(conv, eligibility_labels=organizes)
     return roster.to_api(
         self_link=url_for(
             'api_v1.get_admin_conversation_participants',
             conversation_id=conv.id,
         ),
         conversation_link=_admin_client_link(conv.id),
-        # A moderator who does not also organize sees pseudonyms only.
-        include_usernames=_can_organize(conv),
+        include_usernames=organizes,
     )
 
 
@@ -4559,6 +4571,11 @@ def _cached_eligibility_policies() -> list[dict] | None:
         current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''),
         user_agent=_MW_USER_AGENT, logger=current_app.logger,
     )
+
+
+def _peek_eligibility_policies() -> list[dict] | None:
+    """canivote's policy list only if this process already holds it: never a request."""
+    return POLICY_CACHE.peek(current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''))
 
 
 def _eligibility_policies() -> list[dict] | None:
