@@ -13,6 +13,7 @@ from db import (
     ACCOUNT_KIND_WIKIMEDIA, AdminRole, ConversationBan, Participant, Participation,
     REMINDER_CHANNELS, ReminderOptIn, db,
 )
+from services.access import is_demo_conversation
 
 PHASE_OPENED = 'phase_opened'
 PHASE_CLOSING = 'phase_closing'
@@ -56,11 +57,17 @@ def recipients(conversation, channel: str, reminder_type: str) -> list[Participa
     Access-code accounts, demo accounts and people with an active ban in this
     consultation are never recipients. People who were invited but never joined
     have no participation, so they are not here either.
+
+    A practice consultation has no recipients at all. A site admin can switch a
+    consultation to practice after people opted in; the settings page does not
+    list practice consultations, so nobody could see or stop those choices.
     """
     if channel not in REMINDER_CHANNELS:
         raise ValueError(f'unknown channel: {channel}')
     if reminder_type not in REMINDER_TYPES:
         raise ValueError(f'unknown reminder type: {reminder_type}')
+    if is_demo_conversation(conversation):
+        return []
     asked = db.session.query(ReminderOptIn.participation_id).filter(
         ReminderOptIn.channel == channel,
         ReminderOptIn.reminder_type == reminder_type,

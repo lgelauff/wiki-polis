@@ -91,6 +91,17 @@ def test_recipients_follow_each_setting_and_no_other(conversation, anna, channel
         assert recipients(conversation, other_channel, other_kind) == expected
 
 
+@pytest.mark.parametrize(('channel', 'kind'), EVERY)
+def test_a_practice_consultation_has_no_recipients(conversation, anna, channel, kind):
+    """A consultation switched to practice after people opted in: the settings page no
+    longer lists it, so its choices are never used."""
+    joined = _join(conversation, anna, *EVERY)
+    assert recipients(conversation, channel, kind) == [joined]
+    conversation.access_policy = 'demo'
+    db.session.commit()
+    assert recipients(conversation, channel, kind) == []
+
+
 def test_an_unknown_message_type_is_refused(conversation):
     with pytest.raises(ValueError):
         recipients(conversation, 'email', 'newsletter')
