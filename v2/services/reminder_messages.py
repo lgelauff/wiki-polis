@@ -21,13 +21,14 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 import i18n
-from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS
+from services.reminders import REMINDER_TYPES, RESULTS
 
 BOT_ACCOUNT = 'Protowikibot'
 # Where a person writes with a question or request: the one contact link, used in the
 # reminder mail footer. Replies to the bot's mail are not read (#623).
 CONTACT_URL = 'https://meta.wikimedia.org/wiki/Talk:Proto'
-_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
+# Every message is in English for now (see above).
+_LOCALE = i18n.SOURCE_LOCALE
 
 
 @dataclass(frozen=True)
@@ -40,10 +41,6 @@ class ReminderMessage:
 @dataclass(frozen=True)
 class MessageSettings:
     base_url: str          # Proto's public address, e.g. https://wiki-polis.toolforge.org
-
-
-def _locale(reminders) -> str:
-    return i18n.SOURCE_LOCALE
 
 
 def _one_line(text) -> str:
@@ -72,33 +69,43 @@ def _phase(reminder, locale: str) -> str:
     return i18n.resolve(f'phase-label-{reminder.phase_key}', locale)
 
 
-def _item(reminder, settings, locale, *, named: bool, wikitext: bool = False) -> str:
+def _kind(reminder) -> str:
     kind = reminder.reminder_type
-    if kind not in _TYPES:
+    if kind not in REMINDER_TYPES:
         raise ValueError(f'unknown reminder type: {kind}')
+    return kind
+
+
+def _named_item(reminder, settings, locale, *, wikitext: bool = False) -> str:
+    """One line that names the consultation and links to it."""
+    kind = _kind(reminder)
     conv = reminder.conversation
     title = _plain_wikitext(conv.title) if wikitext else _one_line(conv.title)
-    if not named:
-        params = () if kind == RESULTS else (_phase(reminder, locale),)
-        return i18n.resolve(f'reminder-item-unnamed-{kind}', locale, params)
     if kind == RESULTS:
         return i18n.resolve('reminder-item-results', locale, (title, _link(settings, conv)))
     return i18n.resolve(f'reminder-item-{kind}', locale,
                         (title, _phase(reminder, locale), _link(settings, conv)))
 
 
+def _unnamed_item(reminder, locale) -> str:
+    """One line that says "a Proto consultation": no title and no link to it."""
+    kind = _kind(reminder)
+    params = () if kind == RESULTS else (_phase(reminder, locale),)
+    return i18n.resolve(f'reminder-item-unnamed-{kind}', locale, params)
+
+
 def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
     """One wiki-mail for everything due for one person today."""
     if not reminders:
         raise ValueError('no reminders')
-    locale = _locale(reminders)
+    locale = _LOCALE
     if len(reminders) == 1:
         only = reminders[0]
         subject = i18n.resolve(f'reminder-mail-subject-{only.reminder_type}', locale,
                                (_one_line(only.conversation.title),))
     else:
         subject = i18n.resolve('reminder-mail-subject-combined', locale, (len(reminders),))
-    items = [_item(r, settings, locale, named=True) for r in reminders]
+    items = [_named_item(r, settings, locale) for r in reminders]
     footer = i18n.resolve('reminder-mail-footer', locale, (
         _consultations(reminders), CONTACT_URL,
     ))
@@ -110,9 +117,10 @@ def build_talk(reminders, settings: MessageSettings) -> ReminderMessage:
     """One talk-page section for everything due for one person today on one wiki."""
     if not reminders:
         raise ValueError('no reminders')
-    locale = _locale(reminders)
+    locale = _LOCALE
     named = [r.conversation.reminder_talk_names_consultation for r in reminders]
-    items = [_item(r, settings, locale, named=n, wikitext=True) for r, n in zip(reminders, named)]
+    items = [_named_item(r, settings, locale, wikitext=True) if n else _unnamed_item(r, locale)
+             for r, n in zip(reminders, named)]
     if not all(named):
         items.append(i18n.resolve('reminder-talk-see-proto', locale,
                                   (settings.base_url.rstrip('/'),)))
