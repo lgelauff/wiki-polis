@@ -348,6 +348,176 @@ def test_the_rows_are_unlinked_from_the_person_from_the_next_day_on(app):
     assert ReminderDelivery.query.filter_by(reminder_id=reminder.id).count() == 1
 
 
+def _record_only(conv, polis, *, approved=APPROVED, **kw):
+    """A run that is paused right after recording: the rows wait, unclaimed."""
+    paused = iter([False, True])
+    return run_batch(DAY, now=NOW, active_phases=lambda c: {'submission'}, sender=Recording(),
+                     email_cap=20, approved=approved, paused=lambda: next(paused),
+                     over_threshold=polis.over, **kw)
+
+
+def _failing(**kw):
+    return Outcome('failed', reason='api_error', error_code='some-wiki-code', sent_via=kw['wiki'])
+
+
+def _failed(conv, joined, polis):
+    sender = Recording()
+    sender.send = _failing
+    _run(polis, sender)
+
+
+def _opted_out_before_sending(conv, joined, polis):
+    _record_only(conv, polis)
+    ReminderOptIn.query.filter_by(participation_id=joined.id).delete()
+    db.session.commit()
+    _run(polis)
+
+
+def _answered_before_sending(conv, joined, polis):
+    _record_only(conv, polis)
+    polis.left[joined.id] = 0
+    _run(polis)
+
+
+def _over_the_daily_cap(conv, joined, polis):
+    run_batch(DAY, now=NOW, active_phases=lambda c: {'submission'}, sender=Recording(),
+              email_cap=0, approved=APPROVED, over_threshold=polis.over)
+
+
+@pytest.mark.parametrize(('happened', 'status'), [
+    (_failed, 'failed'),
+    (_opted_out_before_sending, 'skipped_optout'),
+    (_answered_before_sending, 'skipped_expired'),
+    (_over_the_daily_cap, 'not_sent_limit'),
+])
+def test_a_row_is_unlinked_the_next_day_whatever_became_of_it(app, happened, status):
+    conv = _conversation()
+    joined = _join(conv, None, MAIL)
+    reminder = _remind(conv)
+    polis = Polis({joined.id: TELLING})
+    happened(conv, joined, polis)
+    assert _rows(reminder) == [(joined.id, 'email', status)]      # that day: still linked
+    result = _run(polis, now=NOW + timedelta(days=1))
+    row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
+    assert result.unlinked == 1
+    assert (row.participation_id, row.claimed_at, row.attempted_at, row.error_code,
+            row.sent_via) == (None, None, None, None, None)
+    assert row.status == status
+
+
+def test_a_row_left_waiting_is_settled_and_unlinked_by_the_next_days_run(app):
+    """A super admin's run on a wiki where the bot is not approved, paused mid-run:
+    nothing else would ever expire its waiting rows."""
+    conv = _conversation(reminder_wiki='nlwiki')
+    joined = _join(conv, None, MAIL)
+    reminder = _remind(conv)
+    polis = Polis({joined.id: TELLING})
+    _record_only(conv, polis, reminder_id=reminder.id, triggered_by_id=joined.participant_id)
+    assert _rows(reminder) == [(joined.id, 'email', 'pending')]
+    # Later the same day it still waits: a super admin can still trigger it.
+    same_day = _run(polis, now=NOW + timedelta(hours=5))
+    assert _rows(reminder) == [(joined.id, 'email', 'pending')] and same_day.unlinked == 0
+    sender = Recording()
+    next_day = _run(polis, sender, now=NOW + timedelta(days=1))
+    row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
+    assert (row.participation_id, row.status) == (None, 'skipped_expired')
+    assert next_day.unlinked == 1 and sender.calls == []
+
+
+def test_a_claim_with_no_outcome_is_left_to_the_stale_claim_rule_and_then_unlinked(app):
+    conv = _conversation()
+    joined = _join(conv, None, MAIL)
+    reminder = _remind(conv)
+    polis = Polis({joined.id: TELLING})
+    _record_only(conv, polis)
+    row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
+    row.claimed_at = NOW                                     # a run died while sending it
+    db.session.commit()
+    # Ten minutes later the claim is not stale yet: nothing touches the row.
+    _run(polis, now=NOW + timedelta(minutes=10))
+    db.session.refresh(row)
+    assert (row.participation_id, row.status, row.claimed_at) == (joined.id, 'pending', NOW)
+    # The next day's run settles it as "outcome unknown" and unlinks it.
+    sender = Recording()
+    result = _run(polis, sender, now=NOW + timedelta(days=1))
+    db.session.refresh(row)
+    assert (row.participation_id, row.status, row.reason) == (None, 'failed', 'outcome_unknown')
+    assert result.stale_claims == 1 and result.unlinked == 1 and sender.calls == []
+
+
+def test_a_stale_claim_settled_the_same_day_is_unlinked_by_the_next_days_run(app):
+    conv = _conversation()
+    joined = _join(conv, None, MAIL)
+    reminder = _remind(conv)
+    polis = Polis({joined.id: TELLING})
+    _record_only(conv, polis)
+    row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
+    row.claimed_at = NOW
+    db.session.commit()
+    _run(polis, now=NOW + timedelta(hours=2))                # settled, the same day
+    db.session.refresh(row)
+    assert (row.participation_id, row.status) == (joined.id, 'failed')
+    _run(polis, now=NOW + timedelta(days=1))
+    db.session.refresh(row)
+    assert (row.participation_id, row.status, row.reason) == (None, 'failed', 'outcome_unknown')
+
+
+def test_a_paused_run_unlinks_too(app):
+    conv = _conversation()
+    joined = _join(conv, None, MAIL)
+    reminder = _remind(conv)
+    polis = Polis({joined.id: TELLING})
+    _run(polis, DryRunSender())
+    waiting_conv = _conversation(reminder_wiki='nlwiki')
+    waiting = _join(waiting_conv, None, MAIL)
+    polis.left[waiting.id] = TELLING
+    left_waiting = _remind(waiting_conv)
+    _record_only(waiting_conv, polis, reminder_id=left_waiting.id,
+                 triggered_by_id=waiting.participant_id)
+    assert _rows(reminder) == [(joined.id, 'email', 'dry_run')]
+    assert _rows(left_waiting) == [(waiting.id, 'email', 'pending')]
+    sender = Recording()
+    result = _run(polis, sender, now=NOW + timedelta(days=1), paused=True)
+    assert result.paused and sender.calls == [] and result.unlinked == 2
+    assert [(row.participation_id, row.status) for row in ReminderDelivery.query.order_by(
+        ReminderDelivery.id)] == [(None, 'dry_run'), (None, 'skipped_expired')]
+
+
+# ── The staff run must not give a row away ───────────────────────────────────
+
+@pytest.mark.parametrize(('staff_run', 'outcome'), [(True, 'dry_run'), (False, 'not_sent_limit')])
+def test_only_a_staff_run_leaves_this_reminder_out_of_the_one_message_a_day_rule(
+        app, staff_run, outcome):
+    """The staff run's result is shown by username: "held back: daily limit" for someone
+    with no other message that day would say they got this reminder. A run that reaches
+    participants still counts it, so nobody gets two messages a day from those."""
+    conv = _conversation()
+    joined = _join(conv, None, MAIL, ('email', PHASE_OPENED))
+    polis = Polis({joined.id: TELLING})
+    morning = _remind(conv)
+    _run(polis, DryRunSender())
+    assert _rows(morning) == [(joined.id, 'email', 'dry_run')]
+    later = _remind(conv, PHASE_OPENED)
+    if staff_run:
+        _run(polis, DryRunSender(), now=NOW + timedelta(hours=3), reminder_id=later.id,
+             triggered_by_id=joined.participant_id,
+             audience=lambda c: {joined.participant_id})
+    else:
+        _run(polis, DryRunSender(), now=NOW + timedelta(hours=3))
+    assert _rows(later) == [(joined.id, 'email', outcome)]
+
+
+def test_a_staff_run_still_counts_every_other_message_of_the_day(app):
+    conv = _conversation()
+    joined = _join(conv, None, ('email', PHASE_OPENED), ('email', PHASE_CLOSING))
+    _remind(conv, PHASE_OPENED)
+    _run(None, DryRunSender())
+    later = _remind(conv, PHASE_CLOSING)
+    _run(None, DryRunSender(), now=NOW + timedelta(hours=3), reminder_id=later.id,
+         triggered_by_id=joined.participant_id, audience=lambda c: {joined.participant_id})
+    assert _rows(later) == [(joined.id, 'email', 'not_sent_limit')]
+
+
 def test_other_reminders_keep_their_link_the_next_day(app):
     conv = _conversation()
     joined = _join(conv, None, ('email', PHASE_OPENED))

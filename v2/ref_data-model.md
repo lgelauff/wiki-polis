@@ -368,8 +368,15 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
 - `unanswered` reminders (#602): a row exists only for a person who had more statements
   left to answer than the site-wide number when the reminder was recorded. How many they
   had left is never stored, here or anywhere. These rows are unlinked from the person
-  earlier than the others: from the day after they were handled (they stay linked that
-  one day for the daily cap and the one-message-a-day rule).
+  earlier than the others: by the next reminder run on a later day than the one they were
+  handled on (they stay linked that one day for the daily cap and the one-message-a-day
+  rule). A row still waiting unclaimed from an earlier day is first settled as
+  `skipped_expired`; a claimed row with no outcome is settled by the stale-claim rule and
+  unlinked by the run after that. A paused run unlinks too. The limit: it is a run that
+  unlinks, at its end (or at its start when paused), so with no run nothing is unlinked,
+  and a run that loses its lock or breaks off leaves it to the next one.
+- A staff dry run does not count an `unanswered` row as the person's message of the day:
+  its result is shown by username, and "held back" would give the row away.
 
 ### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
 `id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·

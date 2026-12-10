@@ -19,7 +19,7 @@ from services.wiki_bot import (
 )
 from tests.test_wiki_bot import FakeSession
 
-SETTINGS = MessageSettings(base_url='https://proto.example/')
+SETTINGS = MessageSettings(base_url='https://proto.example/', unanswered_threshold=5)
 EN = json.loads((Path(__file__).parents[1] / 'i18n' / 'en.json').read_text(encoding='utf-8'))
 
 

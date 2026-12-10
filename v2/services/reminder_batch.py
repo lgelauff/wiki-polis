@@ -25,10 +25,12 @@ left to answer than the site-wide number. The run is handed a lookup
 (``over_threshold``) that answers "who of these is over the number" and nothing
 else: no count reaches this module, a row, a log line or the result. A row for
 this type exists only for someone who was over the number when it was recorded,
-the question is asked again just before sending, and from the next day on the
-rows of this type are unlinked from their person (``unlink_unanswered``), so
-what stays is how many went out, not to whom. Without a lookup, or without an
-answer, nobody gets this type.
+the question is asked again just before sending, and the next run on a later
+day unlinks the rows of this type from their person (``unlink_unanswered``;
+a paused run does that too), so what stays is how many went out, not to whom.
+Without a lookup, or without an answer, nobody gets this type. A staff run
+does not count a row of this type as the person's message of the day: its
+result is shown by username, and "held back" would give the row away.
 
 The sender is passed in (services/reminder_sender.py). Every caller passes the
 dry run, which records what it would send and calls no wiki. Nothing here logs
@@ -146,6 +148,9 @@ def run_batch(
     result = BatchResult(day=day)
     if is_paused():
         result.paused = True
+        # A pause must not keep "unanswered items" rows linked to their people (#602).
+        # Outside the run lock, and safe there: see unlink_unanswered.
+        result.unlinked = unlink_unanswered(now)
         return result
     if reminder_id is not None and triggered_by_id is None:
         raise TriggerNeedsSuperAdmin()
@@ -169,7 +174,7 @@ def run_batch(
 
         _hand_out(due, now=now, sender=sender, email_cap=email_cap, result=result,
                   active_phases=active_phases, is_paused=is_paused, lock=lock, who=who,
-                  over_threshold=over_threshold)
+                  over_threshold=over_threshold, staff_run=audience is not None)
         result.due = [r.id for r in due]
         result.totals = _totals(due)
         result.unlinked = unlink_ended(now) + unlink_unanswered(now)
@@ -387,7 +392,7 @@ class _Group:
 
 
 def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
-              lock, who, over_threshold=None) -> None:
+              lock, who, over_threshold=None, staff_run=False) -> None:
     """Hand each person their message, one at a time. Runs inside the run lock.
 
     Per message, in this order: the pause, the lock, the claim (committed before
@@ -420,7 +425,8 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
             db.session.commit()
             continue
         wiki = live[0].reminder.conversation.reminder_wiki
-        held_back = _held_back(group, wiki, live, room, day_start, result)
+        held_back = _held_back(group, wiki, live, room, day_start, result,
+                               staff_run=staff_run)
         if held_back is not None:
             _finish(live, held_back, now, result)
         else:
@@ -496,11 +502,13 @@ def _still_due(rows, channel, who, active_phases, over_threshold=None):
     return live, gone
 
 
-def _held_back(group: _Group, wiki, live, room, day_start, result) -> Outcome | None:
+def _held_back(group: _Group, wiki, live, room, day_start, result, *,
+               staff_run=False) -> Outcome | None:
     """The outcome of a message that must not go out, or None when it may."""
     if (group.channel, wiki) in result.blocked_wikis:
         return Outcome('failed', reason='blocked')
-    if _already_messaged_today(group.person, group.channel, wiki, day_start, exclude=live):
+    if _already_messaged_today(group.person, group.channel, wiki, day_start, exclude=live,
+                               count_unanswered=not staff_run):
         # One message per person per day and channel, across runs too.
         return Outcome('not_sent_limit')
     if group.channel == 'email' and room <= 0:
@@ -580,7 +588,17 @@ def _last_mailed_key(group: _Group):
     return (last is not None, last or datetime.min, group.person)
 
 
-def _already_messaged_today(person, channel, wiki, day_start, *, exclude) -> bool:
+def _already_messaged_today(person, channel, wiki, day_start, *, exclude,
+                            count_unanswered=True) -> bool:
+    """Whether this person already has a message today on this channel (a talk note:
+    on this wiki).
+
+    A staff run (``count_unanswered=False``) leaves "unanswered items" rows out. Its
+    result is shown to a super admin by username, and "held back: daily limit" for
+    someone with no other message that day would say they got that reminder, so that
+    they have many statements left (#602). Every other run counts them, so a person
+    still gets one message a day from the runs that reach participants.
+    """
     query = (
         ReminderDelivery.query
         .join(Participation, ReminderDelivery.participation_id == Participation.id)
@@ -591,6 +609,8 @@ def _already_messaged_today(person, channel, wiki, day_start, *, exclude) -> boo
                 _maybe_delivered(), _on_day(day_start),
                 ReminderDelivery.id.notin_([row.id for row in exclude]))
     )
+    if not count_unanswered:
+        query = query.filter(Reminder.reminder_type != UNANSWERED)
     if channel == 'talk':
         query = query.filter(Conversation.reminder_wiki == wiki)
     return db.session.query(query.exists()).scalar()
@@ -615,21 +635,43 @@ def unlink_unanswered(now: datetime) -> int:
     the person, the timestamps, the wiki's error code and the sending wiki are cleared,
     as ``unlink_ended`` does; the row stays, with channel, status and reason, for the
     totals. A row that was never handed out (recorded as expired) is unlinked at once.
-    Rows still waiting are left to the batch.
+
+    A row still waiting, unclaimed, for a reminder recorded on an earlier day (a run
+    that was paused, lost its lock or broke off, on any wiki) is settled first as
+    ``skipped_expired``: its day has passed, and it must not stay linked while it waits.
+    A claimed row is left alone: ``_settle_stale_claims`` settles it, and from then on
+    it is a settled row like any other here.
+
+    This happens when a run gets here: at the end of a run, and at the start of a
+    paused one. No run, no unlink.
+
+    Safe without the run lock (the paused run calls it without). It only touches rows
+    no run hands out any more, or unclaimed rows of an earlier day; each update repeats
+    its condition, so a run that claims such a row at the same moment either wins (the
+    row is then claimed and left alone) or finds it already settled.
     """
     day_start = datetime.combine(now.date(), time.min)
-    ids = [row_id for (row_id,) in (
+    of_this_type = (
         db.session.query(ReminderDelivery.id)
         .join(Reminder, Reminder.id == ReminderDelivery.reminder_id)
         .filter(Reminder.reminder_type == UNANSWERED,
-                ReminderDelivery.participation_id.isnot(None),
-                ReminderDelivery.status != 'pending',
-                sa.or_(_when().is_(None), _when() < day_start))
-    )]
+                ReminderDelivery.participation_id.isnot(None))
+    )
+    unclaimed = sa.and_(ReminderDelivery.status == 'pending',
+                        ReminderDelivery.claimed_at.is_(None))
+    waiting = [row_id for (row_id,) in of_this_type.filter(
+        unclaimed, Reminder.recorded_at < day_start)]
+    if waiting:
+        (ReminderDelivery.query.filter(ReminderDelivery.id.in_(waiting), unclaimed)
+         .update({'status': 'skipped_expired'}, synchronize_session=False))
+        db.session.commit()
+    settled = sa.and_(ReminderDelivery.status != 'pending',
+                      sa.or_(_when().is_(None), _when() < day_start))
+    ids = [row_id for (row_id,) in of_this_type.filter(settled)]
     if not ids:
         return 0
     unlinked = (
-        ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids))
+        ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids), settled)
         .update({'participation_id': None, 'claimed_at': None, 'attempted_at': None,
                  'error_code': None, 'sent_via': None},
                 synchronize_session=False)

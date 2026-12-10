@@ -27,9 +27,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 import i18n
-from services.reminders import (
-    DEFAULT_UNANSWERED_THRESHOLD, REMINDER_TYPES, RESULTS, UNANSWERED,
-)
+from services.reminders import REMINDER_TYPES, RESULTS, UNANSWERED
 
 BOT_ACCOUNT = 'Protowikibot'
 # Where a person writes with a question or request: the one contact link, used in the
@@ -52,8 +50,10 @@ class ReminderMessage:
 class MessageSettings:
     base_url: str          # Proto's public address, e.g. https://wiki-polis.toolforge.org
     # "Unanswered items": the site-wide number the message names ("more than 5").
-    # The same number the batch selects by (REMINDERS_UNANSWERED_THRESHOLD).
-    unanswered_threshold: int = DEFAULT_UNANSWERED_THRESHOLD
+    # Required, with no default: whoever builds the settings passes the number the
+    # batch selects by (the app's REMINDERS_UNANSWERED_THRESHOLD), so the text and
+    # the selection cannot differ unnoticed.
+    unanswered_threshold: int
 
 
 def _one_line(text) -> str:
