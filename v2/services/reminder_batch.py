@@ -30,7 +30,7 @@ import random
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import Callable, Protocol
+from typing import Callable
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +43,7 @@ from services import reminder_wikis
 from services.reminder_lock import (  # noqa: F401  (part of this module's names)
     BatchBusy, LockLost, _NoLock, lock_name, single_flight,
 )
+from services.reminder_sender import DryRunSender, Outcome, Sender  # noqa: F401  (as above)
 from services.reminders import is_expired, recipients
 
 log = logging.getLogger(__name__)
@@ -53,26 +54,6 @@ MAX_EMAIL_CAP = 20            # Wikimedia's limit for an unflagged bot
 # A dry run counts as delivered for the cap and the one-a-day rule, so a dry run
 # shows what a live run would do; it also uses up that day's room (#576).
 _DELIVERED = ('sent', 'dry_run')
-
-
-@dataclass(frozen=True)
-class Outcome:
-    status: str                    # sent | dry_run | failed | skipped_optout
-    reason: str | None = None
-    error_code: str | None = None
-    sent_via: str | None = None
-
-
-class Sender(Protocol):
-    def send(self, *, channel: str, wiki: str, participation: Participation,
-             reminders: list[Reminder]) -> Outcome: ...
-
-
-class DryRunSender:
-    """Records the send it would make; no network call."""
-
-    def send(self, *, channel, wiki, participation, reminders):
-        return Outcome('dry_run', sent_via=wiki)
 
 
 @dataclass

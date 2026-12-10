@@ -1,6 +1,10 @@
-"""The real reminder sender (#577), through the Proto bot's MediaWiki client.
+"""The reminder senders (#577): what a sender is, the dry run, and the real one.
 
-Nothing wires this into ``flask process-reminders`` yet: the command still uses
+``run_batch`` (services/reminder_batch.py) is handed a ``Sender`` and stores the
+``Outcome`` it returns. ``DryRunSender`` records what it would send and calls no
+wiki. ``LiveSender`` is the real one, through the Proto bot's MediaWiki client.
+
+Nothing wires ``LiveSender`` into ``flask process-reminders`` yet: the command still uses
 ``DryRunSender``, and #577 adds no live switch. It exists so its behaviour can be
 reviewed and tested against a fake wiki before any real send is allowed.
 
@@ -25,14 +29,37 @@ It never logs a username or message text.
 """
 
 import time
-from typing import Callable
+from dataclasses import dataclass
+from typing import Callable, Protocol
 
+from db import Participation, Reminder
 from services import reminder_wikis
-from services.reminder_batch import Outcome
 from services.reminder_messages import MessageSettings, build_email, build_talk
 from services.wiki_bot import BLOCKED, FALLBACK_WIKI, NOT_EMAILABLE, NOBOTS, WikiBotError
 
 ClientFor = Callable[[str, str], object]    # (wiki, channel) -> WikiBotClient
+
+
+@dataclass(frozen=True)
+class Outcome:
+    # From a sender: sent | dry_run | failed. The batch also settles rows with
+    # statuses of its own (skipped_optout, skipped_expired, not_sent_limit, combined).
+    status: str
+    reason: str | None = None
+    error_code: str | None = None
+    sent_via: str | None = None
+
+
+class Sender(Protocol):
+    def send(self, *, channel: str, wiki: str, participation: Participation,
+             reminders: list[Reminder]) -> Outcome: ...
+
+
+class DryRunSender:
+    """Records the send it would make; no network call."""
+
+    def send(self, *, channel, wiki, participation, reminders):
+        return Outcome('dry_run', sent_via=wiki)
 
 
 class LiveSender:
