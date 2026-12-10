@@ -8,6 +8,8 @@ from collections.abc import Callable
 
 from flask import Blueprint, jsonify, request
 
+from db import REMINDER_CHANNELS
+
 from services.invites import (
     InvitationsClosed, InvitationsNotInEffect, InviteBatchSaveError,
 )
@@ -54,10 +56,30 @@ from services.eligibility_policies import EligibilityPolicyRefused
 from services.reminder_test import ReminderTestRefused
 from services.reminder_batch import BatchBusy
 from services.reminder_staff_run import (
-    NoRecipients, NotDue, ReminderExists, RemindersPaused, UnknownWiki,
+    REFUSALS as STAFF_REFUSALS, CountsChanged, NoRecipients, NotDue, ReminderExists, RemindersPaused, SendUnavailable,
+    UnknownWiki,
 )
 from services.reminders import STAFF_RUN_TYPES
 from services.results_report import ReportPublished
+
+
+# Why a staff reminder run was refused; in each case nothing was recorded or sent.
+_STAFF_REFUSAL_TEXT = {
+    ReminderExists: ('reminder_exists', 'This message was already recorded for today.'),
+    RemindersPaused: ('reminders_paused', 'Reminders are paused.'),
+    UnknownWiki: ('unknown_wiki', "The bot does not know this consultation's wiki."),
+    NotDue: ('not_due', 'This message is not due for this consultation now.'),
+    NoRecipients: ('no_recipients', 'No staff member joined and ticked a channel.'),
+    BatchBusy: ('batch_busy', 'Another reminder run is in progress.'),
+    SendUnavailable: ('send_unavailable', 'Sending is not set up on this server.'),
+    CountsChanged: ('counts_changed', 'The number of recipients changed; confirm again.'),
+}
+
+
+def _valid_counts(counts) -> bool:
+    """Recipients per channel, as the confirm step showed them."""
+    return (isinstance(counts, dict) and set(counts) == set(REMINDER_CHANNELS)
+            and all(type(n) is int and n >= 0 for n in counts.values()))
 
 
 def register_admin_routes(
@@ -75,6 +97,7 @@ def register_admin_routes(
     send_reminder_test: Callable[[dict], dict],
     resolve_staff_reminder: Callable[[int], dict],
     run_staff_reminder: Callable[[int, dict], dict],
+    send_staff_reminder: Callable[[int, dict], dict],
     resolve_admin_participants: Callable[[int], dict],
     set_admin_participant_access: Callable[[int, int, dict], dict],
     resolve_admin_flags: Callable[[int], dict],
@@ -113,6 +136,10 @@ def register_admin_routes(
 ) -> None:
     """Register admin-only HTTP adapters on the shared API blueprint."""
     _no_store = no_store
+
+    def _staff_refusal(exc):
+        code, text = _STAFF_REFUSAL_TEXT[type(exc)]
+        return error_response(code, text, 409)
 
     def _policy_refused(exc: EligibilityPolicyRefused):
         return error_response(
@@ -263,22 +290,23 @@ def register_admin_routes(
             return error_response('validation_failed', 'Choose a message type.', 400)
         try:
             data = run_staff_reminder(conversation_id, body)
-        except ReminderExists:
+        except STAFF_REFUSALS as exc:
+            return _staff_refusal(exc)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/reminder-staff-sends')
+    @limiter.limit('6 per minute')
+    def post_staff_reminder_send(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'reminderType', 'confirmedCounts'}
+                or body['reminderType'] not in STAFF_RUN_TYPES
+                or not _valid_counts(body['confirmedCounts'])):
             return error_response(
-                'reminder_exists', 'This message was already recorded for today.', 409)
-        except RemindersPaused:
-            return error_response('reminders_paused', 'Reminders are paused.', 409)
-        except UnknownWiki:
-            return error_response(
-                'unknown_wiki', "The bot does not know this consultation's wiki.", 409)
-        except NotDue:
-            return error_response(
-                'not_due', 'This message is not due for this consultation now.', 409)
-        except NoRecipients:
-            return error_response(
-                'no_recipients', 'No staff member joined and ticked a channel.', 409)
-        except BatchBusy:
-            return error_response('batch_busy', 'Another reminder run is in progress.', 409)
+                'validation_failed', 'Choose a message type and confirm the counts.', 400)
+        try:
+            data = send_staff_reminder(conversation_id, body)
+        except STAFF_REFUSALS as exc:
+            return _staff_refusal(exc)
         return _no_store(jsonify({'data': data}))
 
     @bp.get('/admin/conversations/<int:conversation_id>/participants')

@@ -169,7 +169,10 @@ from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
 from services import reminder_mail_check, reminder_mail_state, reminder_settings
-from services.reminder_staff_run import run_staff_dry_run, staff_state as staff_reminder_state
+from services.reminder_messages import MessageSettings
+from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
+                                         run_staff_send,
+                                         staff_state as staff_reminder_state)
 from services.reminder_batch import run_batch as run_reminder_batch
 from services.wiki_bot import WIKI_HOSTS
 
@@ -4443,12 +4446,44 @@ def _staff_reminder_actor() -> 'Participant':
     return participant
 
 
+def _reminder_bot_logins_set() -> bool:
+    """Both bot logins are set: a real send may reach either channel."""
+    settings = _reminder_settings()
+    return all(settings.credentials_for(channel) is not None for channel in REMINDER_CHANNELS)
+
+
+def _reminder_bot_client_for():
+    """(wiki, channel) -> the bot's client for that channel's login; None unless both
+    logins are set. Nothing is opened until the sender asks for a client."""
+    if not _reminder_bot_logins_set():
+        return None
+    settings = _reminder_settings()
+    make_client = default_client_factory(settings)
+    return lambda wiki, channel: make_client(wiki, settings.credentials_for(channel))
+
+
+def _reminder_message_settings() -> 'MessageSettings | None':
+    """Proto's public address for the links in a reminder, or None when it is not known.
+
+    Taken from the configured OAuth callback address, never from the request, so a
+    link in a real message cannot follow a Host header. Only an https address with a
+    plain host counts: no http, and no "name@" part that would make a link read as
+    one site and lead to another."""
+    address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
+    if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
+        return None
+    return MessageSettings(base_url=f'{address.scheme}://{address.netloc}')
+
+
 def _staff_reminder_state_api_payload(conv_id: int) -> dict:
     _staff_reminder_actor()
     conv = Conversation.query.get_or_404(conv_id)
-    return staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
-                                phase_key=_current_stage_key(conv),
-                                active_phases=_active_phases)
+    state = staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
+                                 phase_key=_current_stage_key(conv),
+                                 active_phases=_active_phases)
+    state['sendAvailable'] = (_reminder_bot_logins_set()
+                              and _reminder_message_settings() is not None)
+    return state
 
 
 def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
@@ -4466,6 +4501,42 @@ def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
     )
     outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
     record_audit('reminder.staff_dry_run', conv_id=conv.id, target_type='reminder',
+                 target_id=result.reminder_id, reminder_type=body['reminderType'],
+                 **outcomes)
+    return {'reminderId': result.reminder_id, 'rows': result.rows}
+
+
+def _send_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """One reminder sent for real to this consultation's staff only (#576 part a).
+
+    Super admins only. Who receives it is decided in the service, from the
+    consultation's roles and ticks; the request names a message type and the counts
+    the super admin confirmed, nothing else. The audit row says who triggered it,
+    for which consultation, and counts per channel and outcome; never a recipient."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        result = run_staff_send(
+            conv, body['reminderType'],
+            phase_key=_current_stage_key(conv),
+            now=now, triggered_by=actor, admin_usernames=ADMIN_USERS,
+            active_phases=_active_phases,
+            email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+            paused=_reminders_paused(),
+            confirmed_counts=body['confirmedCounts'],
+            client_for=_reminder_bot_client_for(), messages=_reminder_message_settings(),
+        )
+    except STAFF_REMINDER_REFUSALS:
+        raise                       # nothing was handed out; the route says why
+    except Exception:
+        # The run broke off after it began: some messages may have gone out.
+        db.session.rollback()
+        record_audit('reminder.staff_send', conv_id=conv.id, outcome='broke_off',
+                     reminder_type=body['reminderType'])
+        raise
+    outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
+    record_audit('reminder.staff_send', conv_id=conv.id, target_type='reminder',
                  target_id=result.reminder_id, reminder_type=body['reminderType'],
                  **outcomes)
     return {'reminderId': result.reminder_id, 'rows': result.rows}
@@ -7425,6 +7496,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         send_reminder_test=_send_reminder_test_api_payload,
         resolve_staff_reminder=_staff_reminder_state_api_payload,
         run_staff_reminder=_run_staff_reminder_api_payload,
+        send_staff_reminder=_send_staff_reminder_api_payload,
         resolve_admin_participants=_admin_participant_roster_api_payload,
         set_admin_participant_access=_set_admin_participant_access_api_payload,
         resolve_admin_flags=_admin_flag_queue_api_payload,
