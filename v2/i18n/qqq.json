@@ -74,6 +74,7 @@
 	"home-card-admin-aria": "Accessible label for the admin-panel link on a moderated consultation. $1 is the title.",
 	"home-empty-none-joined": "Shown in the Your consultations tab when the reader has joined nothing. \"New consultations\" is {{msg-proto|home-mode-browse}}, the other tab.",
 	"home-empty-none-open": "Shown in the New consultations tab when nothing is open to the reader. \"Your consultations\" is {{msg-proto|home-mode-yours}}, the other tab, which may still hold consultations they joined earlier.",
+	"home-single-account-login-more": "Link under the consultation lists on the home page, shown only to someone logged in with a single-consultation account ({{msg-proto|base-single-consultation-account}}): an account made from an access code, which exists for one consultation and is listed only that one. The whole sentence is the link; following it starts a login with a Wikimedia account, which replaces the single-consultation login in this browser. \"Consultations\" as in {{msg-proto|home-mode-yours}}.",
 	"home-output-dialog-close": "Accessible label for the button closing the output-details dialog.",
 	"home-output-dialog-title": "Default title of the dialog explaining why a consultation output is not ready yet.",
 	"common-return-home": "Generic link back to the home page. Arrow is decorative in the template.",

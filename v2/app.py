@@ -2744,6 +2744,7 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         reveal_context=_reveal_context,
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
+        joining_open=_joining_open,
     )
     return lane.to_api(
         conversation_link=_conversation_client_link,

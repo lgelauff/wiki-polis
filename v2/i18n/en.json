@@ -75,6 +75,7 @@
     "home-card-admin-aria": "Open admin panel for $1",
     "home-empty-none-joined": "You are not taking part in any consultation at the moment. Open New consultations to see what you can join.",
     "home-empty-none-open": "No new consultations are open to you right now. You may still have consultations you joined earlier under Your consultations.",
+    "home-single-account-login-more": "Log in with a different account, such as a Wikimedia account, to see more consultations.",
     "home-output-dialog-close": "Close output details",
     "home-output-dialog-title": "Output pending",
     "common-return-home": "Return home",
