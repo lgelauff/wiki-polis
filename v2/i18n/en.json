@@ -692,6 +692,8 @@
     "admin-access-admission-invited": "Only people on the invitation list",
     "admin-access-admission-voucher": "Anyone with an access code",
     "admin-access-admission-wiki": "A policy based on wiki activity",
+    "admin-access-announce-label": "Announce: show this consultation on the home page to everyone",
+    "admin-access-announce-hint": "It is listed while people can still join. People who cannot take part are told so on its page, before the join form.",
     "admin-access-narrowing-confirm": "Some people will lose access. Continue?",
     "admin-access-narrowing-continue": "Continue",
     "admin-access-started-confirm": "Explore has started. People who joined or were invited may lose access. Continue?",

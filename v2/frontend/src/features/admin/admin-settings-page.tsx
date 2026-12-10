@@ -57,10 +57,13 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
  *
  * A control that saves a value nothing reads is the same bug as a control the server
  * silently ignores: the organizer is told their answer took effect and no page ever acts
- * on it. `announce`, `information`, `results_shared` and `show_usernames` are written and
+ * on it. `information`, `results_shared` and `show_usernames` are written and
  * read back by the settings endpoint and by nothing else -- no participant-facing page,
  * lane query, about payload, results report or identity-reveal step consults them -- so
- * what they promise is named here instead of offered. `access_request_text` is the
+ * what they promise is named here instead of offered. `announce` is read: the overview
+ * lists an announced restricted consultation while it can be joined
+ * (`services/conversation_lanes.py`, #405 part a), so it is offered, as the Announce
+ * checkbox on Access (owner B5-3). `access_request_text` is the
  * exception: a participant who joined and lost access sees it as written, in the
  * access-lost notice of the workspace (#405 part c); this page does not edit it yet. The
  * stored values still travel out and back untouched (see the mutation below): the page
@@ -69,7 +72,7 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
  * Hardcoded English on purpose: a placeholder for unshipped functionality gets no message
  * key and no qqq entry, so translators are not asked to carry a string that leaves again
  * when the functionality lands (`.claude/admin-review/message-key-convention.md`). */
-const COMING_VISIBILITY = {what: 'choosing what people without access can see, and what to tell them', issue: 405};
+const COMING_VISIBILITY = {what: 'choosing what else people without access can see, and what to tell them', issue: 405};
 const COMING_REVEAL = {what: 'participants choosing to show their username', issue: 405};
 
 function admissionOf(conversation: Settings['conversation']): Admission {
@@ -108,6 +111,7 @@ type Draft = {
   tier?: Tier;
   strictModeration?: boolean;
   admission?: Admission;
+  announce?: boolean;
   eligibilityEventId?: string;
   eligibilityLabel?: string;
 };
@@ -116,7 +120,7 @@ type Draft = {
  *  other field, never this page's copy of it. */
 const TAB_FIELDS = {
   basics: ['title', 'introHtml', 'outroHtml', 'accessPolicy', 'tier'],
-  access: ['admission', 'eligibilityEventId', 'eligibilityLabel'],
+  access: ['admission', 'announce', 'eligibilityEventId', 'eligibilityLabel'],
 } as const satisfies Record<'basics' | 'access', readonly (keyof Draft)[]>;
 
 const drafts = new WeakMap<QueryClient, Map<number, Draft>>();
@@ -402,6 +406,13 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     const edits: Partial<ReturnType<typeof storedBody>> = {};
     if (tab === 'access') {
       if (draft.admission !== undefined) Object.assign(edits, admissionWire(draft.admission));
+      // Announce is an answer about a restricted consultation only (owner B5-3): a tick
+      // made before the answer went back to "anyone" is not sent, and the server stores
+      // none for an open consultation (`services/admin_settings.py`).
+      // A consultation that becomes restricted on this Save is announced only by a tick on
+      // this page, never by a value stored from before it was open.
+      if (gated && draft.announce !== undefined) edits.announce = draft.announce;
+      else if (gated && !data.conversation.gated) edits.announce = false;
       if (draft.eligibilityEventId !== undefined) edits.eligibilityEventId = draft.eligibilityEventId;
       if (draft.eligibilityLabel !== undefined) edits.eligibilityLabel = draft.eligibilityLabel;
     } else {
@@ -510,9 +521,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // render: after a save the stored answers are the new baseline. Every move to a different
   // gated answer counts, not only anyone -> gated: invitation list -> voucher, and the
   // legacy `unset` row -> a real gate, both take access away from people who have it today.
-  // Only a move *to* "anyone" widens. The admission answer is the only thing left that can
-  // narrow: the visibility settings are no longer editable here, so a save cannot take
-  // visibility away from anybody.
+  // Only a move *to* "anyone" widens. The admission answer is the only thing that can take
+  // access away: Announce decides whether the overview lists the consultation, never who
+  // gets in, so unticking it asks nothing.
   // Asked on Access only: Basics does not show the answer and never sends an edit of it.
   // And only when somebody can lose access: someone joined, or an invitation is stored
   // (`accessChange.peopleAffected`); with nobody there the Save goes through unasked.
@@ -620,6 +631,11 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // field the save would empty is not shown, so the picker shows only while wiki-based is
   // the chosen answer.
   const eligibilityShown = admission === 'wiki_based';
+  // Announce (owner B5-3): offered on a restricted consultation only, to a role that can
+  // save it. An open consultation is in the overview anyway, and a practice item is never
+  // gated. A moderator has no Save and is shown no control.
+  const announceShown = tab === 'access' && canEdit && gated && !practice;
+  const announce = draft.announce ?? (data.conversation.gated && data.conversation.announce);
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [
@@ -727,6 +743,15 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 onChange={(next) => edit({eligibilityEventId: next.eventId, eligibilityLabel: next.label})} />
               : <EligibilityPolicyValue eventId={data.eligibility.eventId}
                 label={data.eligibility.label} policy={data.eligibility.policy} />)}
+            {announceShown && <>
+              <label className="checkbox-label">
+                <input type="checkbox" name="announce" value="1" checked={announce}
+                  aria-describedby={`${ids}-announce-hint`}
+                  onChange={(event) => edit({announce: event.target.checked})} />
+                {msg('admin-access-announce-label')}
+              </label>
+              <p className="settings-hint" id={`${ids}-announce-hint`}>{msg('admin-access-announce-hint')}</p>
+            </>}
           </section>}
           {/* One Save, at the bottom of the tab, with one status line beside it. */}
           {canSave && <footer>
