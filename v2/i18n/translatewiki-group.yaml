@@ -77,7 +77,6 @@ TAGS:
     - admin-access-admission-voucher
     - admin-access-admission-wiki
     - admin-access-heading
-    - admin-access-locked-note
     - admin-access-narrowing-confirm
     - admin-access-narrowing-continue
     - admin-access-policy-label
@@ -89,6 +88,7 @@ TAGS:
     - admin-access-policy-unavailable
     - admin-access-policy-unlisted
     - admin-access-practice
+    - admin-access-started-confirm
     - admin-btn-create-conv
     - admin-btn-grant
     - admin-btn-manage

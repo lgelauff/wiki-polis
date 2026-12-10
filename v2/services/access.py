@@ -222,6 +222,14 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     no canivote address answers from the stored verdicts the same way (joined people keep
     their last one) and logs the missing address once. A closed consultation never
     asks (R11): it answers from the stored verdicts the same way.
+
+    When no call to canivote can happen for this account at all (no canivote address, a
+    closed consultation, or participation has ended and the account never joined) and the
+    stored verdicts admit or refuse nobody, the answer is ``access-check-not-running``
+    (unknown, temporary) on every read, the entry page included: there is nothing to wait
+    for and no page where the check would run, so the refusal says so and offers neither
+    the entry page nor Try again. A stored indeterminate verdict still answers
+    ``access-could-not-confirm``.
     """
     policy_id = (getattr(conversation, 'eligibility_event_id', None) or '').strip()
     if not policy_id:
@@ -270,6 +278,12 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     # 'unavailable' covers a failed call, an indeterminate verdict, and a read that may not
     # ask; the stored verdict tells them apart ("could not measure a rule" is not temporary).
     indeterminate = decision.detail.get('policy') is not None
+    if not indeterminate and (not base_url or closed or shut_out):
+        # No check can run for this account, here or on the entry page: say that, not
+        # "not checked yet" or "did not answer just now" (S2, S10).
+        return AccessAnswer(
+            'unknown', reason='access-check-not-running', certainty='temporary',
+        )
     if not indeterminate and not may_ask:
         # Nobody has asked for this account yet, and this read may not: the entry page,
         # where the check runs, is the way on (#406 part b; never a live check here).

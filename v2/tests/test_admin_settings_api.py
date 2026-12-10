@@ -1,6 +1,14 @@
 """Admin settings browser-contract tests."""
 
-from db import AdminRole, AuditEvent, db
+from datetime import datetime, timezone
+
+import pytest
+
+from db import (
+    AdminRole, AuditEvent, Conversation, ConversationInvite, Participation, VoucherBatch,
+    VoucherCode, db,
+)
+from services.identity import create_voucher_participant
 from tests.conftest import login
 
 
@@ -172,37 +180,199 @@ def test_organizer_updates_explicit_gated_settings(
     assert conversation.access_policy == 'invite_only'
 
 
-def test_gated_settings_lock_after_explore_starts(
-    admin_client, conversation,
+def _settings_body(conversation, **overrides):
+    body = {
+        'title': conversation.title,
+        'introHtml': '',
+        'outroHtml': '',
+        'accessPolicy': 'invite_only' if conversation.gated else 'public',
+        'gated': bool(conversation.gated),
+        'gatingType': conversation.gating_type,
+        'announce': False,
+        'information': False,
+        'resultsShared': False,
+        'showUsernames': bool(conversation.show_usernames),
+        'accessRequestText': None,
+        'eligibilityEventId': '',
+        'eligibilityLabel': '',
+        'recommendationTier': 'medium',
+    }
+    body.update(overrides)
+    return body
+
+
+@pytest.mark.parametrize(('change', 'stored'), [
+    pytest.param({'gated': False, 'gatingType': None, 'accessPolicy': 'public'},
+                 {'gated': False, 'gating_type': None}, id='gated'),
+    pytest.param({'gatingType': 'voucher'}, {'gating_type': 'voucher'}, id='gating_type'),
+    pytest.param({'showUsernames': True}, {'show_usernames': True}, id='show_usernames'),
+])
+def test_access_settings_may_change_after_explore_starts(
+    admin_client, conversation, change, stored,
 ):
+    """Owner Q134 (2026-12-09): no ban on changing gated, the gating type or show
+    usernames once Explore is open; the console warns instead."""
     conversation.gated = True
     conversation.gating_type = 'invite_only'
+    conversation.access_policy = 'invite_only'
     conversation.phase_submission = True
     db.session.commit()
 
     response = admin_client.put(
         f'/api/v1/admin/conversations/{conversation.id}/settings',
-        json={
-            'title': conversation.title,
-            'introHtml': '',
-            'outroHtml': '',
-            'accessPolicy': 'invite_only',
-            'gated': True,
-            'gatingType': 'wiki_based',
-            'announce': False,
-            'information': False,
-            'resultsShared': False,
-            'showUsernames': False,
-            'accessRequestText': None,
-            'eligibilityEventId': '',
-            'eligibilityLabel': '',
-            'recommendationTier': 'medium',
-        },
+        json=_settings_body(conversation, **change),
     )
 
-    assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'access_settings_locked'
-    assert response.get_json()['error']['details'] == {'field': 'gating_type'}
+    assert response.status_code == 200, response.get_json()
+    db.session.refresh(conversation)
+    for field, value in stored.items():
+        assert getattr(conversation, field) == value
+
+
+@pytest.mark.parametrize(('change', 'stored'), [
+    pytest.param({'gated': False, 'gatingType': None, 'accessPolicy': 'public'},
+                 {'gated': False, 'gating_type': None}, id='gated'),
+    pytest.param({'gatingType': 'voucher'}, {'gating_type': 'voucher'}, id='gating_type'),
+])
+def test_an_organizer_may_change_access_after_explore_starts(
+    client, conversation, participant, change, stored,
+):
+    """Q134 holds for the consultation's own organizer, not only for a site admin."""
+    conversation.gated = True
+    conversation.gating_type = 'invite_only'
+    conversation.access_policy = 'invite_only'
+    conversation.phase_submission = True
+    db.session.add(AdminRole(
+        participant_id=participant.id, conversation_id=conversation.id, role='organizer',
+    ))
+    db.session.commit()
+    login(client, 'testuser')
+
+    response = client.put(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+        json=_settings_body(conversation, **change),
+    )
+
+    assert response.status_code == 200, response.get_json()
+    db.session.refresh(conversation)
+    for field, value in stored.items():
+        assert getattr(conversation, field) == value
+
+
+def _voucher_code(conversation, *, status, holder):
+    batch = VoucherBatch(conversation_id=conversation.id)
+    db.session.add(batch)
+    db.session.flush()
+    account = None
+    if holder:
+        account = create_voucher_participant(
+            conversation_id=conversation.id, xid=f'{batch.id:064d}')
+        db.session.add(account)
+        db.session.flush()
+    db.session.add(VoucherCode(
+        batch_id=batch.id, code_hmac=f'{batch.id:064d}', status=status,
+        participant_id=account.id if account else None,
+    ))
+    db.session.commit()
+
+
+def test_a_redeemed_access_code_makes_an_access_change_affect_people(
+    admin_client, conversation,
+):
+    """The account that redeemed a code has access before it has joined."""
+    _voucher_code(conversation, status='redeemed', holder=True)
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is True
+
+
+def test_an_unused_access_code_affects_nobody(admin_client, conversation):
+    _voucher_code(conversation, status='unused', holder=False)
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is False
+
+
+def test_another_consultation_s_redeemed_code_does_not_count(admin_client, conversation):
+    other = Conversation(
+        slug='code-conv', polis_id='ccc7654321', title='Codes', active=True,
+        access_policy='invite_only', gated=True, gating_type='voucher',
+    )
+    db.session.add(other)
+    db.session.commit()
+    _voucher_code(other, status='redeemed', holder=True)
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is False
+
+
+def _access_change(admin_client, conversation):
+    data = admin_client.get(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+    ).get_json()['data']
+    assert 'locks' not in data
+    return data['accessChange']
+
+
+@pytest.mark.parametrize(('stage', 'started'), [
+    pytest.param({}, False, id='preparation'),
+    pytest.param({'phase_submission': True}, True, id='explore'),
+    pytest.param({'phase_argument_mapping': True}, True, id='later-phase'),
+    pytest.param({'closed_at': datetime.now(timezone.utc), 'active': False}, True,
+                 id='closed'),
+])
+def test_settings_say_whether_the_round_has_started(
+    admin_client, conversation, stage, started,
+):
+    for field, value in stage.items():
+        setattr(conversation, field, value)
+    db.session.commit()
+
+    assert _access_change(admin_client, conversation)['roundStarted'] is started
+
+
+def test_nobody_is_affected_by_an_access_change_while_nobody_joined_or_is_invited(
+    admin_client, conversation,
+):
+    assert _access_change(admin_client, conversation)['peopleAffected'] is False
+
+
+def test_a_participation_makes_an_access_change_affect_people(
+    admin_client, conversation, participant,
+):
+    db.session.add(Participation(
+        participant_id=participant.id, conversation_id=conversation.id,
+        pseudonym='settings-otter',
+    ))
+    db.session.commit()
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is True
+
+
+def test_an_invitation_alone_makes_an_access_change_affect_people(
+    admin_client, conversation,
+):
+    db.session.add(ConversationInvite(
+        conversation_id=conversation.id, mw_username='Invited person',
+    ))
+    db.session.commit()
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is True
+
+
+def test_another_consultation_s_people_do_not_count(
+    admin_client, conversation, participant,
+):
+    other = Conversation(
+        slug='other-conv', polis_id='zzz7654321', title='Other', active=True,
+        access_policy='public',
+    )
+    db.session.add(other)
+    db.session.commit()
+    db.session.add(Participation(
+        participant_id=participant.id, conversation_id=other.id, pseudonym='other-otter',
+    ))
+    db.session.add(ConversationInvite(conversation_id=other.id, mw_username='Elsewhere'))
+    db.session.commit()
+
+    assert _access_change(admin_client, conversation)['peopleAffected'] is False
 
 
 def test_migrated_unconfigured_gate_can_choose_provider_after_explore(
