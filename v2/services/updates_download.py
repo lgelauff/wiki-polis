@@ -4,9 +4,10 @@ The one place where usernames of participants leave the app in bulk. It exists f
 checking who the bot should reach, and for sending an update by hand. Rules:
 
 - One consultation per file. An opt-in counts only for the consultation it was given in.
-- "Agreed" on a channel means: the person has every message type ticked on that channel
-  for this consultation (``reminder_optins``; the join tick sets them all). Someone who
-  switched one type off has not agreed to "updates" in general, so they are left out.
+- "Agreed" on a channel means: the person has every update type (``UPDATE_TYPES``) ticked
+  on that channel for this consultation (``reminder_optins``; the join tick sets them
+  all). Someone who switched one off has not agreed to "updates" in general, so they are
+  left out.
 - The same people as ``reminders.recipients`` otherwise: joined, a Wikimedia account,
   not a demo account, no active ban; a practice consultation has nobody. Access-code
   accounts never.
@@ -26,11 +27,16 @@ from datetime import datetime
 
 from db import Participant, Participation, ReminderOptIn
 from services.access import is_demo_conversation
-from services.reminders import REMINDER_TYPES, eligible_participations
+from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS, eligible_participations
 
 FILE_CSV = 'csv'
 FILE_TALK_LIST = 'talk_list'
 FILES = (FILE_CSV, FILE_TALK_LIST)
+
+# The message types that together are "updates" here. Named one by one on purpose: a new
+# reminder type does not join this set by itself. Someone who never ticked the new type
+# has still agreed to these, and the new type alone puts nobody in a file.
+UPDATE_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
 
 CSV_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
                'made_utc')
@@ -65,7 +71,7 @@ def agreed_accounts(conversation) -> list[Agreed]:
     ticks = (
         eligible_participations(conversation)
         .join(ReminderOptIn, ReminderOptIn.participation_id == Participation.id)
-        .filter(ReminderOptIn.reminder_type.in_(REMINDER_TYPES))
+        .filter(ReminderOptIn.reminder_type.in_(UPDATE_TYPES))
         .with_entities(Participant.id, Participant.mw_username,
                        ReminderOptIn.channel, ReminderOptIn.reminder_type)
     )
@@ -74,12 +80,12 @@ def agreed_accounts(conversation) -> list[Agreed]:
     for person_id, username, channel, reminder_type in ticks:
         names[person_id] = username
         ticked.setdefault((person_id, channel), set()).add(reminder_type)
-    every_type = set(REMINDER_TYPES)
+    every_type = set(UPDATE_TYPES)
     people = []
     for person_id, username in names.items():
-        # A name with a line break in it is no wiki username, and would put a second
-        # line of its own choosing into the talk-page list.
-        if len(username.splitlines()) != 1:
+        # A name with a line break in it, also at its end, is no wiki username, and
+        # would put a line of its own choosing, or an empty one, into the talk-page list.
+        if username.splitlines() != [username]:
             continue
         email = ticked.get((person_id, 'email')) == every_type
         talk = ticked.get((person_id, 'talk')) == every_type

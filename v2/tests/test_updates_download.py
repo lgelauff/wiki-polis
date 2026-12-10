@@ -200,6 +200,44 @@ def test_everyone_but_a_site_admin_is_refused_without_any_of_the_data(
     assert AuditEvent.query.filter_by(operation='updates.download').count() == 0
 
 
+@pytest.mark.parametrize('with_username, status', [(False, 401), (True, 403)])
+def test_a_practice_account_is_refused_even_with_the_site_admin_flag(
+        client, world, with_username, status):
+    """A practice session is not a sign-in, whatever its demo participant holds."""
+    practice = _conversation('practice', access_policy='demo')
+    world['demo'].is_global_admin = True
+    db.session.commit()
+    with client.session_transaction() as sess:
+        sess['xid'] = world['demo'].xid
+        sess['demo_conversation_id'] = practice.id
+        if with_username:
+            sess['username'] = world['demo'].mw_username
+    conv = world['here']
+    answers = [client.get(STATE.format(conv.id))]
+    answers += [client.post(FILES.format(conv.id), json={'file': file})
+                for file in updates_download.FILES]
+    for response in answers:
+        assert response.status_code == status
+        assert set(response.get_json()) == {'error'}
+        assert 'Content-Disposition' not in response.headers
+        text = response.get_data(as_text=True)
+        assert not [name for name in _usernames() + _pseudonyms() if name in text]
+    assert AuditEvent.query.filter_by(operation='updates.download').count() == 0
+
+
+def test_a_site_admin_banned_in_the_consultation_can_still_download(client, world):
+    """Today's behaviour, pinned: a ban is about taking part in one consultation, and
+    says nothing about the site admin role."""
+    _join(world['here'], world['admin'], 'rare-quail')
+    db.session.add(ConversationBan(conversation_id=world['here'].id,
+                                   participant_id=world['admin'].id))
+    db.session.commit()
+    _admin(client, world)
+    assert client.get(STATE.format(world['here'].id)).status_code == 200
+    rows = _csv_rows(_fetch(client, world['here'], 'csv'))
+    assert {row[0] for row in rows[1:]} == set(EXPECTED)
+
+
 def test_the_role_is_checked_before_the_consultation_and_the_request(client, world):
     login(client, world['organizer'].mw_username)
     assert client.get(STATE.format(987654)).status_code == 403
@@ -361,6 +399,9 @@ def test_a_name_with_a_line_break_cannot_add_a_line_of_its_own(client, app):
     admin = _person('Plain Admin', is_global_admin=True)
     _join(conv, _person('Honest'), 'pseudonym-a', ['talk'])
     _join(conv, _person('Forged\nUser talk:Victim'), 'pseudonym-b', ['email', 'talk'])
+    # At the end too: it would leave an empty line in the list.
+    _join(conv, _person('Trailing\n'), 'pseudonym-c', ['email', 'talk'])
+    _join(conv, _person('Return\r'), 'pseudonym-d', ['email', 'talk'])
     login(client, admin.mw_username)
     assert _fetch(client, conv, 'talk_list').data == b'User talk:Honest\n'
     assert [row[0] for row in _csv_rows(_fetch(client, conv, 'csv'))[1:]] == ['Honest']
@@ -479,6 +520,32 @@ def test_usernames_do_not_reach_the_log(client, world, caplog):
 
 
 # ── The rule that makes someone "agreed" ──────────────────────────────────────
+
+def test_the_update_types_are_named_here_and_a_new_reminder_type_changes_nothing(
+        client, world, monkeypatch):
+    assert updates_download.UPDATE_TYPES == (PHASE_OPENED, PHASE_CLOSING, RESULTS)
+    _admin(client, world)
+
+    def files():
+        # Without the last column: the time made differs per download.
+        return ([row[:4] for row in _csv_rows(_fetch(client, world['here'], 'csv'))[1:]],
+                _fetch(client, world['here'], 'talk_list').data)
+
+    before = files()
+    # A fourth reminder type arrives: nobody has it from the join ticks, one person
+    # ticked it and nothing else.
+    import services.reminders
+    extended = (*REMINDER_TYPES, 'unanswered_items')
+    monkeypatch.setattr(services.reminders, 'REMINDER_TYPES', extended)
+    monkeypatch.setattr(reminder_settings, 'REMINDER_TYPES', extended)
+    joined = Participation.query.filter_by(participant_id=world['none'].id).one()
+    db.session.add_all([
+        ReminderOptIn(participation_id=joined.id, channel=channel,
+                      reminder_type='unanswered_items') for channel in ('email', 'talk')])
+    db.session.commit()
+    assert files() == before
+    assert [row[0] for row in before[0]] == sorted(EXPECTED, key=str.casefold)
+
 
 def test_agreed_means_every_message_type_on_that_channel(app):
     conv = _conversation('types')
