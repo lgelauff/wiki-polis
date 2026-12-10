@@ -9,7 +9,6 @@ import functools
 import hashlib
 import hmac
 import html
-import json
 import os
 import random
 import re
@@ -28,7 +27,7 @@ from urllib.parse import unquote
 
 import requests
 from dotenv import load_dotenv
-from flask import (Flask, abort, current_app, g, jsonify, make_response,
+from flask import (Flask, abort, current_app, g, jsonify,
                    has_request_context, redirect, request, send_from_directory, session, url_for)
 from flask_migrate import Migrate
 from flask_session import Session
@@ -99,7 +98,8 @@ from services.argument_commands import (
 )
 from services.content_flags import submit_content_flag
 from services.vouchers import (
-    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, classify_voucher, generate_voucher_codes,
+    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, AccessCodeRefused, classify_voucher,
+    generate_voucher_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
@@ -276,113 +276,6 @@ def _spa_shell_response():
     return response.make_conditional(request)
 
 
-# Copy for the voucher entry page, each with the English it falls back to (same
-# discipline as _spa_bootstrap_text: a missing catalogue must not put ⧼key⧽ on the page).
-_VOUCHER_MESSAGES = {
-    'doc-title': ('voucher-page-doc-title', 'Access code — $1'),
-    'intro': ('voucher-page-intro', 'You need an access code to take part in this consultation.'),
-    'label': ('voucher-page-label', 'Access code'),
-    'hint': ('voucher-page-hint', 'Capitals, spaces and hyphens do not matter.'),
-    'submit': ('voucher-page-submit', 'Continue'),
-    'empty': ('voucher-error-empty', 'Enter an access code.'),
-    'too-short': ('voucher-error-too-short', 'Access codes are at least $1 characters long.'),
-    'invalid': ('voucher-invalid', 'That code is not valid for this consultation.'),
-    'throttled': ('voucher-throttled',
-                  'That was too many wrong codes. Wait $1 seconds and try again.'),
-    'invalid-excluded': ('voucher-invalid-excluded-letters',
-                         'That code is not valid for this consultation. If it contains '
-                         'I, L, O or U, check whether those should be the numbers 1 and 0.'),
-    'link-expired': ('voucher-link-resume-ended',
-                     'This link no longer signs you in. Type your access code to continue.'),
-    'joined': ('voucher-already-joined',
-               'You already take part in this consultation with an access code in this browser. '
-               'Log out first to use a different code.'),
-    'switch-heading': ('voucher-switch-heading', 'Continue with this code?'),
-    'switch-body': ('voucher-switch-body',
-                    'This code gives you a separate account for this consultation only, '
-                    'not linked to your Wikimedia account. To use it, you are logged out of '
-                    'your Wikimedia account here, in this browser; you stay logged in at '
-                    'Wikimedia itself.'),
-    'switch-confirm': ('voucher-switch-confirm', 'Log out and continue with the code'),
-    'switch-cancel': ('voucher-switch-cancel', 'Cancel and stay logged in'),
-    'switch-voucher-body': ('voucher-switch-voucher-body',
-                            'You are logged in with a single-consultation account for '
-                            '<strong>$1</strong>. Continuing logs you out of it; this code then '
-                            'gives you a separate account for <strong>$2</strong> only.'),
-    'switch-voucher-cancel': ('voucher-switch-voucher-cancel',
-                              'Cancel and stay with your current account'),
-    # The one-time note on the page a logout lands on (#514); the SPA shows the same keys.
-    'logout-notice': ('logout-notice', 'You are logged out.'),
-    'logout-notice-voucher': ('logout-notice-voucher',
-                              'To come back to this account later, use the link or code you '
-                              "received again. Don't share it: anyone with it can take part "
-                              'as you.'),
-    'logout-notice-revoked': ('logout-notice-revoked',
-                              'Your code is no longer valid. You are logged out.'),
-    'dismiss': ('base-dismiss', 'Close'),
-}
-
-_VOUCHER_PAGE = (
-    '<!DOCTYPE html><html lang="{lang}" dir="{dir}"><head>'
-    '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    '<meta name="robots" content="noindex,nofollow">'
-    '<title>{doc_title}</title>'
-    '<style>'
-    'body{{font-family:system-ui,-apple-system,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#222}}'
-    'h1{{font-size:1.25rem;font-weight:600;margin-bottom:.5rem}}'
-    'p{{color:#555;margin-top:0}}'
-    'label{{display:block;font-weight:500;margin-bottom:.25rem}}'
-    'input{{width:100%;box-sizing:border-box;padding:.5rem;font-size:1rem;border:1px solid #767676;border-radius:4px}}'
-    'input:focus{{border-color:#36c;outline:2px solid #36c;outline-offset:1px}}'
-    '.hint{{font-size:.875rem;margin:.25rem 0 0}}'
-    '.error{{color:#b32424;font-size:.875rem;margin:.25rem 0 0}}'
-    'button{{margin-top:.75rem;padding:.5rem 1.25rem;font-size:1rem;border:none;border-radius:4px;background:#36c;color:#fff;cursor:pointer}}'
-    'button:hover{{background:#25a}}'
-    'a{{color:#36c}}'
-    '.lead{{color:#222;margin:0 0 1.5rem}}'
-    '.lead p{{margin:.25rem 0 0}}'
-    # The logout toast: the same look as the SPA's LegacyToast (static/style.css .toast).
-    '#toast-container{{position:fixed;top:1rem;right:1rem;left:1rem;z-index:9999;display:flex;flex-direction:column;align-items:flex-end;pointer-events:none}}'
-    '.toast{{pointer-events:all;display:flex;align-items:flex-start;gap:.75rem;padding:.75rem 1rem;border-radius:8px;font-size:13px;line-height:1.5;max-width:340px;box-shadow:0 2px 12px rgba(0,0,0,.12)}}'
-    '.toast--info{{background:#f0f4ff;border:1px solid #c7d3f5;color:#1e3a8a}}'
-    '.toast__msg{{flex:1}}'
-    '.toast__close{{margin:0;padding:0;background:none;border:none;cursor:pointer;color:inherit;opacity:.5;font-size:16px;line-height:1;min-width:24px;min-height:24px}}'
-    '.toast__close:hover{{background:none;opacity:1}}'
-    '</style></head><body><main>'
-    '{notice}'
-    '{lead}'
-    '<h1>{heading}</h1>'
-    '{body}'
-    '</main>{address}</body></html>'
-)
-
-
-def _voucher_text(name: str, *params) -> str:
-    """Escaped copy for the voucher page in this request's locale."""
-    key, english = _VOUCHER_MESSAGES[name]
-    text = i18n.resolve(key, g.get('locale') or i18n.SOURCE_LOCALE, params)
-    if text.startswith(i18n._MISSING_L):
-        text = english
-        for index, value in enumerate(params, start=1):
-            text = text.replace(f'${index}', str(value))
-    return html.escape(text)
-
-
-def _voucher_rich_text(name: str, *params) -> str:
-    """Like :func:`_voucher_text`, keeping the message's own <strong> tags.
-
-    Parameters go in escaped after the message is escaped, so a title can never add
-    markup of its own.
-    """
-    slots = [f'\x00{index}\x00' for index in range(1, len(params) + 1)]
-    text = _voucher_text(name, *slots)
-    for tag in ('strong', '/strong'):
-        text = text.replace(f'&lt;{tag}&gt;', f'<{tag}>')
-    for slot, value in zip(slots, params):
-        text = text.replace(slot, html.escape(str(value)))
-    return text
-
-
 class _FirstParagraph(HTMLParser):
     """Collects the text of the first paragraph of sanitised introduction HTML."""
 
@@ -417,48 +310,6 @@ def _intro_excerpt(intro_html: str | None, limit: int = 300) -> str:
     return cut.rstrip(' ,.;:') + '…'
 
 
-def _voucher_lead(conv) -> str:
-    """The consultation's title and the start of its introduction, escaped."""
-    excerpt = _intro_excerpt(conv.intro_text)
-    return (
-        f'<div class="lead"><strong>{html.escape(conv.title)}</strong>'
-        + (f'<p>{html.escape(excerpt)}</p>' if excerpt else '')
-        + '</div>'
-    )
-
-
-def _clear_code_from_address() -> str:
-    """A script that takes a linked ?v=<code> out of the address bar, or ''.
-
-    A voucher page answers a linked code in place (200, #412 decision b): a wrong or
-    ambiguous code shows the form, a code for another account asks first. The page
-    stays as it is; only the current history entry is replaced, so the address bar,
-    a reload or a bookmark made afterwards carry no code. It cannot clear what already
-    saw the address: the browser's global history and address-bar suggestions, or the
-    request log of a proxy. Other parameters such as ``uselang`` stay.
-    """
-    if 'v' not in request.args:
-        return ''
-    target = json.dumps(_keep_other_params(request.path)).replace('</', '<\\/')
-    nonce = html.escape(g.get('csp_nonce', ''))
-    return (f'<script nonce="{nonce}">'
-            f'history.replaceState(history.state,"",{target}+location.hash);</script>')
-
-
-def _voucher_response(conv, heading: str, body: str, *, lead: str = ''):
-    """Self-contained page: it carries a credential, so it is never cached."""
-    locale = g.get('locale') or i18n.SOURCE_LOCALE
-    response = make_response(_VOUCHER_PAGE.format(
-        lang=html.escape(locale), dir=i18n.text_direction(locale),
-        doc_title=_voucher_text('doc-title', conv.title),
-        heading=heading, body=body, lead=lead, notice=_take_logout_notice_html(),
-        address=_clear_code_from_address(),
-    ))
-    response.headers['Cache-Control'] = 'no-store'
-    response.headers['Vary'] = 'Cookie'
-    return response
-
-
 def _keep_other_params(path: str, **first) -> str:
     """*path* with *first*, then this request's query parameters except the code.
 
@@ -472,79 +323,16 @@ def _keep_other_params(path: str, **first) -> str:
     return f'{path}?{urlencode(pairs)}' if pairs else path
 
 
-def _voucher_form_action(conv) -> str:
-    """Post back without the code, so a ?v=<code> in the address never rides
-    along as the Referer of the form post."""
-    return _keep_other_params(_path_conversation(conv.slug, page='v'))
-
-
-def _voucher_form_page(conv, *, error: str | None = None, code_value: str = '',
-                       error_params: tuple = ()):
-    """The typed-code form. The error is tied to the field for assistive tech."""
-    described_by = 'code-hint code-error' if error else 'code-hint'
-    invalid_attr = ' aria-invalid="true"' if error else ''
-    body = (
-        f'<p>{_voucher_text("intro")}</p>'
-        f'<form method="post" action="{html.escape(_voucher_form_action(conv))}"'
-        ' autocomplete="off" novalidate>'
-        f'<input type="hidden" name="csrf_token" value="{html.escape(generate_csrf())}">'
-        f'<label for="code">{_voucher_text("label")}</label>'
-        f'<input id="code" name="code" type="text" value="{html.escape(code_value)}"'
-        ' autocapitalize="characters" spellcheck="false"'
-        f' aria-describedby="{described_by}"'
-        f'{invalid_attr} autofocus>'
-        f'<p class="hint" id="code-hint">{_voucher_text("hint")}</p>'
-        + (f'<p class="error" id="code-error">{_voucher_text(error, *error_params)}</p>'
-           if error else '')
-        + f'<button type="submit">{_voucher_text("submit")}</button>'
-        '</form>'
-    )
-    return _voucher_response(conv, html.escape(conv.title), body)
-
-
-def _voucher_switch_page(conv, code: str):
-    """Ask before a voucher replaces the identity already in this browser.
-
-    The texts depend on what would be logged out: a Wikimedia account (which stays
-    logged in at Wikimedia itself) or another single-consultation account, which is
-    named by its own consultation.
-    """
-    current_voucher = _signed_in_voucher_account()
-    own = (db.session.get(Conversation, current_voucher.conversation_id)
-           if current_voucher is not None else None)
-    if own is not None:
-        body_text = _voucher_rich_text('switch-voucher-body', own.title, conv.title)
-        # Cancel keeps the account: back to the consultation it belongs to.
-        cancel_href, cancel_key = _path_conversation(own.slug), 'switch-voucher-cancel'
-    else:
-        body_text = _voucher_text('switch-body')
-        # Cancel keeps the current account and leaves this consultation's door: the
-        # consultations list, not the consultation page that would ask again.
-        cancel_href, cancel_key = '/consultations', 'switch-cancel'
-    body = (
-        f'<p>{body_text}</p>'
-        f'<form method="post" action="{html.escape(_voucher_form_action(conv))}"'
-        ' autocomplete="off">'
-        f'<input type="hidden" name="csrf_token" value="{html.escape(generate_csrf())}">'
-        f'<input type="hidden" name="code" value="{html.escape(code)}">'
-        '<input type="hidden" name="confirm" value="1">'
-        f'<button type="submit">{_voucher_text("switch-confirm")}</button>'
-        '</form>'
-        f'<p><a href="{html.escape(_keep_other_params(cancel_href))}">'
-        f'{_voucher_text(cancel_key)}</a></p>'
-    )
-    return _voucher_response(conv, _voucher_text('switch-heading'), body,
-                             lead=_voucher_lead(conv))
-
-
 _CONVERSATION_PAGE_RE = re.compile(r'/c/([^/]+)')
+_ACCESS_CODE_PAGE_RE = re.compile(r'/c/[^/]+/v')
 
 
 def _linked_voucher_redirect():
     """Accept a voucher link on the conversation page itself: /c/<slug>?v=<code>.
 
-    The code is handed to the entry route (/c/<slug>/v), so rate limits, gating
-    and the identity checks stay in one place. On a conversation that is not
+    The code is handed to the code page (/c/<slug>/v), which takes it out of the
+    address and sends it to the entry API, so rate limits, gating and the identity
+    checks stay in one place. Nothing is redeemed here. On a conversation that is not
     voucher-gated the parameter is dropped, so a stray code never lingers in the
     address bar. Returns None when the request carries no code.
     """
@@ -565,8 +353,7 @@ def _linked_voucher_redirect():
 # that its code is no longer valid. The session keeps only which note to show, never a
 # code or a consultation: the database holds only a code's HMAC, and neither the session,
 # a log line nor a page carries the plaintext after redemption. The note is taken out of
-# the session by whichever page shows it first: the SPA through /api/v1/session, or a
-# Flask-rendered voucher page.
+# the session by the page that shows it: the SPA, through /api/v1/session.
 LOGOUT_NOTICE_KEY = 'logout_notice'
 LOGOUT_NOTICES = ('logged-out', 'voucher', 'revoked')
 
@@ -617,38 +404,6 @@ def take_logout_notice() -> str | None:
     return kind if kind in LOGOUT_NOTICES else None
 
 
-def _take_logout_notice_html() -> str:
-    """The queued logout note as a toast for a Flask-rendered voucher page, or ''.
-
-    The same toast as the SPA's: "You are logged out." closes itself after 5 seconds;
-    the code-account reminder and the withdrawn-code note stay until closed. The close
-    button needs a few lines of script, which the CSP admits through this request's nonce.
-    """
-    kind = take_logout_notice()
-    if kind is None:
-        return ''
-    if kind == 'revoked':
-        text = _voucher_text('logout-notice-revoked')
-    else:
-        text = _voucher_text('logout-notice')
-        if kind == 'voucher':
-            text += ' ' + _voucher_text('logout-notice-voucher')
-    sticky = kind != 'logged-out'
-    nonce = html.escape(g.get('csp_nonce', ''))
-    return (
-        '<div id="toast-container">'
-        f'<div class="toast toast--info" role="status"{" data-sticky" if sticky else ""}>'
-        f'<span class="toast__msg">{text}</span>'
-        f'<button class="toast__close" type="button" aria-label="{_voucher_text("dismiss")}">'
-        '×</button></div></div>'
-        f'<script nonce="{nonce}">'
-        "document.querySelectorAll('#toast-container .toast').forEach(function(t){"
-        "t.querySelector('.toast__close').addEventListener('click',function(){t.remove();});"
-        "if(!t.hasAttribute('data-sticky')){setTimeout(function(){t.remove();},5000);}"
-        '});</script>'
-    )
-
-
 def _without_voucher_code(path: str) -> str:
     """*path* without a ``v`` query parameter: a code never rides along to a next page."""
     parts = urlparse(path)
@@ -679,25 +434,22 @@ def _voucher_identity_conflict(conv, target) -> str | None:
     return 'switch'
 
 
-def _voucher_not_valid(conv, code: str):
+def _voucher_not_valid(code: str) -> AccessCodeRefused:
     """One answer for wrong, revoked, expired-unused and in-flight codes alike.
 
     Codes may be imported in any shape, so nothing is refused before the lookup.
-    The only variation depends on what was typed, never on the code's state: a
-    code with I, L, O or U gets a hint about 1 and 0 and stays in the field to
-    correct; any other miss is not echoed back.
+    The only variation depends on what was sent, never on the code's state: a
+    code with I, L, O or U gets a hint about 1 and 0.
     """
-    g.voucher_attempt_failed = True  # spends the failed-attempt budgets below
-    if has_excluded_letters(code):
-        return _voucher_form_page(conv, error='invalid-excluded', code_value=code)
-    return _voucher_form_page(conv, error='invalid')
+    g.voucher_attempt_failed = True  # spends the failed-attempt budget below
+    return AccessCodeRefused('invalid', {'excludedLetters': has_excluded_letters(code)})
 
 
 # Failed-attempt budget for voucher entry (#368): it locks out the guesser,
 # never the consultation. Only misses are counted, so people entering valid
 # codes never trip it. After 3 wrong codes in a minute a browser session (or
 # signed-in account) waits until the minute is up, per consultation; the answer
-# is voucher-throttled (429 + Retry-After), no code is locked or invalidated.
+# is access_code_throttled (429 + Retry-After), no code is locked or invalidated.
 # It does not depend on the client address, which Toolforge may not pass (#411);
 # an IP-based lockout is tracked in #458. Someone who discards their cookie can
 # keep guessing, capped only by the site-wide unauthenticated limit.
@@ -712,17 +464,17 @@ def _voucher_session_failure_limit() -> str:
     return _voucher_limit_setting('VOUCHER_SESSION_FAILURE_LIMIT', _VOUCHER_SESSION_FAILURE_LIMIT)
 
 
-def _voucher_budget_exempt() -> bool:
-    """The blank form (a GET without ?v=) is never throttled: it tests nothing."""
-    return request.method == 'GET' and not request.args.get('v', '').strip()
-
-
 def _voucher_slug() -> str:
     return (request.view_args or {}).get('slug', '')
 
 
 def _voucher_session_budget_key() -> str:
     """This browser session (or signed-in account) on this process."""
+    # The budget follows the browser session, so a browser that has none yet gets one
+    # here: a CSRF token in the session makes it last beyond this request. The code
+    # page already has one from /api/v1/session; the server-rendered form used to
+    # start it the same way.
+    generate_csrf()
     identity = _ratelimit_digest(_ratelimit_account_or_session_identity())
     return f'session:{_voucher_slug()}:{identity}'
 
@@ -732,19 +484,13 @@ def _voucher_attempt_failed(_response) -> bool:
 
 
 def _voucher_throttled(request_limit):
-    """The voucher page's own 429: the form, with how long to wait.
-
-    What was typed stays in the field, so it can be sent again once the wait is
-    over. A linked code does not: the page never shows a code that came in a link.
-    """
-    conv = Conversation.query.filter_by(slug=_voucher_slug()).first()
-    if conv is None:
-        return None  # fall back to the generic 429
+    """The entry route's own 429: how long to wait, and nothing about the code."""
     wait = max(1, int(request_limit.reset_at - time.time()))
-    typed = request.form.get('code', '') if request.method == 'POST' else ''
-    response = _voucher_form_page(conv, error='throttled', code_value=typed,
-                                  error_params=(wait,))
-    response.status_code = 429
+    response, status = error_response(
+        'access_code_throttled', 'Too many wrong access codes. Wait and try again.', 429,
+        details={'retryAfterSeconds': wait},
+    )
+    response.status_code = status
     response.headers['Retry-After'] = str(wait)
     return response
 
@@ -759,44 +505,97 @@ def _link_resume_ended(voucher) -> bool:
     return datetime.now(timezone.utc).replace(tzinfo=None) >= until
 
 
-def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False):
-    """Redeem or resume *code* on *conv*, then send the holder to the process.
+def _voucher_switch_details(conv) -> dict:
+    """What the switch question shows: which account would be logged out, and which
+    consultation the code is for.
 
-    The code leaves the address bar on success: the redirect target carries none.
-    *linked* is a code that arrived in the address (?v=); after its batch's
-    link_resume_until it no longer resumes an account, it has to be typed (#412).
+    A Wikimedia account stays logged in at Wikimedia itself. Another
+    single-consultation account is named by its own consultation, which is also where
+    Cancel goes.
+    """
+    current_voucher = _signed_in_voucher_account()
+    own = (db.session.get(Conversation, current_voucher.conversation_id)
+           if current_voucher is not None else None)
+    return {
+        'current': 'access-code' if own is not None else 'wikimedia',
+        'currentConsultation': (
+            {'title': own.title, 'href': _path_conversation(own.slug)}
+            if own is not None else None),
+        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(conv.intro_text)},
+    }
+
+
+def _access_code_entry_limits(view):
+    """The limits on entering a code: the site-wide ceiling for unauthenticated entry
+    points, and the failed-attempt budget."""
+    budget = limiter.limit(
+        _voucher_session_failure_limit, key_func=_voucher_session_budget_key,
+        scope='voucher-failures-session', deduct_when=_voucher_attempt_failed,
+        on_breach=_voucher_throttled)
+    return _unauthenticated_site_limit()(budget(view))
+
+
+def _voucher_conversation(slug: str):
+    """The consultation behind *slug* if it takes access codes; 404 otherwise."""
+    conv = Conversation.query.filter_by(slug=slug).first()
+    if (conv is None or not is_gated_conversation(conv)
+            or conversation_gating_type(conv) != 'voucher'):
+        abort(404)
+    return conv
+
+
+def _access_code_page_api_payload(slug: str) -> dict:
+    """What the code page shows before a code is entered: the consultation's title."""
+    conv = _voucher_conversation(slug)
+    return {
+        'title': conv.title,
+        'links': {'conversation': _path_conversation(conv.slug)},
+    }
+
+
+def _enter_access_code_api_payload(slug: str, body: dict) -> dict:
+    conv = _voucher_conversation(slug)
+    return _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
+                           linked=body.get('linked') is True)
+
+
+def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -> dict:
+    """Redeem or resume *code* on *conv* and start its session.
+
+    Returns where the holder goes next. Raises :class:`AccessCodeRefused` when nobody
+    is signed in; no refusal carries the code. *linked* is a code that arrived in an
+    address (?v=); after its batch's link_resume_until it no longer resumes an
+    account, it has to be typed (#412).
     """
     if not code.strip():
-        return _voucher_form_page(conv, error='empty')
+        raise AccessCodeRefused('empty')
     # Shorter than any code can be: say so, and don't count it as a guess.
     if is_too_short(code):
-        return _voucher_form_page(conv, error='too-short', code_value=code,
-                                  error_params=(CODE_MIN_LENGTH,))
+        raise AccessCodeRefused('too-short', {'minLength': CODE_MIN_LENGTH})
 
     entry = classify_voucher(code, conv.id)
     if entry.outcome == 'invalid':
-        return _voucher_not_valid(conv, code)
+        raise _voucher_not_valid(code)
 
     # A link past its batch's resume date asks for the code to be typed, unless this
     # browser is already that account. The answer reveals that the code is valid, so
-    # it spends the failed-attempt budget like a miss; the field stays empty, so the
-    # page never shows the code.
+    # it spends the failed-attempt budget like a miss.
     if linked and entry.outcome == 'resume' and _link_resume_ended(entry.voucher):
         current = _current_participant()
         if current is None or current.id != entry.participant.id:
             g.voucher_attempt_failed = True
-            return _voucher_form_page(conv, error='link-expired')
+            raise AccessCodeRefused('link-ended')
 
     # Both answers below reveal that the code is valid without using it, so they
-    # spend the failed-attempt budgets like a miss: otherwise a signed-in browser
+    # spend the failed-attempt budget like a miss: otherwise a signed-in browser
     # could test codes unthrottled.
     conflict = _voucher_identity_conflict(conv, entry.participant)
     if conflict == 'joined':
         g.voucher_attempt_failed = True
-        return _voucher_form_page(conv, error='joined')
+        raise AccessCodeRefused('already-joined')
     if conflict == 'switch' and not confirmed:
         g.voucher_attempt_failed = True
-        return _voucher_switch_page(conv, code)
+        raise AccessCodeRefused('switch-required', _voucher_switch_details(conv))
 
     # The account this switch logs out gets the logout note on the next page (#514).
     previous = _current_participant() if conflict == 'switch' else None
@@ -811,12 +610,12 @@ def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False):
             ),
         )
         if participant is None:
-            return _voucher_not_valid(conv, code)
+            raise _voucher_not_valid(code)
 
     _start_voucher_session(participant)
     if conflict == 'switch' and (previous is None or previous.xid != participant.xid):
         _leave_logout_notice(previous_kind)
-    return redirect(_keep_other_params(_path_conversation(conv.slug)))
+    return {'links': {'conversation': _path_conversation(conv.slug)}}
 
 
 _TEXT_ALLOWED_TAGS  = {'p', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'br'}
@@ -2151,8 +1950,8 @@ def _unauthenticated_site_rate_limit_value() -> str:
 def _unauthenticated_site_limit():
     """Decorate an unauthenticated entry point with the shared site ceiling.
 
-    Use ``shared_limit`` so /login, /oauth-callback, and the voucher entry
-    route spend the same budget even though they are different Flask endpoints.
+    Use ``shared_limit`` so /login, /oauth-callback, and the access-code entry
+    API spend the same budget even though they are different Flask endpoints.
     """
     return limiter.shared_limit(
         _unauthenticated_site_rate_limit_value,
@@ -2236,10 +2035,11 @@ def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem
     ``tests/test_api_rate_limits.py`` checks ``docs/ref_rate-limits.md`` against it
     rather than against the library's internals (#350 part b).
 
-    It reads only the limits a ``@limiter.limit`` decorator put on the view itself.
-    A blueprint-wide limit (``limiter.limit`` on a blueprint) or a ``shared_limit``
-    would not show here, nor would a decorator's ``key_func``, ``scope`` or
-    ``methods``; none of those is used on ``/api/v1`` today. It calls
+    It reads only the limits a ``@limiter.limit`` or ``@limiter.shared_limit``
+    decorator put on the view itself. A blueprint-wide limit (``limiter.limit`` on a
+    blueprint) would not show here, nor would a decorator's ``key_func``, ``scope``,
+    ``deduct_when`` or ``methods``. On ``/api/v1`` only the access-code entry route
+    uses those: its failed-attempt budget and the shared site-wide ceiling. It calls
     ``limit_manager.decorated_limits``, which is not a documented API: on a
     Flask-Limiter upgrade, this is the one place to check and fix.
     """
@@ -2665,6 +2465,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/accept/[^/]+',
     r'/c/[^/]+',
     r'/c/[^/]+/about',
+    r'/c/[^/]+/v',
     r'/c/[^/]+/moderation-log',
     r'/c/[^/]+/outputs/[^/]+',
     r'/c/[^/]+/report',
@@ -7145,7 +6946,15 @@ def create_app(test_config: dict | None = None) -> Flask:
         # Route dispatch normally triggers it later, but this before-request SPA
         # response intentionally bypasses route dispatch.
         _ = request.host
-        return _spa_shell_response()
+        response = _spa_shell_response()
+        if _ACCESS_CODE_PAGE_RE.fullmatch(request.path):
+            # The code page is the shell like any other page. A GET never redeems or
+            # resumes, with or without ?v=: the page sends the code by POST to the
+            # entry API. The address may carry a code, so the answer is never stored
+            # and never indexed.
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        return response
 
     @app.after_request
     def _security_headers(response):
@@ -7163,9 +6972,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers['X-Content-Type-Options']  = 'nosniff'
         # A linked voucher code arrives as /c/<slug>/v?v=<code> or
         # /c/<slug>?v=<code>. 'strict-origin' sends only this site's origin, and
-        # only over HTTPS: the code never leaves in a Referer, while the entry
-        # form's own POST still carries the Referer that Flask-WTF requires over
-        # HTTPS (no-referrer made it fail with "The referrer header is missing").
+        # only over HTTPS: the code never leaves in a Referer, while the code
+        # page's POST to the entry API still carries the Referer that Flask-WTF
+        # requires over HTTPS (no-referrer made it fail with "The referrer header
+        # is missing").
         response.headers['Referrer-Policy'] = (
             'strict-origin'
             if request.path.endswith('/v') or 'v' in request.args
@@ -7230,6 +7040,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_participation_entry=_participation_entry_api_payload,
         join_conversation=_join_conversation_api_payload,
         record_practice_consent=_practice_consent_api_payload,
+        resolve_access_code_page=_access_code_page_api_payload,
+        enter_access_code=_enter_access_code_api_payload,
+        access_code_entry_limits=_access_code_entry_limits,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
@@ -7447,31 +7260,6 @@ def _register_routes(app: Flask) -> None:
     def spa_shell(spa_path: str = ''):
         """Serve the built React shell; client routing owns the remaining path."""
         return _spa_shell_response()
-
-
-    # ── Voucher redemption (#368) ──────────────────────────────────────────────
-    # A linked code arrives as ?v=<code> and is redeemed (or resumed) on open.
-
-    @app.route('/c/<slug>/v', methods=['GET', 'POST'])
-    @_unauthenticated_site_limit()
-    @limiter.limit(_voucher_session_failure_limit, key_func=_voucher_session_budget_key,
-                   scope='voucher-failures-session', deduct_when=_voucher_attempt_failed,
-                   exempt_when=_voucher_budget_exempt, on_breach=_voucher_throttled)
-    def voucher_entry(slug: str):
-        conv = Conversation.query.filter_by(slug=slug).first()
-        if (conv is None or not is_gated_conversation(conv)
-                or conversation_gating_type(conv) != 'voucher'):
-            abort(404)
-
-        if request.method == 'POST':
-            return _voucher_submit(
-                conv, request.form.get('code', ''),
-                confirmed=request.form.get('confirm') == '1',
-            )
-        code = request.args.get('v', '')
-        if code.strip():
-            return _voucher_submit(conv, code, confirmed=False, linked=True)
-        return _voucher_form_page(conv)
 
 
     # ── OAuth ─────────────────────────────────────────────────────────────────

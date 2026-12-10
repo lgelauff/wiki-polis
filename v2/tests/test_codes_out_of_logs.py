@@ -1,9 +1,11 @@
 """An access code never reaches a log or a database row we control (#663).
 
 A code arrives in a link (/c/<slug>/v?v=<code> or /c/<slug>?v=<code>) or in the
-form on the code page. Whatever the answer is (signed in, wrong code, throttled,
-a server error), the code must be in no log record of any logger at any level,
-and in no row of any table, audit rows included.
+form on the code page. Either way the code page sends it in the JSON body of
+POST /api/v1/conversations/<slug>/access-code; opening a link only serves the
+page. Whatever the answer is (signed in, wrong code, throttled, a server error),
+the code must be in no log record of any logger at any level, and in no row of
+any table, audit rows included.
 
 The rule holds for every route that takes a code, not for one page. To cover a
 new route, add one line to CODE_ROUTES.
@@ -34,12 +36,23 @@ SESSION_BUDGET = int(_VOUCHER_SESSION_FAILURE_LIMIT.split()[0])
 # Every way a code can reach the app: (client, slug, code) -> the final response.
 # One line per route. A new route that takes a code gets a line here and is then
 # held to every scenario below.
+def _enter(c, slug, code, **more):
+    """What the code page does with a code: the JSON body of the entry API."""
+    return c.post(f'/api/v1/conversations/{slug}/access-code', json={'code': code, **more})
+
+
+def _open_link(c, address, slug, code):
+    """A link: the address is opened, then the page it serves sends the code."""
+    c.get(address, follow_redirects=True)
+    return _enter(c, slug, code, linked=True)
+
+
 CODE_ROUTES = [
-    pytest.param(lambda c, slug, code: c.get(f'/c/{slug}/v?v={code}'), id='entry-link'),
-    pytest.param(lambda c, slug, code: c.get(f'/c/{slug}?v={code}', follow_redirects=True),
+    pytest.param(lambda c, slug, code: _open_link(c, f'/c/{slug}/v?v={code}', slug, code),
+                 id='entry-link'),
+    pytest.param(lambda c, slug, code: _open_link(c, f'/c/{slug}?v={code}', slug, code),
                  id='conversation-link'),
-    pytest.param(lambda c, slug, code: c.post(f'/c/{slug}/v', data={'code': code}),
-                 id='typed-form'),
+    pytest.param(_enter, id='entry-api'),
 ]
 
 

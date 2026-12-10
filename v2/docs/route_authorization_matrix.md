@@ -34,7 +34,7 @@ three kinds of thing, and only two of them carry an authorization decision:
    contain no authorization logic at all. Every decision is made by the app-layer
    function each adapter delegates to, wired by keyword in `create_app`
    (`app.py:5744-5813`).
-3. **A handful of non-API routes** — OAuth, health, logout, and the voucher entry form.
+3. **A handful of non-API routes** — OAuth, health and logout.
    These do carry their own checks, and they are listed separately below.
 
 The consequence worth internalising: **adding a shell path grants no access.** A page at
@@ -209,7 +209,8 @@ Route parameters are abbreviated in the table above (`<int:conversation_id>` →
 | `/login` | GET | **public**, rate-limited 20/min + per-site unauthenticated limit | Starts PKCE (S256) OAuth. The `state` and `code_verifier` are written to the Flask session here. |
 | `/oauth-callback` | GET | **public**, rate-limited 30/min | Compares `?state=` against the session value, then exchanges the code with the session's verifier. |
 | `/logout` | POST | `@login_required` | Clears the session. |
-| `/c/<slug>/v` | GET, POST | **public** | Voucher redemption. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited on a per-session failure budget; POST is CSRF-protected. A linked code arrives as `?v=<code>` and is redeemed on open. |
+| `/api/v1/conversations/<slug>/access-code` | GET | **public** | What the code page (`/c/<slug>/v`) shows before a code is entered: the consultation's title. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited 120/min. |
+| `/api/v1/conversations/<slug>/access-code` | POST | **public** | Access-code entry (`_enter_access_code_api_payload`): redeems a code or signs its holder back in. The code is in the JSON body, never in the address, and no answer repeats it. 404s as the GET does. CSRF-protected; rate-limited on a per-session failed-attempt budget and the site-wide unauthenticated ceiling. One answer (`access_code_invalid`) covers every code that cannot be used. |
 | `/static/*` | GET | **public** | `Cache-Control: public, max-age=604800` on 200s. The SPA bundle's own URLs carry Vite's content hash, so a new build changes them; the git SHA is shown in the SPA footer and served by `/api/v1/session`. |
 
 ---
@@ -223,7 +224,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 ```
 /  /demo  /consultations  /help/statements  /help/arguments  /privacy
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
-/c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal
+/c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /admin/conversations/<id>  .../settings  .../termination  .../statements
 .../featured  .../participants  .../flags  .../invites  .../roles
 /app  /app/<path>
@@ -233,11 +234,12 @@ An allowlist rather than a catch-all, deliberately: a catch-all would make the b
 404 page unreachable for HTML and return 200 for every typo (`app.py:2344-2350`).
 `tests/test_spa_canonical_routes.py` enforces the allowlist against the React router.
 
-Note that a **linked voucher code** is handled before the shell is served:
-`_linked_voucher_redirect()` (`app.py:389`) intercepts `/c/<slug>/v?v=<code>` and
-`/c/<slug>?v=<code>` and redeems rather than serving the shell. The credential never
-reaches the client bundle, and `Referrer-Policy: strict-origin` is applied on exactly
-those paths.
+Note on a **linked access code**: `_linked_voucher_redirect()` sends
+`/c/<slug>?v=<code>` on to the code page, `/c/<slug>/v?v=<code>`, which is the shell like
+any other page. No GET redeems a code. The page takes the code out of the address at once
+and sends it in the body of `POST /api/v1/conversations/<slug>/access-code`. The code page
+is served `no-store` with `X-Robots-Tag: noindex, nofollow`, and
+`Referrer-Policy: strict-origin` is applied on exactly those paths.
 
 ---
 

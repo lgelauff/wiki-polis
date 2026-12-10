@@ -144,10 +144,10 @@ def test_voucher_path_redaction_covers_the_credential():
 
 
 def test_voucher_paths_use_a_no_referrer_policy(client, conversation):
-    """/c/<slug>/v carries the voucher credential: never sent to other sites."""
-    response = client.get(f'/c/{conversation.slug}/v')
-
-    assert response.headers['Referrer-Policy'] == 'strict-origin'
+    """/c/<slug>/v can carry the voucher credential in its address: never sent to
+    other sites."""
+    for address in (f'/c/{conversation.slug}/v', f'/c/{conversation.slug}/v?v=X7F3K9M2ABCD'):
+        assert client.get(address).headers['Referrer-Policy'] == 'strict-origin'
 
 
 def test_identity_migration_keeps_existing_wikimedia_rows_and_adds_scope():

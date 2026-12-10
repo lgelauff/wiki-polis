@@ -290,14 +290,16 @@ def test_logout_without_a_valid_csrf_token_goes_home_and_keeps_the_session(app, 
             assert 'logout_notice' not in sess
 
 
-def test_other_form_posts_without_a_csrf_token_are_still_refused(app, client, conversation):
+def test_other_posts_without_a_csrf_token_are_still_refused(app, client, conversation):
     """Only /logout turns a CSRF failure into a redirect."""
     app.config['WTF_CSRF_ENABLED'] = True
     conversation.gated = True
     conversation.gating_type = 'voucher'
     db.session.commit()
-    resp = client.post(f'/c/{conversation.slug}/v', data={'code': 'X7F3K9M2ABCD'})
+    resp = client.post(f'/api/v1/conversations/{conversation.slug}/access-code',
+                       json={'code': 'X7F3K9M2ABCD'})
     assert resp.status_code == 400
+    assert resp.get_json()['error']['code'] == 'csrf_failed'
 
 
 def test_protected_api_denies_unauthenticated_and_leaks_nothing(client, conversation):

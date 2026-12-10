@@ -1,4 +1,9 @@
-"""Voucher code generation, redemption, and access provider (#368)."""
+"""Voucher code generation, redemption, and access provider (#368).
+
+A code is entered through POST /api/v1/conversations/<slug>/access-code, with the code
+in the JSON body. The code page (/c/<slug>/v) is a page of the React app; what it shows
+is tested in frontend/src/features/legacy/access-code-page.test.tsx.
+"""
 
 import re
 from datetime import datetime, timedelta, timezone
@@ -7,6 +12,8 @@ from unittest.mock import patch
 from flask import g
 
 import pytest
+
+import app as app_module
 
 from db import (
     ACCOUNT_KIND_VOUCHER,
@@ -70,8 +77,36 @@ def _voucher_account(conversation, xid='v' * 64):
     return participant
 
 
-def _redeem(client, conversation, code=CODE, **form):
-    return client.post(f'/c/{conversation.slug}/v', data={'code': code, **form})
+def _entry_url(conversation):
+    return f'/api/v1/conversations/{conversation.slug}/access-code'
+
+
+def _redeem(client, conversation, code=CODE, **more):
+    """Enter *code* as the code page does: in the JSON body of the entry API."""
+    return client.post(_entry_url(conversation), json={'code': code, **more})
+
+
+def _open_link(client, conversation, code=CODE):
+    """What the code page does with a code from a link: the same call, marked linked."""
+    return _redeem(client, conversation, code=code, linked=True)
+
+
+def _refusal(resp):
+    return resp.get_json()['error']['code']
+
+
+def _next_page(resp):
+    return resp.get_json()['data']['links']['conversation']
+
+
+@pytest.fixture
+def spa_build(tmp_path, monkeypatch):
+    """A stand-in for the built React shell, which the test app does not have."""
+    build_dir = tmp_path / 'spa'
+    build_dir.mkdir()
+    (build_dir / 'index.html').write_text(
+        '<!doctype html><html><div id="root"></div></html>', encoding='utf-8')
+    monkeypatch.setattr(app_module, '_SPA_BUILD_DIR', str(build_dir))
 
 
 def _session_xid(client):
@@ -285,25 +320,52 @@ def test_expired_code_cannot_be_claimed(app, voucher_conv):
     assert _voucher_participants() == []
 
 
-# ── Voucher entry endpoint ────────────────────────────────────────────────────
+# ── The code page: the app's shell, and no GET redeems ────────────────────────
 
-def test_voucher_page_renders_form_with_csrf_field(app, client, voucher_conv):
+def test_the_code_page_is_the_app_shell_and_is_never_stored(app, client, voucher_conv, spa_build):
     resp = client.get(f'/c/{voucher_conv.slug}/v')
     assert resp.status_code == 200
-    html = resp.data.decode()
-    assert 'Access code' in html
-    assert voucher_conv.title in html
-    assert 'name="csrf_token"' in html
+    assert '<div id="root">' in resp.get_data(as_text=True)
     assert resp.headers['Cache-Control'] == 'no-store'
     assert resp.headers['Referrer-Policy'] == 'strict-origin'
+    assert 'noindex' in resp.headers['X-Robots-Tag']
 
 
-def test_voucher_page_renders_from_the_message_catalogue(app, client, voucher_conv):
-    html = client.get(f'/c/{voucher_conv.slug}/v?uselang=qqx').data.decode()
-    assert '(voucher-page-label)' in html
-    assert '(voucher-page-intro)' in html
-    assert f'(voucher-page-doc-title: {voucher_conv.title})' in html
-    assert 'Access code' not in html
+@pytest.mark.parametrize('method', ['get', 'head'])
+def test_opening_a_link_redeems_nothing(app, client, voucher_conv, spa_build, method):
+    """A link only serves the page. The page sends the code by POST, so a GET (a link
+    preview, a prefetch, a crawler) never uses a code or signs anyone in."""
+    voucher = _make_voucher(voucher_conv)
+    resp = getattr(client, method)(f'/c/{voucher_conv.slug}/v?v={CODE}')
+    assert resp.status_code == 200
+    assert resp.headers['Cache-Control'] == 'no-store'
+    assert resp.headers['Referrer-Policy'] == 'strict-origin'
+    assert CODE not in resp.get_data(as_text=True)
+    assert 'Location' not in resp.headers
+    db.session.refresh(voucher)
+    assert voucher.status == 'unused'
+    assert _voucher_participants() == []
+    assert _session_xid(client) is None
+
+
+def test_opening_a_link_does_not_swap_a_signed_in_identity(
+    app, client, voucher_conv, participant, spa_build,
+):
+    _make_voucher(voucher_conv)
+    with client.session_transaction() as sess:
+        sess['username'] = 'testuser'
+        sess['xid'] = participant.xid
+    client.get(f'/c/{voucher_conv.slug}/v?v={CODE}')
+    assert _session_xid(client) == participant.xid
+    assert _voucher_participants() == []
+
+
+def test_the_old_form_post_is_gone(app, client, voucher_conv):
+    """One way in: the code page posts to the entry API, not to its own address."""
+    _make_voucher(voucher_conv)
+    resp = client.post(f'/c/{voucher_conv.slug}/v', data={'code': CODE})
+    assert resp.status_code in (404, 405)
+    assert _voucher_participants() == []
 
 
 def test_there_is_no_top_level_voucher_url(app, client, voucher_conv):
@@ -314,104 +376,151 @@ def test_there_is_no_top_level_voucher_url(app, client, voucher_conv):
     assert _voucher_participants() == []
 
 
-def test_voucher_page_is_404_on_a_conversation_without_voucher_gating(
+# ── What the code page reads before a code is entered ─────────────────────────
+
+def test_the_code_page_read_names_the_consultation(app, client, voucher_conv):
+    resp = client.get(_entry_url(voucher_conv))
+    assert resp.status_code == 200
+    assert resp.get_json()['data'] == {
+        'title': voucher_conv.title,
+        'links': {'conversation': f'/c/{voucher_conv.slug}'},
+    }
+    assert resp.headers['Cache-Control'] == 'no-store'
+
+
+def test_read_and_entry_are_404_on_a_conversation_without_voucher_gating(
     app, client, conversation,
 ):
     _make_voucher(conversation)
-    assert client.get(f'/c/{conversation.slug}/v').status_code == 404
-    assert client.get(f'/c/{conversation.slug}/v?v={CODE}').status_code == 404
+    assert client.get(_entry_url(conversation)).status_code == 404
+    refused = _redeem(client, conversation)
+    assert (refused.status_code, _refusal(refused)) == (404, 'not_found')
     assert _voucher_participants() == []
 
 
+def test_read_and_entry_are_404_on_an_unknown_consultation(app, client):
+    url = '/api/v1/conversations/no-such-consultation/access-code'
+    assert client.get(url).status_code == 404
+    refused = client.post(url, json={'code': CODE})
+    assert (refused.status_code, _refusal(refused)) == (404, 'not_found')
+    assert CODE not in refused.get_data(as_text=True)
+
+
+# ── Voucher entry endpoint ────────────────────────────────────────────────────
+
 def test_typed_code_redeems_with_csrf_enabled(app, client, voucher_conv):
-    """The production config protects every POST; the form must carry the token."""
+    """The production config protects every POST; the page sends the session's token."""
     _make_voucher(voucher_conv)
     app.config['WTF_CSRF_ENABLED'] = True
-    page = client.get(f'/c/{voucher_conv.slug}/v').data.decode()
-    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    token = client.get('/api/v1/session').get_json()['data']['csrfToken']
 
-    resp = _redeem(client, voucher_conv, csrf_token=token)
+    resp = client.post(_entry_url(voucher_conv), json={'code': CODE},
+                       headers={'X-CSRFToken': token})
 
-    assert resp.status_code == 302
+    assert resp.status_code == 200
     assert _session_xid(client) is not None
 
 
-def _https_form(app, conv):
-    """A fresh HTTPS browser on the entry page: (client, csrf token)."""
+def _https_browser(app):
+    """A fresh HTTPS browser with a session: (client, csrf token)."""
     # The test app keeps one app context, so Flask-WTF's per-request token cache
     # in g would otherwise hand this browser the previous browser's token.
     g.pop('csrf_token', None)
     client = app.test_client()
-    page = client.get(f'/c/{conv.slug}/v', base_url='https://localhost')
-    assert page.headers['Referrer-Policy'] == 'strict-origin'
-    token = re.search(r'name="csrf_token" value="([^"]+)"', page.data.decode()).group(1)
+    token = client.get('/api/v1/session', base_url='https://localhost').get_json()[
+        'data']['csrfToken']
     return client, token
 
 
-def test_https_form_post_needs_the_referer_the_page_policy_allows(app, voucher_conv, caplog):
-    """Over HTTPS Flask-WTF refuses a POST without a Referer, so the page's referrer
-    policy must let the browser send one (staging: "The referrer header is
+def test_https_entry_needs_the_referer_the_page_policy_allows(app, voucher_conv, spa_build):
+    """Over HTTPS Flask-WTF refuses a POST without a Referer, so the code page's
+    referrer policy must let the browser send one (staging: "The referrer header is
     missing" under no-referrer). Each POST uses its own fresh session, so the
     refusal can only come from the Referer check."""
     _make_voucher(voucher_conv)
     app.config['WTF_CSRF_ENABLED'] = True
-    url = f'/c/{voucher_conv.slug}/v'
+    page = app.test_client().get(f'/c/{voucher_conv.slug}/v', base_url='https://localhost')
+    assert page.headers['Referrer-Policy'] == 'strict-origin'
 
-    client, token = _https_form(app, voucher_conv)
-    refused = client.post(url, base_url='https://localhost',
-                          data={'code': CODE, 'csrf_token': token})
-    assert refused.status_code == 400
-    # The page is the branded 400 (#356); the reason is in the log.
-    assert 'referrer header is missing' in caplog.text
+    client, token = _https_browser(app)
+    refused = client.post(_entry_url(voucher_conv), base_url='https://localhost',
+                          json={'code': CODE}, headers={'X-CSRFToken': token})
+    assert (refused.status_code, _refusal(refused)) == (400, 'csrf_failed')
+    assert _voucher_participants() == []
 
     # Under strict-origin the browser sends just the origin, which is enough.
-    client, token = _https_form(app, voucher_conv)
-    accepted = client.post(url, base_url='https://localhost',
-                           data={'code': CODE, 'csrf_token': token},
-                           headers={'Referer': 'https://localhost/'})
-    assert accepted.status_code == 302, accepted.data[-300:]
-
-
-def test_forms_post_back_without_the_code_in_the_address(app, client, voucher_conv):
-    """A page reached with ?v=<code> posts to the bare entry path, so the code
-    never rides along as the form post's Referer."""
-    html = client.get(f'/c/{voucher_conv.slug}/v?v=WRONG-9999').data.decode()
-    assert f'action="/c/{voucher_conv.slug}/v"' in html
-
-
-def test_too_short_input_says_so_and_keeps_what_was_typed(app, client, voucher_conv):
-    html = _redeem(client, voucher_conv, code='ab-c').data.decode()
-    assert 'at least 5 characters' in html
-    assert 'value="ab-c"' in html
-    assert 'not valid' not in html
+    client, token = _https_browser(app)
+    accepted = client.post(_entry_url(voucher_conv), base_url='https://localhost',
+                           json={'code': CODE},
+                           headers={'X-CSRFToken': token, 'Referer': 'https://localhost/'})
+    assert accepted.status_code == 200, accepted.get_data(as_text=True)
 
 
 def test_post_without_csrf_token_is_refused_when_csrf_is_enabled(app, client, voucher_conv):
     _make_voucher(voucher_conv)
     app.config['WTF_CSRF_ENABLED'] = True
-    assert _redeem(client, voucher_conv).status_code == 400
+    refused = _redeem(client, voucher_conv)
+    assert (refused.status_code, _refusal(refused)) == (400, 'csrf_failed')
     assert _voucher_participants() == []
 
 
-def test_redemption_redirects_to_the_conversation_page(app, client, voucher_conv):
+@pytest.mark.parametrize('body', [
+    pytest.param(None, id='no-body'),
+    pytest.param([CODE], id='not-an-object'),
+    pytest.param({}, id='no-code'),
+    pytest.param({'code': 12345678}, id='code-not-text'),
+    pytest.param({'code': CODE, 'confirm': '1'}, id='confirm-not-boolean'),
+    pytest.param({'code': CODE, 'linked': 'yes'}, id='linked-not-boolean'),
+    pytest.param({'code': CODE, 'next': '/elsewhere'}, id='unknown-field'),
+])
+def test_a_malformed_entry_is_refused_and_uses_no_code(app, client, voucher_conv, body):
+    voucher = _make_voucher(voucher_conv)
+    refused = client.post(_entry_url(voucher_conv), json=body)
+    assert (refused.status_code, _refusal(refused)) == (400, 'validation_failed')
+    assert CODE not in refused.get_data(as_text=True)
+    db.session.refresh(voucher)
+    assert voucher.status == 'unused'
+
+
+def test_a_code_in_the_address_of_the_entry_api_is_ignored(app, client, voucher_conv):
+    """The code travels in the body only: ?v= on the API signs nobody in."""
+    _make_voucher(voucher_conv)
+    refused = client.post(f'{_entry_url(voucher_conv)}?v={CODE}', json={'code': ''})
+    assert _refusal(refused) == 'access_code_required'
+    assert _voucher_participants() == []
+    assert client.get(f'{_entry_url(voucher_conv)}?v={CODE}').status_code == 200
+    assert _voucher_participants() == []
+
+
+def test_too_short_input_says_so_and_is_not_repeated(app, client, voucher_conv):
+    refused = _redeem(client, voucher_conv, code='ab-c')
+    assert (refused.status_code, _refusal(refused)) == (400, 'access_code_too_short')
+    assert refused.get_json()['error']['details'] == {'minLength': 5}
+    assert 'ab-c' not in refused.get_data(as_text=True)
+
+
+def test_redemption_answers_with_the_conversation_page(app, client, voucher_conv):
     _make_voucher(voucher_conv)
     resp = _redeem(client, voucher_conv)
-    assert resp.status_code == 302
-    assert resp.headers['Location'] == f'/c/{voucher_conv.slug}'
-    assert CODE not in resp.headers['Location']
+    assert resp.status_code == 200
+    assert resp.get_json() == {'data': {'links': {'conversation': f'/c/{voucher_conv.slug}'}}}
+    assert resp.headers['Cache-Control'] == 'no-store'
+    assert CODE not in resp.get_data(as_text=True)
 
 
-def test_linked_code_redeems_and_leaves_the_address(app, client, voucher_conv):
+def test_linked_code_redeems(app, client, voucher_conv):
     _make_voucher(voucher_conv)
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v={CODE.lower()}')
-    assert resp.status_code == 302
-    assert resp.headers['Location'] == f'/c/{voucher_conv.slug}'
+    resp = _open_link(client, voucher_conv, code=CODE.lower())
+    assert resp.status_code == 200
+    assert _next_page(resp) == f'/c/{voucher_conv.slug}'
     assert _session_xid(client) is not None
 
 
-def test_code_on_the_conversation_link_redeems(app, client, voucher_conv):
-    """/c/<slug>?v=<code> is handed to the entry route, which redeems and lands
-    on the plain conversation page."""
+def test_code_on_the_conversation_link_goes_to_the_code_page(
+    app, client, voucher_conv, spa_build,
+):
+    """/c/<slug>?v=<code> is handed to the code page, which is only served: the code
+    is used when the page posts it."""
     _make_voucher(voucher_conv)
     first = client.get(f'/c/{voucher_conv.slug}?v={CODE}')
     assert first.status_code == 302
@@ -419,8 +528,10 @@ def test_code_on_the_conversation_link_redeems(app, client, voucher_conv):
     assert first.headers['Referrer-Policy'] == 'strict-origin'
 
     landed = client.get(first.headers['Location'])
-    assert landed.headers['Location'] == f'/c/{voucher_conv.slug}'
-    assert _session_xid(client) is not None
+    assert landed.status_code == 200
+    assert 'Location' not in landed.headers
+    assert _session_xid(client) is None
+    assert _voucher_participants() == []
 
 
 def test_code_on_a_conversation_without_vouchers_is_dropped(app, client, conversation):
@@ -437,123 +548,33 @@ def test_other_parameters_survive_a_linked_code(app, client, voucher_conv):
     first = client.get(f'/c/{voucher_conv.slug}?v={CODE}&uselang=qqx')
     assert first.headers['Location'] == f'/c/{voucher_conv.slug}/v?v={CODE}&uselang=qqx'
 
-    landed = client.get(first.headers['Location'])
-    assert landed.headers['Location'] == f'/c/{voucher_conv.slug}?uselang=qqx'
-
-
-def test_other_parameters_survive_a_typed_code(app, client, voucher_conv):
-    _make_voucher(voucher_conv)
-    html = client.get(f'/c/{voucher_conv.slug}/v?v=WRONG-9999&uselang=qqx').data.decode()
-    assert f'action="/c/{voucher_conv.slug}/v?uselang=qqx"' in html
-
-    resp = client.post(f'/c/{voucher_conv.slug}/v?uselang=qqx', data={'code': CODE})
-    assert resp.headers['Location'] == f'/c/{voucher_conv.slug}?uselang=qqx'
-
 
 def test_other_parameters_survive_a_dropped_code(app, client, conversation):
     resp = client.get(f'/c/{conversation.slug}?v={CODE}&uselang=qqx&v=again')
     assert resp.headers['Location'] == f'/c/{conversation.slug}?uselang=qqx'
 
 
-def test_switch_page_cancel_keeps_other_parameters(app, client, voucher_conv, participant):
-    _make_voucher(voucher_conv)
-    with client.session_transaction() as sess:
-        sess['username'] = 'testuser'
-        sess['xid'] = participant.xid
-    html = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}&uselang=qqx').data.decode()
-    assert f'action="/c/{voucher_conv.slug}/v?uselang=qqx"' in html
-    # Cancel keeps the account and leaves for the consultations list, not the
-    # consultation page that would ask again.
-    assert 'href="/consultations?uselang=qqx"' in html
-    assert f'href="/c/{voucher_conv.slug}?uselang=qqx"' not in html
-
-
 def test_missed_code_with_excluded_letters_gets_a_hint(app, client, voucher_conv):
     """A misread 0 or 1 is pointed out rather than silently corrected."""
     _make_voucher(voucher_conv, code='0011ABCDEFGH')
     resp = _redeem(client, voucher_conv, code='OO1l-abcd-efgh')
-    html = resp.data.decode()
-    assert resp.status_code == 200
-    assert 'check whether those should be the numbers 1 and 0' in html
-    assert 'value="OO1l-abcd-efgh"' in html  # kept in the field to correct
-    assert 'aria-invalid="true"' in html
+    assert (resp.status_code, _refusal(resp)) == (403, 'access_code_invalid')
+    assert resp.get_json()['error']['details'] == {'excludedLetters': True}
+    assert 'OO1l-abcd-efgh' not in resp.get_data(as_text=True)
     assert _voucher_participants() == []
-
-
-# ── #412: a linked code leaves the address bar on a page answered in place ──────
-
-def _address_script(resp):
-    """The replaceState target the page sets, or None; checks the CSP admits it."""
-    import json as _json
-    import re as _re
-    html = resp.data.decode()
-    match = _re.search(r'<script nonce="([^"]+)">history\.replaceState\(history\.state,"",'
-                       r'("[^"]*")\+location\.hash\);</script>', html)
-    if match is None:
-        assert 'replaceState' not in html
-        return None
-    assert f"'nonce-{match.group(1)}'" in resp.headers['Content-Security-Policy']
-    return _json.loads(match.group(2).replace('<\\/', '</'))
-
-
-def test_a_wrong_linked_code_stays_200_and_leaves_the_address(app, client, voucher_conv):
-    """#412 (b): the form is answered in place (200) and the code is taken out of the
-    address bar, so history and bookmarks keep no code."""
-    _make_voucher(voucher_conv)
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v=WRONG-9999')
-    assert resp.status_code == 200
-    assert _address_script(resp) == f'/c/{voucher_conv.slug}/v'
-    assert _voucher_participants() == []
-
-
-def test_a_cleared_address_keeps_the_other_parameters(app, client, voucher_conv):
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v=WRONG-9999&uselang=qqx')
-    assert _address_script(resp) == f'/c/{voucher_conv.slug}/v?uselang=qqx'
-
-
-def test_a_linked_code_with_excluded_letters_is_kept_as_typed_in_the_field(
-    app, client, voucher_conv,
-):
-    """Only the address changes: the field keeps the code exactly as it arrived, with
-    the 1-and-0 hint, and nothing is corrected."""
-    _make_voucher(voucher_conv, code='0011ABCDEFGH')
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v=OO1l-abcd-efgh')
-    html = resp.data.decode()
-    assert resp.status_code == 200
-    assert 'value="OO1l-abcd-efgh"' in html
-    assert _address_script(resp) == f'/c/{voucher_conv.slug}/v'
-
-
-def test_the_switch_question_for_a_linked_code_leaves_the_address(
-    app, client, voucher_conv, participant,
-):
-    _make_voucher(voucher_conv)
-    with client.session_transaction() as sess:
-        sess['username'] = 'testuser'
-        sess['xid'] = participant.xid
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}')
-    assert resp.status_code == 200
-    target = _address_script(resp)
-    assert target == f'/c/{voucher_conv.slug}/v'
-    assert CODE not in target
-
-
-def test_pages_without_a_linked_code_carry_no_address_script(app, client, voucher_conv):
-    assert _address_script(client.get(f'/c/{voucher_conv.slug}/v')) is None
-    assert _address_script(_redeem(client, voucher_conv, code='WRONG-9999')) is None
 
 
 def test_imported_code_with_excluded_letters_redeems(app, client, voucher_conv):
     """Organizers' own codes may contain I, L, O or U; entry must not refuse them."""
     import_voucher_codes(_batch(voucher_conv), ['OLIU-2024'])
     db.session.commit()
-    assert _redeem(client, voucher_conv, code='oliu 2024').status_code == 302
+    assert _redeem(client, voucher_conv, code='oliu 2024').status_code == 200
 
 
 def test_short_imported_code_redeems(app, client, voucher_conv):
     import_voucher_codes(_batch(voucher_conv), ['K7Q2M'])
     db.session.commit()
-    assert _redeem(client, voucher_conv, code='k7q2m').status_code == 302
+    assert _redeem(client, voucher_conv, code='k7q2m').status_code == 200
 
 
 # Sentinel dates, not offsets from now: the cases only need "already over" and "not over
@@ -574,24 +595,43 @@ def test_unusable_codes_get_the_same_answer_as_a_wrong_code(
     app, client, voucher_conv, unusable, code, wrong_code,
 ):
     _make_voucher(voucher_conv, code=code, **unusable)
-    wrong = _redeem(client, voucher_conv, code=wrong_code).data.decode()
-    refused = _redeem(client, voucher_conv, code=code).data.decode()
-    assert 'not valid' in refused
-    assert refused.replace(code, wrong_code) == wrong
+    wrong = _redeem(client, voucher_conv, code=wrong_code)
+    refused = _redeem(client, voucher_conv, code=code)
+    assert _refusal(refused) == 'access_code_invalid'
+    assert refused.status_code == wrong.status_code
+    assert refused.get_json() == wrong.get_json()
     assert _voucher_participants() == []
 
 
-def test_empty_code_shows_a_field_error(app, client, voucher_conv):
-    empty = _redeem(client, voucher_conv, code='').data.decode()
-    assert 'Enter an access code' in empty
-    assert 'aria-invalid="true"' in empty
-    assert 'aria-describedby="code-hint code-error"' in empty
+def test_empty_code_is_refused_by_name(app, client, voucher_conv):
+    for nothing in ('', '   '):
+        empty = _redeem(client, voucher_conv, code=nothing)
+        assert (empty.status_code, _refusal(empty)) == (400, 'access_code_required')
 
 
 def test_a_missed_code_is_not_echoed_back(app, client, voucher_conv):
-    html = _redeem(client, voucher_conv, code='ZZZZZZZZZZZZ').data.decode()
-    assert 'not valid' in html
-    assert 'ZZZZZZZZZZZZ' not in html
+    refused = _redeem(client, voucher_conv, code='ZZZZZZZZZZZZ')
+    assert _refusal(refused) == 'access_code_invalid'
+    assert refused.get_json()['error']['details'] == {'excludedLetters': False}
+    assert 'ZZZZZZZZZZZZ' not in refused.get_data(as_text=True)
+
+
+def test_no_answer_of_the_entry_api_repeats_the_code(app, client, voucher_conv, participant):
+    """Every answer: signed in, refused, the switch question. The client already has
+    what it sent."""
+    _make_voucher(voucher_conv)
+    answers = [_redeem(app.test_client(), voucher_conv, code='ZZZZZZZZZZZZ'),
+               _redeem(app.test_client(), voucher_conv)]
+    with client.session_transaction() as sess:
+        sess['username'] = 'testuser'
+        sess['xid'] = participant.xid
+    answers.append(_open_link(client, voucher_conv))
+    answers.append(_redeem(client, voucher_conv, confirm=True))
+    assert [a.status_code for a in answers] == [403, 200, 409, 200]
+    for answer in answers:
+        text = answer.get_data(as_text=True) + repr(sorted(answer.headers.items()))
+        assert CODE not in text and CODE.lower() not in text
+        assert 'ZZZZZZZZZZZZ' not in text
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -604,7 +644,7 @@ def test_cli_generates_codes_that_redeem(app, client, voucher_conv):
     codes = result.output.split('\n')[:3]
     assert all(re.fullmatch(r'[0-9A-Z]{4} [0-9A-Z]{4} [0-9A-Z]{4}', c) for c in codes)
     assert VoucherBatch.query.filter_by(label='Workshop').one().conversation_id == voucher_conv.id
-    assert _redeem(client, voucher_conv, code=codes[0]).status_code == 302
+    assert _redeem(client, voucher_conv, code=codes[0]).status_code == 200
 
 
 def test_cli_imports_codes_and_reports_skips(app, voucher_conv, tmp_path):
@@ -667,7 +707,7 @@ def test_expiry_does_not_end_an_account_that_already_redeemed(app, client, vouch
     db.session.commit()
 
     other = app.test_client()
-    assert _redeem(other, voucher_conv).status_code == 302
+    assert _redeem(other, voucher_conv).status_code == 200
     assert _session_xid(other) == xid
 
 
@@ -680,14 +720,14 @@ def test_wikimedia_session_is_asked_before_it_is_replaced(app, client, voucher_c
         sess['xid'] = participant.xid
 
     # A link must not silently swap the identity.
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}')
-    assert resp.status_code == 200
-    assert 'Continue with this code?' in resp.data.decode()
+    resp = _open_link(client, voucher_conv)
+    assert resp.status_code == 409
+    assert _refusal(resp) == 'access_code_switch_required'
     assert _session_xid(client) == participant.xid
     assert _voucher_participants() == []
 
-    resp = _redeem(client, voucher_conv, confirm='1')
-    assert resp.status_code == 302
+    resp = _redeem(client, voucher_conv, confirm=True)
+    assert resp.status_code == 200
     with client.session_transaction() as sess:
         assert 'username' not in sess
         voucher_xid = sess['xid']
@@ -712,9 +752,9 @@ def test_second_code_in_the_same_session_is_refused_and_stays_unused(app, client
     _redeem(client, voucher_conv)
     xid = _session_xid(client)
 
-    resp = _redeem(client, voucher_conv, code='ABCDEFGHJKMN', confirm='1')
+    resp = _redeem(client, voucher_conv, code='ABCDEFGHJKMN', confirm=True)
 
-    assert 'already take part' in resp.data.decode()
+    assert (resp.status_code, _refusal(resp)) == (409, 'access_code_already_joined')
     assert _session_xid(client) == xid
     db.session.refresh(second)
     assert second.status == 'unused'
@@ -724,8 +764,8 @@ def test_reopening_your_own_code_keeps_the_session(app, client, voucher_conv):
     _make_voucher(voucher_conv)
     _redeem(client, voucher_conv)
     xid = _session_xid(client)
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}')
-    assert resp.status_code == 302
+    resp = _open_link(client, voucher_conv)
+    assert resp.status_code == 200
     assert _session_xid(client) == xid
 
 
@@ -882,9 +922,9 @@ def test_voucher_redemption_and_access_flow(app, client, voucher_conv):
     assert refused.status_code == 403
     assert refused.get_json()['error']['details']['gatingType'] == 'voucher'
 
-    # Typing a code redeems it and lands on the conversation page.
-    resp = client.post(f'/c/{voucher_conv.slug}/v', data={'code': codes[0]})
-    assert resp.headers['Location'] == f'/c/{voucher_conv.slug}'
+    # Typing a code redeems it and names the conversation page as the next one.
+    resp = _redeem(client, voucher_conv, code=codes[0])
+    assert _next_page(resp) == f'/c/{voucher_conv.slug}'
 
     # The SPA sees a signed-in voucher session, and the workspace admits it.
     session_state = client.get('/api/v1/session').get_json()['data']
@@ -915,14 +955,12 @@ def test_voucher_redemption_and_access_flow(app, client, voucher_conv):
     assert details['reason'] == 'access-voucher-revoked'
 
     # The revoked code no longer opens anything.
-    assert 'not valid' in client.post(
-        f'/c/{voucher_conv.slug}/v', data={'code': codes[0]},
-    ).data.decode()
+    assert _refusal(_redeem(client, voucher_conv, code=codes[0])) == 'access_code_invalid'
 
 
-# ── The switch page names the consultation; the one-time logout note (#514) ──
+# ── The switch question names the consultation; the one-time logout note (#514) ──
 
-def test_switch_page_shows_the_title_and_the_start_of_the_introduction(
+def test_switch_question_carries_the_title_and_the_start_of_the_introduction(
     app, client, voucher_conv, participant,
 ):
     voucher_conv.intro_text = ('<p>Help shape <strong>the plan</strong> &amp; '
@@ -933,14 +971,13 @@ def test_switch_page_shows_the_title_and_the_start_of_the_introduction(
     with client.session_transaction() as sess:
         sess['username'] = 'testuser'
         sess['xid'] = participant.xid
-    html = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}').data.decode()
-    lead = html.split('<h1>')[0]
-    assert '<strong>Plan &lt;b&gt;2027&lt;/b&gt;</strong>' in lead
-    assert 'Help shape the plan &amp; xits budget.' in lead
-    assert 'Second paragraph' not in html
-    assert '<h1>Continue with this code?</h1>' in html
-    assert 'Log out and continue with the code' in html
-    assert 'Cancel and stay logged in' in html
+    resp = _open_link(client, voucher_conv)
+    assert _refusal(resp) == 'access_code_switch_required'
+    # Plain text, as stored: the page shows it as text, never as markup.
+    assert resp.get_json()['error']['details']['consultation'] == {
+        'title': 'Plan <b>2027</b>',
+        'excerpt': 'Help shape the plan & xits budget.',
+    }
 
 
 def test_intro_excerpt_is_cut_at_a_word_with_an_ellipsis():
@@ -1053,39 +1090,33 @@ def _other_voucher_conv():
     return other
 
 
-def test_switch_page_texts_for_a_logged_in_voucher_account(app, client, voucher_conv):
+def test_switch_question_for_a_logged_in_voucher_account(app, client, voucher_conv):
     other = _other_voucher_conv()
     _make_voucher(voucher_conv)
     _make_voucher(other, code='Q2W3E4R5T6Y7')
     _redeem(client, voucher_conv)
 
-    html = client.get(f'/c/{other.slug}/v?v=Q2W3E4R5T6Y7').data.decode()
-    assert '<h1>Continue with this code?</h1>' in html
-    # Both consultations named, titles escaped, the message's own <strong> kept.
-    assert (f'You are logged in with a single-consultation account for '
-            f'<strong>{voucher_conv.title}</strong>. Continuing logs you out of it; this code '
-            'then gives you a separate account for <strong>Other &lt;i&gt;one&lt;/i&gt;</strong> '
-            'only.') in html
-    assert 'Log out and continue with the code' in html
-    # Cancel keeps the account: back to its own consultation.
-    assert (f'<a href="/c/{voucher_conv.slug}">Cancel and stay with your current account</a>'
-            in html)
-    assert 'Wikimedia' not in html
-    assert 'Cancel and stay logged in' not in html
+    resp = _open_link(client, other, code='Q2W3E4R5T6Y7')
+    assert (resp.status_code, _refusal(resp)) == (409, 'access_code_switch_required')
+    # Both consultations are named. Cancel keeps the account: back to its own consultation.
+    assert resp.get_json()['error']['details'] == {
+        'current': 'access-code',
+        'currentConsultation': {'title': voucher_conv.title, 'href': f'/c/{voucher_conv.slug}'},
+        'consultation': {'title': 'Other <i>one</i>', 'excerpt': ''},
+    }
+    assert 'Q2W3E4R5T6Y7' not in resp.get_data(as_text=True)
 
 
-def test_switch_page_texts_for_a_logged_in_wikimedia_account(
+def test_switch_question_for_a_logged_in_wikimedia_account(
     app, client, voucher_conv, participant,
 ):
     _make_voucher(voucher_conv)
     with client.session_transaction() as sess:
         sess['username'] = 'testuser'
         sess['xid'] = participant.xid
-    html = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}').data.decode()
-    assert ('To use it, you are logged out of your Wikimedia account here, in this browser; '
-            'you stay logged in at Wikimedia itself.') in html
-    assert '<a href="/consultations">Cancel and stay logged in</a>' in html
-    assert 'single-consultation account' not in html
+    details = _open_link(client, voucher_conv).get_json()['error']['details']
+    assert details['current'] == 'wikimedia'
+    assert details['currentConsultation'] is None
 
 
 def test_switching_voucher_accounts_lands_on_the_new_one_with_the_reminder(
@@ -1096,8 +1127,8 @@ def test_switching_voucher_accounts_lands_on_the_new_one_with_the_reminder(
     _make_voucher(other, code='Q2W3E4R5T6Y7')
     _redeem(client, voucher_conv)
 
-    switched = _redeem(client, other, code='Q2W3E4R5T6Y7', confirm='1')
-    assert switched.headers['Location'] == '/c/other-conv'
+    switched = _redeem(client, other, code='Q2W3E4R5T6Y7', confirm=True)
+    assert _next_page(switched) == '/c/other-conv'
     _assert_no_code_in_session(client, CODE, 'Q2W3E4R5T6Y7')
     data = client.get('/api/v1/session').get_json()['data']
     assert data['state'] == 'voucher'
@@ -1111,42 +1142,21 @@ def test_switching_from_wikimedia_leaves_the_plain_note(app, client, voucher_con
     with client.session_transaction() as sess:
         sess['username'] = 'testuser'
         sess['xid'] = participant.xid
-    resp = _redeem(client, voucher_conv, confirm='1')
-    assert resp.headers['Location'] == f'/c/{voucher_conv.slug}'
+    resp = _redeem(client, voucher_conv, confirm=True)
+    assert _next_page(resp) == f'/c/{voucher_conv.slug}'
     assert _logout_notice(client) == 'logged-out'
 
 
-def test_a_flask_voucher_page_shows_the_note_once(app, client, voucher_conv):
-    """The note is taken by whichever page shows it first, the SPA or a Flask voucher page,
-    which shows it as the SPA's toast: same classes, a close button, kept until closed."""
+def test_the_code_page_leaves_the_logout_note_to_the_app(app, client, voucher_conv, spa_build):
+    """The code page is the app's shell: serving it does not take the note. The app
+    reads it once from /api/v1/session and shows its own toast."""
     _make_voucher(voucher_conv)
     _redeem_and_log_out(client, voucher_conv, next=f'/c/{voucher_conv.slug}/v')
-    html = client.get(f'/c/{voucher_conv.slug}/v').data.decode()
-    assert ('<div id="toast-container"><div class="toast toast--info" role="status" data-sticky>'
-            '<span class="toast__msg">You are logged out. To come back to this account '
-            'later, use the link or code you received again. Don&#x27;t share it: anyone with '
-            'it can take part as you.</span>'
-            '<button class="toast__close" type="button" aria-label="Close">×</button>'
-            '</div></div>') in html
-    assert CODE not in html
-    assert 'class="toast' not in client.get(f'/c/{voucher_conv.slug}/v').data.decode()
+    page = client.get(f'/c/{voucher_conv.slug}/v')
+    assert page.status_code == 200
+    assert CODE not in page.get_data(as_text=True)
+    assert _logout_notice(client) == 'voucher'
     assert _logout_notice(client) is None
-
-
-def test_the_flask_toast_script_runs_under_the_csp(app, client, voucher_conv, participant):
-    """The close button and the timer need script: it carries this response's CSP nonce.
-    The plain note closes itself; the others are marked to stay."""
-    import re
-    with client.session_transaction() as sess:
-        sess['username'] = 'testuser'
-        sess['xid'] = participant.xid
-    client.post('/logout', data={'next': f'/c/{voucher_conv.slug}/v'})
-    resp = client.get(f'/c/{voucher_conv.slug}/v')
-    html = resp.data.decode()
-    assert '<div class="toast toast--info" role="status"><span class="toast__msg">You are logged out.</span>' in html
-    nonce = re.search(r"'nonce-([^']+)'", resp.headers['Content-Security-Policy']).group(1)
-    assert f'<script nonce="{nonce}">' in html
-    assert 'setTimeout' in html and "hasAttribute('data-sticky')" in html
 
 
 def test_a_revoked_code_logs_the_account_out_with_its_own_note(app, client, voucher_conv):
@@ -1167,22 +1177,10 @@ def test_a_revoked_code_logs_the_account_out_with_its_own_note(app, client, vouc
     assert _logout_notice(client) is None
 
 
-def test_a_revoked_note_on_a_flask_voucher_page(app, client, voucher_conv):
-    _make_voucher(voucher_conv)
-    _redeem(client, voucher_conv)
-    participant = Participant.query.filter_by(xid=_session_xid(client)).one()
-    revoke_voucher(VoucherCode.query.filter_by(participant_id=participant.id).one())
-    db.session.commit()
-    client.get(f'/api/v1/conversations/{voucher_conv.slug}/workspace')
-    html = client.get(f'/c/{voucher_conv.slug}/v').data.decode()
-    assert ('<div class="toast toast--info" role="status" data-sticky>'
-            '<span class="toast__msg">Your code is no longer valid. You are logged out.</span>'
-            ) in html
-
-
 def test_the_code_stays_out_of_logs_pages_and_addresses(app, client, voucher_conv, caplog):
-    """After redemption: the code is POSTed here, so no request line carries it. A link
-    with ?v= is a GET and can reach a web server's access log before the app sees it."""
+    """After redemption: the code is POSTed in a JSON body, so no request line carries
+    it. A link with ?v= is a GET and can reach a web server's access log before the app
+    sees it."""
     import logging
     _make_voucher(voucher_conv)
     with caplog.at_level(logging.DEBUG):
@@ -1227,13 +1225,10 @@ def test_after_the_date_a_link_asks_for_the_code_to_be_typed(app, voucher_conv):
     _ended_batch(voucher)
 
     finder = app.test_client()
-    resp = finder.get(f'/c/{voucher_conv.slug}/v?v={CODE}')
-    html = resp.data.decode()
-    assert resp.status_code == 200
-    assert 'This link no longer signs you in' in html
-    assert 'value=""' in html and CODE not in html      # the page never shows the code
+    resp = _open_link(finder, voucher_conv)
+    assert (resp.status_code, _refusal(resp)) == (403, 'access_code_link_ended')
+    assert CODE not in resp.get_data(as_text=True)      # the answer never repeats the code
     assert _session_xid(finder) is None
-    assert _address_script(resp) == f'/c/{voucher_conv.slug}/v'
 
 
 def test_after_the_date_the_typed_code_still_resumes(app, voucher_conv):
@@ -1243,7 +1238,7 @@ def test_after_the_date_the_typed_code_still_resumes(app, voucher_conv):
     _ended_batch(voucher)
 
     other = app.test_client()
-    assert _redeem(other, voucher_conv).status_code == 302
+    assert _redeem(other, voucher_conv).status_code == 200
     assert _session_xid(other) == _session_xid(holder)
 
 
@@ -1254,14 +1249,14 @@ def test_before_the_date_a_link_resumes(app, voucher_conv):
     _ended_batch(voucher, days=-1)                      # the date is tomorrow
 
     other = app.test_client()
-    assert other.get(f'/c/{voucher_conv.slug}/v?v={CODE}').status_code == 302
+    assert _open_link(other, voucher_conv).status_code == 200
     assert _session_xid(other) == _session_xid(holder)
 
 
 def test_the_date_only_ends_resuming_a_first_use_by_link_still_joins(app, client, voucher_conv):
     voucher = _make_voucher(voucher_conv)
     _ended_batch(voucher)
-    assert client.get(f'/c/{voucher_conv.slug}/v?v={CODE}').status_code == 302
+    assert _open_link(client, voucher_conv).status_code == 200
     assert len(_voucher_participants()) == 1
 
 
@@ -1270,8 +1265,8 @@ def test_the_same_account_opening_its_ended_link_is_not_asked_again(app, client,
     _redeem(client, voucher_conv)
     xid = _session_xid(client)
     _ended_batch(voucher)
-    resp = client.get(f'/c/{voucher_conv.slug}/v?v={CODE}')
-    assert resp.status_code == 302
+    resp = _open_link(client, voucher_conv)
+    assert resp.status_code == 200
     assert _session_xid(client) == xid
 
 

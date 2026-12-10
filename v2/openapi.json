@@ -648,6 +648,35 @@
         }
       }
     },
+    "/conversations/{slug}/access-code": {
+      "parameters": [
+        {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}
+      ],
+      "get": {
+        "operationId": "getAccessCodePage",
+        "summary": "What the code page shows before a code is entered",
+        "description": "Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.",
+        "responses": {
+          "200": {"description": "The consultation's title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodePageResponse"}}}},
+          "404": {"description": "No consultation with this slug that takes access codes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Rate limited", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "operationId": "enterAccessCode",
+        "summary": "Enter an access code: join with it, or log back in to its account",
+        "description": "Public. The code travels in the request body only, never in the address, and no answer repeats it. A first use creates the code's single-consultation account; a later use logs its holder back in. On success the session is replaced, so the client loads the next page afresh. Refusals by error code: `access_code_required` (400, nothing was sent), `access_code_too_short` (400, details AccessCodeTooShortDetails), `access_code_invalid` (403, details AccessCodeInvalidDetails; one answer for a wrong, withdrawn, expired or in-use code), `access_code_link_ended` (403, the code came from a link that no longer logs in: it has to be typed), `access_code_already_joined` (409, this browser already takes part here with another code), `access_code_switch_required` (409, details AccessCodeSwitchDetails: another account is logged in; send the code again with confirm true to log it out) and `access_code_throttled` (429 with Retry-After, details AccessCodeThrottledDetails: too many refused codes from this browser session). Only refused codes count towards that limit.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodeEntryRequest"}}}},
+        "responses": {
+          "200": {"description": "Logged in with the code's account", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodeEntryResponse"}}}},
+          "400": {"description": "Malformed body, no code, or shorter than any code", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "The code cannot be used, or its link no longer logs in", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No consultation with this slug that takes access codes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Another account is logged in in this browser", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many refused codes; wait", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/flags": {
       "post": {
         "operationId": "createContentFlag",
@@ -3136,6 +3165,98 @@
             "required": ["conversation"],
             "additionalProperties": false,
             "properties": {"conversation": {"type": "string"}}
+          }
+        }
+      },
+      "AccessCodePageResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AccessCodePage"}}
+      },
+      "AccessCodePage": {
+        "type": "object",
+        "required": ["title", "links"],
+        "additionalProperties": false,
+        "properties": {
+          "title": {"type": "string", "description": "The consultation's title, as its organizers wrote it."},
+          "links": {
+            "type": "object",
+            "required": ["conversation"],
+            "additionalProperties": false,
+            "properties": {"conversation": {"type": "string"}}
+          }
+        }
+      },
+      "AccessCodeEntryRequest": {
+        "type": "object",
+        "required": ["code"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {"type": "string", "description": "The access code as typed or as it came in a link. Capitals, spaces and hyphens do not matter."},
+          "confirm": {"type": "boolean", "description": "True after the visitor agreed that the account logged in in this browser is logged out."},
+          "linked": {"type": "boolean", "description": "True when the code came from a link (?v=) and was not typed."}
+        }
+      },
+      "AccessCodeEntryResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AccessCodeEntryReceipt"}}
+      },
+      "AccessCodeEntryReceipt": {
+        "type": "object",
+        "required": ["links"],
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "type": "object",
+            "required": ["conversation"],
+            "additionalProperties": false,
+            "properties": {"conversation": {"type": "string", "description": "The consultation's page, to load afresh."}}
+          }
+        }
+      },
+      "AccessCodeTooShortDetails": {
+        "type": "object",
+        "required": ["minLength"],
+        "additionalProperties": false,
+        "properties": {"minLength": {"type": "integer", "minimum": 1, "description": "The fewest letters and digits an access code can have."}}
+      },
+      "AccessCodeInvalidDetails": {
+        "type": "object",
+        "required": ["excludedLetters"],
+        "additionalProperties": false,
+        "properties": {"excludedLetters": {"type": "boolean", "description": "True when what was sent contains I, L, O or U, which generated codes never use. It depends on what was sent only, never on whether a code exists."}}
+      },
+      "AccessCodeThrottledDetails": {
+        "type": "object",
+        "required": ["retryAfterSeconds"],
+        "additionalProperties": false,
+        "properties": {"retryAfterSeconds": {"type": "integer", "minimum": 1}}
+      },
+      "AccessCodeSwitchDetails": {
+        "type": "object",
+        "required": ["current", "currentConsultation", "consultation"],
+        "additionalProperties": false,
+        "properties": {
+          "current": {"type": "string", "enum": ["wikimedia", "access-code"], "description": "The kind of account that continuing logs out of this browser."},
+          "currentConsultation": {
+            "type": ["object", "null"],
+            "description": "For an access-code account: the consultation it belongs to. Null for a Wikimedia account.",
+            "required": ["title", "href"],
+            "additionalProperties": false,
+            "properties": {"title": {"type": "string"}, "href": {"type": "string"}}
+          },
+          "consultation": {
+            "type": "object",
+            "description": "The consultation the code is for.",
+            "required": ["title", "excerpt"],
+            "additionalProperties": false,
+            "properties": {
+              "title": {"type": "string"},
+              "excerpt": {"type": "string", "description": "The start of its introduction as plain text; empty when it has none."}
+            }
           }
         }
       },

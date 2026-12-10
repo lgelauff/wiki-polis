@@ -7,7 +7,7 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
   does not place, or the table names a route the app no longer has, so a new route
   needs an access decision before it ships.
 * `test_only_the_listed_api_routes_are_open` fails when a route under ``/api/`` is placed
-  as PUBLIC or LOGIN_REQUIRED and is not one of the four in `OPEN_API_ROUTES`.
+  as PUBLIC or LOGIN_REQUIRED and is not one of the six in `OPEN_API_ROUTES`.
 * `test_signed_in_routes_are_the_two_known_ones` fixes the SIGNED_IN set at the two routes
   it has today; a new SIGNED_IN route fails until the owner decides.
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
@@ -90,8 +90,10 @@ ROUTE_ACCESS = {
     ('GET', '/health'): PUBLIC,
     ('GET', '/login'): PUBLIC,
     ('GET', '/oauth-callback'): PUBLIC,
-    ('GET', '/c/<slug>/v'): PUBLIC,
-    ('POST', '/c/<slug>/v'): PUBLIC,
+    # The code page's read and the access-code entry (#454): public by nature, since
+    # the code is what signs the caller in.
+    ('GET', f'{_PART}/access-code'): PUBLIC,
+    ('POST', f'{_PART}/access-code'): PUBLIC,
     ('GET', '/app'): PUBLIC,
     ('GET', '/app/<path:spa_path>'): PUBLIC,
     ('GET', '/static/<path:filename>'): PUBLIC,
@@ -356,6 +358,8 @@ OPEN_API_ROUTES = {
     ('GET', '/api/v1/i18n/<locale>'),
     ('GET', '/api/v1/openapi.json'),
     ('GET', '/api/v1/conversations'),
+    ('GET', '/api/v1/conversations/<slug>/access-code'),
+    ('POST', '/api/v1/conversations/<slug>/access-code'),
 }
 
 

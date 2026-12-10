@@ -38,10 +38,26 @@ from services.content_flags import InvalidFlag
 from services.text_rules import clean_text, fits
 from services.identity_reveal import RevealUnavailable
 from services.access import AccessRequired
+from services.vouchers import AccessCodeRefused
 
 _OPENAPI_SPEC = json.loads(
     (Path(__file__).resolve().parents[1] / 'openapi.json').read_text(encoding='utf-8')
 )
+
+
+# How each refusal of an access code is answered. One answer covers every code that
+# cannot be used, so a response never says whether a code exists.
+_ACCESS_CODE_REFUSALS = {
+    'empty': ('access_code_required', 'Enter an access code.', 400),
+    'too-short': ('access_code_too_short', 'That is shorter than any access code.', 400),
+    'invalid': ('access_code_invalid', 'That code is not valid for this consultation.', 403),
+    'link-ended': ('access_code_link_ended',
+                   'This link no longer signs you in. Type your access code.', 403),
+    'already-joined': ('access_code_already_joined',
+                       'This browser already takes part here with another access code.', 409),
+    'switch-required': ('access_code_switch_required',
+                        'Confirm that the account in this browser may be logged out.', 409),
+}
 
 
 def _no_store(response):
@@ -91,6 +107,9 @@ def create_api_v1_blueprint(
     resolve_participation_entry: Callable[[str], dict],
     join_conversation: Callable[[str, dict], tuple[dict, int]],
     record_practice_consent: Callable[[str], dict],
+    resolve_access_code_page: Callable[[str], dict],
+    enter_access_code: Callable[[str, dict], dict],
+    access_code_entry_limits: Callable[[Callable], Callable],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
     resolve_explore_state: Callable[[str], dict],
     resolve_argument_mapping: Callable[[str], dict],
@@ -465,6 +484,34 @@ def create_api_v1_blueprint(
             )
         return _no_store(jsonify({'data': record_practice_consent(slug)}))
 
+    @bp.get('/conversations/<slug>/access-code')
+    @limiter.limit('120 per minute')
+    def get_access_code_page(slug: str):
+        return _no_store(jsonify({'data': resolve_access_code_page(slug)}))
+
+    # The code travels in the body, never in the address, and no answer repeats it
+    # (#663). The limits are the entry point's own: see access_code_entry_limits.
+    @bp.post('/conversations/<slug>/access-code')
+    @access_code_entry_limits
+    def enter_access_code_route(slug: str):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict)
+                or set(body) - {'code', 'confirm', 'linked'}
+                or not isinstance(body.get('code'), str)
+                or not isinstance(body.get('confirm', False), bool)
+                or not isinstance(body.get('linked', False), bool)):
+            return error_response(
+                'validation_failed',
+                'Send the access code as text; confirm and linked are true or false.',
+                400,
+            )
+        try:
+            data = enter_access_code(slug, body)
+        except AccessCodeRefused as exc:
+            code, message, status = _ACCESS_CODE_REFUSALS[exc.reason]
+            return error_response(code, message, status, details=exc.details)
+        return _no_store(jsonify({'data': data}))
+
     @bp.get('/conversations/<slug>/explore')
     @limiter.limit('180 per minute')
     def get_explore_state(slug: str):
@@ -796,6 +843,10 @@ def is_api_request() -> bool:
 
 def http_exception_json(exc: HTTPException):
     """Render an HTTPException as the API's machine-readable error envelope."""
+    # A rate limit with its own answer (the access-code budget) already made the envelope.
+    own = getattr(exc, 'response', None)
+    if own is not None and own.is_json:
+        return own
     return error_response(
         _HTTP_ERROR_CODES.get(exc.code, 'http_error'), exc.description, exc.code,
     )
