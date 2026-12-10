@@ -113,7 +113,8 @@ flask --app app vouchers set-link-resume <slug> never-ends
   Sequential or patterned lists (`ROOM001`, `ROOM002`) are guessable at any length. For
   organizer-made codes, ask for 8 or more random letters and digits; short codes are
   only safe with IP lockout (#458) or for low-stakes processes.
-- **If guessing happens,** it shows as a spike in 429s on `/c/<slug>/v` and in
+- **If guessing happens,** it shows as a spike in 429s on
+  `POST /api/v1/conversations/<slug>/access-code` and in
   unauthenticated traffic generally. Revoke and reissue the batch with longer codes.
 - **Handle the output as credentials.** Whoever holds a code is that participant.
   Delete `codes.txt` from the shell once it has been handed over.
