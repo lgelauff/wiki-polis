@@ -99,13 +99,25 @@ Flask's exception logs and pytest's `caplog`).
   - The formatter rule above takes a `v=` value out of any line that still carries one,
     for example the request line of the development server.
   - uWSGI writes its own request line, outside the app. `ops/uwsgi.ini` sets a
-    `log-format` with the path and without the query string, and switches off the two
-    uWSGI error reports that print the full address. The file takes effect only after
-    it is copied to the tool (see `guide_deployment.md`, "Add uwsgi.ini").
+    `log-format` with the path and without the query string. It also switches off
+    uWSGI's report of a failed write to a client that went away, which prints the full
+    address. The SIGPIPE report prints the address only when a worker has fewer than
+    2 threads; we run 20, and it is off as well so that a lower `threads` cannot bring
+    it back. The request line counts failed writes instead (`werr`, `ioerr`). The file
+    takes effect only after it is copied to the tool (see `guide_deployment.md`,
+    "Add uwsgi.ini").
+  - `/login?next=` is kept in the session until the Wikimedia login is done. A code
+    link given as `next` is kept without its code, so no stored session holds one.
 
   `tests/test_codes_out_of_logs.py` sends a code through every route that takes one and
-  fails if it reaches a log record of any logger, or a row of any table. A new route
-  that takes a code gets one line in `CODE_ROUTES` there.
+  fails if it reaches a log record of any logger, stdout or stderr, a row of any table,
+  or a stored session. A new route that takes a code gets one line in `CODE_ROUTES`
+  there.
+
+  The uWSGI request line is not a trusted record. Its path is percent-decoded and
+  written as it is, so a `%0a` in a path starts a new line in `uwsgi.log`. A code sent
+  in the path (`/c/<slug>/v/<code>`, not a link we hand out) is written there in full;
+  only the app's own lines redact it. The app's JSON line is the record to rely on.
 
   Not covered: the Toolforge front proxy logs the full address. It is run by Wikimedia
   Cloud Services; that is accepted.

@@ -158,6 +158,12 @@ flask --app app vouchers set-link-resume <slug> never-ends
   time; no query string, so no access code from a link, #663) and the app's JSON lines.
   The request-line format comes from `v2/ops/uwsgi.ini`, which is copied to the tool by
   hand (`guide_deployment.md`, "Add uwsgi.ini").
+  **A uWSGI request line is not trusted input.** Its path is percent-decoded and
+  written as it is: a request with `%0a` in the path starts a new line, which can look
+  like any other line in the file. A code sent in the path (`/c/<slug>/v/<code>`, not a
+  link we hand out) is written in full. The app's JSON line, with its `request_id`, is
+  the record to rely on. `werr` and `ioerr` on the request line count failed writes and
+  reads: a client that went away before the answer was sent.
 - **VPS (Polis / Particiapi / Postgres):** `docker logs <container>`, or
   `docker-compose logs <service>` from the `particiapp-docker` directory for
   **production**. For **staging** the stack runs under a non-default compose project
@@ -221,8 +227,8 @@ When a 5xx is reported (by a soak run, monitoring, or a user), work outside-in:
        grep -a "<path fragment>" /data/project/<tool>/uwsgi.log | tail -20
 
    **Read the status correctly.** A uwsgi request line has the status after `=>`:
-   `[pid: 12] GET /c/demo => 200 in 41 ms, 5120 bytes [...]`. The path has no query
-   string (#663). Lines from before that format was installed end with the status in
+   `[pid: 12] GET /c/demo => 200 in 41 ms, 5120 bytes, werr 0, ioerr 0 [...]`.
+   The path has no query string (#663). Lines from before that format was installed end with the status in
    `(HTTP/1.1 NNN)`; their `req: 503/1521` field near the *start* is uwsgi's request
    counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
    - request appears with `=> 5xx` (older lines: `(HTTP/1.1 5xx)`) → the app (or a
