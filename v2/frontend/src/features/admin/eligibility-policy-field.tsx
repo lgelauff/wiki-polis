@@ -76,7 +76,7 @@ export function ruleText(msg: Message, rule: Rule): string | null {
 
 /** canivote's rule as it is written, for a rule there are no words for yet: shown as code,
  *  so it is never hidden and never passed off as a sentence. */
-function ruleCode(rule: Rule): string {
+export function ruleCode(rule: Rule): string {
   const parts = [rule.metric, rule.operator, JSON.stringify(rule.value)];
   if (rule.namespace) parts.push(`namespace=${rule.namespace}`);
   if (rule.within) parts.push(`within=${JSON.stringify(rule.within)}`);

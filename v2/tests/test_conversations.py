@@ -334,6 +334,11 @@ def test_accept_post_duplicate_pseudonym_shows_error(auth_client, conv, particip
         participant_id=participant.id, conversation_id=conv.id).first() is None
 
 
+def _wiki_based(conv):
+    """Only wiki-based access checks a policy (#406 part b, answer 2b)."""
+    conv.access_policy, conv.gated, conv.gating_type = 'invite_only', True, 'wiki_based'
+
+
 def _canivote_response(verdict, status_code=200, headers=None, **extra):
     """A response shaped like canivote's /check (see its GET /openapi.json)."""
     resp = MagicMock()
@@ -358,6 +363,7 @@ def _canivote_response(verdict, status_code=200, headers=None, **extra):
 
 
 def test_accept_post_eligibility_gate_allows_and_stores_verdict(auth_client, conv, participant, app):
+    _wiki_based(conv)
     conv.eligibility_event_id = 'policy-123'
     conv.eligibility_label = 'autoconfirmed on examplewiki'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
@@ -385,28 +391,23 @@ def test_accept_post_eligibility_gate_allows_and_stores_verdict(auth_client, con
 
 
 def test_accept_post_eligibility_gate_blocks_ineligible(auth_client, conv, participant, app):
+    _wiki_based(conv)
     conv.eligibility_event_id = 'policy-123'
     conv.eligibility_label = 'extended-confirmed'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
     db.session.commit()
 
-    # The requirement label the denial page showed is served by the join screen's
-    # own payload. canivote's prose is not cached, so the denial carries no
-    # display message of its own.
-    assert _entry(auth_client, 'test-conv').get_json()[
-        'data']['conversation']['eligibilityLabel'] == 'extended-confirmed'
-
+    # The shared access check refuses before the join callback is reached (#406 part b),
+    # in the access_required envelope every other route uses.
     with patch('services.eligibility.requests.get', return_value=_canivote_response('not_eligible')):
         resp = auth_client.post('/api/v1/conversations/test-conv/participation',
                                 json={'consent': True, 'pseudonym': 'silly-goat'})
 
     assert resp.status_code == 403
     error = resp.get_json()['error']
-    assert error['code'] == 'eligibility_denied'
-    assert error['details'] == {
-        'status': 'ineligible',
-        'displayMessage': None,
-    }
+    assert error['code'] == 'access_required'
+    assert error['details']['reason'] == 'access-wiki-ineligible'
+    assert error['details']['viewer'] == 'refused'
     assert Participation.query.filter_by(
         participant_id=participant.id, conversation_id=conv.id).first() is None
 
@@ -414,26 +415,35 @@ def test_accept_post_eligibility_gate_blocks_ineligible(auth_client, conv, parti
 def test_accept_post_eligibility_gate_fails_closed_without_endpoint(
     auth_client, conv, participant, app,
 ):
+    _wiki_based(conv)
     conv.eligibility_event_id = 'event-123'
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
     db.session.commit()
 
-    resp = auth_client.post('/api/v1/conversations/test-conv/participation',
-                            json={'consent': True, 'pseudonym': 'silly-goat'})
+    with patch('services.eligibility.requests.get') as upstream:
+        resp = auth_client.post('/api/v1/conversations/test-conv/participation',
+                                json={'consent': True, 'pseudonym': 'silly-goat'})
 
     assert resp.status_code == 403
     error = resp.get_json()['error']
-    assert error['code'] == 'eligibility_unavailable'
-    assert error['details']['status'] == 'unavailable'
-    assert error['details']['displayMessage'] == 'eligibility checker is not configured'
+    assert error['code'] == 'access_required'
+    assert error['details']['certainty'] == 'temporary'
+    assert error['details']['reason'] == 'access-could-not-confirm'
+    upstream.assert_not_called()
     assert Participation.query.filter_by(
         participant_id=participant.id, conversation_id=conv.id).first() is None
 
 
 def _check_eligibility(app, conv, participant):
+    """The join callback, as the join route calls it: in a request that may ask canivote."""
+    from flask import g
+
     from app import _check_join_eligibility
 
-    with app.app_context():
+    _wiki_based(conv)
+    db.session.commit()
+    with app.test_request_context():
+        g.eligibility_live_check = True
         return _check_join_eligibility(conv, participant)
 
 
@@ -490,8 +500,7 @@ def test_canivote_indeterminate_is_logged_without_username(app, conv, participan
             logging.WARNING, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result[0:2] == (False, 'unavailable')
-    assert result[2] == {'policy': 'policy-123'}
+    assert result == (False, 'unavailable', {})
     assert 'eligibility check indeterminate' in caplog.text
     assert 'policy=policy-123' in caplog.text
     assert f'participant_id={participant.id}' in caplog.text
@@ -513,9 +522,7 @@ def test_canivote_http_failures_are_could_not_check_and_do_not_log_username(
                 logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result == (
-        False, 'unavailable', {'reason': 'eligibility checker is unavailable'},
-    )
+    assert result == (False, 'unavailable', {})
     assert participant.mw_username not in caplog.text
     assert 'policy=policy-123' in caplog.text
     assert f'status={status_code}' in caplog.text
@@ -537,9 +544,7 @@ def test_canivote_timeout_is_could_not_check_without_logging_username(
             logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result == (
-        False, 'unavailable', {'reason': 'eligibility checker is unavailable'},
-    )
+    assert result == (False, 'unavailable', {})
     assert participant.mw_username not in caplog.text
     assert 'exception=Timeout' in caplog.text
     assert 'retry_after=None' in caplog.text
@@ -560,9 +565,7 @@ def test_canivote_unparseable_body_is_could_not_check_without_logging_username(
             logging.ERROR, logger='app'):
         result = _check_eligibility(app, conv, participant)
 
-    assert result == (
-        False, 'unavailable', {'reason': 'eligibility checker is unavailable'},
-    )
+    assert result == (False, 'unavailable', {})
     assert participant.mw_username not in caplog.text
     assert 'exception=ValueError' in caplog.text
     assert 'status=200' not in caplog.text
@@ -881,15 +884,12 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
     conv.phase_public_results = False
     db.session.commit()
 
-    fake_results = {
-        'majority': {
-            'agree': [{'statement_text': 'Cats make excellent companions', 'value': 0.82}],
-            'disagree': [],
-        },
-        'groups': [],
-    }
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: fake_results)
+    from services.polis_math import ConsensusPosition, RoundOpinionMath
+    math = RoundOpinionMath(12, (), (ConsensusPosition(7, 'agree', 9, 11),))
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_round_opinion_math',
+                        lambda self, cid: math)
+    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_statements',
+                        lambda self, cid: ([], [{'tid': 7, 'txt': 'Cats make excellent companions'}], []))
     monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
                         lambda self, cid: None)
 
@@ -905,115 +905,33 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
     }]
 
 
-def test_empty_polis_results_shows_not_enough_votes(auth_client, conv, participation,
-                                                    monkeypatch):
-    """Particiapi returns all-empty arrays when there aren't enough votes for
-    clustering. The payload must report the pending state rather than a
-    half-built 'ready' projection."""
-    import polis_admin
-    import app as app_module
+@pytest.mark.parametrize('saved_math', [False, True])
+def test_unavailable_intermediate_results_are_pending_and_read_only(
+    auth_client, conv, participation, saved_math,
+):
+    from polis_admin import PolisServerClient
+    from services.polis_math import RoundOpinionMath
+
     conv.phase_public_results = True
     db.session.commit()
 
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: {'groups': [], 'majority': {'agree': [], 'disagree': []}})
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: False)
-    # Simulate a recent trigger so rate-limit suppresses recompute → plain pending.
-    import time
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id, time.monotonic())
+    client = MagicMock(spec_set=PolisServerClient)
+    client.get_round_opinion_math.return_value = RoundOpinionMath(28, (), ()) if saved_math else None
+    client.get_polis_stats.return_value = {'n_participants': 28}
+    client.get_statements.return_value = ([], [], [])
+    with patch('app._polis_server_client', return_value=client):
+        response = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
 
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    data = resp.get_json()['data']
+    assert response.status_code == 200
+    data = response.get_json()['data']
     assert data['state'] == 'pending'
+    assert data['participantCount'] == {'lower': 25, 'upper': 29}
     assert data['consensus'] == []
     assert data['groups'] == []
-
-
-def test_none_polis_results_shows_not_enough_votes(auth_client, conv, participation,
-                                                   monkeypatch):
-    """When Particiapi errors or returns None (e.g. math hasn't run), the payload
-    must report the pending state rather than a blank 'ready' projection."""
-    import polis_admin
-    import app as app_module
-    conv.phase_public_results = True
-    db.session.commit()
-
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: False)
-    import time
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id, time.monotonic())
-
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    assert resp.get_json()['data']['state'] == 'pending'
-
-
-def test_empty_results_triggers_recompute_and_shows_computing_message(
-        auth_client, conv, participation, monkeypatch):
-    """When results are empty and the cooldown has elapsed, queue_math_recompute
-    is called and the payload reports 'recomputing' instead of 'pending'."""
-    import polis_admin
-    import app as app_module
-    conv.phase_public_results = True
-    db.session.commit()
-
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: {'groups': [], 'majority': {'agree': [], 'disagree': []}})
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    recompute_called = []
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: recompute_called.append(zinvite) or True)
-    # Reset rate-limit state so the trigger fires. The gate is
-    # `time.monotonic() - _last > _MATH_RECOMPUTE_COOLDOWN`, so _last must be set
-    # to the PAST relative to now — not 0. On a freshly-booted CI runner
-    # monotonic() is near 0, so `now - 0` is < cooldown and the trigger wouldn't
-    # fire (passed locally, where monotonic() is large, but failed in CI).
-    import time
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id,
-                        time.monotonic() - app_module._MATH_RECOMPUTE_COOLDOWN - 1)
-
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    assert recompute_called == [conv.polis_id]
-    assert resp.get_json()['data']['state'] == 'recomputing'
-
-
-def test_recompute_rate_limited_within_cooldown(auth_client, conv, participation,
-                                                monkeypatch):
-    """queue_math_recompute is NOT called again within the cooldown window."""
-    import time
-    import polis_admin
-    import app as app_module
-    conv.phase_public_results = True
-    db.session.commit()
-
-    monkeypatch.setattr(polis_admin.PolisParticipantClient, 'get_results',
-                        lambda self, cid: {'groups': [], 'majority': {'agree': [], 'disagree': []}})
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'get_polis_stats',
-                        lambda self, cid: None)
-    recompute_called = []
-    monkeypatch.setattr(polis_admin.PolisServerClient, 'queue_math_recompute',
-                        lambda self, zinvite: recompute_called.append(zinvite) or True)
-    # Simulate a recent trigger (within cooldown).
-    monkeypatch.setitem(app_module._math_recompute_last, conv.id, time.monotonic())
-
-    resp = auth_client.get('/api/v1/conversations/test-conv/intermediate-results')
-
-    assert resp.status_code == 200
-    assert recompute_called == []
-    assert resp.get_json()['data']['state'] == 'pending'   # falls back to pending
+    expected_reads = ['get_round_opinion_math', 'get_polis_stats']
+    if saved_math:
+        expected_reads.append('get_statements')
+    assert [call[0] for call in client.mock_calls] == expected_reads
 
 
 # ── Report ────────────────────────────────────────────────────────────────────
@@ -1042,7 +960,7 @@ def test_report_route_uses_filter_snapshot(client, conv):
     )
 
 
-def test_personal_report_redirects_anonymous_viewer_to_login(client, conv):
+def test_closed_report_is_public_even_with_only_the_personal_results_flag(client, conv):
     conv.active = False
     conv.phase_personal_results = True
     conv.closed_at = datetime.now(timezone.utc)
@@ -1050,8 +968,8 @@ def test_personal_report_redirects_anonymous_viewer_to_login(client, conv):
 
     response = client.get('/api/v1/conversations/test-conv/results')
 
-    assert response.status_code == 401
-    assert response.get_json()['error']['code'] == 'unauthorized'
+    assert response.status_code == 200
+    assert response.get_json()['data']['publication'] == 'final'
 
 
 # ── Access control ────────────────────────────────────────────────────────────
@@ -1116,10 +1034,16 @@ def test_invite_only_marks_joined_participant_access_lost_without_invite(
     assert entry.get_json()['data']['state'] == 'access_lost'
     assert entry.get_json()['data']['viewer'] == 'access_lost'
 
+    # Read-only from here (#405 part c): the workspace loads with the notice, and an
+    # action is refused with the invite-only reason.
     resp = _workspace(client, 'private3')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['accessLost']['reason'] == 'access-invite-required'
 
-    assert resp.status_code == 403
-    assert resp.get_json()['error']['details']['viewer'] == 'access_lost'
+    consent = client.post('/api/v1/conversations/private3/practice-consent',
+                          json={'consent': True})
+    assert consent.status_code == 403
+    assert consent.get_json()['error']['details']['viewer'] == 'access_lost'
 
 
 def test_a_site_admin_is_not_offered_a_consultation_they_already_joined(admin_client, admin_participant, app):

@@ -300,6 +300,7 @@ def create_api_v1_blueprint(
     )
 
     @bp.get('/conversations')
+    @limiter.limit('120 per minute')
     def get_conversation_lane():
         space = request.args.get('space', 'real')
         if space not in {'real', 'demo'}:
@@ -369,6 +370,9 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data})), status
 
     @bp.get('/conversations/<slug>/participation-entry')
+    # It may ask canivote for a signed-in account that has not joined (#406 part b), so
+    # it gets the pseudonym-suggestions budget; the key is the account.
+    @limiter.limit('30 per minute')
     def get_participation_entry(slug: str):
         return _no_store(jsonify({'data': resolve_participation_entry(slug)}))
 
@@ -639,6 +643,7 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data})), status
 
     @bp.put('/conversations/<slug>/statements/<int:statement_id>/vote')
+    @limiter.limit('180 per minute')
     def put_explore_vote(slug: str, statement_id: int):
         body = request.get_json(silent=True)
         choice = body.get('choice') if isinstance(body, dict) else None

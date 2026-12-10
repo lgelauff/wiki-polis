@@ -755,7 +755,7 @@ def test_largest_shift_is_the_largest_whatever_the_row_order(
 ):
     """Preliminary rows come in statement order, so the summary has to look the largest up."""
     from types import SimpleNamespace
-    conversation.phase_informed_voting = True
+    conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'p6-private'
     db.session.commit()
     rows = [
@@ -777,6 +777,10 @@ def test_largest_shift_is_the_largest_whatever_the_row_order(
             f'/api/v1/admin/conversations/{conversation.id}',
         ).get_json()['data']
 
+        conversation.phase_informed_voting = True
+        db.session.commit()
+        live = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}')
+    assert live.get_json()['data']['statistics']['informedVoting'] is None
     assert data['statistics']['informedVoting']['largestShift'] == {
         'text': 'large down', 'shift': -20,
     }

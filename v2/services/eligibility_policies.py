@@ -88,6 +88,56 @@ def _rules(detail) -> list[dict] | None:
     return rules
 
 
+def _raw_rules(detail) -> list[dict | None] | None:
+    """Every rule canivote lists for a policy, in its order, duplicates kept (#529).
+
+    canivote's ``/check`` answers with one criterion per listed rule, in this order, so a
+    criterion's position names its rule here and nowhere else: ``_rules`` drops the
+    duplicate, which would move every later rule up by one. A rule that cannot be read is
+    kept as None, so it holds its place.
+    """
+    if not isinstance(detail, dict) or not isinstance(detail.get('rules'), list):
+        return None
+    return [_rule(raw) for raw in detail['rules']]
+
+
+def rules_at(policy: dict | None, refs) -> list[dict] | None:
+    """The policy's rules at the positions of canivote's criteria ``refs`` (#529).
+
+    ``refs`` are a stored verdict's ``{index, metric}`` entries. Each is paired with the
+    policy's raw list by position; a rule both the platform and the policy impose is then
+    shown once. None when any of them cannot be paired: no raw list, a position past its
+    end, a stored metric that is missing, or one that differs from the rule now at that
+    position, so a person is never told a rule that is not the one they did not meet.
+
+    The metric is the only guard: it catches a rule whose metric changed at that
+    position, not every policy change (a new threshold on the same metric pairs
+    unnoticed), because the verdict stores only ``{index, metric}``.
+    """
+    raw = policy.get('raw_rules') if isinstance(policy, dict) else None
+    if not isinstance(raw, list) or not refs:
+        return None
+    shown: list[dict] = []
+    for ref in refs:
+        index = ref.get('index') if isinstance(ref, dict) else None
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(raw):
+            return None
+        rule = raw[index]
+        if rule is None:
+            return None
+        # A stored metric of None cannot be checked against the rule: unpairable.
+        if ref.get('metric') != rule['metric']:
+            return None
+        if rule not in shown:
+            shown.append(rule)
+    return shown
+
+
+def public_policy(policy: dict) -> dict:
+    """A policy as the console reads it: without the raw rule list kept for pairing."""
+    return {key: value for key, value in policy.items() if key != 'raw_rules'}
+
+
 def _sources(detail) -> list[str]:
     if not isinstance(detail, dict) or not isinstance(detail.get('sources'), list):
         return []
@@ -137,6 +187,7 @@ def fetch_policies(
             'title': entry.get('title') if isinstance(entry.get('title'), str) else policy_id,
             'wiki': entry.get('wiki') if isinstance(entry.get('wiki'), str) else None,
             'rules': _rules(detail),
+            'raw_rules': _raw_rules(detail),
             'sources': _sources(detail),
         })
     return policies

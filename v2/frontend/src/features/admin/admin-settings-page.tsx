@@ -37,36 +37,35 @@ export type SettingsTab = 'basics' | 'access' | 'invitations' | 'vouchers' | 'ro
  * -- unreachable from the page: the server refuses it for any row that is not already
  * gated ("a gated conversation needs a gating type", `services/admin_settings.py`).
  *
- * Two of the five are carried but never offered. `unset` is the read-back of a legacy row
+ * One of the five is carried but never offered: `unset` is the read-back of a legacy row
  * that is gated with no stored type; such a row may be saved unchanged (the server's own
- * exception for it), so the page carries that state rather than silently rewriting it.
- * `wiki_based` is stored and accepted but admits nobody (`services/access.py` answers
- * `unknown` for every account), so it is not a thing anyone should be able to choose.
+ * exception for it), so the page carries that state rather than silently rewriting it. It
+ * does not appear as a greyed control: a control that cannot be operated is still a tab
+ * stop, is still announced as a radio, and invites a click that does nothing. A row already
+ * storing `unset` keeps it -- nothing here rewrites it -- but it shows as no answer selected.
  *
- * Neither appears as a greyed control: a control that cannot be operated is still a tab
- * stop, is still announced as a radio, and invites a click that does nothing. What is
- * genuinely missing is said once in prose at the foot of the group instead (`COMING_*`
- * below -- inside the fieldset, so it closes its own question rather than running into the
- * next legend), so the group contains only answers that work. A row already storing one of the two keeps
- * it -- nothing here rewrites it -- but it shows as no answer selected, the same as today
- * for `unset`. */
+ * `wiki_based` admits by an invitation or the account's canivote verdict
+ * (`services/access.py`, #406 part b). It is offered on every consultation that is not a
+ * practice one (owner, 2026-12-09, S1), with the policy picker under it; the server refuses
+ * a wiki-based save with no policy (Q126). */
 type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
 
 /** What does not exist yet, said in prose rather than mimed with a dead control.
  *
  * A control that saves a value nothing reads is the same bug as a control the server
  * silently ignores: the organizer is told their answer took effect and no page ever acts
- * on it. `announce`, `information`, `results_shared`, `show_usernames` and
- * `access_request_text` are written and read back by the settings endpoint and by nothing
- * else -- no participant-facing page, lane query, about payload, results report or
- * identity-reveal step consults them -- so what they promise is named here instead of
- * offered. The stored values still travel out and back untouched (see the mutation below):
- * the page stops asking about them, it does not clear them.
+ * on it. `announce`, `information`, `results_shared` and `show_usernames` are written and
+ * read back by the settings endpoint and by nothing else -- no participant-facing page,
+ * lane query, about payload, results report or identity-reveal step consults them -- so
+ * what they promise is named here instead of offered. `access_request_text` is the
+ * exception: a participant who joined and lost access sees it as written, in the
+ * access-lost notice of the workspace (#405 part c); this page does not edit it yet. The
+ * stored values still travel out and back untouched (see the mutation below): the page
+ * stops asking about them, it does not clear them.
  *
  * Hardcoded English on purpose: a placeholder for unshipped functionality gets no message
  * key and no qqq entry, so translators are not asked to carry a string that leaves again
  * when the functionality lands (`.claude/admin-review/message-key-convention.md`). */
-const COMING_ADMISSION = {what: 'a policy based on wiki activity', issue: 406};
 const COMING_VISIBILITY = {what: 'choosing what people without access can see, and what to tell them', issue: 405};
 const COMING_REVEAL = {what: 'participants choosing to show their username', issue: 405};
 
@@ -589,10 +588,11 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // One Save per tab, shown only to a role that may edit the settings (strict moderation
   // included): a moderator sees every answer as text and has nothing to save.
   const canSave = canEdit;
-  // The server clears the eligibility pair whenever the invitation list is the answer
-  // (`services/admin_settings.py`): the list is the whole admission check then. A field the
-  // save would empty is not shown.
-  const eligibilityShown = admission !== 'invite_only';
+  // A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b), and the
+  // server clears the eligibility pair on any other save (`services/admin_settings.py`). A
+  // field the save would empty is not shown, so the picker shows only while wiki-based is
+  // the chosen answer.
+  const eligibilityShown = admission === 'wiki_based';
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [
@@ -600,7 +600,6 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     {what: 'keeping the submission form open while new statements are no longer shown', issue: 473},
     {what: 'publishing the moderation log', issue: 473},
   ] : practice ? [] : [
-    ...(canEdit && !admissionLocked ? [COMING_ADMISSION] : []),
     ...(gated ? [COMING_VISIBILITY, COMING_REVEAL] : []),
   ];
   // A partial save -- the settings went through, the moderation policy did not -- says
@@ -670,7 +669,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
           </> : <section aria-label={msg('admin-access-heading')}>
             {/* A practice item has no admission choice: the server stores one fixed answer
                 whatever is sent, and the Practice Environment section on Basics states it.
-                Only the admission group is left out; the eligibility fields stay. */}
+                It is never wiki-based, so the eligibility fields do not show either. */}
             {!practice && (admissionLocked || !canEdit ? <div className="access-answer">
               <p className="access-answer-legend">{msg('admin-access-admission-legend')}</p>
               <p className="access-answer-value">
@@ -690,6 +689,10 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               <label className="access-choice">
                 <input type="radio" name="admission" value="voucher" checked={admission === 'voucher'} {...admissionInvalid} onChange={() => edit({admission: 'voucher'})} />
                 <span>{msg('admin-access-admission-voucher')}</span>
+              </label>
+              <label className="access-choice">
+                <input type="radio" name="admission" value="wiki_based" checked={admission === 'wiki_based'} {...admissionInvalid} onChange={() => edit({admission: 'wiki_based'})} />
+                <span>{msg('admin-access-admission-wiki')}</span>
               </label>
             </fieldset>)}
             {admissionMessages.length > 0 &&<p className="access-field-error" id={`${ids}-gated-error`}>{admissionMessages.join(' ')}</p>}

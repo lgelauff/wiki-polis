@@ -11,6 +11,7 @@ import {
 } from '../../api/queries';
 import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
+import {accessLostRefusalCopy} from './access-lost';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {richHtml} from '../../i18n/rich-html';
@@ -142,7 +143,7 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
         {msg('conv-arg-skipped')}
         <button type="button" className="at-link contribute-changemind" onClick={compose}>{msg('conv-arg-changemind')}</button>
       </div>
-      {(submit.error || skip.error) && <p className="muted" id={errorId} role="alert">{consentRefusalCopy(msg, submit.error ?? skip.error) ?? maintenanceCopy(msg, submit.error ?? skip.error) ?? msg('conv-arg-save-error')}</p>}
+      {(submit.error || skip.error) && <p className="muted" id={errorId} role="alert">{accessLostRefusalCopy(msg, submit.error ?? skip.error) ?? consentRefusalCopy(msg, submit.error ?? skip.error) ?? maintenanceCopy(msg, submit.error ?? skip.error) ?? msg('conv-arg-save-error')}</p>}
     </div>
   );
 }
@@ -180,7 +181,7 @@ function ArgumentCard({mapping, slug, csrfToken, side, item, prioritization}: {
     onSuccess: () => queryClient.invalidateQueries(argumentMappingQuery(slug)),
   });
   useClearedByConsent(priority.error, priority.reset);
-  const priorityError = consentRefusalCopy(msg, priority.error) ?? maintenanceCopy(msg, priority.error);
+  const priorityError = accessLostRefusalCopy(msg, priority.error) ?? consentRefusalCopy(msg, priority.error) ?? maintenanceCopy(msg, priority.error);
   const moderate = useMutation({
     mutationFn: () => putAdminFeaturedArgument(
       mapping.conversationId, item.id, {hidden: !item.hidden}, csrfToken,

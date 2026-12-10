@@ -8,7 +8,7 @@ import requests
 from db import AdminRole, Conversation, Participant, db
 from services import eligibility_policies
 from services.eligibility_policies import (
-    EligibilityPolicyRefused, PolicyCache, fetch_policies, resolve_policy_choice,
+    EligibilityPolicyRefused, PolicyCache, fetch_policies, resolve_policy_choice, rules_at,
 )
 from tests.conftest import CANIVOTE_POLICIES, login
 
@@ -81,6 +81,9 @@ def test_fetch_lists_each_policy_with_its_rules_once():
         # does not render (`source`, `offset`) are dropped.
         'rules': [rule, {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org',
                          'operator': 'more_than', 'value': 100}],
+        # #529: canivote's own order, the duplicate kept, to pair /check's criteria with.
+        'raw_rules': [rule, rule, {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org',
+                                   'operator': 'more_than', 'value': 100}],
         'sources': ['https://nl.wikipedia.org/wiki/Wikipedia:Stemprocedure'],
     }]
 
@@ -315,10 +318,18 @@ def _settings_url(conversation):
     return f'/api/v1/admin/conversations/{conversation.id}/settings'
 
 
+def _wiki_based(conversation):
+    """A policy is stored only under wiki-based access (#406 part b, answer 2b)."""
+    conversation.access_policy, conversation.gated = 'invite_only', True
+    conversation.gating_type = 'wiki_based'
+    db.session.commit()
+
+
 def _settings_body(conversation, **overrides):
     body = {
         'title': conversation.title, 'introHtml': '', 'outroHtml': '',
-        'gated': False, 'gatingType': None, 'announce': False, 'information': False,
+        'gated': bool(conversation.gated), 'gatingType': conversation.gating_type,
+        'announce': False, 'information': False,
         'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
         'eligibilityEventId': conversation.eligibility_event_id or '',
         'eligibilityLabel': conversation.eligibility_label or '',
@@ -391,6 +402,7 @@ def test_a_moderator_gets_no_policy_for_a_stored_id_canivote_does_not_have(
 def test_choosing_a_policy_stores_it_with_its_title_as_label(
     admin_client, conversation, canivote_policies,
 ):
+    _wiki_based(conversation)
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
         conversation, eligibilityEventId='nlwiki-stemprocedure', eligibilityLabel='',
     ))
@@ -401,6 +413,7 @@ def test_choosing_a_policy_stores_it_with_its_title_as_label(
 
 
 def test_the_organizers_own_label_is_kept(admin_client, conversation, canivote_policies):
+    _wiki_based(conversation)
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
         conversation, eligibilityEventId='nlwiki-stemprocedure',
         eligibilityLabel='Stemgerechtigd op de Nederlandstalige Wikipedia',
@@ -413,6 +426,7 @@ def test_the_organizers_own_label_is_kept(admin_client, conversation, canivote_p
 def test_an_id_not_on_the_list_is_refused_and_nothing_changes(
     admin_client, conversation, canivote_policies,
 ):
+    _wiki_based(conversation)
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
         conversation, title='Changed too', eligibilityEventId='nlwiki-stemprocdure',
     ))
@@ -430,6 +444,7 @@ def test_an_id_not_on_the_list_is_refused_and_nothing_changes(
 def test_a_new_policy_is_refused_when_canivote_is_not_configured(
     admin_client, app, conversation,
 ):
+    _wiki_based(conversation)
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
 
     response = admin_client.put(_settings_url(conversation), json=_settings_body(
@@ -445,6 +460,7 @@ def test_a_new_policy_is_refused_when_canivote_is_not_configured(
 def test_the_stored_policy_does_not_block_other_changes_while_canivote_is_down(
     admin_client, app, conversation,
 ):
+    _wiki_based(conversation)
     conversation.eligibility_event_id = 'nlwiki-stemprocedure'
     conversation.eligibility_label = 'Stemgerechtigd'
     db.session.commit()
@@ -459,7 +475,12 @@ def test_the_stored_policy_does_not_block_other_changes_while_canivote_is_down(
     assert conversation.eligibility_event_id == 'nlwiki-stemprocedure'
 
 
-def test_no_policy_clears_the_label(admin_client, conversation, canivote_policies):
+def test_clearing_the_policy_under_wiki_based_access_is_refused(
+    admin_client, conversation, canivote_policies,
+):
+    """Owner, 2026-12-09 (Q126): wiki-based access needs a policy; a save that empties it
+    is refused, and the stored pair stays."""
+    _wiki_based(conversation)
     conversation.eligibility_event_id = 'meta-global'
     conversation.eligibility_label = 'Not blocked'
     db.session.commit()
@@ -468,15 +489,19 @@ def test_no_policy_clears_the_label(admin_client, conversation, canivote_policie
         conversation, eligibilityEventId='', eligibilityLabel='Not blocked',
     ))
 
-    assert response.status_code == 200
-    assert conversation.eligibility_event_id is None
-    assert conversation.eligibility_label is None
+    assert response.status_code == 400
+    assert response.get_json()['error']['details']['codes'] == {
+        'eligibilityEventId': 'eligibility_policy_unlisted'}
+    db.session.refresh(conversation)
+    assert conversation.eligibility_event_id == 'meta-global'
+    assert conversation.eligibility_label == 'Not blocked'
 
 
 def test_the_policy_may_change_after_explore_opens(
     admin_client, conversation, canivote_policies,
 ):
     """Not locked (owner, 2026-10-15): the lock stays with #408."""
+    _wiki_based(conversation)
     conversation.eligibility_event_id = 'meta-global'
     conversation.phase_submission = True
     db.session.commit()
@@ -516,28 +541,23 @@ def _creation_body(**overrides):
     return body
 
 
-def test_a_new_consultation_takes_a_listed_policy(admin_client, canivote_policies):
+@pytest.mark.parametrize(('event_id', 'label'), (
+    ('meta-global', ''), ('typed-by-hand', 'Anything'),
+), ids=('listed', 'unlisted'))
+def test_a_new_consultation_ignores_a_policy(
+    admin_client, app, canivote_policies, event_id, label,
+):
+    """A new consultation is open, invite-only or practice, none of which checks a policy
+    (#406 part b, answer 2b): the pair is ignored, not stored and not checked."""
     response = admin_client.post('/api/v1/admin/conversations', json=_creation_body(
-        eligibilityEventId='meta-global',
+        eligibilityEventId=event_id, eligibilityLabel=label,
     ))
 
     assert response.status_code == 201
     conversation = Conversation.query.filter_by(slug='with-a-policy').one()
-    assert conversation.eligibility_event_id == 'meta-global'
-    assert conversation.eligibility_label == 'Not blocked anywhere in the movement'
-
-
-def test_a_new_consultation_refuses_an_unlisted_policy(admin_client, canivote_policies):
-    response = admin_client.post('/api/v1/admin/conversations', json=_creation_body(
-        eligibilityEventId='typed-by-hand', eligibilityLabel='Anything',
-    ))
-
-    assert response.status_code == 400
-    assert response.get_json()['error']['details']['codes'] == {
-        'eligibilityEventId': 'eligibility_policy_unlisted',
-    }
-    assert Conversation.query.filter_by(slug='with-a-policy').first() is None
-    assert Participant.query.count() == 1
+    assert conversation.eligibility_event_id is None
+    assert conversation.eligibility_label is None
+    assert canivote_policies == []
 
 
 def test_the_invitation_list_clears_the_policy_before_it_is_checked(
@@ -557,15 +577,71 @@ def test_the_invitation_list_clears_the_policy_before_it_is_checked(
     assert canivote_policies == []
 
 
-def test_a_new_consultation_says_when_canivote_is_not_configured(admin_client, app):
-    """The create path passes the server's configuration to the check, as Settings does."""
+def test_a_new_consultation_is_created_when_canivote_is_not_configured(admin_client, app):
+    """The ignored policy is not checked, so a missing canivote address refuses nothing."""
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
 
     response = admin_client.post('/api/v1/admin/conversations', json=_creation_body(
         eligibilityEventId='meta-global',
     ))
 
-    assert response.status_code == 400
-    assert response.get_json()['error']['details']['codes'] == {
-        'eligibilityEventId': 'eligibility_policies_not_configured',
-    }
+    assert response.status_code == 201
+
+
+# ── #529: canivote's criteria paired with the policy's rules ─────────────────
+
+_BLOCKED = {'metric': 'is_blocked', 'wiki': 'nl.wikipedia.org', 'operator': 'is', 'value': False}
+_EDITS = {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org', 'operator': 'more_than',
+          'value': 100}
+_FIRST = {'metric': 'time_since_first_edit', 'wiki': 'nl.wikipedia.org',
+          'operator': 'at_least', 'value': {'amount': 2, 'unit': 'weeks'}}
+# canivote's list for nlwiki: is_blocked twice (platform, then policy).
+_RAW_POLICY = {'id': 'nlwiki-stemprocedure',
+               'raw_rules': [{'metric': 'has_global_account', 'operator': 'is', 'value': True},
+                             _BLOCKED, _BLOCKED, _FIRST, _EDITS]}
+
+
+@pytest.mark.parametrize(('refs', 'shown'), (
+    # The rule after the duplicate: paired with the deduplicated list, position 4 is past
+    # its end, and position 3 would name the first-edit rule.
+    ([{'index': 4, 'metric': 'edit_count'}], [_EDITS]),
+    ([{'index': 3, 'metric': 'time_since_first_edit'}], [_FIRST]),
+    # Both copies of the duplicated rule not met: named once.
+    ([{'index': 1, 'metric': 'is_blocked'}, {'index': 2, 'metric': 'is_blocked'}], [_BLOCKED]),
+), ids=('after-duplicate', 'before-last', 'duplicate-once'))
+def test_criteria_pair_with_the_raw_rules_by_position(refs, shown):
+    assert rules_at(_RAW_POLICY, refs) == shown
+
+
+@pytest.mark.parametrize('refs', (
+    [{'index': 3, 'metric': 'edit_count'}],      # the policy changed since the check
+    [{'index': 5, 'metric': 'edit_count'}],      # past the end
+    [{'index': 4, 'metric': 'edit_count'}, {'index': 9, 'metric': 'x'}],  # one of two
+    [],
+    # A stored metric of None (canivote sent no metric id): cannot be checked, so no rule.
+    [{'index': 4, 'metric': None}],
+    [{'index': 4, 'metric': 'edit_count'}, {'index': 3, 'metric': None}],
+), ids=('metric-differs', 'past-end', 'one-unpaired', 'none', 'metric-none',
+        'one-metric-none'))
+def test_criteria_that_do_not_pair_name_no_rule(refs):
+    """Never a rule that is not the one the person did not meet: no partial list."""
+    assert rules_at(_RAW_POLICY, refs) is None
+
+
+def test_a_policy_without_its_raw_list_names_no_rule():
+    assert rules_at({'id': 'x', 'rules': [_EDITS]}, [{'index': 0, 'metric': 'edit_count'}]) is None
+    assert rules_at(None, [{'index': 0, 'metric': 'edit_count'}]) is None
+
+
+def test_the_console_list_carries_no_raw_rules(admin_client, app, monkeypatch):
+    """The raw list is kept for #529's pairing only; the console's schema has no room for it."""
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
+    monkeypatch.setattr(eligibility_policies, 'fetch_policies',
+                        lambda base_url, *, user_agent, get=None: [
+                            {**CANIVOTE_POLICIES[0], 'raw_rules': [_EDITS, _EDITS]}])
+
+    data = admin_client.get(POLICIES_URL).get_json()['data']
+
+    assert [set(policy) for policy in data['policies']] == [
+        {'id', 'title', 'wiki', 'rules', 'sources'},
+    ]

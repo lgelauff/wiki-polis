@@ -6,7 +6,9 @@ from collections.abc import Callable
 
 from db import GATING_TYPES
 from services.access import conversation_gating_type, is_gated_conversation
-from services.eligibility_policies import find_policy, resolve_policy_choice
+from services.eligibility_policies import (
+    EligibilityPolicyRefused, find_policy, resolve_policy_choice,
+)
 
 
 class AccessSettingsLocked(ValueError):
@@ -38,6 +40,25 @@ DEMO_ACCESS_SETTINGS = {
     'results_shared': True,
     'show_usernames': False,
 }
+
+
+# The flags of the round's stages, every stage after Preparation in app.PHASE_SEQUENCE (a
+# structural test keeps the two equal; services cannot import app). The current one is
+# turned off when the round moves on, so no single flag says the round has started.
+ROUND_PHASE_FLAGS = (
+    'phase_submission', 'phase_personal_results', 'phase_argument_mapping',
+    'phase_cleanup', 'phase_informed_voting', 'phase_public_results',
+)
+
+
+def round_has_started(conversation) -> bool:
+    """Whether the round has ever started: closed, or any stage after Preparation is on.
+
+    Owner Q117: once it has, practice contributions are in it, so a practice consultation
+    can no longer become a real one, also from Featured selection on and after close.
+    """
+    return (getattr(conversation, 'closed_at', None) is not None
+            or any(getattr(conversation, flag, False) for flag in ROUND_PHASE_FLAGS))
 
 
 def apply_demo_access_settings(conversation) -> None:
@@ -91,7 +112,10 @@ def build_admin_settings(
             # the list from GET /admin/eligibility-policies instead.
             'policy': find_policy(eligibility_policies, event_id),
         },
-        'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo},
+        # A practice consultation whose round has started cannot leave practice (Q117), so
+        # the switch is not offered; moving into practice is unchanged.
+        'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo and not (
+            conversation.access_policy == 'demo' and round_has_started(conversation))},
         'locks': {
             'gated': bool(conversation.phase_submission),
             'gatingType': bool(conversation.phase_submission),
@@ -146,6 +170,11 @@ def update_conversation_settings(
     if (demo != (conversation.access_policy == 'demo')) and not may_switch_demo:
         # Switching is for correcting a mistake, so it stays with site admins.
         raise DemoSwitchForbidden()
+    if conversation.access_policy == 'demo' and not demo and round_has_started(conversation):
+        # Once a round has started, practice contributions are in it; a real consultation
+        # cannot start from them, with or without a policy or a gate (owner Q117, Q119).
+        # Also later in the round and after close, when Explore's own flag is off again.
+        raise AccessSettingsLocked('access_policy')
     if demo:
         if gated:
             raise InvalidAccessSettings('A demo consultation cannot be gated.')
@@ -167,10 +196,12 @@ def update_conversation_settings(
     if not gated:
         gating_type = None
 
-    # Invite membership is the complete eligibility source for this provider.
-    # Do not leave the legacy event checker active as a second, contradictory
-    # admission gate when an organizer selects invite-only access.
-    if gating_type == 'invite_only':
+    # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b):
+    # an open, invite-only, access-code or practice consultation never asks canivote, so
+    # its save clears the pair rather than keep a policy nothing reads. A legacy row that
+    # is gated with no provider yet keeps its stored pair until a provider is chosen.
+    keeps_policy = gating_type == 'wiki_based' or (gated and gating_type is None)
+    if not keeps_policy:
         eligibility_event_id = ''
         eligibility_label = ''
     # Only a policy on canivote's list is stored (#530); raises EligibilityPolicyRefused.
@@ -196,6 +227,10 @@ def update_conversation_settings(
                 continue
             if current != desired:
                 raise AccessSettingsLocked(field)
+    # Wiki-based access with no policy would admit nobody: refused (owner, 2026-12-09,
+    # Q126), after the Explore lock, which is the more basic answer.
+    if gating_type == 'wiki_based' and not choice.event_id:
+        raise EligibilityPolicyRefused('eligibility_policy_unlisted')
 
     legacy_policy = (
         'demo' if access_policy == 'demo'

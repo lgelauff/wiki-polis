@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from flask import Blueprint, jsonify, request
 
-from services.invites import InviteBatchSaveError
+from services.invites import InvitationsClosed, InviteBatchSaveError
 from services.admin_lifecycle import (
     Phase6InitializationConflict, Phase6InitializationSaveFailed,
     Phase6InitializationUnavailable,
@@ -158,8 +158,6 @@ def register_admin_routes(
             )
         try:
             data = create_admin_conversation(body)
-        except EligibilityPolicyRefused as exc:
-            return _policy_refused(exc)
         except ConversationSlugConflict:
             return error_response(
                 'slug_conflict', 'That conversation slug is already in use.', 409,
@@ -358,6 +356,12 @@ def register_admin_routes(
         except InviteBatchSaveError:
             return error_response(
                 'save_failed', 'The invitations could not be saved safely.', 503,
+            )
+        except InvitationsClosed:
+            # The join refusal's code: an invitee added now could never join (Q135).
+            return error_response(
+                'join_closed',
+                'Joining has closed: there are no more rounds to take part in.', 409,
             )
         return _no_store(jsonify({'data': data}))
 
@@ -614,6 +618,7 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.post('/admin/conversations/<int:conversation_id>/statements')
+    @limiter.limit('30 per minute')
     def post_admin_seed_statement(conversation_id: int):
         body = request.get_json(silent=True)
         # isMeta is optional, so a page loaded before this release can still add seeds.
@@ -769,6 +774,7 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.put('/admin/conversations/<int:conversation_id>/phase')
+    @limiter.limit('3 per minute')
     def put_admin_conversation_phase(conversation_id: int):
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
@@ -838,6 +844,7 @@ def register_admin_routes(
         return _no_store(jsonify({'data': data}))
 
     @bp.post('/admin/conversations/<int:conversation_id>/phase6-initialization')
+    @limiter.limit('3 per minute')
     def create_admin_phase6_initialization(conversation_id: int):
         try:
             data = initialize_admin_phase6(conversation_id)

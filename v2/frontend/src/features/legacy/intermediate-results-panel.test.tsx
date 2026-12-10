@@ -16,7 +16,7 @@ const STATEMENTS = ['Shared maintenance matters.', 'Centralize every budget.', '
 
 function results(overrides: Partial<Results> = {}): Results {
   return {
-    slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: 1, smallSample: true,
+    slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: {lower: 0, upper: 4}, smallSample: true,
     consensus: [{choice: 'agree', statement: STATEMENTS[0]!, percentage: 82}, {choice: 'disagree', statement: STATEMENTS[1]!, percentage: 64}],
     // The server's own labels, deliberately not what the catalogue says.
     groups: [
@@ -45,7 +45,6 @@ async function openResultsTab(name: string | RegExp) {
 
 test.each([
   ['ready, small sample', results()],
-  ['recomputing', results({state: 'recomputing'})],
   ['pending', results({state: 'pending', participantCount: null})],
 ])('under qqx, the intermediate results carry no English: %s', async (_name, data) => {
   renderAsQqx();
@@ -57,23 +56,33 @@ test.each([
   expect(untranslatedCopy([document.querySelector('.results-section')], STATEMENTS)).toEqual([]);
 });
 
-test('groups are numbered from the catalogue, and the sample warning is one sentence', async () => {
-  renderResults(results());
-  await openResultsTab('Intermediate results');
-  await screen.findByText('Areas of broad consensus');
+test('pending results use a neutral availability message', async () => {
+  // Under qqx the message renders as its key, so this follows the wiring, not the wording.
+  renderAsQqx();
+  renderResults(results({state: 'pending', consensus: [], groups: []}));
+  await openResultsTab('(conv-tab-results)');
+  expect(await screen.findByText('(conv-results-unavailable)')).toBeVisible();
+});
 
-  // Catches the heading and the participant count running together in the accessible name
-  // ("Results1 participant"): the gap between them on screen is a CSS margin, which a screen
-  // reader does not hear.
-  expect(screen.getByRole('heading', {name: 'Results 1 participant'})).toBeVisible();
+test('groups are numbered from the catalogue, and the sample warning is one sentence', async () => {
+  // Under qqx every message renders as its key with its values, so these assertions follow
+  // the wiring (which message, which value) and not the English wording.
+  renderAsQqx();
+  renderResults(results());
+  await openResultsTab('(conv-tab-results)');
+  await screen.findByText('(conv-consensus-label)');
+
+  // Catches the heading and the participant count running together in the accessible name:
+  // the gap between them on screen is a CSS margin, which a screen reader does not hear.
+  expect(screen.getByRole('heading', {name: '(conv-results-heading) (results-participant-range: (results-count-under: 5))'})).toBeVisible();
 
   // Catches the server's label rendering instead of the catalogue's, and a group numbered
   // off by one.
   const headings = [...document.querySelectorAll('.results-group-heading')].map((node) => node.textContent);
-  expect(headings).toEqual(['Group 1', 'Group 2']);
-  expect(screen.getByText('2 opinion groups found')).toBeVisible();
-  // Catches the count falling out of the sentence, or the plural ignoring it.
-  expect(document.querySelector('.notice-low-n')?.textContent)
-    .toBe('Small sample: these results are based on 1 participant. Opinion groups from small samples can change a lot as more people take part, so read the groups with care.');
-  expect(screen.getByText('"Shared maintenance matters."')).toBeVisible();
+  expect(headings).toEqual(['(report-group-label: 1)', '(report-group-label: 2)']);
+  // Catches the group count not reaching the message that pluralises on it.
+  expect(screen.getByText('(conv-groups-found: 2)')).toBeVisible();
+  // Catches the sample warning being split or assembled from more than one message.
+  expect(document.querySelector('.notice-low-n')?.textContent).toBe('(results-small-sample-notice)');
+  expect(screen.getByText('(conv-results-quoted: Shared maintenance matters.)')).toBeVisible();
 });

@@ -165,6 +165,22 @@ test('the About page pluralises each statistic by its own number', async () => {
   expect(screen.getByText('3 arguments rated')).toBeVisible();
 });
 
+test('before close, the argument contributors show as a range with a general plural unit', async () => {
+  const response = await fetch(url('/api/v1/conversations/community-strategy/about'));
+  const {data} = await response.json() as {data: {statistics: Record<string, unknown>}};
+  server.use(http.get(url('/api/v1/conversations/community-strategy/about'), () => HttpResponse.json({data: {
+    ...data, statistics: {...data.statistics, argumentContributors: {lower: 5, upper: 9}},
+  }})));
+  renderAsQqx();
+  renderRoute('/app/conversations/community-strategy/about');
+  await screen.findByRole('heading', {name: '(about-heading: Community strategy)'});
+
+  // Catches a range rendered as an object or a number, and a unit pluralised by a bound of
+  // the range: the range uses the shared range message and the unit takes the general plural.
+  const stats = [...document.querySelectorAll('.stat-row > span')].map((node) => node.textContent);
+  expect(stats.at(-1)).toBe('(results-count-range: 5, 9)(about-stat-argument-contributors: 100)');
+});
+
 test('under qqx, the moderation log carries no English but pseudonyms and moderators', async () => {
   renderAsQqx();
   renderRoute('/app/parity/conversations/community-strategy/moderation-log');
@@ -181,6 +197,7 @@ test('under qqx, the moderation log carries no English but pseudonyms and modera
 function moderationLogWithUnnamedRows() {
   server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
     slug: 'community-strategy', title: 'Community strategy',
+    anonymized: false,
     events: [
       {occurredAt: '2026-08-14T09:30:00Z', action: 'Banned', pseudonym: null, scope: 'conversation', actor: null, actorKind: null},
       {occurredAt: '2026-08-13T08:15:00Z', action: 'Banned', pseudonym: 'quiet-otter', scope: 'conversation', actor: null, actorKind: 'site_admin'},
@@ -211,6 +228,33 @@ test('under qqx, the moderation log names a site administrator without an accoun
   // Catches a ban by an env-listed admin, who has no username, shown as an unknown moderator.
   const siteAdmin = [...document.querySelectorAll('tbody tr')][1];
   expect(siteAdmin?.children[4]?.textContent).toBe('(modlog-actor-site-admin)');
+});
+
+test('a closed moderation log shows no times or pseudonyms, only a participant column', async () => {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy',
+    anonymized: true,
+    events: [
+      {occurredAt: null, action: 'Unbanned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: null, action: 'Banned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches the redacted log still rendering a "when" column, a time, or a pseudonym column
+  // after close: the order of events and the moderator stay, who and when do not.
+  expect(document.querySelector('time')).toBeNull();
+  expect(screen.getAllByRole('columnheader').map((node) => node.textContent)).toEqual([
+    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-scope)', '(modlog-th-moderator)',
+  ]);
+  const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ['(modlog-action-unbanned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-banned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+  ]);
 });
 
 test('the moderation log names each action from the catalogue', async () => {

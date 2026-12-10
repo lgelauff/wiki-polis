@@ -48,6 +48,7 @@ const invitation = (id: number, username: string) => (
 function serveInvitations(
   invitations: ReturnType<typeof invitation>[], manageInvitations = true,
   conversation: Partial<Settings['conversation']> = {},
+  addInvitations = manageInvitations,
 ) {
   const served = {...settings, conversation: {...settings.conversation, ...conversation}};
   server.use(http.get(SETTINGS_URL, () => HttpResponse.json({data: manageInvitations ? served
@@ -55,7 +56,7 @@ function serveInvitations(
   server.use(http.get(INVITATIONS_URL, () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'invite_only'},
     invitations,
-    capabilities: {manageInvitations},
+    capabilities: {manageInvitations, addInvitations},
     links: {self: INVITATIONS_URL, conversation: '/admin/conversations/7'},
   }})));
 }
@@ -197,6 +198,32 @@ test('an invite-only list shows no "not in effect" note to a moderator', async (
 });
 
 const accessCodes = {gated: true, gatingType: 'voucher', accessPolicy: 'invite_only'} as const;
+
+test('past the last participation phase an organizer gets no add form, is told why, and keeps Remove', async () => {
+  // Owner Q135 (2026-12-09): invitations can be added only while a participation round is
+  // still expected; the server says so with addInvitations. A control that cannot be used
+  // is not shown; one line says why. Removing stays.
+  serveInvitations([invitation(51, 'First editor')], true, {}, false);
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  const remove = await screen.findByRole('button', {name: /First editor/}, {timeout: 10_000});
+  expect(remove).toBeEnabled();
+  expect(screen.getByText(testMessages['accept-err-closed']!)).toBeVisible();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(document.querySelector('textarea, .admin-form')).toBeNull();
+  expect(screen.queryByRole('heading', {name: testMessages['invites-add-heading']!})).toBeNull();
+});
+
+test('while a participation round is still expected the organizer has the add form and no closed line', async () => {
+  serveInvitations([invitation(51, 'First editor')]);
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  expect(await screen.findByRole('textbox', {}, {timeout: 10_000})).toBeEnabled();
+  expect(screen.getByRole('heading', {name: testMessages['invites-add-heading']!})).toBeVisible();
+  expect(screen.queryByText(testMessages['accept-err-closed']!)).toBeNull();
+});
 
 test('on an access-code consultation the invitation list is greyed, not removed, and Remove still works', async () => {
   // Owner, 2026-10-09: the Invitations tab is always shown; while invitations are not in

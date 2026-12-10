@@ -64,36 +64,6 @@ def _personal_delta(row: dict) -> dict | None:
     }
 
 
-def _opinion_groups(groups: list | None) -> list[dict]:
-    projected = []
-    for index, group in enumerate(groups or [], start=1):
-        positions = []
-        for choice in ('agree', 'disagree'):
-            for item in group.get(choice, []) or []:
-                text = str(item.get('statement_text') or '').strip()
-                if not text:
-                    continue
-                raw_value = item.get('value')
-                positions.append({
-                    'choice': choice,
-                    'statement': text,
-                    'percentage': (
-                        round(float(raw_value) * 100, 1)
-                        if isinstance(raw_value, (int, float)) else None
-                    ),
-                })
-        projected.append({
-            'label': f'Group {index}',
-            'memberCount': (
-                int(group['n_members'])
-                if isinstance(group.get('n_members'), int) else None
-            ),
-            'positions': positions,
-        })
-    return projected
-
-
-
 class ReportPublished(RuntimeError):
     """A preview was asked for after publication; the published report replaces it."""
 
@@ -108,16 +78,20 @@ def build_results_report(
     identity_reveal_link: str | None,
     full_view: bool,
     phases: list[dict],
+    opinion_groups: list[dict] | None = None,
+    matched_rounds: int | None = None,
+    initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
-    Only for a preview: before the informed opinion round has results, ``phase6_results``
-    may hold the Explore round's (``'informed_round': False``, #598), and the payload says
-    which rounds it uses (``context.sources``, ``dataAvailability.informedRound``) and
-    carries each statement's arguments. ``informed_in_route`` says whether the process
-    has that round at all. Without ``preview`` the payload is as before #598.
+    ``phase6_results`` may hold the Explore round's results (``'informed_round': False``,
+    #598) in a preview before the informed opinion round has results, or in a published
+    report for a route that skips informed voting; ``dataAvailability.informedRound`` then
+    says so. Previews also identify the rounds used (``context.sources``) and carry each
+    statement's arguments. ``informed_in_route`` says whether the route includes informed
+    voting.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
@@ -153,7 +127,7 @@ def build_results_report(
                 _tally(row.get('p2'), exact_counts=full_view)
                 if detailed and report_shape else None
             ),
-            'informed': _tally(row.get('p6'), exact_counts=full_view) if detailed else None,
+            'informed': _tally(row.get('p6'), exact_counts=full_view and report_shape) if detailed else None,
             'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
@@ -173,11 +147,13 @@ def build_results_report(
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:
-        sources.append('submission')
+        if results.get('initial_round', True):
+            sources.append('submission')
         if any(item['arguments']['for'] or item['arguments']['against'] for item in statements):
             sources.append('argument_mapping')
         if informed_held:
             sources.append('informed_voting')
+    groups = (opinion_groups or []) if report_shape and full_view else []
     result_filter = results.get('filter')
     links = {
         'self': self_link,
@@ -205,24 +181,25 @@ def build_results_report(
         },
         'participation': {
             # Preliminary results are a single-round surface, not a partial Report.
-            'initialRound': results.get('p2_participants') if report_shape else None,
-            'informedRound': results.get('p6_participants'),
-            'matchedRounds': results.get('matched_participants') if report_shape else None,
+            'initialRound': reporting_rules.participant_count(
+                results.get('p2_participants') if report_shape else None, exact=report_shape,
+            ),
+            'informedRound': reporting_rules.participant_count(
+                results.get('p6_participants'), exact=report_shape,
+            ),
         },
         'dataAvailability': {
             'detailedCounts': detailed,
-            'opinionGroups': bool(report_shape and full_view and results.get('clusters')),
+            'opinionGroups': bool(groups or (preview and initial_opinion_groups)),
             'personalLens': personal_lens,
             'responseFloor': reporting_rules.min_total(),
         },
         'moderation': {
-            'excludedStatements': len(result_filter.excluded_tids) if result_filter else 0,
-            'excludedParticipants': len(result_filter.excluded_pids) if result_filter else 0,
+            'excludedStatements': (len(result_filter.excluded_tids) if result_filter else 0) if full_view else None,
+            'excludedParticipants': (len(result_filter.excluded_pids) if result_filter else 0) if full_view else None,
         },
         'statements': statements,
-        'opinionGroups': (
-            _opinion_groups(results.get('clusters')) if report_shape and full_view else []
-        ),
+        'opinionGroups': groups,
         'viewer': {
             'participating': participation is not None,
             'pseudonym': participation.pseudonym if participation else None,
@@ -230,7 +207,15 @@ def build_results_report(
         },
         'links': links,
     }
+    # The matched count belongs to the full report after close only; every other view
+    # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
+    if conversation.closed_at and full_view and not preview:
+        payload['participation']['matchedRounds'] = matched_rounds
     if preview:
+        payload['initialOpinionGroups'] = initial_opinion_groups or []
+        if initial_opinion_groups and 'submission' not in sources:
+            sources.insert(0, 'submission')
         payload['context']['sources'] = sources
+    if preview or (conversation.closed_at and not informed_in_route):
         payload['dataAvailability']['informedRound'] = informed_round
     return payload

@@ -125,6 +125,10 @@ export function AdminInvitationsPage({
   // Organizers (and site admins) manage the list; a moderator reads it: no add form and no
   // Remove at all, not greyed out (owner, 2026-10-09).
   const canManage = data.capabilities.manageInvitations;
+  // Invitations can be added only while a participation round is still expected (Q135):
+  // past the last one an invitee could never join. The add form is then not shown, one
+  // line says why, and Remove stays.
+  const canAdd = data.capabilities.addInvitations;
   const unavailableId = useId();
   const headingId = useId();
   const listHeadingId = useId();
@@ -141,7 +145,8 @@ export function AdminInvitationsPage({
         {!invitationList && <p className="admin-note" id={unavailableId}>
           {msg('admin-invitations-unavailable', admissionName(msg, settings.conversation))}
         </p>}
-        {canManage && <section className="admin-form" aria-labelledby={headingId}>
+        {canManage && !canAdd && <p className="admin-note">{msg('accept-err-closed')}</p>}
+        {canAdd && <section className="admin-form" aria-labelledby={headingId}>
           <h2 id={headingId}>{msg('invites-add-heading')}</h2>
           <form onSubmit={submit}>
             <label className="admin-field admin-field--medium">

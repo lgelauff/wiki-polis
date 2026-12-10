@@ -3,13 +3,21 @@
 The provider answers whether an authenticated account is admitted.  This module
 keeps that answer separate from the viewer relationship used by API refusals so
 an unknown provider result cannot be mistaken for a known refusal.
+
+Providers: ``invite_only`` (the invitation list, by Wikimedia user id), ``voucher``
+(a redeemed access code), and ``wiki_based`` (#406 part b: an invitation, or the
+account's stored canivote verdict for the consultation's policy).
 """
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from db import ACCOUNT_KIND_VOUCHER, ConversationInvite, VoucherBatch, VoucherCode
+from flask import current_app
+
+from db import ACCOUNT_KIND_VOUCHER, AdminRole, ConversationInvite, VoucherBatch, VoucherCode
+from services import MW_USER_AGENT
+from services.eligibility import check_eligibility
 
 
 AccessState = Literal['authorised', 'refused', 'unknown']
@@ -64,7 +72,9 @@ class AccessDecision:
             raise ValueError('a denied decision requires a viewer state')
 
 
-AccessProvider = Callable[[object, object], AccessAnswer]
+# A provider is called as ``provider(conversation, participant, participation=...,
+# live_check=...)``; providers that do not need the keywords ignore them.
+AccessProvider = Callable[..., AccessAnswer]
 
 
 class AccessRequired(RuntimeError):
@@ -118,18 +128,46 @@ def conversation_gating_type(conversation) -> str | None:
     return None
 
 
-def answer_invite_only(conversation, participant) -> AccessAnswer:
-    """Resolve invite-only access by the stable Wikimedia user id only."""
+def _is_invited(conversation, participant) -> bool:
     if participant.mw_user_id is None:
-        return AccessAnswer(
-            'refused',
-            reason='access-invite-required',
-        )
-    invited = ConversationInvite.query.filter(
+        return False
+    return ConversationInvite.query.filter(
         ConversationInvite.conversation_id == conversation.id,
         ConversationInvite.mw_user_id == participant.mw_user_id,
-    ).first()
-    if invited is not None:
+    ).first() is not None
+
+
+def _invitation_admits(conversation, participant, *, participation,
+                       participation_ended: bool) -> bool:
+    """Whether an invitation admits this account (owner Q135, 2026-12-09).
+
+    Participants respond only in Explore (submission), Arguments (argument_mapping) and
+    the informed vote (informed_voting). Participation has ended once the current stage
+    is past the last of those in the consultation's route (default_7: informed_voting;
+    no_informed_vote: argument_mapping; short_results: submission), or once it is closed;
+    the caller says which (``participation_ended``). From then on an invitation admits only
+    an account that joined: someone who never joined has nothing left to take part in.
+    """
+    if participation_ended and participation is None:
+        return False
+    return _is_invited(conversation, participant)
+
+
+def answer_invite_only(conversation, participant, *, participation=None,
+                       participation_ended: bool = False, **_context) -> AccessAnswer:
+    """Resolve invite-only access by the stable Wikimedia user id, or a role on it.
+
+    The consultation's own moderators and organizers (an AdminRole on it; a site admin
+    without one is not) are admitted at every stage without an invitation: they can always
+    take part if they want to (owner, 2026-12-09).
+
+    Once participation has ended, an invitation no longer admits someone who never
+    joined (Q135): they are refused like anyone not on the list.
+    """
+    if _holds_role(conversation, participant):
+        return AccessAnswer('authorised')
+    if _invitation_admits(conversation, participant, participation=participation,
+                          participation_ended=participation_ended):
         return AccessAnswer('authorised')
     return AccessAnswer(
         'refused',
@@ -137,23 +175,128 @@ def answer_invite_only(conversation, participant) -> AccessAnswer:
     )
 
 
-def _unimplemented_provider_answer(conversation, participant) -> AccessAnswer:
-    """Fail closed until the provider-specific lane supplies its adapter.
+def _holds_role(conversation, participant) -> bool:
+    """A moderator or organizer role on this consultation; no site-admin shortcut."""
+    return AdminRole.query.filter(
+        AdminRole.participant_id == participant.id,
+        AdminRole.conversation_id == conversation.id,
+    ).first() is not None
 
-    Selecting ``wiki_based`` before that adapter is wired makes every account
-    unknown/inconclusive with no access, rather than accidentally opening the
-    conversation. Provider lanes integrate by replacing the corresponding entry
-    in ``DEFAULT_PROVIDERS``.
+
+def answer_wiki_based(conversation, participant, *, participation=None,
+                      live_check: bool = False,
+                      participation_ended: bool = False) -> AccessAnswer:
+    """Wiki-based provider (#406 part b): an invitation, or the canivote verdict.
+
+    In order:
+
+    - no policy on the consultation: unknown, inconclusive;
+    - an access-code (voucher) or practice account, or one with no Wikimedia username:
+      refused, never sent to canivote;
+    - an account invited to this consultation (by user id): admitted, never sent to
+      canivote ("either one is enough"); once participation has ended, only if it joined
+      (owner Q135): a never-joined invitee is then answered like anyone else, below;
+    - once participation has ended (``participation_ended``: past the last participation
+      phase, or closed; the same moment as Q135), its own moderators and organizers (an
+      AdminRole on this consultation; a site admin without one is not): admitted without a
+      verdict, like the people who joined (owner S3, moved from close to this moment by
+      Q141); someone who never joined is refused from then on, whatever their stored
+      verdict, and is no longer sent to canivote (owner Q131, Q141);
+    - otherwise the account's verdict from ``services.eligibility``: stored and reused
+      (eligible until the next UTC day, a refusal for an hour).
+
+    Who is sent to canivote: only someone who has joined (``participation``), or who is
+    on the entry page, asks for pseudonyms or joins (``live_check``, set by those
+    handlers). Every other read (About, results, moderation log) answers from a fresh
+    stored verdict only, and "could not confirm" when there is none, so opening a page
+    never sends a non-participant's username (#406: "only participants and people
+    trying to join").
+
+    For someone who has joined, a failed or not-yet-due re-check keeps their last
+    verdict (owner, 2026-12-02, answer 3) for at most 7 days after its last successful
+    check (R13); with no verdict, or past that, they are not admitted ("could not
+    confirm").
+
+    A read that may not ask and finds no stored verdict answers ``access-not-checked-yet``
+    (unknown, temporary), so the refusal page can point to the entry page. A server with
+    no canivote address answers from the stored verdicts the same way (joined people keep
+    their last one) and logs the missing address once. A closed consultation never
+    asks (R11): it answers from the stored verdicts the same way.
     """
-    del conversation, participant
+    policy_id = (getattr(conversation, 'eligibility_event_id', None) or '').strip()
+    if not policy_id:
+        return AccessAnswer(
+            'unknown', reason='access-policy-not-configured', certainty='inconclusive',
+        )
+    if (getattr(participant, 'account_kind', None) == ACCOUNT_KIND_VOUCHER
+            or getattr(participant, 'is_demo', False)
+            or not getattr(participant, 'mw_username', None)):
+        return AccessAnswer('refused', reason='access-wiki-ineligible')
+    if _invitation_admits(conversation, participant, participation=participation,
+                          participation_ended=participation_ended):
+        return AccessAnswer('authorised')
+    closed = getattr(conversation, 'closed_at', None) is not None
+    # Q141 (owner, 2026-12-09): one moment for "only who joined, plus the staff": the end of
+    # the last participation phase (which includes close), as for invitations (Q135).
+    ended = participation_ended or closed
+    if ended and _holds_role(conversation, participant):
+        return AccessAnswer('authorised')
+
+    base_url = (current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip()
+    joined = participation is not None
+    may_ask = joined or live_check
+    # Once participation has ended nobody new can be admitted, so a never-joined account is
+    # not sent to canivote either (Q141).
+    shut_out = ended and not joined
+    if not base_url:
+        _log_missing_checker_once()
+    # R11 (owner, 2026-12-08): once the consultation is closed (``closed_at`` set, the
+    # permanent close), nobody is sent to canivote any more: former participants opening
+    # results or About are answered from their last stored verdict.
+    decision = check_eligibility(
+        participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
+        keep_last=joined, ask=may_ask and bool(base_url) and not closed and not shut_out,
+        # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
+        cap_kept=not closed,
+        # Q131/Q141 (owner, 2026-12-09): once participation has ended only the people who
+        # joined (and the staff, above) get in; a same-day passing verdict from the entry
+        # page admits nobody else.
+        admit_fresh=not shut_out,
+    )
+    if decision.status == 'eligible':
+        return AccessAnswer('authorised')
+    if decision.status == 'ineligible':
+        return AccessAnswer('refused', reason='access-wiki-ineligible')
+    # 'unavailable' covers a failed call, an indeterminate verdict, and a read that may not
+    # ask; the stored verdict tells them apart ("could not measure a rule" is not temporary).
+    indeterminate = decision.detail.get('policy') is not None
+    if not indeterminate and not may_ask:
+        # Nobody has asked for this account yet, and this read may not: the entry page,
+        # where the check runs, is the way on (#406 part b; never a live check here).
+        return AccessAnswer(
+            'unknown', reason='access-not-checked-yet', certainty='temporary',
+        )
     return AccessAnswer(
-        'unknown',
-        reason='access-could-not-confirm',
-        certainty='inconclusive',
+        'unknown', reason='access-could-not-confirm',
+        certainty='inconclusive' if indeterminate else 'temporary',
     )
 
 
-def answer_voucher(conversation, participant) -> AccessAnswer:
+_MISSING_CHECKER_LOGGED = 'access_missing_checker_logged'
+
+
+def _log_missing_checker_once() -> None:
+    """Say once per process that wiki-based access has no canivote address."""
+    if current_app.extensions.get(_MISSING_CHECKER_LOGGED):
+        return
+    current_app.extensions[_MISSING_CHECKER_LOGGED] = True
+    current_app.logger.error(
+        'ACCOUNT_ELIGIBILITY_URL is not set: wiki-based access answers from stored '
+        'verdicts only',
+    )
+
+
+def answer_voucher(conversation, participant, **_context) -> AccessAnswer:
     """Voucher provider (#368): admits the one account that redeemed a voucher
     for this conversation, unless the organizer has revoked it.
 
@@ -182,12 +325,12 @@ def answer_voucher(conversation, participant) -> AccessAnswer:
     return AccessAnswer('authorised')
 
 
-# Provider-lane integration seam: each provider replaces its entry here while
-# the shared check and refusal/viewer mapping remain provider-neutral.
+# The shared check and refusal/viewer mapping stay provider-neutral; each gating
+# type has its provider here.
 DEFAULT_PROVIDERS: Mapping[str, AccessProvider] = {
     'invite_only': answer_invite_only,
     'voucher': answer_voucher,
-    'wiki_based': _unimplemented_provider_answer,
+    'wiki_based': answer_wiki_based,
 }
 
 
@@ -199,11 +342,20 @@ def check_access(
     demo_conversation_id: int | None = None,
     participation=None,
     providers: Mapping[str, AccessProvider] | None = None,
+    live_check: bool = False,
+    participation_ended: bool | None = None,
 ) -> AccessDecision:
     """Return one shared access decision for every read and action endpoint.
 
-    Logged-out viewers never reach a provider.  A ``Participation`` is used only
-    to classify a refusal as ``access_lost``; it never grants access by itself.
+    Logged-out viewers never reach a provider.  A ``Participation`` never grants
+    access by itself: it classifies a known refusal as ``access_lost``, and the
+    wiki-based provider uses it to decide who is sent to canivote. An answer that
+    is ``unknown`` (could not confirm) is never reported as lost access.
+    ``live_check`` is set by the entry page, pseudonym suggestions and the join, the
+    only places someone who has not joined may be sent to canivote.
+    ``participation_ended``: whether the consultation is past its last participation
+    phase (Q135; app's ``_joining_open`` answers it from the route). Left out, it is taken
+    as "closed", so a caller that does not know the route still ends invitations at close.
     """
     if demo_session:
         if (is_demo_conversation(conversation)
@@ -256,17 +408,23 @@ def check_access(
             conversation_id=conversation.id,
         ).first()
 
+    if participation_ended is None:
+        participation_ended = getattr(conversation, 'closed_at', None) is not None
     provider_map = providers or DEFAULT_PROVIDERS
     provider = provider_map.get(gating_type)
     answer = (
-        provider(conversation, participant)
+        provider(conversation, participant,
+                 participation=participation, live_check=live_check,
+                 participation_ended=participation_ended)
         if provider is not None
         else AccessAnswer(
             'unknown', reason='access-policy-not-configured',
             certainty='inconclusive',
         )
     )
-    viewer: ViewerState = 'access_lost' if participation else 'refused'
+    viewer: ViewerState = (
+        'access_lost' if participation and answer.state == 'refused' else 'refused'
+    )
     return AccessDecision(
         allowed=answer.state == 'authorised',
         viewer=None if answer.state == 'authorised' else viewer,

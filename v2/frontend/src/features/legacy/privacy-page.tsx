@@ -27,7 +27,7 @@ export function PrivacyPage() {
             <li>Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.</li>
             <li>If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.</li>
             <li>If an organizer invited you by username: that username, and your user ID once you have logged in.</li>
-            <li>If a consultation requires your account to meet a condition: at joining, your username is sent to the eligibility service (canivote) to check it. We keep the outcome and which rule was checked.</li>
+            <li>When you log in, we may verify your eligibility through the canivote service.</li>
             <li>A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.</li>
             <li>The opinions you submit — your votes, and any statements or arguments. We call these collectively your <em>opinions</em> below.</li>
             <li>If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.</li>
@@ -74,11 +74,21 @@ export function PrivacyPage() {
             they have voted on (not how), how many arguments they have written and prioritised, and when they last took part.
           </p>
           <p>
-            Results are shown only in aggregate. The public view shows whole-number percentages per statement, with no
-            opinion groups. People who took part in a consultation, and its organizers and the site administrators, see a
-            fuller view with exact counts and opinion groups. In the results report, a figure based on fewer than 10
-            responses is left out. The organizer decides when results open and publishes the final report, which closes
-            the consultation; nobody can join after that.
+            Results are shown only in aggregate. Before a consultation closes, only the people who joined it see results,
+            and only for voting rounds that have ended. While it is open, they see the number of participants as a range,
+            such as 10–14. Its organizers and moderators and the site administrators see the results of ended rounds in
+            their admin views.
+          </p>
+          <p>
+            After close, anyone can see the public view: whole-number percentages per statement, the change between the
+            two voting rounds, and the number of participants in each round, with no opinion groups. People who took part
+            in a consultation, and its organizers and the site administrators, see a fuller view with exact counts and
+            opinion groups.
+          </p>
+          <p>
+            A figure based on fewer than 10 responses is left out. Opinion groups from the Explore round are shown before
+            close only if at least 25 people took part and every group has at least 10 people. The organizer decides when
+            results open and publishes the final report, which closes the consultation; nobody can join after that.
           </p>
           <p>Make sure to not give away your identity in the way you phrase your statements and arguments though.</p>
         </div>
@@ -119,8 +129,11 @@ export function PrivacyPage() {
           <h2>Moderation</h2>
           <p>
             If a moderator bans or unbans someone in a conversation, the conversation&apos;s moderation log records the
-            date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Anyone
-            who can open the conversation can read this log.
+            date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until
+            the consultation closes, only the people who joined it, and its moderators and organizers, can read this
+            log. After it closes, anyone can read it, without the dates and with
+            &quot;a participant&quot; in place of each pseudonym; the moderator&apos;s username stays. The
+            consultation&apos;s moderators and organizers still see the full log.
           </p>
         </div>
 

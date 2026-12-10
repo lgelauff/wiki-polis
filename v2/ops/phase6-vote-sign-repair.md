@@ -218,13 +218,11 @@ them stay backwards.
 > a few hours and re-read `math_tick`. The routes below are for when it has not moved, when
 > the conversation is outside that window, or when you cannot wait.
 
-**Queueing a task does not work on our deployment, and this is not a transient
-fault.** `queue_math_recompute` writes a `worker_tasks` row, but only polismath's `tasks`
-run mode consumes that table, and our container runs `full`. In `system.clj`,
-`full-system` merges `poller-system` alone — the vote and moderation pollers — while the
-`TaskPoller` lives in `task-system`; upstream carries the merge of the two as
-commented-out code. Verified 2026-09-02 by reading `system.clj` inside the deployed image,
-which is byte-identical to upstream `edge` for that file.
+The deployed `full` mode refreshes snapshots through its vote and moderation
+pollers. The `worker_tasks` table is consumed by the separate `tasks` mode.
+In `system.clj`, `full-system` merges `poller-system` alone, and `TaskPoller`
+lives in `task-system`. This was verified on 2026-09-02 by reading `system.clj`
+inside the deployed image.
 
 > **The queue table cannot tell you whether a task ran.** No code in polis writes
 > `attempts` — it is the schema default — and no `update_math` dispatch path sets

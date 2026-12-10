@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 import requests
 
 from http_pool import session as _http
+from services.polis_math import RoundOpinionMath, parse_round_opinion_math
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,31 @@ _PHASE6_PARTICIPANT_COUNT_SQL = """
       AND NOT (v.pid = ANY(%s))
 """
 
+# A pid is scoped to its zid. Match the shared Polis uid and count only people
+# with a recorded response in both rounds, as in the per-round participant counts.
+_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = """
+    WITH rounds AS (
+        SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
+        FROM zinvites z2 CROSS JOIN zinvites z6
+        WHERE z2.zinvite = %s AND z6.zinvite = %s AND z2.zid <> z6.zid
+    )
+    SELECT (
+        SELECT COUNT(DISTINCT p2.uid)
+        FROM participants p2
+        JOIN participants p6 ON p6.zid = rounds.p6_zid AND p6.uid = p2.uid
+        WHERE p2.zid = rounds.p2_zid
+          AND NOT (p2.pid = ANY(%s))
+          AND NOT (p6.pid = ANY(%s))
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
+          )
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p6.zid AND v.pid = p6.pid
+          )
+    )
+    FROM rounds
+"""
+
 # Participant identity in Polis Postgres: wiki-polis binds each participant to Particiapi
 # with a per-conversation SUBJECT (``_conversation_subject`` in app.py). Particiapi records
 # that in ``particiapi_users(subject, issid, uid)`` + ``particiapi_issuers(issid, issuer)``,
@@ -403,6 +429,14 @@ _VALID_VOTE_COUNT_SQL = """
     SELECT COUNT(*)::int
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
+"""
+
+# Read only the aggregate fields from the same math environment as the Polis server.
+_ROUND_OPINION_MATH_SQL = """
+    SELECT m.data -> 'n', m.data -> 'group-clusters', m.data -> 'group-votes',
+           m.data -> 'repness', m.data -> 'consensus'
+    FROM math_main m JOIN zinvites z ON z.zid = m.zid
+    WHERE z.zinvite = %s AND m.math_env = 'prod'
 """
 
 
@@ -929,6 +963,13 @@ class PolisServerClient:
             for r in rows
         ]
 
+    def get_round_opinion_math(self, zinvite: str) -> RoundOpinionMath | None:
+        """Return server-internal opinion aggregates for a Polis round."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        rows = self._pg_query(_ROUND_OPINION_MATH_SQL, (zinvite,), 'get_round_opinion_math')
+        return parse_round_opinion_math(*rows[0]) if rows else None
+
     def get_polis_stats(self, zinvite: str) -> dict | None:
         """Return conversation stats from Polis Postgres, or None if unavailable."""
         if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
@@ -1029,6 +1070,30 @@ class PolisServerClient:
         if rows is None:
             return None
         return int(rows[0][0]) if rows else 0
+
+    def get_matched_round_participant_count(
+        self,
+        p2_zinvite: str,
+        p6_zinvite: str,
+        *,
+        p2_excluded_pids: list[int] | None = None,
+        p6_excluded_pids: list[int] | None = None,
+    ) -> int | None:
+        """Count shared Polis users who responded in both rounds.
+
+        Each exclusion list contains pids from its own round. Only the count
+        leaves Postgres. Return None if either round or Postgres is unavailable.
+        """
+        if (not self._db_url or p2_zinvite == p6_zinvite
+                or not _SAFE_ZINVITE.fullmatch(p2_zinvite or '')
+                or not _SAFE_ZINVITE.fullmatch(p6_zinvite or '')):
+            return None
+        rows = self._pg_query(
+            _MATCHED_ROUND_PARTICIPANT_COUNT_SQL,
+            (p2_zinvite, p6_zinvite, list(p2_excluded_pids or []), list(p6_excluded_pids or [])),
+            'get_matched_round_participant_count',
+        )
+        return int(rows[0][0]) if rows else None
 
     def get_statements_remaining_bulk(
         self,
@@ -1150,64 +1215,3 @@ class PolisServerClient:
         if rows is None:
             return None
         return {int(r[0]): int(r[1]) for r in rows}
-
-    def queue_math_recompute(self, zinvite: str) -> bool:
-        """Insert a worker_tasks row to trigger a polismath recompute for one conversation.
-
-        **Only the `tasks` run mode consumes these rows, and our math container runs
-        `full`.** In polismath's `system.clj`, `full-system` merges `poller-system` alone
-        — the vote and moderation pollers — while the `TaskPoller` that reads
-        `worker_tasks` belongs to `task-system`. Upstream carries the merge of the two as
-        commented-out code. So against a `full`-mode container this queues a row that is
-        never claimed: `attempts` stays 0 forever and no recompute happens.
-
-        The return value therefore means "the row was written", not "a recompute will
-        happen" — the caller cannot distinguish the two. Verified 2026-09-02 by reading
-        `system.clj` inside the deployed image, which is byte-identical to upstream for
-        that file.
-
-        Scope this carefully when debugging: recomputes still happen constantly via the
-        vote and moderation pollers in the same process, and the process restarts every
-        four hours. So absent results are NOT by themselves evidence that this row was the
-        problem. What this row cannot do is force one on demand.
-
-        The queue table also cannot confirm any of it. Nothing in polis writes `attempts`
-        (schema default), and no `update_math` dispatch path sets `finished_time`, so a
-        consumed row and an ignored one are indistinguishable. Check `math_tick` in
-        `math_main` instead.
-
-        Returns True if the task was queued, False if unavailable or failed. No-op when
-        db_url is absent.
-        """
-        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
-            return False
-        sql = """
-            INSERT INTO worker_tasks (task_type, task_data, task_bucket, math_env)
-            SELECT 'update_math',
-                   jsonb_build_object('zid', zid),
-                   zid,
-                   'prod'
-            FROM zinvites WHERE zinvite = %s
-        """
-        try:
-            import psycopg2
-        except ImportError:
-            logger.exception('psycopg2 not available — queue_math_recompute unavailable')
-            return False
-        try:
-            with _pg_connection(self._db_url) as conn:
-                with conn.cursor() as cur:
-                    cur.execute(sql, (zinvite,))
-                conn.commit()
-        except psycopg2.errors.InsufficientPrivilege:
-            logger.exception(
-                'queue_math_recompute lacks worker_tasks privileges for %s; '
-                'grant INSERT on worker_tasks and USAGE on its sequence to the '
-                'POLIS_DATABASE_URL role',
-                zinvite,
-            )
-            return False
-        except Exception:
-            logger.exception('queue_math_recompute failed for %s', zinvite)
-            return False
-        return True

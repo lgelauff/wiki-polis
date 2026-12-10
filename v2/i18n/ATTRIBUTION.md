@@ -25,6 +25,7 @@ Chosen from MediaWiki's catalogue to replace wording of our own.
 | `common-err-nologin` | `Please log in to be able to access this page or action.` | MediaWiki core | [`exception-nologin-text`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `errorpage-500-title` | `Something went wrong` | OOUI | [`ooui-dialog-process-error`](https://github.com/wikimedia/oojs-ui/blob/master/i18n/en.json) | MIT | en, nl |
 | `admin-btn-remove` | `Remove` | OOUI | [`ooui-item-remove`](https://github.com/wikimedia/oojs-ui/blob/master/i18n/en.json) | MIT | en |
+| `forbidden-elig-try-again` | `Try again` | OOUI | [`ooui-dialog-process-retry`](https://github.com/wikimedia/oojs-ui/blob/master/i18n/en.json) | MIT | en |
 | `base-dismiss` | `Close` | MediaWiki core (Codex messages) | [`cdx-message-dismiss-button-label`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/codex/en.json) | GPL-2.0-or-later | en, nl |
 | `base-skip-to-content` | `Jump to content` | Vector skin | [`vector-jumptocontent`](https://github.com/wikimedia/mediawiki-skins-Vector/blob/master/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `common-loading` | `Loading…` | MobileFrontend | [`mobile-frontend-loading-message`](https://github.com/wikimedia/mediawiki-extensions-MobileFrontend/blob/master/i18n/en.json) | GPL-2.0-or-later | en, nl |

@@ -56,7 +56,7 @@ Every classification in the tables reduces to one of these. They are defined in
 | `_is_global_admin()` | `app.py:2228` | `Participant.is_global_admin`, or a username in `ADMIN_USERS` |
 | `_require_organizer_for_conv(conv_id)` | `app.py:3399` | the above, or `AdminRole(role='organizer')` for **that** conversation |
 | `_require_mod_for_conv(conv_id)` | `app.py:3391` | the above, or any `AdminRole` for **that** conversation |
-| `_check_conversation_access(conv, participant)` | `app.py:4531` | passes when the conversation's own access policy allows this participant; raises `AccessRequired` (403 `access_required`) otherwise |
+| `_check_conversation_access(conv, participant)` | `app.py:4531` | passes when the conversation's own access policy allows this participant; raises `AccessRequired` (403 `access_required`) otherwise. The policy is one provider per gating type (`services/access.py`): the invitation list (which also admits the consultation's own moderators and organizers at every stage, invited or not; a site admin without a role there is not), an access code, or **wiki-based** (#406 part b): an invitation, or the account's stored canivote verdict for the consultation's policy. canivote is asked only for someone who has joined, or on the entry page, pseudonym suggestions and the join; every other read uses a fresh stored verdict, and "could not confirm" without one. Access-code and practice accounts are never sent, nor are invited accounts. With `allow_access_lost_read=True` (the read endpoints: workspace, About, Explore, arguments, informed vote, results, outputs, moderation log, identity-reveal page) a known refusal of someone who joined ("joined, access lost", #405 part c) still passes, read-only; never for a voucher account, and every write stays refused with the access reason |
 | `_require_{explore,argument,informed_voting}_api_context(slug)` | `app.py:2744`, `3108`, `2861` | access policy **plus** a current participation **plus** the phase being open, **plus** not banned |
 
 Two properties these preserve, both worth keeping in mind when reviewing a change:
@@ -101,16 +101,16 @@ on those routes — send a schema-valid body when sweeping.
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|
 | `/api/v1/conversations` | GET | public; personalised when logged in | `_conversation_lane_api_payload` (app.py:2395) |
-| `/api/v1/conversations/<slug>/about` | GET | conversation access policy; no login check of its own | `_conversation_about_api_payload` (app.py:2531) |
+| `/api/v1/conversations/<slug>/about` | GET | conversation access policy before close, except that the consultation's own moderators and organizers (a role on this consultation) open it even when the policy would not admit them (a site admin without one does not); figures require participation; the moderation-log count requires participation or a moderator or organizer role on this consultation (a site admin without one does not get it). After close everyone can read the round participation totals | `_conversation_about_api_payload` |
 | `/api/v1/conversations/<slug>/workspace` | GET | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py:2421) |
-| `/api/v1/conversations/<slug>/moderation-log` | GET | conversation access policy; no login check of its own. Returns ban/unban events with pseudonym and moderator name, never the private reason | `_moderation_log_api_payload` (app.py:2542) |
+| `/api/v1/conversations/<slug>/moderation-log` | GET | before close: staff of the consultation (its moderators and organizers; a site admin only with a role on it) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay) | `_moderation_log_api_payload` |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py:2574) |
 | `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py:2694) |
 | `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py:2703) |
-| `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check. Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
+| `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check, which on a wiki-based consultation reuses the access check's verdict and on any other checks no policy (#406 part b). Rate-limited 10/min | `_join_conversation_api_payload` (app.py:2710) |
 | `/api/v1/conversations/<slug>/practice-consent` | POST | logged-in caller + conversation access policy, and 409 until the caller has a participation (opened a practice consultation, or joined). Records the consent tick once on a participation without a consent record (#518, Q73). Rate-limited 10/min | `_practice_consent_api_payload` |
-| `/api/v1/conversations/<slug>/results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_results_report_api_payload` (app.py:3023) |
-| `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy; **no login needed once `phase_public_results` is set** — 401 only while the conversation is personal-results-only, 409 before results are published | `_intermediate_results_api_payload` (app.py:3065) |
+| `/api/v1/conversations/<slug>/results` | GET | conversation access policy and participation before close; 409 until informed voting ends. Public report after close, with full view for participants, organizers and site admins | `_results_report_api_payload` |
+| `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy and participation after Explore ends and before close | `_intermediate_results_api_payload` |
 | `/api/v1/conversations/<slug>/flags` | POST | logged-in participant + access policy + joined, flags open, not banned. Category must be in the allowlist; the note is HTML-stripped and cut to 1000 characters | `_submit_content_flag_api_payload` (app.py:3200) |
 | `/api/v1/conversations/<slug>/identity-reveal` | GET | conversation access policy + logged-in participant who joined; 409 until the conversation is closed | `_identity_reveal_api_payload` (app.py:2659) |
 | `/api/v1/conversations/<slug>/identity-reveal` | POST | as the GET, plus: body must be exactly `{"confirm": true}`, accepted only while the reveal window is open, rate-limited 5/min | `_reveal_identity_api_payload` (app.py:2663) |
@@ -123,13 +123,6 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | PUT | participation + argument phase open; the argument must not be hidden, and the per-side contribution gate and priority budget apply | `_set_argument_priority_api_payload` (app.py:3180) |
 | `/api/v1/conversations/<slug>/informed-voting` | GET | participation + informed-voting phase open | `_informed_voting_api_payload` (app.py:2952) |
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py:2989) |
-
-Two rows carry a clarification a table of routes cannot know. `…/results` and
-`…/intermediate-results` are **not** participant-gated: both abort 401 only when
-`phase_personal_results` is set *and* `phase_public_results` is not
-(`app.py:3029`, `app.py:3071`), so a published report is world-readable. That is the
-normal state — `_publish_final_report` sets `phase_public_results = True` on every
-publish (`app.py:1374`). Both abort 409 when neither flag is set.
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
 `/api/v1/openapi.json` — are listed under "Public routes" below. 22 + 3 + 36 = the 61
@@ -158,7 +151,7 @@ a username named there is a site admin regardless of the database, and the app c
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|
 | `/api/v1/admin` | GET | **global admin only** | `_admin_catalog_api_payload` (app.py) |
-| `/api/v1/admin/conversations` | POST | **global admin only** | `_create_admin_conversation_api_payload` (app.py) |
+| `/api/v1/admin/conversations` | POST | **global admin only**; `eligibilityEventId` and `eligibilityLabel` are ignored (a new consultation is never wiki-based, #406 part b) | `_create_admin_conversation_api_payload` (app.py) |
 | `/api/v1/admin/global-admin-grants` | POST | **global admin only**; a username set in the server configuration (`ADMIN_USERS`, the `admin-users` secret) is refused with 409 `already_configured_site_admin`, nothing granted, no audit row | `_grant_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
 | `/api/v1/admin/global-admins/<int:participant_id>` | PUT | **global admin only**; refused with 409, nothing changed, no audit row: removing a site admin set in the server configuration (`configured_site_admin_protected`, checked first), removing the caller's own access (`own_site_admin_protected`), or granting a configured username (`already_configured_site_admin`) | `_set_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
 | `/api/v1/admin/conversations/<id>` | DELETE | **global admin only**; deletes only when Polis reports zero valid votes (`delete_empty_conversation`), otherwise refuses | `_delete_admin_conversation_api_payload` (app.py:4206) |
@@ -171,7 +164,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py:4295) |
 | `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/recommendation-tier` | PUT | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py:4264) |
-| `/api/v1/admin/conversations/<id>/settings` | PUT | conversation **organizer** or global admin; moving a consultation into or out of the Practice Environment (`demo`) is global-admin only ; `eligibilityEventId` must be on canivote's policy list or be the stored id unchanged (#530) | `_update_admin_settings_api_payload` (app.py:4230) |
+| `/api/v1/admin/conversations/<id>/settings` | PUT | conversation **organizer** or global admin; moving a consultation into or out of the Practice Environment (`demo`) is global-admin only ; `eligibilityEventId` must be on canivote's policy list or be the stored id unchanged (#530), and is cleared unless the gating type is `wiki_based` (or a legacy gated row has none yet) (#406 part b) | `_update_admin_settings_api_payload` (app.py:4230) |
 | `/api/v1/admin/conversations/<id>/settings` | GET | moderator or global admin | `_admin_settings_api_payload` (app.py:3758) |
 | `/api/v1/admin/conversations/<id>` | GET | moderator or global admin | `_admin_lifecycle_api_payload` (app.py:3622) |
 | `/api/v1/admin/conversations/<id>/roles` | GET | moderator or global admin; role grant/revoke is global-admin only | `_admin_role_roster_api_payload` (app.py:3600) |
