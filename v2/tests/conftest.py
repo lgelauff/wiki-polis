@@ -225,11 +225,13 @@ def admin_client(client, admin_participant):
     return client
 
 
-def particiapi_state(cookie, csrf_token, *, bound_at=None):
+def particiapi_state(cookie, csrf_token, *, bound_at=None, owner=None):
     """A cached Particiapi session as wiki-polis stores it, fresh unless told otherwise.
 
     State cached without ``boundAt`` is re-bound on first use (its age is unknown), so a
     test that means "the participant already has a usable session" must seed this shape.
+    State is only used by the participant it was bound for (#354): ``owner`` defaults to
+    the ``participant`` fixture's xid.
     """
     import time
 
@@ -237,4 +239,5 @@ def particiapi_state(cookie, csrf_token, *, bound_at=None):
         'cookie': cookie,
         'csrfToken': csrf_token,
         'boundAt': time.time() if bound_at is None else bound_at,
+        'owner': _xid(99999) if owner is None else owner,
     }
