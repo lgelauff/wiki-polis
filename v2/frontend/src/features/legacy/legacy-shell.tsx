@@ -230,6 +230,8 @@ export function LegacyShell({
         <span dangerouslySetInnerHTML={richHtml(msg('base-footer-licence',
           `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener" style="color:inherit">`
           + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+        {/* A person's own reminder settings (#576 part b): only a Wikimedia account gets reminders. */}
+        {authenticated && <InternalLink href="/reminders" style={{color: 'inherit'}}>{msg('reminder-settings-heading')}</InternalLink>}
         <InternalLink href="/privacy" style={{color: 'inherit'}}>{msg('base-privacy-link')}</InternalLink>
         <code>{session.gitVersion}</code>
       </footer>

@@ -44,7 +44,7 @@ from sqlalchemy.orm import joinedload
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, FeaturedStatement, Participant,
-                Participation, Reminder, ReminderDelivery, StatementProvenance,
+                Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
                 StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
@@ -167,6 +167,7 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
 from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
                                      UnknownReminderWiki, email_cap_from)
 from services.reminders import can_send_reminders
+from services import reminder_settings
 from services.reminder_staff_run import run_staff_dry_run, staff_state as staff_reminder_state
 from services.reminder_batch import run_batch as run_reminder_batch
 from services.wiki_bot import WIKI_HOSTS
@@ -2688,6 +2689,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/help/statements',
     r'/help/arguments',
     r'/privacy',
+    r'/reminders',
     r'/accept/[^/]+',
     r'/c/[^/]+',
     r'/c/[^/]+/about',
@@ -3049,6 +3051,47 @@ def _identity_reveal_api_payload(slug: str) -> dict:
     )
 
 
+# ── A person's own reminder settings (#576 part b) ────────────────────────────
+# Both routes work on the caller's own participations only: no route takes a
+# participant or participation id, and nothing is recorded about who changed what.
+# Nobody but the person sees their choices, except that the super-admin staff dry run
+# shows staff members' own choices for the message type it is run for (as it did before,
+# per channel).
+
+def _reminder_settings_actor() -> 'Participant':
+    """The signed-in Wikimedia account behind a reminder settings call. An access-code
+    or practice account gets no reminders, so it has no settings (403)."""
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    if not reminder_settings.can_get_reminders(participant):
+        abort(403, description='This account does not get reminders.')
+    return participant
+
+
+def _reminder_settings_dto(conversation, settings: dict) -> dict:
+    return {'slug': conversation.slug, 'title': conversation.title, 'settings': settings}
+
+
+def _reminder_settings_api_payload() -> dict:
+    participant = _reminder_settings_actor()
+    return {'consultations': [
+        _reminder_settings_dto(conversation, settings)
+        for conversation, settings in reminder_settings.own_settings(participant)
+    ]}
+
+
+def _set_reminder_settings_api_payload(slug: str, body: dict) -> dict:
+    participant = _reminder_settings_actor()
+    # The ownership check: only the caller's own participation is ever found. A
+    # consultation that does not exist and one the caller did not join answer alike.
+    participation = reminder_settings.own_participation(participant, slug)
+    if participation is None:
+        abort(404)
+    settings = reminder_settings.replace(participation, body['settings'])
+    return _reminder_settings_dto(participation.conversation, settings)
+
+
 def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     conv, participant, participation = _identity_reveal_api_context(slug)
     result = reveal_identity_command(
@@ -3168,11 +3211,13 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
         consent=body.get('consent') is True,
     )
     participation = result.participation
+    # A channel reads as on when any message type is on for it (#576 part b).
+    reminders_on = reminder_settings.settings_of(participation)
     return ({
         'pseudonym': participation.pseudonym,
         'notifications': {
-            'email': bool(participation.notify_email),
-            'talkPage': bool(participation.notify_talk_page),
+            'email': any(reminders_on['email'].values()),
+            'talkPage': any(reminders_on['talk'].values()),
         },
         'links': {
             'conversation': _path_conversation(slug),
@@ -5895,6 +5940,9 @@ def _delete_local_conversation(conv: Conversation) -> None:
             StatementProvenance.id.in_(provenance_ids)
         ).delete(synchronize_session=False)
 
+    participation_ids = db.session.query(Participation.id).filter_by(conversation_id=conv_id)
+    ReminderOptIn.query.filter(ReminderOptIn.participation_id.in_(participation_ids)).delete(
+        synchronize_session=False)
     reminder_ids = db.session.query(Reminder.id).filter_by(conversation_id=conv_id)
     ReminderDelivery.query.filter(ReminderDelivery.reminder_id.in_(reminder_ids)).delete(
         synchronize_session=False)
@@ -7304,6 +7352,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_conversation_output=_conversation_output_api_payload,
         resolve_identity_reveal=_identity_reveal_api_payload,
         reveal_identity=_reveal_identity_api_payload,
+        resolve_reminder_settings=_reminder_settings_api_payload,
+        set_reminder_settings=_set_reminder_settings_api_payload,
         resolve_participation_entry=_participation_entry_api_payload,
         join_conversation=_join_conversation_api_payload,
         record_practice_consent=_practice_consent_api_payload,

@@ -73,6 +73,13 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
 | GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
+## Own account — `/api/v1/reminder-settings`
+
+| Method | Route | Limit | What a call costs |
+|---|---|---|---|
+| GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
+| PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |
+
 ## Participant — `/api/v1/conversations/<slug>/*`
 
 | Method | Route | Limit | What a call costs |

@@ -2,7 +2,7 @@
 
 One reminder for one consultation, recorded now and handed out at once by the
 daily batch, to the consultation's staff only: organizers, moderators and super
-admins who joined and ticked a channel. Every rule of the batch applies (the
+admins who joined and asked for that message on a channel. Every rule of the batch applies (the
 daily wiki-mail cap, one message per person per day and channel, expiry). The
 sender is the dry run, so nothing reaches a wiki.
 
@@ -48,7 +48,7 @@ class NotDue(RuntimeError):
 
 
 class NoRecipients(RuntimeError):
-    """No staff member joined and ticked a channel, so the run would reach nobody."""
+    """No staff member joined and asked for this message, so the run would reach nobody."""
 
 
 @dataclass(frozen=True)
@@ -65,16 +65,20 @@ def staff_state(conversation, *, admin_usernames: Iterable[str], phase_key: str,
     phases = active_phases(conversation)
     staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
     wiki = conversation.reminder_wiki
+    due = [kind for kind in REMINDER_TYPES
+           if not is_expired(kind, _phase_for(kind, phase_key), phases)]
     return {
         'wiki': wiki,
         'wikiHost': WIKI_HOSTS.get(wiki),
         'automatedSendApproved': reminder_wikis.is_approved(wiki),
-        'reminderTypes': [
-            kind for kind in REMINDER_TYPES
-            if not is_expired(kind, _phase_for(kind, phase_key), phases)],
+        'reminderTypes': due,
+        # Per message type, since people choose their reminders per type (#576 part b),
+        # and only for the types a run can be made for now: with one staff member a
+        # count is that person's choice, so no count is given beyond what a run shows.
         'counts': {
-            channel: len(_staff_recipients(conversation, channel, staff))
-            for channel in REMINDER_CHANNELS
+            kind: {channel: len(_staff_recipients(conversation, channel, kind, staff))
+                   for channel in REMINDER_CHANNELS}
+            for kind in due
         },
     }
 
@@ -84,9 +88,11 @@ def _phase_for(reminder_type: str, phase_key: str) -> str:
     return '' if reminder_type == RESULTS else phase_key
 
 
-def _staff_recipients(conversation, channel: str, staff: set[int]) -> list[Participation]:
-    """The channel's recipients who are staff: joined, ticked, and in ``staff``."""
-    return [person for person in recipients(conversation, channel)
+def _staff_recipients(conversation, channel: str, reminder_type: str,
+                      staff: set[int]) -> list[Participation]:
+    """The recipients of this message type on this channel who are staff: joined, asked
+    for it, and in ``staff``."""
+    return [person for person in recipients(conversation, channel, reminder_type)
             if person.participant_id in staff]
 
 
@@ -111,7 +117,8 @@ def run_staff_dry_run(
     if is_expired(reminder_type, phase, phases):
         raise NotDue()
     staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
-    if not any(_staff_recipients(conversation, channel, staff) for channel in REMINDER_CHANNELS):
+    if not any(_staff_recipients(conversation, channel, reminder_type, staff)
+               for channel in REMINDER_CHANNELS):
         raise NoRecipients()
     moment = Reminder.query.filter_by(
         conversation_id=conversation.id, reminder_type=reminder_type, phase_key=phase,

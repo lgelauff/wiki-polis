@@ -1,0 +1,191 @@
+import {QueryClientProvider} from '@tanstack/react-query';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {http, HttpResponse} from 'msw';
+import {MemoryRouter} from 'react-router-dom';
+import {expect, test} from 'vitest';
+
+import type {components} from '../../api/schema';
+import {App} from '../../app';
+import {createQueryClient} from '../../query-client';
+import {testMessages} from '../../test/handlers';
+import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
+import {server} from '../../test/server';
+
+type Consultation = components['schemas']['ReminderSettingsConsultation'];
+type Settings = components['schemas']['ReminderSettings'];
+
+const url = (path: string) => new URL(path, globalThis.location.origin).toString();
+const off = {phase_opened: false, phase_closing: false, results: false};
+const on = {phase_opened: true, phase_closing: true, results: true};
+
+const strategy: Consultation = {slug: 'community-strategy', title: 'Community strategy', settings: {email: on, talk: off}};
+const budget: Consultation = {slug: 'budget', title: 'Budget round', settings: {email: off, talk: {...off, results: true}}};
+
+function session(state: 'authenticated' | 'voucher' | 'anonymous', emailable = true) {
+  server.use(http.get(url('/api/v1/session'), () => HttpResponse.json({data: {
+    state,
+    user: state === 'authenticated' ? {username: 'Example editor', emailable} : null,
+    voucherConsultation: state === 'voucher' ? {slug: 'budget', title: 'Budget round'} : null,
+    logoutNotice: null,
+    capabilities: {administerSite: false},
+    maintenance: false,
+    csrfToken: 'test-csrf-token',
+    developerLogins: [],
+    gitVersion: 'test-version',
+    locales: {current: 'en', available: [{code: 'en', name: 'English'}]},
+    links: {login: '/login', logout: '/logout'},
+  }})));
+}
+
+/** Serves the list, and stores each PUT the way the server does: the answer is what was sent. */
+function serve(consultations: Consultation[], reply?: () => Response) {
+  const stored = new Map(consultations.map((item) => [item.slug, item]));
+  const puts: Array<{slug: string; body: unknown; csrf: string | null}> = [];
+  let reads = 0;
+  server.use(
+    http.get(url('/api/v1/reminder-settings'), () => {
+      reads += 1;
+      return HttpResponse.json({data: {consultations: [...stored.values()]}});
+    }),
+    http.put(url('/api/v1/reminder-settings/:slug'), async ({request, params}) => {
+      const slug = String(params.slug);
+      const body = await request.json() as {settings: Settings};
+      puts.push({slug, body, csrf: request.headers.get('X-CSRFToken')});
+      if (reply) return reply();
+      const item = {...stored.get(slug)!, settings: body.settings};
+      stored.set(slug, item);
+      return HttpResponse.json({data: item});
+    }),
+  );
+  return {puts, reads: () => reads};
+}
+
+function renderPage() {
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={['/reminders']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const TYPE_KEYS = {
+  phase_opened: 'reminder-settings-type-phase-opened',
+  phase_closing: 'reminder-settings-type-phase-closing',
+  results: 'reminder-settings-type-results',
+} as const;
+const CHANNEL_KEYS = {email: 'reminder-settings-col-email', talk: 'reminder-settings-col-talk'} as const;
+
+/** The box for one consultation, message type and channel, found by the name a screen reader
+ *  announces: the three labels it points at. */
+function box(item: Consultation, type: keyof typeof TYPE_KEYS, channel: keyof typeof CHANNEL_KEYS) {
+  return screen.getByRole<HTMLInputElement>('checkbox', {
+    name: `${item.title} ${testMessages[TYPE_KEYS[type]]!} ${testMessages[CHANNEL_KEYS[channel]]!}`,
+  });
+}
+
+test('under qqx, the reminder settings page carries no English but the consultation titles', async () => {
+  renderAsQqx();
+  serve([strategy, budget]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(untranslatedCopy([document.querySelector('.container')], ['Community strategy', 'Budget round'])).toEqual([]);
+});
+
+test('each consultation shows one box per message type and channel, ticked as stored', async () => {
+  serve([strategy, budget]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+  for (const item of [strategy, budget]) {
+    for (const type of ['phase_opened', 'phase_closing', 'results'] as const) {
+      for (const channel of ['email', 'talk'] as const) {
+        expect(box(item, type, channel).checked).toBe(item.settings[channel][type]);
+      }
+    }
+  }
+});
+
+test('a tick saves that consultation only, with every choice and the CSRF token, and shows what the server stored', async () => {
+  const {puts} = serve([strategy, budget]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(box(budget, 'phase_opened', 'talk'));
+  await waitFor(() => expect(box(budget, 'phase_opened', 'talk').checked).toBe(true));
+  expect(puts).toEqual([{
+    slug: 'budget', csrf: 'test-csrf-token',
+    body: {settings: {email: off, talk: {phase_opened: true, phase_closing: false, results: true}}},
+  }]);
+  expect(await screen.findByText(testMessages['reminder-settings-saved']!)).toBeTruthy();
+  // The other consultation is untouched.
+  expect(box(strategy, 'phase_opened', 'email').checked).toBe(true);
+});
+
+test('a refused save says so, keeps the stored tick and reads the settings again', async () => {
+  const {puts, reads} = serve([strategy], () => HttpResponse.json(
+    {error: {code: 'not_found', message: 'Not found'}}, {status: 404}));
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(box(strategy, 'results', 'email'));
+  expect((await screen.findByRole('alert')).textContent).toBe(testMessages['reminder-settings-save-failed']);
+  expect(puts).toHaveLength(1);
+  await waitFor(() => expect(reads()).toBe(2));
+  expect(box(strategy, 'results', 'email').checked).toBe(true);
+});
+
+test('wiki-mail switched on for an account that cannot receive it gets a warning, and the boxes stay usable', async () => {
+  session('authenticated', false);
+  const {puts} = serve([budget]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  const warning = () => document.querySelector('.close-warning');
+  expect(warning()).toBeNull();                      // no wiki-mail reminder is on yet
+  fireEvent.click(box(budget, 'results', 'email'));
+  await waitFor(() => expect(warning()).not.toBeNull());
+  expect(warning()!.querySelector('a')?.getAttribute('href')).toContain('Special:Preferences');
+  expect(puts).toHaveLength(1);
+  expect(box(budget, 'results', 'email').disabled).toBe(false);
+});
+
+test('an account that can receive wiki-mail gets no warning', async () => {
+  serve([strategy]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(document.querySelector('.close-warning')).toBeNull();
+});
+
+test('someone who joined nothing sees the empty line and no boxes', async () => {
+  serve([]);
+  renderPage();
+  expect(await screen.findByText(testMessages['reminder-settings-empty']!)).toBeTruthy();
+  expect(screen.queryAllByRole('checkbox')).toEqual([]);
+});
+
+test('an access-code account is told it gets no reminders, and its settings are never asked for', async () => {
+  session('voucher');
+  const {reads} = serve([strategy]);
+  renderPage();
+  expect(await screen.findByText(testMessages['reminder-settings-voucher']!)).toBeTruthy();
+  expect(screen.queryAllByRole('checkbox')).toEqual([]);
+  expect(reads()).toBe(0);
+});
+
+test('a visitor who is not logged in gets the login prompt, and no settings are asked for', async () => {
+  session('anonymous');
+  const {reads} = serve([strategy]);
+  renderPage();
+  expect(await screen.findByRole('heading', {level: 1, name: testMessages['login-prompt-heading']!})).toBeTruthy();
+  expect(screen.queryAllByRole('checkbox')).toEqual([]);
+  expect(reads()).toBe(0);
+});
+
+test('the footer links a logged-in Wikimedia account to the page, and nobody else', async () => {
+  serve([strategy]);
+  const first = renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(document.querySelector('footer a[href="/reminders"]')).not.toBeNull();
+  first.unmount();
+  session('voucher');
+  renderPage();
+  await screen.findByText(testMessages['reminder-settings-voucher']!);
+  expect(document.querySelector('footer a[href="/reminders"]')).toBeNull();
+});

@@ -11,16 +11,15 @@ import sqlalchemy as sa
 
 from db import (
     ACCOUNT_KIND_WIKIMEDIA, AdminRole, ConversationBan, Participant, Participation,
-    REMINDER_CHANNELS, db,
+    REMINDER_CHANNELS, ReminderOptIn, db,
 )
+from services.access import is_demo_conversation
 
 PHASE_OPENED = 'phase_opened'
 PHASE_CLOSING = 'phase_closing'
 RESULTS = 'results'
 # "Unanswered items" follows in its own PR: it needs each person's unvoted count from Polis.
 REMINDER_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
-
-_CHANNEL_FLAG = {'email': Participation.notify_email, 'talk': Participation.notify_talk_page}
 
 
 def can_send_reminders(participant: Participant | None, conversation,
@@ -38,7 +37,7 @@ def staff_participant_ids(conversation, *, admin_usernames: Iterable[str] = ()) 
     of this consultation, or a super admin.
 
     A filter on ``recipients``, never a reason to message someone: staff who did
-    not join, or did not tick a channel, are not recipients either.
+    not join, or did not ask for the message on a channel, are not recipients either.
     """
     ids = {row.participant_id for row in
            AdminRole.query.filter_by(conversation_id=conversation.id)}
@@ -51,15 +50,28 @@ def staff_participant_ids(conversation, *, admin_usernames: Iterable[str] = ()) 
     return ids
 
 
-def recipients(conversation, channel: str) -> list[Participation]:
-    """Joined participants with a Wikimedia account who ticked this channel.
+def recipients(conversation, channel: str, reminder_type: str) -> list[Participation]:
+    """Joined participants with a Wikimedia account who asked for this message type
+    on this channel (#576 part b: their own choice, per channel and message type).
 
     Access-code accounts, demo accounts and people with an active ban in this
     consultation are never recipients. People who were invited but never joined
     have no participation, so they are not here either.
+
+    A practice consultation has no recipients at all. A site admin can switch a
+    consultation to practice after people opted in; the settings page does not
+    list practice consultations, so nobody could see or stop those choices.
     """
     if channel not in REMINDER_CHANNELS:
         raise ValueError(f'unknown channel: {channel}')
+    if reminder_type not in REMINDER_TYPES:
+        raise ValueError(f'unknown reminder type: {reminder_type}')
+    if is_demo_conversation(conversation):
+        return []
+    asked = db.session.query(ReminderOptIn.participation_id).filter(
+        ReminderOptIn.channel == channel,
+        ReminderOptIn.reminder_type == reminder_type,
+    )
     banned = db.session.query(ConversationBan.participant_id).filter(
         ConversationBan.conversation_id == conversation.id,
         ConversationBan.lifted_at.is_(None),
@@ -69,7 +81,7 @@ def recipients(conversation, channel: str) -> list[Participation]:
         .join(Participant, Participant.id == Participation.participant_id)
         .filter(
             Participation.conversation_id == conversation.id,
-            _CHANNEL_FLAG[channel].is_(True),
+            Participation.id.in_(asked),
             Participant.account_kind == ACCOUNT_KIND_WIKIMEDIA,
             Participant.mw_username.isnot(None),
             Participant.is_demo.is_(False),

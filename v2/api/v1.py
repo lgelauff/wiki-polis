@@ -17,7 +17,7 @@ import i18n
 import maintenance
 from error_pages import render_error_page
 from api.admin_routes import register_admin_routes
-from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, db
+from db import ACCOUNT_KIND_VOUCHER, REMINDER_CHANNELS, Conversation, Participant, db
 from services.participations import (EligibilityDenied, InvalidPseudonym,
                                      JoinClosed, PracticeConsentRequired,
                                      PseudonymSuggestionsUnavailable, PseudonymUnavailable)
@@ -37,6 +37,7 @@ from services.argument_commands import (
 from services.content_flags import InvalidFlag
 from services.text_rules import clean_text, fits
 from services.identity_reveal import RevealUnavailable
+from services.reminders import REMINDER_TYPES
 from services.access import AccessRequired
 
 _OPENAPI_SPEC = json.loads(
@@ -88,6 +89,8 @@ def create_api_v1_blueprint(
     resolve_conversation_output: Callable[[str, str], dict],
     resolve_identity_reveal: Callable[[str], dict],
     reveal_identity: Callable[[str], tuple[dict, int]],
+    resolve_reminder_settings: Callable[[], dict],
+    set_reminder_settings: Callable[[str, dict], dict],
     resolve_participation_entry: Callable[[str], dict],
     join_conversation: Callable[[str, dict], tuple[dict, int]],
     record_practice_consent: Callable[[str], dict],
@@ -368,6 +371,37 @@ def create_api_v1_blueprint(
                 details={'state': exc.state},
             )
         return _no_store(jsonify({'data': data})), status
+
+    # A person's own reminder settings (#576 part b). Not under /conversations/<slug>:
+    # the page lists every consultation the caller joined, and both routes work on the
+    # caller's own participations only.
+    @bp.get('/reminder-settings')
+    @limiter.limit('120 per minute')
+    def get_reminder_settings():
+        return _no_store(jsonify({'data': resolve_reminder_settings()}))
+
+    @bp.put('/reminder-settings/<slug>')
+    @limiter.limit('30 per minute')
+    def put_reminder_settings(slug: str):
+        body = request.get_json(silent=True)
+        settings = body.get('settings') if isinstance(body, dict) else None
+        # Every channel and every message type, each true or false: the stored choices
+        # are replaced as a whole, so nothing is left to guess.
+        valid = (
+            isinstance(body, dict) and set(body) == {'settings'}
+            and isinstance(settings, dict) and set(settings) == set(REMINDER_CHANNELS)
+            and all(isinstance(types, dict) and set(types) == set(REMINDER_TYPES)
+                    and all(isinstance(on, bool) for on in types.values())
+                    for types in settings.values())
+        )
+        if not valid:
+            return error_response(
+                'validation_failed', 'Check the highlighted fields.', 400,
+                details={'fields': {'settings': [
+                    'Give true or false for every channel and message type.',
+                ]}},
+            )
+        return _no_store(jsonify({'data': set_reminder_settings(slug, body)}))
 
     @bp.get('/conversations/<slug>/participation-entry')
     # It may ask canivote for a signed-in account that has not joined (#406 part b), so

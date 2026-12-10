@@ -14,8 +14,8 @@ Safety, in order of the steps:
 - Each person's message is claimed, sent and saved on its own, so a crash leaves
   at most one message unsettled. A claim left unsettled is later recorded as
   ``failed``/``outcome_unknown`` and never resent: it may have gone out.
-- Just before sending, the person must still be a recipient (ticks, bans) and
-  the reminder must not have expired.
+- Just before sending, the person must still be a recipient (their reminder
+  settings, bans) and the reminder must not have expired.
 - The cap and the one-a-day rule count every message that may have gone out,
   including one still being sent and one whose outcome is unknown.
 - The run checks that it still holds its lock before each message.
@@ -161,9 +161,9 @@ def _narrowed(audience):
     if audience is None:
         return recipients
 
-    def who(conversation, channel):
+    def who(conversation, channel, reminder_type):
         keep = audience(conversation)
-        return [person for person in recipients(conversation, channel)
+        return [person for person in recipients(conversation, channel, reminder_type)
                 if person.participant_id in keep]
     return who
 
@@ -269,7 +269,7 @@ def _record_deliveries(reminder: Reminder, phases: set[str], now: datetime,
     }
     shuffle = random.SystemRandom().shuffle
     for channel in REMINDER_CHANNELS:
-        people = who(reminder.conversation, channel)
+        people = who(reminder.conversation, channel, reminder.reminder_type)
         shuffle(people)
         for participation in people:
             if (participation.id, channel) in existing:
@@ -423,17 +423,20 @@ def _pending_groups(reminder_ids) -> list[_Group]:
 def _still_due(rows, channel, who, active_phases):
     """Split claimed rows into those to send and those that fell away, with why.
 
-    Still a recipient, and the reminder still current, read after the claim:
-    a throttled run can take minutes, and people untick or get banned meanwhile.
+    Still a recipient of this message type, and the reminder still current, read
+    after the claim: a throttled run can take minutes, and people change their
+    reminder settings or get banned meanwhile.
     """
     current, phases = {}, {}
     live, gone = [], []
     for row in rows:
         conv = row.reminder.conversation
-        if conv.id not in current:
-            current[conv.id] = {p.id for p in who(conv, channel)}
+        asked = (conv.id, row.reminder.reminder_type)
+        if asked not in current:
+            current[asked] = {p.id for p in who(conv, channel, asked[1])}
+        if conv.id not in phases:
             phases[conv.id] = active_phases(conv)
-        if row.participation_id not in current[conv.id]:
+        if row.participation_id not in current[asked]:
             gone.append((row, Outcome('skipped_optout')))
         elif is_expired(row.reminder.reminder_type, row.reminder.phase_key,
                         phases[conv.id]):
