@@ -20,6 +20,15 @@ Safety, in order of the steps:
   including one still being sent and one whose outcome is unknown.
 - The run checks that it still holds its lock before each message.
 
+An account that cannot receive wiki-mail (#579, only the sender's ``not_emailable``,
+never ``refused``): on the first miss the person gets one note on their talk page,
+once ever, and the mail waits a day (``delayed_not_emailable``); the next day's run
+tries it again together with anything new. A miss on a later day pauses wiki-mail
+for the person, with no second note; a paused person's mail is recorded as
+``failed``/``not_emailable`` without asking the wiki. The note is claimed and
+committed before it is posted (services/reminder_mail_state.py), and it counts as
+that day's talk-page message on that wiki.
+
 The sender is passed in (services/reminder_sender.py). Every caller passes the
 dry run, which records what it would send and calls no wiki. Nothing here logs
 or returns a username or any message text.
@@ -37,13 +46,15 @@ from sqlalchemy.exc import IntegrityError
 
 from db import (
     Conversation, Participation, Reminder, ReminderDelivery, REMINDER_CHANNELS,
-    REMINDER_DELIVERY_STATUSES, REMINDER_FAILURE_REASONS, db,
+    REMINDER_DELAYED_NOT_EMAILABLE, REMINDER_DELIVERY_STATUSES, REMINDER_FAILURE_REASONS,
+    REMINDER_NOTE_STATUSES, db,
 )
-from services import reminder_wikis
+from services import reminder_mail_state, reminder_wikis
 from services.reminder_lock import (  # noqa: F401  (part of this module's names)
     BatchBusy, LockLost, lock_name, single_flight,
 )
 from services.reminder_sender import DryRunSender, Outcome, Sender  # noqa: F401  (as above)
+from services.reminder_settings import can_get_reminders
 from services.reminders import is_expired, recipients
 
 log = logging.getLogger(__name__)
@@ -54,6 +65,8 @@ MAX_EMAIL_CAP = 20            # Wikimedia's limit for an unflagged bot
 # A dry run counts as delivered for the cap and the one-a-day rule, so a dry run
 # shows what a live run would do; it also uses up that day's room (#576).
 _DELIVERED = ('sent', 'dry_run')
+_DELAYED = REMINDER_DELAYED_NOT_EMAILABLE
+_NOT_EMAILABLE = 'not_emailable'
 
 
 @dataclass
@@ -69,6 +82,8 @@ class BatchResult:
     blocked_wikis: set = field(default_factory=set)
     stale_claims: int = 0
     unlinked: int = 0
+    notes: Counter = field(default_factory=Counter)      # #579 notes: how each ended -> count
+    mail_paused: int = 0                                 # people whose wiki-mail this run paused
 
 
 class ReminderNotFound(LookupError):
@@ -115,6 +130,9 @@ def run_batch(
     that one reminder now, on any wiki the bot knows, and records who
     triggered it first and when.
 
+    Wiki-mail delayed the day before (#579) goes again: in the scheduled run on
+    every approved wiki, in a trigger only for the triggered reminder itself.
+
     ``paused`` may be a callable; it is checked before the run and between
     messages. The command's pause comes from the environment, which a running
     process never re-reads, so in practice it is read at the start of a run.
@@ -147,9 +165,11 @@ def run_batch(
                                    who=who)
         if reminder_id is None:
             _record_missed(day, approved, now, result)
+        _drop_old_delays(now)
 
         _hand_out(due, now=now, sender=sender, email_cap=email_cap, result=result,
-                  active_phases=active_phases, is_paused=is_paused, lock=lock, who=who)
+                  active_phases=active_phases, is_paused=is_paused, lock=lock, who=who,
+                  approved=approved, triggered=reminder_id is not None)
         result.due = [r.id for r in due]
         result.totals = _totals(due)
         result.unlinked = unlink_ended(now)
@@ -303,17 +323,48 @@ def _settle_stale_claims(now: datetime) -> int:
     if settled:
         log.error('reminders: %s claimed deliveries had no outcome; recorded as outcome_unknown',
                   settled)
-    return settled
+    notes = reminder_mail_state.settle_stale_notes(now, STALE_CLAIM)
+    if notes:
+        log.error('reminders: %s claimed talk-page notes had no outcome; recorded as '
+                  'outcome_unknown', notes)
+    return settled + notes
+
+
+def _day_start(now: datetime) -> datetime:
+    return datetime.combine(now.date(), time.min)
+
+
+def _delayed_before(day_start: datetime):
+    """Mail delayed on an earlier UTC day than the one starting at ``day_start``."""
+    return sa.and_(ReminderDelivery.status == _DELAYED,
+                   ReminderDelivery.attempted_at < day_start)
+
+
+def _drop_old_delays(now: datetime) -> None:
+    """A delayed mail waits one day. If no run tried it again on the day after, its
+    day has passed, like any reminder whose day passed: it is dropped as expired."""
+    (ReminderDelivery.query
+     .filter(_delayed_before(_day_start(now) - timedelta(days=1)))
+     .update({'status': 'skipped_expired'}, synchronize_session=False))
+    db.session.commit()
 
 
 def _claim(rows, now: datetime) -> list[ReminderDelivery]:
-    """Claim the rows that are still free; returns the ones this run now holds."""
+    """Claim the rows that are still free; returns the ones this run now holds.
+
+    Free: waiting and unclaimed, or delayed on an earlier day (#579). A delayed row
+    becomes a claimed waiting row again, so every rule counts it like any other."""
+    free = sa.or_(
+        sa.and_(ReminderDelivery.status == 'pending', ReminderDelivery.claimed_at.is_(None)),
+        _delayed_before(_day_start(now)),
+    )
     held = []
     for row in rows:
         claimed = (
             ReminderDelivery.query
-            .filter_by(id=row.id, status='pending', claimed_at=None)
-            .update({'claimed_at': now}, synchronize_session=False)
+            .filter(ReminderDelivery.id == row.id, free)
+            .update({'status': 'pending', 'claimed_at': now, 'attempted_at': None},
+                    synchronize_session=False)
         )
         if claimed == 1:
             held.append(row)
@@ -326,7 +377,7 @@ def _claim(rows, now: datetime) -> list[ReminderDelivery]:
 def _valid(outcome: Outcome) -> Outcome:
     """A sender's outcome must fit the delivery table; anything else is unknown."""
     ok = (outcome.status in REMINDER_DELIVERY_STATUSES
-          and outcome.status not in ('pending', 'combined')
+          and outcome.status not in ('pending', 'combined', _DELAYED)
           and (outcome.status == 'failed') == (outcome.reason in REMINDER_FAILURE_REASONS)
           and (outcome.error_code is None or outcome.status == 'failed'))
     if ok:
@@ -346,7 +397,7 @@ class _Group:
 
 
 def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
-              lock, who) -> None:
+              lock, who, approved, triggered) -> None:
     """Hand each person their message, one at a time. Runs inside the run lock.
 
     Per message, in this order: the pause, the lock, the claim (committed before
@@ -354,10 +405,11 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
     recipient and the reminder still current, then the rules that hold a message
     back, and only then the sender.
     """
-    groups = _pending_groups([r.id for r in due])
+    day_start = _day_start(now)
+    groups = _pending_groups([r.id for r in due], day_start=day_start, approved=approved,
+                             triggered=triggered)
     if not groups:
         return
-    day_start = datetime.combine(now.date(), time.min)
     # Read once per run: the lock keeps a second run from counting at the same time.
     room = max(email_cap - _delivered_mail_today(day_start), 0)
     # Mail first, least recently mailed first.
@@ -384,6 +436,12 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
             _finish(live, held_back, now, result)
         else:
             outcome = _send(sender, channel, wiki, live)
+            if (channel == 'email' and outcome.status == 'failed'
+                    and outcome.reason == _NOT_EMAILABLE):
+                # Only this reason: a wiki that refuses the mail (``refused``) is the
+                # person's own choice, and gets no note, no delay and no pause.
+                outcome = _not_emailable(sender, wiki, live[0].participation, outcome,
+                                         now=now, day_start=day_start, result=result)
             if outcome.status == 'failed' and outcome.reason == 'blocked':
                 # The bot itself is blocked on the wiki that answered (a fallback mail
                 # answers from Meta): stop that wiki's batch for this channel.
@@ -394,22 +452,32 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
         db.session.commit()
 
 
-def _pending_groups(reminder_ids) -> list[_Group]:
-    """The unclaimed waiting rows of these reminders, grouped per message."""
-    if not reminder_ids:
-        return []
+def _pending_groups(reminder_ids, *, day_start, approved, triggered) -> list[_Group]:
+    """The rows to hand out, grouped per message: the unclaimed waiting rows of these
+    reminders, and wiki-mail delayed on an earlier day (#579).
+
+    The scheduled run takes delayed mail of any reminder on a wiki approved for
+    automatic sends; a super admin's trigger only that of the triggered reminder.
+    """
+    waiting = sa.and_(ReminderDelivery.reminder_id.in_(reminder_ids),
+                      ReminderDelivery.status == 'pending',
+                      ReminderDelivery.claimed_at.is_(None))
+    delayed = _delayed_before(day_start)
+    if triggered:
+        delayed = sa.and_(delayed, ReminderDelivery.reminder_id.in_(reminder_ids))
     pending = (
         ReminderDelivery.query
-        .filter(ReminderDelivery.reminder_id.in_(reminder_ids),
-                ReminderDelivery.status == 'pending',
-                ReminderDelivery.claimed_at.is_(None),
-                ReminderDelivery.participation_id.isnot(None))
+        .filter(sa.or_(waiting, delayed), ReminderDelivery.participation_id.isnot(None))
         .order_by(ReminderDelivery.reminder_id, ReminderDelivery.id)
         .all()
     )
     groups: dict[tuple, _Group] = {}
     for row in pending:
         wiki = row.reminder.conversation.reminder_wiki
+        if row.status == _DELAYED and not triggered and not (
+                reminder_wikis.is_known_wiki(wiki)
+                and reminder_wikis.is_approved(wiki, approved)):
+            continue      # it waits for a super admin, like the reminder it belongs to
         person = row.participation.participant_id
         # Wiki-mail reaches one global inbox, so one mail combines every wiki;
         # a talk page belongs to one wiki, so talk notes combine per wiki.
@@ -450,6 +518,10 @@ def _held_back(group: _Group, wiki, live, room, day_start, result) -> Outcome | 
     """The outcome of a message that must not go out, or None when it may."""
     if (group.channel, wiki) in result.blocked_wikis:
         return Outcome('failed', reason='blocked')
+    if group.channel == 'email' and reminder_mail_state.is_paused(group.person):
+        # Wiki-mail is paused for this person (#579). Recorded as what it is, a mail
+        # the account cannot receive; the wiki is not asked again.
+        return Outcome('failed', reason=_NOT_EMAILABLE)
     if _already_messaged_today(group.person, group.channel, wiki, day_start, exclude=live):
         # One message per person per day and channel, across runs too.
         return Outcome('not_sent_limit')
@@ -467,6 +539,57 @@ def _send(sender, channel, wiki, live) -> Outcome:
     except Exception:
         log.exception('reminders: the sender raised; recorded as outcome_unknown')
         return Outcome('failed', reason='outcome_unknown')
+
+
+def _not_emailable(sender, wiki, participation, failed: Outcome, *, now, day_start,
+                   result) -> Outcome:
+    """What becomes of a wiki-mail the account cannot receive (#579).
+
+    First miss: one note on the person's talk page, once ever, and the mail waits a
+    day. Another miss on the same day: it waits too, with no second note. A miss on a
+    later day: wiki-mail is paused for the person, with no second note, and the mail
+    is recorded as failed.
+    """
+    person = participation.participant
+    if not can_get_reminders(person):
+        return failed      # an access-code or practice account never gets a note
+    delayed = Outcome(_DELAYED)
+    state = reminder_mail_state.state_of(person.id)
+    if state is None:
+        if (('talk', wiki) in result.blocked_wikis
+                or _already_messaged_today(person.id, 'talk', wiki, day_start, exclude=())):
+            # No note today: the bot is blocked on that wiki's talk pages, or the
+            # person already got today's talk-page message there. Not counted as a
+            # miss: tomorrow's is the first.
+            return delayed
+        state = reminder_mail_state.claim_note(person.id, wiki, now)
+        if state is None:
+            return delayed     # another run took the person's note at this moment
+        note = _post_note(sender, wiki, participation)
+        reminder_mail_state.settle_note(state, note.status, note.reason)
+        if note.reason == 'blocked':
+            result.blocked_wikis.add(('talk', note.sent_via or wiki))
+        result.notes[note.status] += 1
+        return delayed
+    if state.note_claimed_at >= day_start:
+        return delayed
+    reminder_mail_state.pause(state, now)
+    result.mail_paused += 1
+    return failed
+
+
+def _post_note(sender, wiki, participation) -> Outcome:
+    """Post the note; a sender that raises, or answers oddly, is an unknown outcome."""
+    try:
+        outcome = _valid(sender.not_emailable_note(wiki=wiki, participation=participation))
+    except Exception:
+        log.exception('reminders: the sender raised on a note; recorded as outcome_unknown')
+        return Outcome('failed', reason='outcome_unknown')
+    if outcome.status not in REMINDER_NOTE_STATUSES:
+        log.error('reminders: sender returned a note outcome the log cannot hold: %s',
+                  outcome.status)
+        return Outcome('failed', reason='outcome_unknown')
+    return outcome
 
 
 def _settle(live, outcome: Outcome, now, result) -> None:
@@ -543,6 +666,9 @@ def _already_messaged_today(person, channel, wiki, day_start, *, exclude) -> boo
     )
     if channel == 'talk':
         query = query.filter(Conversation.reminder_wiki == wiki)
+        # The #579 note is a talk-page message too.
+        if reminder_mail_state.note_counts_on(person, wiki, day_start):
+            return True
     return db.session.query(query.exists()).scalar()
 
 

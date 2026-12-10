@@ -17,6 +17,9 @@ Per message:
 - Talk page: skip a page that keeps bots out ({{nobots}}, {{bots|…}}) or is in
   the wiki's MassMessage opt-out category (``nobots``). Posts on one wiki are
   spaced by that wiki's interval (services/reminder_wikis.py).
+- The note for an account that cannot receive wiki-mail (#579,
+  ``not_emailable_note``) is a talk-page post like any other: the same opt-outs,
+  the same spacing. The batch decides whether and when it is posted.
 - Any other failure keeps the client's reason (``blocked``, ``throttled``,
   ``lagged``, ``outcome_unknown``, ``api_error``), the wiki's code, and which
   wiki answered (``sent_via``), so a block on Meta stops Meta.
@@ -34,7 +37,9 @@ from typing import Callable, Protocol
 
 from db import Participation, Reminder
 from services import reminder_wikis
-from services.reminder_messages import MessageSettings, build_email, build_talk
+from services.reminder_messages import (
+    MessageSettings, build_email, build_not_emailable_note, build_talk,
+)
 from services.wiki_bot import BLOCKED, FALLBACK_WIKI, NOT_EMAILABLE, NOBOTS, WikiBotError
 
 ClientFor = Callable[[str, str], object]    # (wiki, channel) -> WikiBotClient
@@ -54,11 +59,18 @@ class Sender(Protocol):
     def send(self, *, channel: str, wiki: str, participation: Participation,
              reminders: list[Reminder]) -> Outcome: ...
 
+    def not_emailable_note(self, *, wiki: str, participation: Participation) -> Outcome:
+        """Post the one talk-page note of #579. Handed no reminder: the note names none."""
+        ...
+
 
 class DryRunSender:
     """Records the send it would make; no network call."""
 
     def send(self, *, channel, wiki, participation, reminders):
+        return Outcome('dry_run', sent_via=wiki)
+
+    def not_emailable_note(self, *, wiki, participation):
         return Outcome('dry_run', sent_via=wiki)
 
 
@@ -124,6 +136,13 @@ class LiveSender:
             if channel == 'email' and exc.reason == BLOCKED:
                 self._mail_blocked.add(answering)
             return Outcome('failed', reason=exc.reason, error_code=exc.code, sent_via=answering)
+
+    def not_emailable_note(self, *, wiki, participation) -> Outcome:
+        username = participation.participant.mw_username
+        try:
+            return self._talk(wiki, username, build_not_emailable_note(self._messages))
+        except WikiBotError as exc:
+            return Outcome('failed', reason=exc.reason, error_code=exc.code, sent_via=wiki)
 
     def _email(self, client, username, message) -> Outcome:
         try:

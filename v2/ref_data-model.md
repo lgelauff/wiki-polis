@@ -354,7 +354,7 @@ nullable (when the batch recorded its deliveries). Unique
 ### `reminder_deliveries` — one row per (reminder, participation, channel) (#577)
 `id` PK · `reminder_id` FK→reminders (CASCADE) · `participation_id` FK→participations
 (**SET NULL**, nullable) · `channel` (`email`|`talk`) · `status`
-(`pending`|`sent`|`dry_run`|`combined`|`skipped_expired`|`skipped_optout`|`not_sent_limit`|`failed`) ·
+(str(32): `pending`|`sent`|`dry_run`|`combined`|`skipped_expired`|`skipped_optout`|`not_sent_limit`|`failed`|`delayed_not_emailable`) ·
 `reason` (only on `failed`, then required: `not_emailable`|`refused`|`nobots`|`throttled`|`blocked`|`lagged`|`outcome_unknown`|`api_error`,
 the reasons the bot client raises) · `error_code` str(64) nullable, only on `failed` (the wiki's code) · `sent_via` str(32) nullable (the wiki that
 sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, participation_id, channel)`.
@@ -365,6 +365,23 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   `attempted_at` cleared) and kept, so the totals stay. Removing a participation clears
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
+
+- `delayed_not_emailable` (#579): a wiki-mail the account could not receive, held back one
+  day. It has no `reason`. The next day's run tries it once more (it becomes `pending`
+  again when claimed); if no run does, it is dropped as `skipped_expired`.
+
+### `reminder_mail_states` — one row per person whose account could not receive wiki-mail (#579)
+`id` PK · `participant_id` FK→participants (CASCADE), unique · `note_claimed_at` (the first
+miss: when the person's one talk-page note was claimed) · `note_wiki` str(32) (the wiki whose
+talk page it went to) · `note_status` nullable (`sent`|`dry_run`|`failed`; empty while the
+note is being posted) · `note_reason` nullable (only on `failed`, then required; the same
+reasons as `reminder_deliveries.reason`) · `paused_at` nullable (set on a miss on a later
+day: wiki-mail is paused for the person, for every consultation).
+- The row is written and committed before the note is posted and is never removed, so a
+  person gets the note once, ever. Clearing `paused_at` ends the pause; the row stays.
+- Per person, not per consultation: it names no consultation and holds no username and no
+  message text. It is not unlinked by the reminder retention rule (it is what keeps the
+  note to one) and goes only with the participant. Nothing shows it to organizers or admins.
 
 ### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
 `id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·
@@ -392,6 +409,7 @@ needs no migration). Unique `(participation_id, channel, reminder_type)`.
   participant or conversation).
 - `reminders.created_by_id` → **SET NULL** (a reminder outlives the account that made it).
 - `reminder_deliveries.participation_id` → **SET NULL** (the row keeps counting in the totals).
+- `reminder_mail_states.participant_id` → **CASCADE** (the row is about the person only).
 - `voucher_codes.participant_id` → **SET NULL** (the code row outlives a deleted account,
   and stays unusable).
 - `arguments.proposer_pseudonym` has **no FK** (see `arguments` above).

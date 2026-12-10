@@ -112,7 +112,7 @@ def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
     # The bot's message texts; reminder-settings-* is the settings page, not a message.
     reminder_keys = [k for k in EN if k.startswith('reminder-')
                      and not k.startswith('reminder-settings-')]
-    assert len(reminder_keys) == 16
+    assert len(reminder_keys) == 19      # 16 reminder texts and the 3 of the #579 note
     for key in reminder_keys:
         assert not re.search(r'\bvote', EN[key], re.I), key
 
