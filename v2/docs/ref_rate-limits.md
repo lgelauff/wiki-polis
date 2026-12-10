@@ -160,6 +160,9 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/flags/<int:flag_id>/resolution` | no limit, because staff only (moderator), and it resolves one flag | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-run` | no limit, because staff only, and it is a local read | local |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-runs` | limit: 6 per minute | builds reminder messages |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | no limit, because staff only (site admin), and it is a local read | local; counts only |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | limit: 6 per minute | local write: queues one reminder for a day |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | limit: 6 per minute | runs the reminder batch for one reminder, in dry run; takes the run lock |
 | POST | `/api/v1/admin/global-admin-grants` | no limit, because staff only (site admin), and it grants one person | local write |
 | PUT | `/api/v1/admin/global-admins/<int:participant_id>` | no limit, because staff only (site admin), and it sets one person | local write |
 | GET | `/api/v1/admin/reminder-test` | no limit, because staff only (site admin), and it is a local read | local |

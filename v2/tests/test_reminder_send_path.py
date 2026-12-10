@@ -252,9 +252,14 @@ def test_the_sender_closes_its_clients(app):
     assert talk.closed
 
 
-def test_the_command_still_uses_the_dry_run_sender():
+def test_the_app_names_no_sender_and_the_command_runs_the_participant_run():
+    """app.py hands no sender to anything (#576 part c): the command and the participant
+    routes go through services/reminder_participant_run.py, which takes none. The pins on
+    that module are in tests/test_reminder_participant_run.py."""
     source = (Path(__file__).parents[1] / 'app.py').read_text(encoding='utf-8')
-    assert 'LiveSender' not in source and 'sender=DryRunSender()' in source
+    assert 'LiveSender' not in source and 'DryRunSender' not in source
+    assert 'sender=' not in source
+    assert 'from services.reminder_participant_run import run as run_reminder_batch' in source
 
 
 # ── The client's opt-out category check ──────────────────────────────────────

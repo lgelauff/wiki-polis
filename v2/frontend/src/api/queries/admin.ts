@@ -190,6 +190,32 @@ export async function postStaffReminderDryRun(
   }))).data;
 }
 
+export const participantRemindersQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-participant-reminders', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/participant-reminders', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+export async function postParticipantReminder(
+  conversationId: number,
+  body: components['schemas']['ParticipantReminderQueueRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participant-reminders', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function postParticipantReminderRun(conversationId: number, reminderId: number, csrfToken: string) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs', {
+    params: {path: {conversationId, reminderId}}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
 export const adminLifecycleQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-lifecycle', conversationId],
   queryFn: async () => (
