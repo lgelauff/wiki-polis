@@ -71,13 +71,23 @@ def staff_state(conversation, *, admin_usernames: Iterable[str], phase_key: str,
         'automatedSendApproved': reminder_wikis.is_approved(wiki),
         'reminderTypes': [
             kind for kind in REMINDER_TYPES
-            if not is_expired(kind, '' if kind == RESULTS else phase_key, phases)],
+            if not is_expired(kind, _phase_for(kind, phase_key), phases)],
         'counts': {
-            channel: sum(1 for person in recipients(conversation, channel)
-                         if person.participant_id in staff)
+            channel: len(_staff_recipients(conversation, channel, staff))
             for channel in REMINDER_CHANNELS
         },
     }
+
+
+def _phase_for(reminder_type: str, phase_key: str) -> str:
+    """The phase a reminder is stored under: the final message has none."""
+    return '' if reminder_type == RESULTS else phase_key
+
+
+def _staff_recipients(conversation, channel: str, staff: set[int]) -> list[Participation]:
+    """The channel's recipients who are staff: joined, ticked, and in ``staff``."""
+    return [person for person in recipients(conversation, channel)
+            if person.participant_id in staff]
 
 
 def run_staff_dry_run(
@@ -96,13 +106,12 @@ def run_staff_dry_run(
         raise RemindersPaused()
     if not reminder_wikis.is_known_wiki(conversation.reminder_wiki):
         raise UnknownWiki(conversation.reminder_wiki)
-    phase = '' if reminder_type == RESULTS else phase_key
+    phase = _phase_for(reminder_type, phase_key)
     phases = active_phases(conversation)
     if is_expired(reminder_type, phase, phases):
         raise NotDue()
     staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
-    if not any(person.participant_id in staff
-               for channel in REMINDER_CHANNELS for person in recipients(conversation, channel)):
+    if not any(_staff_recipients(conversation, channel, staff) for channel in REMINDER_CHANNELS):
         raise NoRecipients()
     moment = Reminder.query.filter_by(
         conversation_id=conversation.id, reminder_type=reminder_type, phase_key=phase,

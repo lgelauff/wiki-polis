@@ -4344,6 +4344,12 @@ def _current_stage_key(conv) -> str:
     return _phase_sequence_for(conv)[_current_stage_index(conv)]['key']
 
 
+def _reminders_paused() -> bool:
+    """Reminders are paused, by the environment or by the app's configuration."""
+    return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
+            or bool(current_app.config['REMINDERS_PAUSED']))
+
+
 def _staff_reminder_actor() -> 'Participant':
     """The super admin behind a staff reminder run (#576); anyone else is refused."""
     participant = _current_participant()
@@ -4371,8 +4377,7 @@ def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
         now=now, triggered_by=actor, admin_usernames=ADMIN_USERS,
         active_phases=_active_phases,
         email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
-        paused=(_truthy(os.environ.get('REMINDERS_PAUSED', ''))
-                or bool(current_app.config['REMINDERS_PAUSED'])),
+        paused=_reminders_paused(),
     )
     outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
     record_audit('reminder.staff_dry_run', conv_id=conv.id, target_type='reminder',
@@ -7036,17 +7041,14 @@ def create_app(test_config: dict | None = None) -> Flask:
         elif by_username is not None:
             refuse('--by needs --reminder.')
 
-        def paused():
-            # Read when the run starts. A running process never sees a changed
-            # setting, so stopping a running job means stopping the job itself.
-            return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
-                    or bool(current_app.config['REMINDERS_PAUSED']))
-
         handled_day = (day or now).date()
         try:
             result = run_reminder_batch(
                 handled_day, now=now, active_phases=_active_phases, sender=DryRunSender(),
-                email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'], paused=paused,
+                email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+                # Read when the run starts. A running process never sees a changed
+                # setting, so stopping a running job means stopping the job itself.
+                paused=_reminders_paused,
                 reminder_id=reminder_id,
                 triggered_by_id=triggered_by.id if triggered_by else None,
             )
