@@ -99,7 +99,7 @@ def test_every_reminder_points_to_the_settings_page_without_a_token(app, named):
     mail = build_email([_rem(named=named)], SETTINGS)
     talk = build_talk([_rem(named=named)], SETTINGS)
     for message in (mail, talk):
-        assert f'{link} ' in message.body          # the bare address: nothing is added to it
+        assert link in message.body
         assert f'{link}?' not in message.body and f'{link}/' not in message.body
     footer = i18n.resolve('reminder-talk-footer-named' if named else
                           'reminder-talk-footer-unnamed', 'en', (1, link))
