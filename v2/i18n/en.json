@@ -641,6 +641,7 @@
     "admin-invitations-added": "{{PLURAL:$1|$1 invitation added.|$1 invitations added.}}",
     "admin-invitations-skipped": "{{PLURAL:$1|$1 name was|$1 names were}} not added: already on the list, or typed twice.",
     "admin-invitations-remove-aria": "Remove invitation for $1",
+    "admin-invitations-remove-wiki-confirm": "Remove the invitation for $1? Whether they can take part then depends on the eligibility policy.",
     "admin-settings-basics-licence": "Texts you write here are released into the public domain ($1).",
     "admin-save": "Save",
     "admin-saving": "Saving…",

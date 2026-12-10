@@ -1353,6 +1353,7 @@ def test_add_invite_keeps_non_conflicting_rows_when_one_insert_loses_race(
     The invites API test asserts concurrentConflicts == 0 on the happy path; this
     is the only test that drives the conflict arm.
     """
+    conv.access_policy = 'invite_only'  # adding needs access that reads the list
     db.session.add(ConversationInvite(conversation_id=conv.id, mw_username='X'))
     db.session.commit()
     original_scalars = db.session.scalars

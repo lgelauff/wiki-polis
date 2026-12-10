@@ -5493,7 +5493,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The last participation phase has ended: no invitation can be added */
+            /** @description No invitation can be added: the last participation phase has ended (join_closed), or access is neither invite-only nor wiki-based (invitations_not_in_effect) */
             409: {
                 headers: {
                     [name: string]: unknown;
