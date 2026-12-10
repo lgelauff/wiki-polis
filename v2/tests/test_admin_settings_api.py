@@ -476,3 +476,83 @@ def test_a_legacy_gate_without_a_type_may_be_saved_unchanged(
     assert response.status_code == 200
     assert conversation.gated is True
     assert conversation.gating_type is None
+
+
+# ── Announce (#406 part f; owner B5-3) ────────────────────────────────────────
+
+def _available_slugs(client):
+    from flask import g
+    g.pop('participant', None)
+    response = client.get('/api/v1/conversations?space=real')
+    assert response.status_code == 200, response.get_json()
+    return {card['slug'] for card in response.get_json()['data']['groups']['available']}
+
+
+def test_announce_round_trip_lists_a_restricted_consultation_for_everyone(
+    app, admin_client, conversation,
+):
+    """Saved on, read back on, and the overview lists the consultation for a visitor who
+    is not logged in; saved off, it is gone from that list again."""
+    conversation.phase_submission = True        # a participation phase: joining is open
+    db.session.commit()
+    endpoint = f'/api/v1/admin/conversations/{conversation.id}/settings'
+    gate = {'accessPolicy': 'invite_only', 'gated': True, 'gatingType': 'invite_only'}
+
+    on = admin_client.put(endpoint, json=_settings_body(conversation, **gate, announce=True))
+
+    assert on.status_code == 200
+    assert 'announce' in on.get_json()['data']['changedFields']
+    assert admin_client.get(endpoint).get_json()['data']['conversation']['announce'] is True
+    assert conversation.announce is True
+    visitor = app.test_client()                 # not logged in
+    assert conversation.slug in _available_slugs(visitor)
+
+    off = admin_client.put(endpoint, json=_settings_body(conversation, **gate, announce=False))
+
+    assert off.status_code == 200
+    assert off.get_json()['data']['settings']['conversation']['announce'] is False
+    assert conversation.slug not in _available_slugs(visitor)
+
+
+def test_announce_is_not_stored_on_an_open_consultation(admin_client, conversation):
+    """Announce is a setting of a restricted consultation: sent with an open one, and on
+    the save that opens an announced one, nothing is stored."""
+    endpoint = f'/api/v1/admin/conversations/{conversation.id}/settings'
+
+    sent_open = admin_client.put(endpoint, json=_settings_body(conversation, announce=True))
+
+    assert sent_open.status_code == 200
+    assert sent_open.get_json()['data']['settings']['conversation']['announce'] is False
+    assert conversation.announce is False
+
+    conversation.gated = True
+    conversation.gating_type = 'voucher'
+    conversation.access_policy = 'invite_only'
+    conversation.announce = True
+    db.session.commit()
+    opened = admin_client.put(endpoint, json=_settings_body(
+        conversation, accessPolicy='public', gated=False, gatingType=None, announce=True,
+    ))
+
+    assert opened.status_code == 200
+    assert conversation.gated is False
+    assert conversation.announce is False
+
+
+def test_a_moderator_cannot_set_announce(client, participant, conversation):
+    conversation.gated = True
+    conversation.gating_type = 'invite_only'
+    conversation.access_policy = 'invite_only'
+    db.session.add(AdminRole(
+        conversation_id=conversation.id, participant_id=participant.id, role='moderator',
+    ))
+    db.session.commit()
+    login(client, participant.mw_username)
+
+    response = client.put(
+        f'/api/v1/admin/conversations/{conversation.id}/settings',
+        json=_settings_body(conversation, announce=True),
+    )
+
+    assert response.status_code == 403
+    assert conversation.announce is False

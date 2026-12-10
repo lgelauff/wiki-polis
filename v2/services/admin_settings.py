@@ -204,6 +204,11 @@ def update_conversation_settings(
         raise InvalidAccessSettings('a gated conversation needs a gating type')
     if not gated:
         gating_type = None
+        if not demo:
+            # Announce is a setting of a restricted consultation (owner B5-3): an open one
+            # is listed anyway, so nothing is stored for it, and a later gate starts
+            # unannounced instead of with an answer nobody saw being given.
+            announce = False
 
     # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b):
     # an open, invite-only, access-code or practice consultation never asks canivote, so
