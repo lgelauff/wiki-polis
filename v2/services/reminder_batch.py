@@ -27,7 +27,7 @@ message text.
 
 import logging
 import random
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Callable
@@ -41,7 +41,7 @@ from db import (
 )
 from services import reminder_wikis
 from services.reminder_lock import (  # noqa: F401  (part of this module's names)
-    BatchBusy, LockLost, _NoLock, lock_name, single_flight,
+    BatchBusy, LockLost, lock_name, single_flight,
 )
 from services.reminder_sender import DryRunSender, Outcome, Sender  # noqa: F401  (as above)
 from services.reminders import is_expired, recipients
@@ -327,12 +327,68 @@ def _valid(outcome: Outcome) -> Outcome:
     return Outcome('failed', reason='outcome_unknown')
 
 
+@dataclass
+class _Group:
+    """What one person gets as one message: everything due for them on a channel
+    (a talk note: on one wiki)."""
+    channel: str
+    person: int
+    rows: list[ReminderDelivery]
+
+
 def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
-              lock=None, who=recipients) -> None:
-    lock = lock or _NoLock()
-    reminder_ids = [r.id for r in due]
-    if not reminder_ids:
+              lock, who) -> None:
+    """Hand each person their message, one at a time. Runs inside the run lock.
+
+    Per message, in this order: the pause, the lock, the claim (committed before
+    anything is sent), then a fresh look at whether the person is still a
+    recipient and the reminder still current, then the rules that hold a message
+    back, and only then the sender.
+    """
+    groups = _pending_groups([r.id for r in due])
+    if not groups:
         return
+    day_start = datetime.combine(now.date(), time.min)
+    # Read once per run: the lock keeps a second run from counting at the same time.
+    room = max(email_cap - _delivered_mail_today(day_start), 0)
+    # Mail first, least recently mailed first.
+    for group in sorted(groups, key=lambda g: (g.channel != 'email', _last_mailed_key(g))):
+        if is_paused():
+            log.warning('reminders paused mid-run; the rest stays for later')
+            break
+        if not lock.held():
+            log.error('reminders: the run lost its lock; stopping before the next message')
+            raise LockLost()
+        rows = _claim(group.rows, now)
+        if not rows:
+            continue
+        channel = group.channel
+        live, gone = _still_due(rows, channel, who, active_phases)
+        for row, outcome in gone:
+            _finish([row], outcome, now, result)
+        if not live:
+            db.session.commit()
+            continue
+        wiki = live[0].reminder.conversation.reminder_wiki
+        held_back = _held_back(group, wiki, live, room, day_start, result)
+        if held_back is not None:
+            _finish(live, held_back, now, result)
+        else:
+            outcome = _send(sender, channel, wiki, live)
+            if outcome.status == 'failed' and outcome.reason == 'blocked':
+                # The bot itself is blocked on the wiki that answered (a fallback mail
+                # answers from Meta): stop that wiki's batch for this channel.
+                result.blocked_wikis.add((channel, outcome.sent_via or wiki))
+            if channel == 'email' and _may_have_gone_out(outcome):
+                room -= 1
+            _settle(live, outcome, now, result)
+        db.session.commit()
+
+
+def _pending_groups(reminder_ids) -> list[_Group]:
+    """The unclaimed waiting rows of these reminders, grouped per message."""
+    if not reminder_ids:
+        return []
     pending = (
         ReminderDelivery.query
         .filter(ReminderDelivery.reminder_id.in_(reminder_ids),
@@ -342,77 +398,71 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
         .order_by(ReminderDelivery.reminder_id, ReminderDelivery.id)
         .all()
     )
-    groups: dict[tuple, list[ReminderDelivery]] = defaultdict(list)
+    groups: dict[tuple, _Group] = {}
     for row in pending:
         wiki = row.reminder.conversation.reminder_wiki
         person = row.participation.participant_id
         # Wiki-mail reaches one global inbox, so one mail combines every wiki;
         # a talk page belongs to one wiki, so talk notes combine per wiki.
         key = (row.channel, person) if row.channel == 'email' else (row.channel, person, wiki)
-        groups[key].append(row)
+        if key not in groups:
+            groups[key] = _Group(row.channel, person, [])
+        groups[key].rows.append(row)
+    return list(groups.values())
 
-    day_start = datetime.combine(now.date(), time.min)
-    room = max(email_cap - _delivered_mail_today(day_start), 0)
-    order = sorted(groups, key=lambda k: (k[0] != 'email', _last_mailed_key(k, groups)))
-    for key in order:
-        if is_paused():
-            log.warning('reminders paused mid-run; the rest stays for later')
-            break
-        if not lock.held():
-            log.error('reminders: the run lost its lock; stopping before the next message')
-            raise LockLost()
-        rows = _claim(groups[key], now)
-        if not rows:
-            continue
-        channel, person = key[0], key[1]
-        # Still a recipient, and the reminder still current, read after the claim:
-        # a throttled run can take minutes, and people untick or get banned meanwhile.
-        current, phases = {}, {}
-        live, gone = [], []
-        for row in rows:
-            conv = row.reminder.conversation
-            if conv.id not in current:
-                current[conv.id] = {p.id for p in who(conv, channel)}
-                phases[conv.id] = active_phases(conv)
-            if row.participation_id not in current[conv.id]:
-                gone.append((row, Outcome('skipped_optout')))
-            elif is_expired(row.reminder.reminder_type, row.reminder.phase_key,
-                            phases[conv.id]):
-                gone.append((row, Outcome('skipped_expired')))
-            else:
-                live.append(row)
-        for row, outcome in gone:
-            _finish([row], outcome, now, result)
-        if not live:
-            db.session.commit()
-            continue
-        wiki = live[0].reminder.conversation.reminder_wiki
-        if (channel, wiki) in result.blocked_wikis:
-            _finish(live, Outcome('failed', reason='blocked'), now, result)
-        elif _already_messaged_today(person, channel, wiki, day_start, exclude=live):
-            # One message per person per day and channel, across runs too.
-            _finish(live, Outcome('not_sent_limit'), now, result)
-        elif channel == 'email' and room <= 0:
-            _finish(live, Outcome('not_sent_limit'), now, result)
+
+def _still_due(rows, channel, who, active_phases):
+    """Split claimed rows into those to send and those that fell away, with why.
+
+    Still a recipient, and the reminder still current, read after the claim:
+    a throttled run can take minutes, and people untick or get banned meanwhile.
+    """
+    current, phases = {}, {}
+    live, gone = [], []
+    for row in rows:
+        conv = row.reminder.conversation
+        if conv.id not in current:
+            current[conv.id] = {p.id for p in who(conv, channel)}
+            phases[conv.id] = active_phases(conv)
+        if row.participation_id not in current[conv.id]:
+            gone.append((row, Outcome('skipped_optout')))
+        elif is_expired(row.reminder.reminder_type, row.reminder.phase_key,
+                        phases[conv.id]):
+            gone.append((row, Outcome('skipped_expired')))
         else:
-            try:
-                outcome = _valid(sender.send(channel=channel, wiki=wiki,
-                                             participation=live[0].participation,
-                                             reminders=[row.reminder for row in live]))
-            except Exception:
-                log.exception('reminders: the sender raised; recorded as outcome_unknown')
-                outcome = Outcome('failed', reason='outcome_unknown')
-            if outcome.status == 'failed' and outcome.reason == 'blocked':
-                # The bot itself is blocked on the wiki that answered (a fallback mail
-                # answers from Meta): stop that wiki's batch for this channel.
-                result.blocked_wikis.add((channel, outcome.sent_via or wiki))
-            if channel == 'email' and _may_have_gone_out(outcome):
-                room -= 1
-            _finish(live[:1], outcome, now, result)
-            if live[1:]:
-                rest = Outcome('combined') if outcome.status in _DELIVERED else outcome
-                _finish(live[1:], rest, now, result)
-        db.session.commit()
+            live.append(row)
+    return live, gone
+
+
+def _held_back(group: _Group, wiki, live, room, day_start, result) -> Outcome | None:
+    """The outcome of a message that must not go out, or None when it may."""
+    if (group.channel, wiki) in result.blocked_wikis:
+        return Outcome('failed', reason='blocked')
+    if _already_messaged_today(group.person, group.channel, wiki, day_start, exclude=live):
+        # One message per person per day and channel, across runs too.
+        return Outcome('not_sent_limit')
+    if group.channel == 'email' and room <= 0:
+        return Outcome('not_sent_limit')
+    return None
+
+
+def _send(sender, channel, wiki, live) -> Outcome:
+    """One message for all the live rows; a sender that raises is an unknown outcome."""
+    try:
+        return _valid(sender.send(channel=channel, wiki=wiki,
+                                  participation=live[0].participation,
+                                  reminders=[row.reminder for row in live]))
+    except Exception:
+        log.exception('reminders: the sender raised; recorded as outcome_unknown')
+        return Outcome('failed', reason='outcome_unknown')
+
+
+def _settle(live, outcome: Outcome, now, result) -> None:
+    """The first row carries the message's outcome; the rows combined into it say so."""
+    _finish(live[:1], outcome, now, result)
+    if live[1:]:
+        rest = Outcome('combined') if outcome.status in _DELIVERED else outcome
+        _finish(live[1:], rest, now, result)
 
 
 def _may_have_gone_out(outcome: Outcome) -> bool:
@@ -449,18 +499,19 @@ def _delivered_mail_today(day_start: datetime) -> int:
     )
 
 
-def _last_mailed_key(key, groups):
+def _last_mailed_key(group: _Group):
     """Least recently mailed first; never mailed before anyone mailed."""
-    if key[0] != 'email':
-        return (False, datetime.min, key[1])
+    if group.channel != 'email':
+        return (False, datetime.min, group.person)
     last = (
         db.session.query(sa.func.max(ReminderDelivery.attempted_at))
         .join(Participation, ReminderDelivery.participation_id == Participation.id)
-        .filter(Participation.participant_id == key[1], ReminderDelivery.channel == 'email',
+        .filter(Participation.participant_id == group.person,
+                ReminderDelivery.channel == 'email',
                 ReminderDelivery.status == 'sent')
         .scalar()
     )
-    return (last is not None, last or datetime.min, key[1])
+    return (last is not None, last or datetime.min, group.person)
 
 
 def _already_messaged_today(person, channel, wiki, day_start, *, exclude) -> bool:
