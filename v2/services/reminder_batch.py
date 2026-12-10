@@ -8,7 +8,8 @@ mailed first; the rest are ``not_sent_limit`` and are not retried.
 
 Safety, in order of the steps:
 
-- One run at a time (a database lock on MariaDB); a second run stops at once.
+- One run at a time (a database lock on MariaDB, services/reminder_lock.py); a
+  second run stops at once.
 - A reminder's deliveries are recorded once (``recorded_at``).
 - Each person's message is claimed, sent and saved on its own, so a crash leaves
   at most one message unsettled. A claim left unsettled is later recorded as
@@ -24,23 +25,24 @@ would send and calls no wiki. Nothing here logs or returns a username or any
 message text.
 """
 
-import hashlib
 import logging
 import random
 from collections import Counter, defaultdict
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Callable, Protocol
 
 import sqlalchemy as sa
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import IntegrityError
 
 from db import (
     Conversation, Participation, Reminder, ReminderDelivery, REMINDER_CHANNELS,
     REMINDER_DELIVERY_STATUSES, REMINDER_FAILURE_REASONS, db,
 )
 from services import reminder_wikis
+from services.reminder_lock import (  # noqa: F401  (part of this module's names)
+    BatchBusy, LockLost, _NoLock, lock_name, single_flight,
+)
 from services.reminders import is_expired, recipients
 
 log = logging.getLogger(__name__)
@@ -51,25 +53,6 @@ MAX_EMAIL_CAP = 20            # Wikimedia's limit for an unflagged bot
 # A dry run counts as delivered for the cap and the one-a-day rule, so a dry run
 # shows what a live run would do; it also uses up that day's room (#576).
 _DELIVERED = ('sent', 'dry_run')
-_LOCK_NAME = 'proto-reminder-batch'
-_LOCK_NAME_MAX = 64           # MySQL/MariaDB limit on a named lock
-
-
-def lock_name(database: str | None) -> str:
-    """The run lock's name for one database (#589).
-
-    Named locks are server-wide, and production and staging use databases on
-    the same ToolsDB server, so the name carries the database: it differs per
-    tool and stays the same within one. A name that would pass the 64-character
-    limit carries a hash of the database name instead.
-    """
-    if not database:
-        return _LOCK_NAME
-    name = f'{_LOCK_NAME}:{database}'
-    if len(name) <= _LOCK_NAME_MAX:
-        return name
-    digest = hashlib.sha256(database.encode('utf-8')).hexdigest()
-    return f'{_LOCK_NAME}:{digest}'[:_LOCK_NAME_MAX]
 
 
 @dataclass(frozen=True)
@@ -119,10 +102,6 @@ class TriggerNeedsSuperAdmin(PermissionError):
     """A super admin's trigger must say which super admin triggers it."""
 
 
-class BatchBusy(RuntimeError):
-    """Another reminder run holds the lock."""
-
-
 def email_cap_from(value) -> int:
     """The configured daily wiki-mail cap, kept within 0..20; a bad value means 5."""
     try:
@@ -134,65 +113,6 @@ def email_cap_from(value) -> int:
         log.error('REMINDERS_EMAIL_DAILY_CAP is negative; using 5')
         return 5
     return min(cap, MAX_EMAIL_CAP)
-
-
-class LockLost(RuntimeError):
-    """The run no longer holds the lock, so another run may have started."""
-
-
-class _NoLock:
-    """SQLite (tests, local) has one process anyway."""
-
-    def held(self) -> bool:
-        return True
-
-
-class _NamedLock:
-    """A MariaDB named lock on a connection of its own.
-
-    A named lock belongs to the connection that took it. The session hands its
-    connection back to the pool at every commit, so the lock is held on a
-    separate connection that stays open for the whole run.
-    """
-
-    def __init__(self, connection, name):
-        self._connection = connection
-        self._name = name
-
-    def held(self) -> bool:
-        try:
-            return self._connection.execute(
-                sa.text('SELECT IS_USED_LOCK(:n) = CONNECTION_ID()'), {'n': self._name}
-            ).scalar() == 1
-        except DBAPIError:
-            return False        # the connection died, and the lock with it
-
-
-@contextmanager
-def single_flight(engine=None):
-    """One reminder run at a time. Yields the lock; check ``held()`` before each send."""
-    engine = engine or db.engine
-    if engine.dialect.name not in ('mysql', 'mariadb'):
-        yield _NoLock()
-        return
-    connection = engine.connect()
-    try:
-        database = connection.execute(sa.text('SELECT DATABASE()')).scalar()
-        if not database:
-            log.warning('reminders: no database selected; the run lock is not per tool')
-        name = lock_name(database)
-        got = connection.execute(sa.text('SELECT GET_LOCK(:n, 0)'), {'n': name}).scalar()
-        if got != 1:
-            raise BatchBusy()
-        try:
-            yield _NamedLock(connection, name)
-        finally:
-            try:
-                connection.execute(sa.text('SELECT RELEASE_LOCK(:n)'), {'n': name})
-            except DBAPIError:
-                log.warning('reminders: could not release the run lock; it ends with the connection')
-    finally:
-        connection.close()
 
 
 def run_batch(
