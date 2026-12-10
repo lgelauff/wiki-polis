@@ -322,7 +322,8 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ParticipationEntryResponse"}}}
           },
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -354,7 +355,8 @@
                 "schema": {"$ref": "#/components/schemas/ErrorResponse"}
               }
             }
-          }
+          },
+          "503": {"description": "No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },

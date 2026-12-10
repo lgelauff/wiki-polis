@@ -17,6 +17,7 @@ import {useMessage} from '../../i18n/messages';
 import {joinErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {LoginPrompt} from './login-prompt';
+import {PseudonymsUnavailableBoundary} from './pseudonyms-unavailable';
 import {maintenanceCopy} from '../../maintenance';
 import {ruleText} from '../admin/eligibility-policy-field';
 
@@ -29,7 +30,7 @@ export function ParticipationEntryLegacyPage() {
   const slug = requiredSlug(useParams().slug);
   const {data: session} = useSuspenseQuery(sessionQuery());
   if (session.state !== 'authenticated' && session.state !== 'voucher') return <LoginPrompt />;
-  return <AuthenticatedParticipationEntry slug={slug} csrfToken={session.csrfToken} voucher={session.state === 'voucher'} />;
+  return <PseudonymsUnavailableBoundary><AuthenticatedParticipationEntry slug={slug} csrfToken={session.csrfToken} voucher={session.state === 'voucher'} /></PseudonymsUnavailableBoundary>;
 }
 
 function AuthenticatedParticipationEntry({slug, csrfToken, voucher}: {

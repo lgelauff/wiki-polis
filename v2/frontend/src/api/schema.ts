@@ -4194,6 +4194,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getPseudonymSuggestions: {
@@ -4218,6 +4227,15 @@ export interface operations {
             };
             /** @description Authentication required */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -83,9 +83,9 @@ from services.invites import (
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
-from services.participations import (join_conversation, practice_consent_key,
-                                     practice_consent_needed, record_practice_consent,
-                                     require_practice_consent)
+from services.participations import (PseudonymSuggestionsUnavailable, join_conversation,
+                                     practice_consent_key, practice_consent_needed,
+                                     record_practice_consent, require_practice_consent)
 from services.participation_entry import build_participation_entry
 from services.explore import (ExploreGateway, ParticiapiSessionState,
                               ExploreUpstreamError, StatementAlreadyExists,
@@ -2485,18 +2485,44 @@ def _check_join_eligibility(conversation, participant) -> tuple[bool, str, dict]
     return False, status, {}
 
 
+# How many names one call may draw before it gives up, and how many it looks up at once.
+_PSEUDONYM_TRY_LIMIT = 200
+_PSEUDONYM_BATCH_FACTOR = 4
+
+
 def _generate_pseudonyms(count: int = 5) -> list[str]:
-    """Generate unique coolname pseudonyms not yet used in any Participation."""
-    candidates: list[str] = []
-    attempts = 0
-    while len(candidates) < count and attempts < 200:
-        attempts += 1
-        name = coolname.generate_slug(2)
-        if name in candidates:
+    """``count`` coolname pseudonyms that no Participation uses, or no list at all (#560).
+
+    Names are drawn in batches and each batch's used names are read in one query. When
+    the try limit is reached with fewer than ``count`` free names, this raises
+    ``PseudonymSuggestionsUnavailable`` instead of returning a short list; the log line
+    carries counts only.
+    """
+    free: list[str] = []
+    drawn: set[str] = set()
+    tries = 0
+    while len(free) < count and tries < _PSEUDONYM_TRY_LIMIT:
+        batch: list[str] = []
+        for _ in range(min(count * _PSEUDONYM_BATCH_FACTOR, _PSEUDONYM_TRY_LIMIT - tries)):
+            tries += 1
+            name = coolname.generate_slug(2)
+            if name not in drawn:
+                drawn.add(name)
+                batch.append(name)
+        if not batch:
             continue
-        if Participation.query.filter_by(pseudonym=name).first() is None:
-            candidates.append(name)
-    return candidates
+        used = {
+            pseudonym for (pseudonym,) in
+            db.session.query(Participation.pseudonym)
+            .filter(Participation.pseudonym.in_(batch))
+        }
+        free.extend(name for name in batch if name not in used)
+    if len(free) < count:
+        current_app.logger.warning(
+            'pseudonym suggestions unavailable: %d of %d free after %d tries',
+            len(free), count, tries)
+        raise PseudonymSuggestionsUnavailable(wanted=count, found=len(free), tried=tries)
+    return free[:count]
 
 
 # ── Auth helpers ──────────────────────────────────────────────────────────────
@@ -3035,23 +3061,28 @@ def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     )
 
 
-def _participation_entry_read_model(slug: str):
+def _participation_entry_read_model(slug: str, *, with_pseudonyms: bool = True):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
     _allow_live_eligibility_check()
     access = _conversation_access_decision(conv, participant)
-    return build_participation_entry(
+    entry = build_participation_entry(
         conversation=conv,
         participant=participant,
         access=access,
         can_moderate=_can_moderate(conv, participant),
         emailable=bool(session.get('emailable')),
-        pseudonyms=_generate_pseudonyms(5),
+        pseudonyms=[],
         reveal_cooldown_days=_REVEAL_COOLDOWN_DAYS,
         reveal_window_end_days=_REVEAL_COOLDOWN_DAYS + _REVEAL_WINDOW_DAYS,
     )
+    # Only the join form shows suggestions. A redirect or a refusal draws none, so a
+    # shortage of free names (#560) never fails a page that has no use for them.
+    if with_pseudonyms and entry.state == 'join':
+        entry = dataclasses.replace(entry, pseudonyms=_generate_pseudonyms(5))
+    return entry
 
 
 def _entry_eligibility(entry) -> dict | None:
@@ -3106,7 +3137,7 @@ def _participation_entry_api_payload(slug: str) -> dict:
 
 
 def _pseudonym_suggestions_api_payload(slug: str) -> list[str]:
-    entry = _participation_entry_read_model(slug)
+    entry = _participation_entry_read_model(slug, with_pseudonyms=False)
     if entry.state != 'join':
         abort(409, description='This conversation cannot be joined from this route.')
     return _generate_pseudonyms(5)
