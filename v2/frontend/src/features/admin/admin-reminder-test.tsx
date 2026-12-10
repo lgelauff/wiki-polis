@@ -4,6 +4,7 @@ import {useMutation, useQuery} from '@tanstack/react-query';
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {postReminderTestSend, reminderTestQuery} from '../../api/queries';
+import {useDateFormat} from '../../i18n/dates';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useAnnounce} from './admin-announcer';
 
@@ -52,6 +53,29 @@ function refusalLine(msg: Message, error: Error): Line {
     return {text: msg('admin-reminder-test-refused'), error: true};
   }
   return {text: msg('adminconv-command-failed'), error: true};
+}
+
+/** The last scheduled check of the bot's talk-page posts (#589): when it ran and counts,
+ *  as text. A post that is missing and a check that could not finish each get a line. */
+function TalkCheckLines({check}: {check: State['talkCheck']}) {
+  const msg = useMessage();
+  const {dateTime} = useDateFormat();
+  if (check.ranAt === null) {
+    return <p className="admin-empty" data-talk-check="never">{msg('admin-reminder-talk-check-never')}</p>;
+  }
+  const when = dateTime(check.ranAt);
+  const alert = check.missing > 0 || check.incomplete;
+  return (
+    <>
+      {check.missing > 0 && <p className="admin-error" data-talk-check="missing">
+        {msg('admin-reminder-talk-check-missing', when, check.missing, check.checked)}</p>}
+      {check.incomplete && <p className="admin-error" data-talk-check="incomplete">
+        {msg('admin-reminder-talk-check-incomplete', when)}</p>}
+      {!alert && (check.checked > 0
+        ? <p data-talk-check="ok">{msg('admin-reminder-talk-check-ok', when, check.checked)}</p>
+        : <p data-talk-check="nothing">{msg('admin-reminder-talk-check-nothing', when)}</p>)}
+    </>
+  );
 }
 
 /** Super admins only (#577): one test message from the Proto bot to a configured test
@@ -108,7 +132,10 @@ function ReminderTestForm({state, failed, pending, line, onChange, onSend}: {
 
   if (failed) return <p className="admin-error">{msg('adminconv-command-failed')}</p>;
   if (!state) return <p>{msg('common-loading')}</p>;
-  if (!state.recipients.length) return <p className="admin-empty">{msg('admin-reminder-test-empty')}</p>;
+  const talkCheck = <TalkCheckLines check={state.talkCheck} />;
+  if (!state.recipients.length) {
+    return <>{talkCheck}<p className="admin-empty">{msg('admin-reminder-test-empty')}</p></>;
+  }
 
   const chosenWiki = wiki ?? state.wikis[0]?.key ?? '';
   // A remembered pick that the server no longer lists falls back to the first test account.
@@ -125,6 +152,7 @@ function ReminderTestForm({state, failed, pending, line, onChange, onSend}: {
 
   return (
     <form onSubmit={submit}>
+      {talkCheck}
       <p>{msg('admin-reminder-test-intro')}</p>
       <label className="admin-field admin-field--medium">{msg('admin-reminder-test-label-wiki')}<select value={chosenWiki} onChange={(event) => { setWiki(event.target.value); onChange(); }}>
         {state.wikis.map((row) => <option key={row.key} value={row.key}>

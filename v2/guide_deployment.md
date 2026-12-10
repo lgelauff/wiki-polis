@@ -613,7 +613,7 @@ While it is on:
   outputs, the help pages. Logging in and out still works.
 - **Site admins** can still open every page, and see a banner that maintenance mode is
   on, so it is not left on by mistake.
-- **The `phase-scheduler` job and `process-reminders`** skip their run and log
+- **The `phase-scheduler` job, `process-reminders` and `check-talk-posts`** skip their run and log
   `Skipping: maintenance mode is on (<path of the flag file>).` The first run after the
   switch is off handles whatever came due.
 - **Open pages come back by themselves**: a screen showing the maintenance notice asks

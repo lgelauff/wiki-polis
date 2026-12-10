@@ -171,6 +171,11 @@ TAGS:
     - admin-policy-span-years
     - admin-provenance-aria
     - admin-provenance-title
+    - admin-reminder-talk-check-incomplete
+    - admin-reminder-talk-check-missing
+    - admin-reminder-talk-check-never
+    - admin-reminder-talk-check-nothing
+    - admin-reminder-talk-check-ok
     - admin-reminder-test-btn
     - admin-reminder-test-channel-email
     - admin-reminder-test-channel-talk
