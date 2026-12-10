@@ -419,6 +419,20 @@ def kept_decision(row: EligibilityVerdict | None, *, now: datetime | None = None
     return _last_or_unavailable(row, True, now or _now(), cap_kept)
 
 
+def recheck_failed_since(row: EligibilityVerdict) -> bool:
+    """Whether a call was tried and not answered after the row's last successful check.
+
+    A successful check writes ``attempted_at`` and ``checked_at`` as the same moment; a
+    failed call, or a re-check that could not measure a rule for someone who was eligible
+    (R10), moves only ``attempted_at``. So a later ``attempted_at`` says canivote was asked
+    again since and gave no new verdict; equal times say nobody has asked since (the
+    person has not been back).
+    """
+    checked_at = _utc(row.checked_at)
+    attempted_at = _utc(row.attempted_at)
+    return checked_at is not None and attempted_at is not None and attempted_at > checked_at
+
+
 @dataclass(frozen=True)
 class RefusalDetail:
     """What a refused person is told about their own check (#529).

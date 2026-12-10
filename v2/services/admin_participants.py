@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from db import (Argument, ArgumentVote, Conversation, ConversationBan, ConversationInvite,
                 EligibilityVerdict, FeaturedStatement, Participant, Participation, db)
 from services.access import conversation_gating_type, is_gated_conversation
-from services.eligibility import kept_decision, stored_verdicts
+from services.eligibility import kept_decision, recheck_failed_since, stored_verdicts
 from services.text_rules import clean_note
 
 
@@ -40,37 +40,54 @@ class RosterEligibility:
     checked_at: datetime | None = None
 
 
+def _check_state(verdict: EligibilityVerdict | None, *, closed: bool,
+                 now: datetime | None) -> str | None:
+    """What a stored check says for the labels: 'eligible', 'lost', or None (nothing).
+
+    - nothing stored, or no answer yet: None;
+    - a check that could not measure a rule: None. The access check answers "could not
+      confirm" for it, not "access lost", so the list says nothing either;
+    - not eligible: 'lost' (also for someone who never met the policy);
+    - eligible: 'eligible' while the access check keeps it for someone who joined
+      (``kept_decision``: 7 days after its last successful check, R13; for good once the
+      consultation is closed, R11). Past the 7 days it is 'lost' only when a re-check was
+      tried and failed since that check (canivote unreachable, or it could not measure a
+      rule). With no failed try since, the person has simply not been back: their next
+      visit re-checks, and until then the stored check stands.
+    """
+    if verdict is None or verdict.verdict is None or verdict.verdict == 'indeterminate':
+        return None
+    if verdict.verdict == 'not_eligible':
+        return 'lost'
+    if kept_decision(verdict, now=now, cap_kept=not closed).status == 'eligible':
+        return 'eligible'
+    return 'lost' if recheck_failed_since(verdict) else 'eligible'
+
+
 def roster_eligibility(
     *, invited: bool, verdict: EligibilityVerdict | None, closed: bool,
     now: datetime | None = None,
 ) -> RosterEligibility:
     """The labels for one joined person (owner, 2026-12-09, B5-11), from stored facts only.
 
-    - invited and the stored check counts as eligible: Invited, Eligible;
+    - invited and the stored check says eligible: Invited, Eligible;
     - invited otherwise (check not eligible, or none): Invited;
     - not invited, eligible: Eligible;
-    - not invited, a stored check that does not count as eligible: No longer eligible;
-    - not invited, no check answered yet: no label.
+    - not invited, the stored check says access is lost: No longer eligible;
+    - not invited, no check that says either: no label.
 
-    "Counts as eligible" is the access check's own answer for someone who joined, read
-    without asking canivote (``kept_decision``): the last verdict, for at most 7 days
-    after its last successful check (R13), and for good once the consultation is closed
-    (R11). So an eligible verdict older than that, and a check that could not measure a
-    rule, are "No longer eligible" here, as the person is not admitted either. Someone who
-    never met the policy gets the same label.
+    ``_check_state`` reads the stored check. The check's day and the rules not met are
+    told only where a label rests on the check (Eligible, No longer eligible).
     """
-    checked = verdict is not None and verdict.verdict is not None
-    eligible = checked and kept_decision(
-        verdict, now=now, cap_kept=not closed,
-    ).status == 'eligible'
+    state = _check_state(verdict, closed=closed, now=now)
     labels = []
     if invited:
         labels.append(LABEL_INVITED)
-    if eligible:
+    if state == 'eligible':
         labels.append(LABEL_ELIGIBLE)
-    elif checked and not invited:
+    elif state == 'lost' and not invited:
         labels.append(LABEL_NO_LONGER_ELIGIBLE)
-    if not eligible and LABEL_NO_LONGER_ELIGIBLE not in labels:
+    if LABEL_ELIGIBLE not in labels and LABEL_NO_LONGER_ELIGIBLE not in labels:
         # No label rests on the check: nothing about it is told.
         return RosterEligibility(tuple(labels))
     # An eligible verdict that no longer counts (R13) has no rules not met to name.

@@ -109,14 +109,18 @@ def _days_ago(days):
     return datetime.now(timezone.utc) - timedelta(days=days)
 
 
-def _store(person, verdict, *, checked=None, failed=(), unmeasured=(), retry_at=None):
+def _store(person, verdict, *, checked=None, failed=(), unmeasured=(), retry_failed=False):
     """A stored check, as ``check_eligibility`` leaves it. ``verdict`` None: only an
-    attempt that canivote never answered."""
+    attempt that canivote never answered. A successful check writes the attempt and the
+    check as one moment; ``retry_failed`` adds a later call that got no answer."""
     checked_at = None if verdict is None else (checked or _days_ago(0))
+    attempted_at = checked_at
+    if verdict is None or retry_failed:
+        attempted_at = datetime.now(timezone.utc) + timedelta(seconds=1)
     db.session.add(EligibilityVerdict(
         participant_id=person.id, policy_id=POLICY, verdict=verdict,
         failed_rules=list(failed), unmeasured_rules=list(unmeasured),
-        checked_at=checked_at, attempted_at=datetime.now(timezone.utc), retry_at=retry_at,
+        checked_at=checked_at, attempted_at=attempted_at,
     ))
     db.session.commit()
 
@@ -148,8 +152,10 @@ STORED = {
     'attempt-only': dict(verdict=None),
     'eligible-today': dict(verdict='eligible'),
     # canivote unreachable since: the last good check still counts, up to 7 days (R13).
-    'eligible-6-days': dict(verdict='eligible', checked=6),
-    'eligible-8-days': dict(verdict='eligible', checked=8),
+    'eligible-6-days-retry-failed': dict(verdict='eligible', checked=6, retry_failed=True),
+    'eligible-8-days-retry-failed': dict(verdict='eligible', checked=8, retry_failed=True),
+    # Passed, joined, and has not been back: nobody asked canivote again since.
+    'eligible-8-days-absent': dict(verdict='eligible', checked=8),
     'not-eligible': dict(verdict='not_eligible', failed=[EDITS_REF]),
     'no-such-account': dict(verdict='not_eligible'),
     'could-not-measure': dict(verdict='indeterminate', unmeasured=[EDITS_REF]),
@@ -158,18 +164,20 @@ STORED = {
 # (invited, stored check) -> (labels, rules named, a check date is told)
 TABLE = [
     (True, 'eligible-today', ['invited', 'eligible'], None, True),
-    (True, 'eligible-6-days', ['invited', 'eligible'], None, True),
-    (True, 'eligible-8-days', ['invited'], None, False),
+    (True, 'eligible-6-days-retry-failed', ['invited', 'eligible'], None, True),
+    (True, 'eligible-8-days-retry-failed', ['invited'], None, False),
+    (True, 'eligible-8-days-absent', ['invited', 'eligible'], None, True),
     (True, 'not-eligible', ['invited'], None, False),
     (True, 'could-not-measure', ['invited'], None, False),
     (True, 'none', ['invited'], None, False),
     (True, 'attempt-only', ['invited'], None, False),
     (False, 'eligible-today', ['eligible'], None, True),
-    (False, 'eligible-6-days', ['eligible'], None, True),
-    (False, 'eligible-8-days', ['no_longer_eligible'], None, True),
+    (False, 'eligible-6-days-retry-failed', ['eligible'], None, True),
+    (False, 'eligible-8-days-retry-failed', ['no_longer_eligible'], None, True),
+    (False, 'eligible-8-days-absent', ['eligible'], None, True),
     (False, 'not-eligible', ['no_longer_eligible'], [EDITS_RULE], True),
     (False, 'no-such-account', ['no_longer_eligible'], None, True),
-    (False, 'could-not-measure', ['no_longer_eligible'], None, True),
+    (False, 'could-not-measure', [], None, False),
     (False, 'none', [], None, False),
     (False, 'attempt-only', [], None, False),
 ]
@@ -213,19 +221,95 @@ def test_after_close_the_last_check_counts_for_good(admin_client, canivote, app)
     assert canivote.calls == []
 
 
+ELIGIBLE_ANSWER = {'verdict': 'eligible', 'policy': POLICY, 'criteria': [
+    {'metric': 'edit_count', 'passed': True},
+]}
+
+
+@pytest.mark.parametrize('reachable', (False, True), ids=('unreachable', 'reachable'))
 @pytest.mark.parametrize('stored', sorted(set(STORED) - {'attempt-only'}))
-def test_eligible_follows_the_access_check(admin_client, canivote, wiki_conv, stored):
-    """Not invited, canivote unreachable: "Eligible" exactly when the shared access check
-    admits the person."""
+def test_eligible_follows_the_access_check(
+    admin_client, canivote, wiki_conv, stored, reachable,
+):
+    """Not invited: wherever the list says "Eligible", the shared access check admits the
+    person on their next request, with canivote unreachable and with canivote answering
+    "eligible" again. The one stored state where that depends on canivote is the person
+    who has not been back for over 7 days: the list keeps their check, and the access
+    check re-checks them when they return."""
     person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
     _stored(person, stored)
 
     labels = _row(admin_client, wiki_conv, person)['eligibility']['labels']
     assert canivote.calls == []
 
+    if reachable:
+        canivote.payload = ELIGIBLE_ANSWER
     participation = Participation.query.filter_by(participant_id=person.id).one()
     admitted = check_access(wiki_conv, person, participation=participation).allowed
-    assert ('eligible' in labels) is admitted
+    if 'eligible' in labels:
+        assert admitted or (stored == 'eligible-8-days-absent' and not reachable)
+    elif not reachable:
+        assert not admitted
+
+
+def test_someone_who_has_not_been_back_keeps_eligible(admin_client, canivote, wiki_conv):
+    """Passed, joined, away for 8 days, canivote working: nothing re-checks an absent
+    person, so nothing says they lost access. Their next visit re-checks and admits."""
+    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
+    _stored(person, 'eligible-8-days-absent')
+
+    eligibility = _row(admin_client, wiki_conv, person)['eligibility']
+    assert eligibility['labels'] == ['eligible']
+    assert canivote.calls == []
+
+    canivote.payload = ELIGIBLE_ANSWER
+    participation = Participation.query.filter_by(participant_id=person.id).one()
+    assert check_access(wiki_conv, person, participation=participation).allowed
+
+
+def test_a_failed_recheck_after_7_days_is_no_longer_eligible(
+    admin_client, canivote, wiki_conv,
+):
+    """The same stored check, but the person came back while canivote was unreachable:
+    the real access check tried, failed, and no longer admits them."""
+    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
+    _stored(person, 'eligible-8-days-absent')
+    participation = Participation.query.filter_by(participant_id=person.id).one()
+    assert not check_access(wiki_conv, person, participation=participation).allowed
+    asked = list(canivote.calls)
+    assert len(asked) == 1
+
+    eligibility = _row(admin_client, wiki_conv, person)['eligibility']
+
+    assert eligibility['labels'] == ['no_longer_eligible']
+    assert canivote.calls == asked
+
+
+def test_could_not_measure_is_not_access_lost(admin_client, canivote, wiki_conv):
+    """A stored check that could not measure a rule: the access check answers "could not
+    confirm", not "access lost", so the list has no label and tells nothing of the check."""
+    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
+    _stored(person, 'could-not-measure')
+
+    eligibility = _row(admin_client, wiki_conv, person)['eligibility']
+    assert eligibility == {'labels': [], 'rulesNotMet': None, 'checkedAt': None}
+
+    participation = Participation.query.filter_by(participant_id=person.id).one()
+    decision = check_access(wiki_conv, person, participation=participation)
+    assert not decision.allowed
+    assert decision.reason == 'access-could-not-confirm'
+    assert decision.viewer != 'access_lost'
+
+
+def test_not_eligible_is_access_lost(admin_client, canivote, wiki_conv):
+    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
+    _stored(person, 'not-eligible')
+
+    assert _row(admin_client, wiki_conv, person)['eligibility']['labels'] == [
+        'no_longer_eligible']
+
+    participation = Participation.query.filter_by(participant_id=person.id).one()
+    assert check_access(wiki_conv, person, participation=participation).viewer == 'access_lost'
 
 
 # ── Who sees them (B5-10) ─────────────────────────────────────────────────────
