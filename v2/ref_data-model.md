@@ -368,7 +368,9 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
 
 - `delayed_not_emailable` (#579): a wiki-mail the account could not receive, held back one
   day. It has no `reason`. The next day's run tries it once more (it becomes `pending`
-  again when claimed); if no run does, it is dropped as `skipped_expired`.
+  again when claimed); if no run does, or the consultation has ended and the row is
+  unlinked, it is dropped as `skipped_expired`. A miss pauses wiki-mail only on a later
+  UTC day than the note and at least 20 hours after it.
 
 ### `reminder_mail_states` — one row per person whose account could not receive wiki-mail (#579)
 `id` PK · `participant_id` FK→participants (CASCADE), unique · `note_claimed_at` (the first

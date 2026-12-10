@@ -338,6 +338,89 @@ def test_a_person_who_recovered_gets_no_second_note_on_a_later_miss(app):
     assert _state(person).paused_at == later
 
 
+# ── A second miss needs a later day and time to act ──────────────────────────
+
+LATE = datetime(2026, 11, 2, 23, 58)
+
+
+def _missed_late():
+    conv, person = _conversation(), _person()
+    _join(conv, person)
+    reminder = _remind(conv)
+    sender = Wiki()
+    _run(sender, now=LATE)
+    assert sender.notes == [('metawiki', person.id)]
+    return person, reminder
+
+
+def test_a_miss_minutes_after_midnight_does_not_pause(app):
+    person, reminder = _missed_late()
+    sender = Wiki()
+    result = _run(sender, now=LATE + timedelta(minutes=7))        # 00:05 the next day
+    assert sender.mails == [person.id] and sender.notes == []
+    assert _rows(reminder) == [('email', DELAYED, None)]
+    assert _state(person).paused_at is None and result.mail_paused == 0
+
+
+@pytest.mark.parametrize('after, paused', [
+    (timedelta(hours=19, minutes=59), False), (timedelta(hours=20), True)])
+def test_a_miss_on_a_later_day_pauses_only_twenty_hours_after_the_note(app, after, paused):
+    person, reminder = _missed_late()
+    sender = Wiki()
+    _run(sender, now=LATE + after)                                # both on the next day
+    assert sender.notes == [] and (_state(person).paused_at is not None) is paused
+    assert _rows(reminder) == [('email', 'failed', 'not_emailable') if paused
+                               else ('email', DELAYED, None)]
+
+
+def test_twenty_hours_later_on_the_same_day_does_not_pause(app):
+    early = datetime(2026, 11, 2, 0, 30)
+    person = _person()
+    one, two = _conversation(), _conversation()
+    _join(one, person)
+    _join(two, person)
+    first, second = _remind(one), _remind(two)
+    sender = Wiki()
+    _run(sender, now=early, reminder_id=first.id)
+    _run(sender, now=early + timedelta(hours=21), reminder_id=second.id)
+    assert len(sender.notes) == 1 and _state(person).paused_at is None
+    assert _rows(second) == [('email', DELAYED, None)]
+
+
+# ── An account the wiki does not know ────────────────────────────────────────
+
+@pytest.mark.parametrize('nl, meta', [(None, None), (False, None)])
+def test_a_missing_or_renamed_account_gets_no_note_and_no_miss(app, nl, meta):
+    """No such account (renamed, vanished) or a broken answer is not "cannot receive
+    wiki-mail": nothing is posted on that name's talk page and nothing is counted."""
+    conv, person = _conversation('nlwiki'), _person()
+    _join(conv, person)
+    reminder = _remind(conv)
+    talk = FakeClient('nlwiki')
+    clients = {('nlwiki', 'email'): FakeClient('nlwiki', emailable=nl),
+               ('metawiki', 'email'): FakeClient('metawiki', emailable=meta),
+               ('nlwiki', 'talk'): talk}
+    with _live(clients) as sender:
+        result = _run(sender)
+        _run(sender, now=NEXT_DAY)
+    assert talk.posts == [] and ReminderMailState.query.count() == 0
+    assert _rows(reminder) == [('email', 'failed', 'api_error')]
+    assert ReminderDelivery.query.one().error_code == 'no_such_account'
+    assert not result.notes and result.mail_paused == 0
+
+
+# ── Retention ────────────────────────────────────────────────────────────────
+
+def test_held_mail_of_an_ended_consultation_is_settled_when_it_is_unlinked(app):
+    conv, person, reminder = _missed_once()
+    conv.active = False
+    db.session.commit()
+    assert reminder_batch.unlink_ended(NOW + timedelta(hours=1)) == 1
+    row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
+    assert (row.status, row.reason, row.participation_id) == ('skipped_expired', None, None)
+    assert _state(person) is not None            # the one note stays used
+
+
 # ── The other rules still hold ───────────────────────────────────────────────
 
 def test_the_note_is_that_days_talk_page_message_on_that_wiki(app):

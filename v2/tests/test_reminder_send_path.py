@@ -131,7 +131,10 @@ class FakeClient:
         self.sent, self.posts, self.closed = [], [], False
 
     def is_emailable(self, username):
-        return self.emailable
+        return bool(self.emailable)
+
+    def mail_status(self, username):
+        return self.emailable      # True, False, or None: the wiki knows no such account
 
     def talk_page_allows_bot(self, username):
         return self.allows
@@ -189,6 +192,20 @@ def test_mail_that_neither_wiki_can_deliver_is_not_emailable(app):
     sender, _ = _sender({('nlwiki', 'email'): FakeClient('nlwiki', emailable=False),
                          ('metawiki', 'email'): FakeClient('metawiki', emailable=False)})
     assert _send(sender, 'email') == Outcome('failed', reason=NOT_EMAILABLE, sent_via='metawiki')
+
+
+@pytest.mark.parametrize('nl, meta', [(None, None), (False, None)])
+def test_an_account_meta_does_not_know_is_an_error_and_not_not_emailable(app, nl, meta):
+    sender, _ = _sender({('nlwiki', 'email'): FakeClient('nlwiki', emailable=nl),
+                         ('metawiki', 'email'): FakeClient('metawiki', emailable=meta)})
+    assert _send(sender, 'email') == Outcome('failed', reason=API_ERROR,
+                                             error_code='no_such_account', sent_via='metawiki')
+
+
+def test_an_account_missing_on_the_consultations_wiki_is_still_mailed_from_meta(app):
+    nl, meta = FakeClient('nlwiki', emailable=None), FakeClient('metawiki')
+    sender, _ = _sender({('nlwiki', 'email'): nl, ('metawiki', 'email'): meta})
+    assert _send(sender, 'email') == Outcome('sent', sent_via='metawiki')
 
 
 def test_a_refusal_after_a_passing_check_is_refused_and_not_retried_from_meta(app):
@@ -345,7 +362,7 @@ def test_after_a_block_on_meta_later_fallbacks_do_not_ask_meta_again(app):
     nl = FakeClient('nlwiki', emailable=False)
     meta = FakeClient('metawiki', fail=WikiBotError(BLOCKED, 'blocked'))
     tries = []
-    meta.is_emailable = lambda username: tries.append(username) or True
+    meta.mail_status = lambda username: tries.append(username) or True
     sender, _ = _sender({('nlwiki', 'email'): nl, ('metawiki', 'email'): meta})
     _send(sender, 'email')
     assert _send(sender, 'email') == Outcome('failed', reason=BLOCKED, sent_via='metawiki')
@@ -397,7 +414,7 @@ def test_an_unnamed_note_carries_no_title_slug_or_consultation_link(app, kind):
 
 def test_the_fake_client_matches_the_real_one():
     import inspect
-    for name in ('is_emailable', 'send_email', 'talk_page_allows_bot', 'talk_page_opted_out',
+    for name in ('is_emailable', 'mail_status', 'send_email', 'talk_page_allows_bot', 'talk_page_opted_out',
                  'post_talk_section', 'close'):
         real = inspect.signature(getattr(WikiBotClient, name))
         fake = inspect.signature(getattr(FakeClient, name))

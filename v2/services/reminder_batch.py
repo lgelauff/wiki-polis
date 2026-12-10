@@ -23,7 +23,8 @@ Safety, in order of the steps:
 An account that cannot receive wiki-mail (#579, only the sender's ``not_emailable``,
 never ``refused``): on the first miss the person gets one note on their talk page,
 once ever, and the mail waits a day (``delayed_not_emailable``); the next day's run
-tries it again together with anything new. A miss on a later day pauses wiki-mail
+tries it again together with anything new. A miss on a later day, at least 20 hours
+after the note, pauses wiki-mail
 for the person, with no second note; a paused person's mail is recorded as
 ``failed``/``not_emailable`` without asking the wiki. The note is claimed and
 committed before it is posted (services/reminder_mail_state.py), and it counts as
@@ -61,6 +62,9 @@ log = logging.getLogger(__name__)
 
 RETENTION_AFTER_LAST_MESSAGE = timedelta(days=14)
 STALE_CLAIM = timedelta(minutes=30)
+# A miss pauses wiki-mail (#579) only on a later UTC day than the note and at least
+# this long after it.
+PAUSE_NOT_BEFORE = timedelta(hours=20)
 MAX_EMAIL_CAP = 20            # Wikimedia's limit for an unflagged bot
 # A dry run counts as delivered for the cap and the one-a-day rule, so a dry run
 # shows what a live run would do; it also uses up that day's room (#576).
@@ -547,8 +551,8 @@ def _not_emailable(sender, wiki, participation, failed: Outcome, *, now, day_sta
 
     First miss: one note on the person's talk page, once ever, and the mail waits a
     day. Another miss on the same day: it waits too, with no second note. A miss on a
-    later day: wiki-mail is paused for the person, with no second note, and the mail
-    is recorded as failed.
+    later day, at least PAUSE_NOT_BEFORE after the note: wiki-mail is paused for the
+    person, with no second note, and the mail is recorded as failed.
     """
     person = participation.participant
     if not can_get_reminders(person):
@@ -571,7 +575,10 @@ def _not_emailable(sender, wiki, participation, failed: Outcome, *, now, day_sta
             result.blocked_wikis.add(('talk', note.sent_via or wiki))
         result.notes[note.status] += 1
         return delayed
-    if state.note_claimed_at >= day_start:
+    if (state.note_claimed_at >= day_start
+            or now - state.note_claimed_at < PAUSE_NOT_BEFORE):
+        # Not a second miss yet: the same UTC day as the note, or a run shortly after
+        # midnight. The person has had no time to act on the note.
         return delayed
     reminder_mail_state.pause(state, now)
     result.mail_paused += 1
@@ -688,7 +695,7 @@ def unlink_ended(now: datetime) -> int:
     A consultation's rows are unlinked once it has ended (archived or closed)
     and two weeks have passed since its last message was sent, whichever is
     later. Rows still waiting are settled first (``skipped_expired``, or
-    ``outcome_unknown`` if claimed). Then the person, the timestamps, the
+    ``outcome_unknown`` if claimed), and so is held mail (``skipped_expired``). Then the person, the timestamps, the
     wiki's error code and the sending wiki are cleared. The rows stay, with
     channel, status and reason, so the totals do.
     """
@@ -719,6 +726,10 @@ def unlink_ended(now: datetime) -> int:
         waiting.filter(ReminderDelivery.claimed_at.isnot(None)).update(
             {'status': 'failed', 'reason': 'outcome_unknown'}, synchronize_session=False)
         waiting.update({'status': 'skipped_expired'}, synchronize_session=False)
+        # Held mail (#579) will not be tried again once the row is unlinked.
+        (ReminderDelivery.query
+         .filter(ReminderDelivery.id.in_(ids), ReminderDelivery.status == _DELAYED)
+         .update({'status': 'skipped_expired'}, synchronize_session=False))
         unlinked += (
             ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids))
             .update({'participation_id': None, 'claimed_at': None, 'attempted_at': None,

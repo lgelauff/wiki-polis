@@ -11,7 +11,9 @@ reviewed and tested against a fake wiki before any real send is allowed.
 Per message:
 
 - Wiki-mail: check on the consultation's wiki that the account can receive
-  wiki-mail; if not, check on Meta and send from there. Neither: ``not_emailable``.
+  wiki-mail; if not, check on Meta and send from there. Neither: ``not_emailable``,
+  but only when Meta's answer is about the account itself (it carries its user id).
+  No such account there, or no usable answer: ``api_error``/``no_such_account``.
   If the check passed and the wiki still refuses the mail, the person muted the
   bot or refuses mail from new accounts: ``refused``, with no retry from Meta.
 - Talk page: skip a page that keeps bots out ({{nobots}}, {{bots|…}}) or is in
@@ -41,6 +43,9 @@ from services.reminder_messages import (
     MessageSettings, build_email, build_not_emailable_note, build_talk,
 )
 from services.wiki_bot import BLOCKED, FALLBACK_WIKI, NOT_EMAILABLE, NOBOTS, WikiBotError
+
+# error_code of an api_error: the wiki's answer named no account to check.
+NO_SUCH_ACCOUNT = 'no_such_account'
 
 ClientFor = Callable[[str, str], object]    # (wiki, channel) -> WikiBotClient
 
@@ -119,17 +124,23 @@ class LiveSender:
             if channel == 'email':
                 client = self._client(wiki, 'email')
                 answering = client.wiki
-                if not client.is_emailable(username):
-                    if wiki == FALLBACK_WIKI:
-                        return Outcome('failed', reason=NOT_EMAILABLE, sent_via=wiki)
+                can_mail = client.mail_status(username)
+                if can_mail is not True and wiki != FALLBACK_WIKI:
                     if FALLBACK_WIKI in self._mail_blocked:
                         # The batch keys a block on the consultation's wiki, so a block
                         # on Meta during a fallback is remembered here.
                         return Outcome('failed', reason=BLOCKED, sent_via=FALLBACK_WIKI)
                     client = self._client(FALLBACK_WIKI, 'email')
                     answering = client.wiki
-                    if not client.is_emailable(username):
-                        return Outcome('failed', reason=NOT_EMAILABLE, sent_via=answering)
+                    can_mail = client.mail_status(username)
+                if can_mail is None:
+                    # The wiki knows no such account (renamed, vanished) or gave no
+                    # answer about it. That says nothing about the person's wiki-mail,
+                    # so it is not ``not_emailable``: no note, no delay, no pause (#579).
+                    return Outcome('failed', reason='api_error', error_code=NO_SUCH_ACCOUNT,
+                                   sent_via=answering)
+                if not can_mail:
+                    return Outcome('failed', reason=NOT_EMAILABLE, sent_via=answering)
                 return self._email(client, username, message)
             return self._talk(wiki, username, message)
         except WikiBotError as exc:
