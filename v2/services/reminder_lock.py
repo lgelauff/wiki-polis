@@ -96,6 +96,11 @@ def single_flight(engine=None):
             try:
                 connection.execute(sa.text('SELECT RELEASE_LOCK(:n)'), {'n': name})
             except DBAPIError:
-                log.warning('reminders: could not release the run lock; it ends with the connection')
+                # A rollback on return to the pool does not release a GET_LOCK, so a
+                # pooled connection would keep holding it. Discard the connection: the
+                # lock ends when the server closes it.
+                connection.invalidate()
+                log.warning('reminders: could not release the run lock; '
+                            'the connection is discarded, and the lock ends with it')
     finally:
         connection.close()

@@ -713,6 +713,29 @@ def test_the_lock_lives_on_one_connection_of_its_own_for_the_whole_run(app):
     assert calls == ['DATABASE', 'GET_LOCK', 'IS_USED_LOCK', 'RELEASE_LOCK', 'close']
 
 
+def test_a_failed_release_discards_the_connection_so_the_pool_never_holds_the_lock(app):
+    # A rollback on return to the pool does not release a GET_LOCK (finding C,
+    # 2026-12-10): the connection must be invalidated, not handed back holding it.
+    from sqlalchemy.exc import OperationalError
+
+    class Failing(_FakeConnection):
+        def execute(self, statement, params=None):
+            if 'RELEASE_LOCK' in str(statement):
+                self.calls.append('RELEASE_LOCK')
+                raise OperationalError('SELECT RELEASE_LOCK', {}, Exception('lock wait'))
+            return super().execute(statement, params)
+
+        def invalidate(self):
+            self.calls.append('invalidate')
+
+    calls = []
+    engine = _FakeEngine(calls)
+    engine.connect = lambda: engine.connections.append(Failing(calls)) or engine.connections[-1]
+    with reminder_batch.single_flight(engine):
+        pass
+    assert calls == ['DATABASE', 'GET_LOCK', 'RELEASE_LOCK', 'invalidate', 'close']
+
+
 def test_two_tools_on_one_server_take_different_locks(app):
     # Named locks are server-wide (#589): production and staging must not share one.
     names = {}
