@@ -146,6 +146,9 @@ flask --app app vouchers set-link-resume <slug> never-ends
   `toolforge jobs list` shows whether `phase-scheduler` is registered and its last run; the job
   is configured with `emails: onfailure`, so a crashed run should also show up as an email to
   the tool's maintainers.
+- **The reminder run (`process-reminders`).** No job exists yet. The job line to add, its
+  timeout, and the steps for a stuck run are in
+  [`docs/guide_reminder-run.md`](docs/guide_reminder-run.md).
 
 ## Logs
 
