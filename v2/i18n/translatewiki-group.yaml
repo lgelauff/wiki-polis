@@ -221,6 +221,26 @@ TAGS:
     - admin-staff-reminder-busy
     - admin-staff-reminder-unknown-wiki
     - admin-staff-reminder-not-due
+    - admin-participant-reminder-heading
+    - admin-participant-reminder-summary
+    - admin-participant-reminder-dry-run
+    - admin-participant-reminder-label-day
+    - admin-participant-reminder-counts
+    - admin-participant-reminder-over-cap
+    - admin-participant-reminder-not-approved
+    - admin-participant-reminder-queue-btn
+    - admin-participant-reminder-confirm
+    - admin-participant-reminder-queued
+    - admin-participant-reminder-exists
+    - admin-participant-reminder-day-not-allowed
+    - admin-participant-reminder-th-day
+    - admin-participant-reminder-waiting
+    - admin-participant-reminder-nobody
+    - admin-participant-reminder-outcome
+    - admin-participant-reminder-outcome-failed
+    - admin-participant-reminder-run-btn
+    - admin-participant-reminder-run-done
+    - admin-participant-reminder-not-yet
     - admin-roles-assigned
     - admin-roles-change
     - admin-roles-empty
