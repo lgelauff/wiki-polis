@@ -88,10 +88,12 @@ def _named_item(reminder, settings, locale, *, wikitext: bool = False) -> str:
 
 
 def _unnamed_item(reminder, locale) -> str:
-    """One line that says "a Proto consultation": no title and no link to it."""
-    kind = _kind(reminder)
-    params = () if kind == RESULTS else (_phase(reminder, locale),)
-    return i18n.resolve(f'reminder-item-unnamed-{kind}', locale, params)
+    """One line that says "a Proto consultation": no title, no phase name, no link.
+
+    The phase name is left out too: with the date and the wiki it could point to one
+    consultation.
+    """
+    return i18n.resolve(f'reminder-item-unnamed-{_kind(reminder)}', locale)
 
 
 def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
