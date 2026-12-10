@@ -88,10 +88,27 @@ Flask's exception logs and pytest's `caplog`).
 - A minimal `RedactingFormatter` scrubs URL-embedded credentials, sha256/`xid`-shaped hex,
   voucher codes (any `?v=`/`&v=` query value and any `/v/<segment>` path), and
   `key: value` secrets (authorization / cookie / token / password / api-key) from the
-  final line **including tracebacks**. It only reaches the app's own logger: uWSGI and
-  the Toolforge front proxy keep their own access logs, which record the request line —
-  including a `?v=` voucher code — unless configured not to. This is a backstop, **not** a licence to log
+  final line **including tracebacks**. This is a backstop, **not** a licence to log
   sensitive data — the full redaction catalogue is Plan 3. See `tests/test_logging.py`.
+- **Access codes stay out of every log we control (#663).** A code arrives in a link
+  (`/c/<slug>/v?v=<code>`, `/c/<slug>?v=<code>`) or in the form on the code page. Three
+  things keep it out:
+  - The app logs `request.path` only. No log call, error handler or audit row may use
+    `request.url`, `request.full_path`, the query string, or a form or JSON value that
+    can be a code. This holds for every route, not only the code page.
+  - The formatter rule above takes a `v=` value out of any line that still carries one,
+    for example the request line of the development server.
+  - uWSGI writes its own request line, outside the app. `ops/uwsgi.ini` sets a
+    `log-format` with the path and without the query string, and switches off the two
+    uWSGI error reports that print the full address. The file takes effect only after
+    it is copied to the tool (see `guide_deployment.md`, "Add uwsgi.ini").
+
+  `tests/test_codes_out_of_logs.py` sends a code through every route that takes one and
+  fails if it reaches a log record of any logger, or a row of any table. A new route
+  that takes a code gets one line in `CODE_ROUTES` there.
+
+  Not covered: the Toolforge front proxy logs the full address. It is run by Wikimedia
+  Cloud Services; that is accepted.
 - The startup fingerprint logs only the DB **scheme** (`make_url(...).drivername`) and
   booleans — never a URL with a password or any credential.
 

@@ -154,6 +154,10 @@ flask --app app vouchers set-link-resume <slug> never-ends
   **force text mode with `grep -a`** or matches are silently hidden ("binary file
   matches"). Filter rotation noise: `tail -50 …/uwsgi.log | grep -av lseek`. See
   [Investigating a 5xx](#investigating-a-5xx) for reading the status code correctly.
+  The file holds two kinds of lines: uWSGI's own request line (method, path, status,
+  time; no query string, so no access code from a link, #663) and the app's JSON lines.
+  The request-line format comes from `v2/ops/uwsgi.ini`, which is copied to the tool by
+  hand (`guide_deployment.md`, "Add uwsgi.ini").
 - **VPS (Polis / Particiapi / Postgres):** `docker logs <container>`, or
   `docker-compose logs <service>` from the `particiapp-docker` directory for
   **production**. For **staging** the stack runs under a non-default compose project
@@ -216,11 +220,13 @@ When a 5xx is reported (by a soak run, monitoring, or a user), work outside-in:
 
        grep -a "<path fragment>" /data/project/<tool>/uwsgi.log | tail -20
 
-   **Read the status correctly.** A uwsgi access line ends with the real status in
-   `(HTTP/1.1 NNN)`. The `req: 503/1521` field near the *start* of the line is uwsgi's
-   request counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
-   - request appears with `(HTTP/1.1 5xx)` → the app (or a backend it proxied to)
-     produced it → go to step 2.
+   **Read the status correctly.** A uwsgi request line has the status after `=>`:
+   `[pid: 12] GET /c/demo => 200 in 41 ms, 5120 bytes [...]`. The path has no query
+   string (#663). Lines from before that format was installed end with the status in
+   `(HTTP/1.1 NNN)`; their `req: 503/1521` field near the *start* is uwsgi's request
+   counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
+   - request appears with `=> 5xx` (older lines: `(HTTP/1.1 5xx)`) → the app (or a
+     backend it proxied to) produced it → go to step 2.
    - request is **absent** (its neighbours are logged, it isn't) → **Toolforge's front
      proxy** returned the 5xx (usually 503) because the webservice pod was momentarily
      unavailable/saturated. The app never saw it. Transient; if frequent, raise the
