@@ -85,6 +85,7 @@ def register_admin_routes(
     add_admin_invites: Callable[[int, dict], dict],
     remove_admin_invite: Callable[[int, int], dict],
     resolve_admin_access_code_batches: Callable[[int], dict],
+    generate_admin_access_codes: Callable[[int, dict], dict],
     import_admin_access_codes: Callable[[int, dict], dict],
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
@@ -387,6 +388,31 @@ def register_admin_routes(
         label = body.get('label')
         return (isinstance(label, str) and bool(label.strip())
                 and len(label.strip()) <= LABEL_MAX_LENGTH)
+
+    @bp.post('/admin/conversations/<int:conversation_id>/access-code-batches')
+    @limiter.limit('5 per minute')
+    def post_admin_access_code_batch(conversation_id: int):
+        body = request.get_json(silent=True)
+        count = body.get('count') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or set(body) != {'label', 'count'}
+                or not _valid_batch_label(body)
+                or not isinstance(count, int) or isinstance(count, bool)
+                or not 1 <= count <= BATCH_MAX_CODES):
+            return error_response(
+                'validation_failed', 'Provide a label and a number of codes.', 400,
+                details={'fields': {
+                    'label': ['Use a label of 1 to 255 characters.'],
+                    'count': [f'Use a whole number from 1 to {BATCH_MAX_CODES}.'],
+                }},
+            )
+        try:
+            data = generate_admin_access_codes(conversation_id, body)
+        except AccessCodeSaveFailed:
+            return error_response(
+                'save_failed', 'The codes could not be saved; none were made.', 503,
+            )
+        # The only answer that ever holds these codes: never stored by a browser or proxy.
+        return _no_store(jsonify({'data': data})), 201
 
     # A refusal of these routes never repeats what was sent: the body holds codes.
     @bp.post('/admin/conversations/<int:conversation_id>/access-code-imports')

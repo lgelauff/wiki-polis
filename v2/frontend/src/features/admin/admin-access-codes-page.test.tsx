@@ -3,7 +3,7 @@ import {QueryClientProvider, type QueryClient} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {AdminAccessCodesPage} from './admin-access-codes-page';
@@ -154,6 +154,192 @@ test('when access is not by code, one line says the codes are not in effect and 
   expect(rows()[0]?.closest('.admin-muted')).not.toBeNull();
 });
 
+// ── Generate ──────────────────────────────────────────────────────────────────
+
+type BatchBody = components['schemas']['AdminAccessCodeBatchRequest'];
+
+/** Answers each generate request with the next list of codes. */
+function serveGenerate(lists: string[][], hold?: Promise<void>) {
+  const sent: Array<{body: BatchBody; csrf: string | null}> = [];
+  server.use(http.post(BATCHES_URL, async ({request}) => {
+    const body = await request.json() as BatchBody;
+    sent.push({body, csrf: request.headers.get('X-CSRFToken')});
+    await hold;
+    const codes = lists[sent.length - 1]!;
+    return HttpResponse.json({data: {
+      batchId: 70 + sent.length, codes,
+      batches: [batch(70 + sent.length, body.label, codes.length)],
+    }}, {status: 201});
+  }));
+  return sent;
+}
+
+async function generate(count: string, label?: string) {
+  await screen.findByRole('heading', {name: '(admin-codes-generate-heading)'}, {timeout: 10_000});
+  const section = form('admin-codes-generate-heading');
+  if (label !== undefined) fireEvent.change(field(section, 'admin-codes-label'), {target: {value: label}});
+  fireEvent.change(field(section, 'admin-codes-generate-count'), {target: {value: count}});
+  const button = within(section).getByRole('button', {name: '(admin-codes-generate-submit)'});
+  fireEvent.click(button);
+  return {section, button};
+}
+
+const sheet = (label: string) => screen.getByRole('heading', {name: `(admin-codes-new-heading: ${label})`}).closest('section')!;
+const LINK = (code: string) => `${globalThis.location.origin}/c/community-strategy/v?v=${code}`;
+
+test('generate sends the label and the number once, and shows the new codes with their links', async () => {
+  serve([]);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const sent = serveGenerate([[CODE, OTHER]], held);
+  const client = createQueryClient();
+  renderPage(client);
+
+  const {section, button} = await generate('2', ' Workshop ');
+  await waitFor(() => expect(button).toBeDisabled());
+  fireEvent.submit(section.querySelector('form')!);
+  release();
+
+  const made = await screen.findByRole('heading', {name: '(admin-codes-new-heading: Workshop)'});
+  expect(sent).toEqual([{body: {label: 'Workshop', count: 2}, csrf: 'test-csrf-token'}]);
+  const items = within(sheet('Workshop')).getAllByRole('listitem');
+  expect(items.map((item) => item.textContent)).toEqual([
+    `K7Q2 M9X4 TBCD${LINK(CODE)}`, `M3N8 P5R6 SVWX${LINK(OTHER)}`,
+  ]);
+  // Said once, also to a screen reader; the list is text, not links to follow.
+  expect(within(sheet('Workshop')).getByRole('status')).toHaveTextContent('(admin-codes-new-once: 2)');
+  expect(sheet('Workshop').querySelector('a')).toBeNull();
+  expect(rows()[0]).toHaveTextContent('(admin-codes-counts: 2, 0, 0)');
+  expect(field(section, 'admin-codes-generate-count')).toHaveValue(null);
+  expect(made).toBeVisible();
+  expect(unkeyedWords(sheet('Workshop'), ['Workshop', TITLE, 'K7Q2 M9X4 TBCD', 'M3N8 P5R6 SVWX', LINK(CODE), LINK(OTHER)])).toEqual([]);
+});
+
+test('the new codes live in the page component only: no cache, no storage, no address', async () => {
+  serve([]);
+  serveGenerate([[CODE, OTHER]]);
+  const client = createQueryClient();
+  const page = renderPage(client);
+
+  await generate('2', 'Workshop');
+  await screen.findByRole('heading', {name: '(admin-codes-new-heading: Workshop)'});
+  expect(main()).toHaveTextContent('K7Q2 M9X4 TBCD');
+  for (const code of [CODE, OTHER]) expect(placesHolding(client, code)).toEqual([]);
+
+  // Leaving the page drops them: the same query client, the page opened again.
+  page.unmount();
+  renderPage(client);
+  await screen.findByRole('heading', {name: '(admin-codes-generate-heading)'}, {timeout: 10_000});
+  expect(screen.queryByRole('heading', {name: /admin-codes-new-heading/})).toBeNull();
+  expect(document.body).not.toHaveTextContent('K7Q2');
+  for (const code of [CODE, OTHER]) expect(placesHolding(client, code)).toEqual([]);
+});
+
+test('placesHolding finds a code in each place it looks', async () => {
+  const client = createQueryClient();
+  client.setQueryData(['probe'], {codes: [CODE]});
+  await client.getMutationCache().build(client, {mutationFn: async (code: string) => code}).execute(CODE);
+  globalThis.localStorage.setItem('probe', CODE);
+  globalThis.sessionStorage.setItem('probe', CODE.toLowerCase());
+  globalThis.history.replaceState(null, '', `/?v=${CODE}`);
+
+  expect(placesHolding(client, CODE)).toEqual(
+    ['query ["probe"]', 'mutation', 'localStorage', 'sessionStorage', 'address']);
+});
+
+test('download builds the CSV from the codes on the page, without a request', async () => {
+  serve([]);
+  serveGenerate([[CODE, OTHER]]);
+  const blobs: Blob[] = [];
+  const names: string[] = [];
+  const createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:codes'; });
+  Object.assign(URL, {createObjectURL, revokeObjectURL: vi.fn()});
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(this: HTMLAnchorElement) {
+    names.push(`${this.download} <- ${this.getAttribute('href')}`);
+  });
+  renderPage();
+  await generate('2', 'Workshop');
+  await screen.findByRole('heading', {name: '(admin-codes-new-heading: Workshop)'});
+  const requests: string[] = [];
+  server.events.on('request:start', ({request}) => { requests.push(request.url); });
+
+  fireEvent.click(within(sheet('Workshop')).getByRole('button', {name: '(admin-codes-new-download)'}));
+
+  expect(names).toEqual(['access-codes-community-strategy.csv <- blob:codes']);
+  expect(await blobs[0]!.text()).toBe(
+    `code,url\r\n${CODE},${LINK(CODE)}\r\n${OTHER},${LINK(OTHER)}\r\n`);
+  expect(requests).toEqual([]);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:codes');
+  server.events.removeAllListeners();
+});
+
+test('print marks the one list for the print stylesheet while the dialog is open', async () => {
+  serve([]);
+  serveGenerate([[CODE], [OTHER]]);
+  renderPage();
+  await generate('1', 'First');
+  await screen.findByRole('heading', {name: '(admin-codes-new-heading: First)'});
+  await generate('1', 'Second');
+  await screen.findByRole('heading', {name: '(admin-codes-new-heading: Second)'});
+  // A second batch does not replace the first list: neither was saved yet.
+  expect(sheet('First')).toHaveTextContent('K7Q2 M9X4 TBCD');
+  const marked: string[][] = [];
+  vi.stubGlobal('print', () => {
+    marked.push([...document.querySelectorAll('.admin-codes__sheet--printing h2')].map((h) => h.textContent ?? ''));
+  });
+
+  fireEvent.click(within(sheet('First')).getByRole('button', {name: '(admin-codes-new-print)'}));
+
+  expect(marked).toEqual([['(admin-codes-new-heading: First)']]);
+  await waitFor(() => expect(document.querySelector('.admin-codes__sheet--printing')).toBeNull());
+  vi.unstubAllGlobals();
+});
+
+test('a small number brings a plain warning; the form can still be sent', async () => {
+  serve([]);
+  const sent = serveGenerate([[CODE, OTHER, 'A1B2C3D4E5F6']]);
+  renderPage();
+  await screen.findByRole('heading', {name: '(admin-codes-generate-heading)'}, {timeout: 10_000});
+  const section = form('admin-codes-generate-heading');
+  const count = field(section, 'admin-codes-generate-count');
+
+  fireEvent.change(count, {target: {value: '5'}});
+  expect(within(section).getByRole('status')).toBeEmptyDOMElement();
+  fireEvent.change(count, {target: {value: '3'}});
+  expect(within(section).getByRole('status')).toHaveTextContent('(admin-codes-generate-small: 5)');
+  expect(count).toHaveAccessibleDescription('(admin-codes-generate-small: 5)');
+  fireEvent.click(within(section).getByRole('button', {name: '(admin-codes-generate-submit)'}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.body.count).toBe(3);
+});
+
+test('a number outside 1 to the cap is not sent', async () => {
+  serve([]);
+  const sent = serveGenerate([[CODE]]);
+  renderPage();
+  for (const value of ['0', '20001', '']) {
+    const {section} = await generate(value);
+    fireEvent.submit(section.querySelector('form')!);
+  }
+  await generate('1');
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.body.count).toBe(1);
+});
+
+test('a failed generate is said as an error and shows no list', async () => {
+  serve([]);
+  server.use(http.post(BATCHES_URL, () => HttpResponse.json(
+    {error: {code: 'rate_limited', message: 'Too many.'}}, {status: 429})));
+  renderPage();
+
+  const {section} = await generate('2');
+
+  expect(await within(section).findByRole('alert')).toHaveTextContent('(adminconv-command-failed)');
+  expect(screen.queryByRole('heading', {name: /admin-codes-new-heading/})).toBeNull();
+  expect(field(section, 'admin-codes-generate-count')).toHaveValue(2);
+});
+
 // ── Import ────────────────────────────────────────────────────────────────────
 
 type ImportBody = components['schemas']['AdminAccessCodeImportRequest'];
@@ -264,5 +450,7 @@ test.each([
 
   await screen.findByText('Workshop', {exact: false}, {timeout: 10_000});
   expect(screen.queryByRole('heading', {name: '(admin-codes-import-heading)'})).toBeNull();
+  expect(screen.queryByRole('heading', {name: '(admin-codes-generate-heading)'})).toBeNull();
   expect(within(main()).queryAllByRole('textbox')).toEqual([]);
+  expect(within(main()).queryAllByRole('button')).toEqual([]);
 });

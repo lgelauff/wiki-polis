@@ -973,6 +973,64 @@
   margin-block: 1rem 1.5rem;
 }
 
+/* Settings › Access codes: the new codes of a batch, shown once. One code per line with
+   its link under it, in the monospace face so that 0 and O, 1 and I can be told apart. */
+.admin-shell .admin-page .admin-codes__list {
+  margin: .5rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.admin-shell .admin-page .admin-codes__list > li {
+  padding-block: .25rem;
+  break-inside: avoid;
+}
+
+.admin-shell .admin-page .admin-codes__code {
+  display: block;
+  font-size: 15px;
+  letter-spacing: .04em;
+}
+
+.admin-shell .admin-page .admin-codes__link {
+  display: block;
+  color: var(--shell-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The consultation's title heads the printed list; on screen the page already says it. */
+.admin-shell .admin-page .admin-codes__print-title {
+  display: none;
+}
+
+/* Printing a list of new codes prints that list alone: everything that is not the list,
+   inside it, or around it is taken out of the page. Only while one list is marked for
+   printing, so printing any other console page is unchanged. */
+@media print {
+  body:has(.admin-codes__sheet--printing) :not(
+    :has(.admin-codes__sheet--printing),
+    .admin-codes__sheet--printing,
+    .admin-codes__sheet--printing *
+  ) {
+    display: none !important;
+  }
+
+  .admin-shell .admin-page .admin-codes__sheet--printing .admin-codes__screen-only {
+    display: none !important;
+  }
+
+  .admin-shell .admin-page .admin-codes__sheet--printing .admin-codes__print-title {
+    display: block;
+  }
+
+  .admin-shell .admin-page .admin-codes__sheet--printing .admin-codes__list > li {
+    padding-block: .6rem;
+    border-bottom: 1px dashed currentColor;
+  }
+}
+
 /* Settings › Access codes: lines of an imported list that are not codes. Plain text, set
    in the monospace face so that 0 and O, 1 and I can be told apart. */
 .admin-shell .admin-page .admin-codes__rejected {

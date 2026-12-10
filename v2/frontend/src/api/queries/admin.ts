@@ -109,6 +109,21 @@ export const adminAccessCodeBatchesQuery = (conversationId: number) => queryOpti
   staleTime: 10_000,
 });
 
+/** Make a batch of codes. The answer is the only one that ever holds them, so this is
+ *  called directly, never through a React Query mutation or query: both caches would
+ *  keep the answer after the page is left. */
+export async function postAdminAccessCodeBatch(
+  conversationId: number,
+  body: components['schemas']['AdminAccessCodeBatchRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/admin/conversations/{conversationId}/access-code-batches', {
+      params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
 /** Import the organizers' own codes. Called directly, never through a React Query
  *  mutation: the mutation cache keeps a mutation's variables, and these hold codes. */
 export async function postAdminAccessCodeImport(

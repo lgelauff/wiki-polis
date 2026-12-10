@@ -991,6 +991,20 @@
           "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
+      },
+      "post": {
+        "operationId": "postAdminConversationAccessCodeBatch", "summary": "Make a labelled batch of access codes and return them once",
+        "description": "The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchRequest"}}}},
+        "responses": {
+          "201": {"description": "The new codes, once, and the refreshed batches", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchCreatedResponse"}}}},
+          "400": {"description": "No label, or a count outside 1 to 20000", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "The batch could not be saved; no code was made", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
       }
     },
     "/admin/conversations/{conversationId}/access-code-imports": {
@@ -1658,6 +1672,22 @@
           "codesPerRequest": {"type": "integer", "minimum": 1, "description": "The most codes one request may make or import."},
           "codeMinLength": {"type": "integer", "minimum": 1}, "codeMaxLength": {"type": "integer", "minimum": 1},
           "weakCodeLength": {"type": "integer", "minimum": 1, "description": "An imported code shorter than this, or of digits only, is counted as easy to guess."}
+        }
+      },
+      "AdminAccessCodeBatchRequest": {
+        "type": "object", "required": ["label", "count"], "additionalProperties": false,
+        "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 255}, "count": {"type": "integer", "minimum": 1, "maximum": 20000}}
+      },
+      "AdminAccessCodeBatchCreatedResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatchCreated"}}
+      },
+      "AdminAccessCodeBatchCreated": {
+        "type": "object", "required": ["batchId", "codes", "batches"], "additionalProperties": false,
+        "properties": {
+          "batchId": {"type": "integer", "minimum": 1},
+          "codes": {"type": "array", "description": "The new codes. Returned by this answer only.", "items": {"type": "string"}},
+          "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
         }
       },
       "AdminAccessCodeImportRequest": {

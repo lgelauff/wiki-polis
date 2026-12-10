@@ -144,6 +144,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (organizer), and it adds invitations to the local list | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/invitations/<int:invite_id>` | no limit, because staff only (organizer), and it removes one row | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | no limit, because staff only (moderator), and it is a local read of counts | local |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | limit: 5 per minute | local write: one row per new code, at most 20000 a request (the command line's cap). The answer holds the new codes, once, with `no-store` |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-imports` | limit: 5 per minute | local write: one row per imported code (at most 20000 lines a request), after one lookup per line. The body holds codes: no refusal repeats it |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |

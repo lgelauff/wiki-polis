@@ -7,10 +7,12 @@ organizers and site admins write, moderators read the counts.
 That no code reaches a log, a table row or a stored session is checked in
 tests/test_codes_out_of_logs.py.
 """
+import re
+
 import pytest
 from flask import g
 
-from db import (AdminRole, AuditEvent, Conversation, Participant, VoucherBatch, VoucherCode,
+from db import (AdminRole, AuditEvent, CommandReceipt, Conversation, Participant, VoucherBatch, VoucherCode,
                 db)
 from services.vouchers import BATCH_MAX_CODES, import_voucher_codes, voucher_code_hmac
 from tests.conftest import _xid, login
@@ -158,6 +160,122 @@ def test_the_counts_need_a_role_on_this_consultation(app, room, conversation, cl
     assert elsewhere.get(_url(room)).status_code == 403
     assert client.get(_url(room).replace(str(room.id), '999')).status_code == 404
 
+
+
+
+# ── Generate ──────────────────────────────────────────────────────────────────
+
+def _generate(client, conversation, count=3, label='Workshop'):
+    return client.post(_url(conversation), json={'label': label, 'count': count})
+
+
+def _admin_reads(app, conversation):
+    """Every GET of the admin API, with this consultation's id where a rule takes one."""
+    paths = []
+    for rule in app.url_map.iter_rules():
+        if rule.rule.startswith('/api/v1/admin') and 'GET' in rule.methods:
+            paths.append(re.sub(r'<int:[a-z_]+>', '1', rule.rule.replace(
+                '<int:conversation_id>', str(conversation.id))))
+    return sorted(paths)
+
+
+def test_generate_returns_the_codes_once_and_stores_only_their_hmacs(app, room):
+    organizer = _staff(app, room, 'organizer')
+
+    response = _generate(organizer, room, count=4, label=' Workshop Utrecht ')
+
+    assert response.status_code == 201
+    assert response.headers['Cache-Control'] == 'no-store'
+    data = response.get_json()['data']
+    codes = data['codes']
+    assert len(set(codes)) == 4 and all(len(code) == 12 for code in codes)
+    batch = db.session.get(VoucherBatch, data['batchId'])
+    assert (batch.conversation_id, batch.label) == (room.id, 'Workshop Utrecht')
+    assert {row.code_hmac for row in batch.vouchers} == {
+        voucher_code_hmac(code, room.id) for code in codes}
+    assert data['batches'][0]['counts'] == {'unused': 4, 'redeemed': 0, 'withdrawn': 0}
+    _enter(app, room, codes[0])  # a returned code works
+
+
+def test_no_later_read_returns_a_generated_code(app, room):
+    """Returned once: no read of the admin API holds a code afterwards, for the
+    organizer who made them or for a site admin."""
+    organizer = _staff(app, room, 'organizer')
+    site_admin = _staff(app, room, 'site admin')
+    app.config['PROPAGATE_EXCEPTIONS'] = False  # a read that needs Polis answers 5xx
+    codes = _generate(organizer, room, count=5).get_json()['data']['codes']
+    _enter(app, room, codes[0])
+
+    reads = _admin_reads(app, room)
+    assert _url(room) in reads and len(reads) > 10
+    for path in reads:
+        for caller in (organizer, site_admin):
+            assert not _holds_a_code(caller.get(path), room, codes), path
+    # Nor does a second request for "the same" batch: it makes other codes.
+    again = _generate(organizer, room, count=5).get_json()['data']
+    assert not set(again['codes']) & set(codes)
+    assert not _holds_a_code(_import(organizer, room, codes[:2]), room, codes)
+
+
+def test_generate_leaves_no_code_in_the_audit_row_or_an_idempotency_receipt(app, room):
+    organizer = _staff(app, room, 'organizer')
+
+    data = organizer.post(_url(room), json={'label': 'Workshop', 'count': 2},
+                          headers={'Idempotency-Key': 'generate-0001'}).get_json()['data']
+
+    event = AuditEvent.query.filter_by(operation='access_code.generate').one()
+    assert (event.conversation_id, event.target_type, event.target_id, event.detail) == (
+        room.id, 'voucher_batch', str(data['batchId']), {'count': 2})
+    # No receipt: a stored copy of the answer would be codes in plain text.
+    assert CommandReceipt.query.count() == 0
+
+
+@pytest.mark.parametrize('body', [
+    pytest.param({'count': 3}, id='no-label'),
+    pytest.param({'label': '  ', 'count': 3}, id='blank-label'),
+    pytest.param({'label': 'x' * 256, 'count': 3}, id='label-too-long'),
+    pytest.param({'label': 'Workshop'}, id='no-count'),
+    pytest.param({'label': 'Workshop', 'count': 0}, id='zero'),
+    pytest.param({'label': 'Workshop', 'count': BATCH_MAX_CODES + 1}, id='over-the-cap'),
+    pytest.param({'label': 'Workshop', 'count': '3'}, id='count-as-text'),
+    pytest.param({'label': 'Workshop', 'count': True}, id='count-as-boolean'),
+    pytest.param({'label': 'Workshop', 'count': 2.5}, id='count-not-whole'),
+    pytest.param({'label': 'Workshop', 'count': 3, 'linkResumeUntil': '2027-01-01'}, id='end-date'),
+])
+def test_generate_refuses_a_malformed_body_and_makes_nothing(app, room, body):
+    response = _staff(app, room, 'organizer').post(_url(room), json=body)
+
+    assert response.status_code == 400
+    assert response.get_json()['error']['code'] == 'validation_failed'
+    assert (VoucherBatch.query.count(), VoucherCode.query.count()) == (0, 0)
+
+
+def test_generate_takes_the_cap_and_no_more(app, room, monkeypatch):
+    """The cap is the command line's: 20000 codes a request."""
+    assert BATCH_MAX_CODES == 20000
+    made = []
+    monkeypatch.setattr('app.generate_voucher_codes',
+                        lambda batch, count: made.append(count) or [])
+
+    response = _generate(_staff(app, room, 'organizer'), room, count=BATCH_MAX_CODES)
+
+    assert (response.status_code, made) == (201, [BATCH_MAX_CODES])
+
+
+def test_generate_is_for_organizers_and_site_admins(app, room, conversation, client):
+    callers = {
+        'signed out': (client, 401),
+        'no role': (_staff(app, room, 'no role'), 403),
+        'moderator': (_staff(app, room, 'moderator'), 403),
+        'organizer elsewhere': (_staff(app, conversation, 'organizer'), 403),
+    }
+
+    answers = {name: _generate(caller, room).status_code
+               for name, (caller, _expected) in callers.items()}
+
+    assert answers == {name: expected for name, (_caller, expected) in callers.items()}
+    assert VoucherBatch.query.count() == 0
+    assert _generate(_staff(app, room, 'site admin'), room).status_code == 201
 
 
 # ── Import ────────────────────────────────────────────────────────────────────

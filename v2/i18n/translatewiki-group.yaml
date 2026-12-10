@@ -96,6 +96,10 @@ TAGS:
     - admin-codes-batch-unlabelled
     - admin-codes-counts
     - admin-codes-empty
+    - admin-codes-generate-count
+    - admin-codes-generate-heading
+    - admin-codes-generate-small
+    - admin-codes-generate-submit
     - admin-codes-import-codes
     - admin-codes-import-duplicates
     - admin-codes-import-file
@@ -108,6 +112,10 @@ TAGS:
     - admin-codes-label
     - admin-codes-label-default
     - admin-codes-list-heading
+    - admin-codes-new-download
+    - admin-codes-new-heading
+    - admin-codes-new-once
+    - admin-codes-new-print
     - admin-codes-unavailable
     - admin-common-policy-invited
     - admin-common-policy-open

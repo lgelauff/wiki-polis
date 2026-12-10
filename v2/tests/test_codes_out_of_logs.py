@@ -27,6 +27,7 @@ import traceback
 from pathlib import Path
 
 import pytest
+from flask import g
 
 from app import _VOUCHER_SESSION_FAILURE_LIMIT, limiter
 from db import AdminRole, Conversation, Participant, VoucherBatch, VoucherCode, db
@@ -366,6 +367,80 @@ def test_a_failed_save_of_an_import_does_not_record_the_codes(
 
     assert response.status_code == 503
     assert CODE.lower() not in response.get_data(as_text=True).lower()
+    recorded.assert_not_recorded(CODE)
+
+
+# Generating returns codes instead of taking one, so it has its own scenarios. The
+# codes are fixed here, so that a request that fails after making them can be checked.
+
+MADE = ['G4H8J2K6MNPQ', 'R3S7T9V5WXYZ']
+
+
+@pytest.fixture
+def made(monkeypatch):
+    """The codes the next generate request makes."""
+    fresh = iter(MADE)
+    monkeypatch.setattr('services.vouchers.generate_voucher_code', lambda: next(fresh))
+    return MADE
+
+
+def _generate_codes(c, conversation_id, count=len(MADE)):
+    return c.post(_admin_url(conversation_id, 'access-code-batches'),
+                  json={'label': 'Workshop', 'count': count})
+
+
+def test_generated_codes_are_in_the_answer_and_recorded_nowhere(
+        limited_app, room, recorded, made):  # noqa: F811
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    assert response.status_code == 201
+    assert response.get_json()['data']['codes'] == made
+    assert VoucherCode.query.count() == 1 + len(made)  # saved, as HMACs
+    for code in made:
+        recorded.assert_not_recorded(code)
+
+
+def test_a_generated_code_that_is_then_used_is_not_recorded(
+        limited_app, room, recorded, made):  # noqa: F811
+    _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    g.pop('participant', None)  # the test's app context outlives the organizer's request
+    entered = _enter(limited_app.test_client(), room.slug, made[0])
+
+    assert entered.status_code == 200
+    for code in made:
+        recorded.assert_not_recorded(code)
+
+
+@pytest.mark.parametrize('failing', ['app.batch_summaries', 'app.record_audit'])
+def test_a_failure_after_the_codes_were_made_does_not_record_them(
+        limited_app, room, recorded, made, monkeypatch, failing):  # noqa: F811
+    """The codes exist and the answer is lost: the traceback and the 500 hold none."""
+    def boom(*_args, **_kwargs):
+        raise RuntimeError('induced failure')
+
+    limited_app.config['PROPAGATE_EXCEPTIONS'] = False
+    monkeypatch.setattr(failing, boom)
+
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    assert response.status_code == 500
+    assert VoucherCode.query.count() == 1 + len(made)
+    assert any(r.exc_info for r in recorded.records)
+    for code in made:
+        assert code.lower() not in response.get_data(as_text=True).lower()
+        recorded.assert_not_recorded(code)
+
+
+def test_a_failed_save_of_generated_codes_does_not_record_them(
+        limited_app, room, recorded, monkeypatch):  # noqa: F811
+    """A made code that exists already (CODE) is refused by the unique HMAC."""
+    monkeypatch.setattr('services.vouchers.generate_voucher_code', lambda: CODE)
+
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id, 1)
+
+    assert response.status_code == 503
+    assert VoucherCode.query.count() == 1
     recorded.assert_not_recorded(CODE)
 
 

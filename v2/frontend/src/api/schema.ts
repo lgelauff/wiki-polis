@@ -791,7 +791,11 @@ export interface paths {
          */
         get: operations["getAdminConversationAccessCodeBatches"];
         put?: never;
-        post?: never;
+        /**
+         * Make a labelled batch of access codes and return them once
+         * @description The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.
+         */
+        post: operations["postAdminConversationAccessCodeBatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2240,6 +2244,19 @@ export interface components {
             codeMaxLength: number;
             /** @description An imported code shorter than this, or of digits only, is counted as easy to guess. */
             weakCodeLength: number;
+        };
+        AdminAccessCodeBatchRequest: {
+            label: string;
+            count: number;
+        };
+        AdminAccessCodeBatchCreatedResponse: {
+            data: components["schemas"]["AdminAccessCodeBatchCreated"];
+        };
+        AdminAccessCodeBatchCreated: {
+            batchId: number;
+            /** @description The new codes. Returned by this answer only. */
+            codes: string[];
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
         };
         AdminAccessCodeImportRequest: {
             label: string;
@@ -5890,6 +5907,87 @@ export interface operations {
             };
             /** @description Conversation not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The new codes, once, and the refreshed batches */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchCreatedResponse"];
+                };
+            };
+            /** @description No label, or a count outside 1 to 20000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; no code was made */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

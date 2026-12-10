@@ -1,4 +1,5 @@
 import {useCallback, useId, useRef, useState, type ChangeEvent, type FormEvent} from 'react';
+import {flushSync} from 'react-dom';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -6,6 +7,7 @@ import {
   adminAccessCodeBatchesQuery,
   adminLifecycleQuery,
   adminSettingsQuery,
+  postAdminAccessCodeBatch,
   postAdminAccessCodeImport,
 } from '../../api/queries';
 import {admissionName} from './admin-invitations-page';
@@ -17,6 +19,12 @@ type Batch = components['schemas']['AdminAccessCodeBatch'];
 type Batches = components['schemas']['AdminAccessCodeBatches'];
 type Limits = components['schemas']['AdminAccessCodeLimits'];
 type ImportOutcome = components['schemas']['AdminAccessCodeImportReceipt']['outcome'];
+
+/** Codes that were just made: held by the page component, in memory, and nowhere else. */
+type NewCodes = {batchId: number; label: string; codes: string[]};
+
+/** Under this many codes, the counts of a batch can show who of a few people joined. */
+const SMALL_BATCH = 5;
 
 /** One request at a time for a form that sends or receives codes.
  *
@@ -67,6 +75,19 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
   const {data: settings} = useSuspenseQuery(adminSettingsQuery(conversationId));
   const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
   const inEffect = settings.conversation.gatingType === 'voucher';
+  // The once-only lists of new codes. Component state on purpose: not the query cache,
+  // not a mutation, not browser storage, not the address. Leaving the page (another tab
+  // of Settings is another page) unmounts this component and the codes are gone.
+  const [newCodes, setNewCodes] = useState<NewCodes[]>([]);
+  const addNewCodes = useCallback((made: NewCodes) => setNewCodes((lists) => [made, ...lists]), []);
+  // Which list the print stylesheet shows: set just before the print dialog opens.
+  const [printing, setPrinting] = useState<number | null>(null);
+  const print = useCallback((batchId: number) => {
+    flushSync(() => setPrinting(batchId));
+    globalThis.print();
+    // The dialog is closed: printing this page again prints the page.
+    setPrinting(null);
+  }, []);
   // Organizers and site admins make and withdraw codes; a moderator reads the counts.
   // New codes are only offered while access is by code: otherwise they let nobody in.
   const canAdd = data.capabilities.manage && inEffect;
@@ -91,6 +112,12 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
         {!inEffect && <p className="admin-note" id={unavailableId}>
           {msg('admin-codes-unavailable', admissionName(msg, settings.conversation))}
         </p>}
+        {canAdd && <GenerateForm conversationId={conversationId} csrfToken={csrfToken}
+          limits={data.limits} onBatches={showBatches} onCodes={addNewCodes} />}
+        {newCodes.map((made) => <NewCodesSheet key={made.batchId} made={made}
+          title={data.conversation.title} slug={data.conversation.slug}
+          entryPath={data.links.entry}
+          printing={printing === made.batchId} onPrint={() => print(made.batchId)} />)}
         {canAdd && <ImportForm conversationId={conversationId} csrfToken={csrfToken}
           limits={data.limits} onBatches={showBatches} />}
         {/* One row per batch: its label, the day it was made and three counts. Not a
@@ -122,6 +149,147 @@ function BatchRow({batch}: {batch: Batch}) {
       </div>
       <div className="admin-row__counts"><AdminTime value={batch.createdAt} /></div>
     </li>
+  );
+}
+
+/** Make new codes: a required label, prefilled, and how many. */
+function GenerateForm({conversationId, csrfToken, limits, onBatches, onCodes}: {
+  conversationId: number;
+  csrfToken: string;
+  limits: Limits;
+  onBatches: (batches: Batch[]) => void;
+  onCodes: (made: NewCodes) => void;
+}) {
+  const msg = useMessage();
+  const headingId = useId();
+  const smallId = useId();
+  const [label, setLabel] = useState(() => msg('admin-codes-label-default', today()));
+  const [count, setCount] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const {pending, run} = useOneAtATime();
+  const number = /^\d+$/.test(count) ? Number(count) : 0;
+  const small = number >= 1 && number < SMALL_BATCH;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const sentLabel = label.trim();
+    if (!sentLabel || number < 1 || number > limits.codesPerRequest) return;
+    void run(async () => {
+      try {
+        const receipt = await postAdminAccessCodeBatch(
+          conversationId, {label: sentLabel, count: number}, csrfToken,
+        );
+        onBatches(receipt.batches);
+        onCodes({batchId: receipt.batchId, label: sentLabel, codes: receipt.codes});
+        setCount('');
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      }
+      setAttempt((value) => value + 1);
+    });
+  }
+
+  return (
+    <section className="admin-form" aria-labelledby={headingId}>
+      <h2 id={headingId}>{msg('admin-codes-generate-heading')}</h2>
+      <form onSubmit={submit}>
+        <label className="admin-field admin-field--medium">
+          {msg('admin-codes-label')}
+          <input type="text" name="label" required maxLength={255} value={label}
+            onChange={(event) => setLabel(event.target.value)} />
+        </label>
+        <label className="admin-field admin-field--short">
+          {msg('admin-codes-generate-count')}
+          <input type="number" name="count" required min={1} max={limits.codesPerRequest}
+            step={1} inputMode="numeric" value={count}
+            aria-describedby={small ? smallId : undefined}
+            onChange={(event) => setCount(event.target.value)} />
+        </label>
+        {/* Always mounted, so the warning is read out when the number makes it appear. */}
+        <div role="status">
+          {small && <p className="admin-status" id={smallId}>{msg('admin-codes-generate-small', SMALL_BATCH)}</p>}
+        </div>
+        <div className="admin-form__actions">
+          <button type="submit" className="admin-button admin-button--primary" disabled={pending}>
+            {msg('admin-codes-generate-submit')}
+          </button>
+        </div>
+        {failed && <p className="admin-error" role="alert" key={attempt}>{msg('adminconv-command-failed')}</p>}
+      </form>
+    </section>
+  );
+}
+
+/** A code in groups of four, as it is easiest to read and type. Spaces do not matter at
+ *  entry. */
+function grouped(code: string): string {
+  return code.match(/.{1,4}/g)?.join(' ') ?? code;
+}
+
+/** One line per code: the code and the link that enters it. A value with a comma or a
+ *  quote is quoted, though a made code and its link have neither. The file imports as it
+ *  is on this page (#473). */
+function codesCsv(codes: string[], link: (code: string) => string): string {
+  const cell = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+  return ['code,url', ...codes.map((code) => `${cell(code)},${cell(link(code))}`)].join('\r\n') + '\r\n';
+}
+
+/** Hand the browser a file built here, from memory: nothing is fetched. */
+function download(filename: string, text: string) {
+  const address = URL.createObjectURL(new Blob([text], {type: 'text/csv;charset=utf-8'}));
+  const anchor = document.createElement('a');
+  anchor.href = address;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(address);
+}
+
+/** The new codes of one batch, shown this once: the list, a download and a print.
+ *
+ *  The list is text. The links are written out and are not anchors: following one would
+ *  use the code up in the organizer's own browser. Printing prints this section alone
+ *  (see `.admin-codes__sheet--printing` in console.css). */
+function NewCodesSheet({made, title, slug, entryPath, printing, onPrint}: {
+  made: NewCodes;
+  title: string;
+  slug: string;
+  entryPath: string;
+  printing: boolean;
+  onPrint: () => void;
+}) {
+  const msg = useMessage();
+  const headingId = useId();
+  const link = (code: string) => `${globalThis.location.origin}${entryPath}?v=${encodeURIComponent(code)}`;
+  return (
+    <section className={`admin-codes__sheet${printing ? ' admin-codes__sheet--printing' : ''}`}
+      aria-labelledby={headingId}>
+      <h2 id={headingId}>{msg('admin-codes-new-heading', made.label)}</h2>
+      <p className="admin-codes__print-title">{title}</p>
+      <div role="status" className="admin-codes__screen-only">
+        <p className="admin-status">{msg('admin-codes-new-once', made.codes.length)}</p>
+      </div>
+      <div className="admin-form__actions admin-codes__screen-only">
+        <button type="button" className="admin-button"
+          onClick={() => download(`access-codes-${slug}.csv`, codesCsv(made.codes, link))}>
+          {msg('admin-codes-new-download')}
+        </button>
+        <button type="button" className="admin-button" onClick={onPrint}>
+          {msg('admin-codes-new-print')}
+        </button>
+      </div>
+      <ul className="admin-codes__list">
+        {made.codes.map((code) => (
+          <li key={code}>
+            <span className="admin-codes__code">{grouped(code)}</span>
+            <span className="admin-codes__link">{link(code)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

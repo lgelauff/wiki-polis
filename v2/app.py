@@ -3955,6 +3955,33 @@ def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
     }
 
 
+def _generate_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Make a labelled batch of codes and return them, this once (#544).
+
+    Only their HMACs are stored, so no later request can return them. They go into
+    the answer and nowhere else: not into the audit row (count and batch id only), not
+    into a log line, and not through an idempotency receipt, which would keep a copy
+    of the answer in a table.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        codes = generate_voucher_codes(batch, body['count'])
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    record_audit('access_code.generate', conv_id=conv.id, target_type='voucher_batch',
+                 target_id=batch.id, count=len(codes))
+    return {
+        'batchId': batch.id,
+        'codes': codes,
+        'batches': batch_summaries(conv.id),
+    }
+
+
 def _managed_polis_creation() -> bool:
     return all(current_app.config.get(key) for key in (
         'POLIS_SERVER_URL', 'POLIS_ADMIN_EMAIL', 'POLIS_ADMIN_PASSWORD',
@@ -7145,6 +7172,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         add_admin_invites=_add_admin_invitations_api_payload,
         remove_admin_invite=_remove_admin_invitation_api_payload,
         resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
+        generate_admin_access_codes=_generate_admin_access_codes_api_payload,
         import_admin_access_codes=_import_admin_access_codes_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,

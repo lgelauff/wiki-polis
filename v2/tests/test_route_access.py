@@ -128,6 +128,7 @@ ROUTE_ACCESS = {
     ('PUT', f'{_CONV}/statement-moderation-policy'): ORGANIZER,
     ('PUT', f'{_CONV}/invitations'): ORGANIZER,
     ('DELETE', f'{_CONV}/invitations/<int:invite_id>'): ORGANIZER,
+    ('POST', f'{_CONV}/access-code-batches'): ORGANIZER,
     ('POST', f'{_CONV}/access-code-imports'): ORGANIZER,
     ('POST', f'{_CONV}/phase6-initialization'): ORGANIZER,
     ('GET', f'{_CONV}/settings'): MODERATOR,
@@ -221,6 +222,7 @@ BODIES = {
     ('PUT', f'{_CONV}/participants/<int:participant_id>/access'): {'banned': False},
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): {'resolved': True},
     ('PUT', f'{_CONV}/invitations'): {'usernames': ['someone']},
+    ('POST', f'{_CONV}/access-code-batches'): {'label': 'Batch', 'count': 1},
     ('POST', f'{_CONV}/access-code-imports'): {'label': 'Batch', 'codes': ['K7Q2M9X4TBCD']},
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): {'roles': []},
     ('PUT', f'{_CONV}/settings'): {
