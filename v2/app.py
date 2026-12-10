@@ -4000,8 +4000,9 @@ def _require_organizer_for_conv(conv_id: int) -> 'Conversation':
 
 def _admin_participant_roster_model(conv: Conversation, *, eligibility_labels: bool = False):
     """``eligibility_labels``: also work out the wiki-based labels (#406 part e). Only for
-    a viewer who may see them; the rules not met are then named from canivote's cached
-    policy list, as on the entry page (#529). Nobody is checked for this page."""
+    a viewer who may see them. This page makes no request to canivote at all: nobody is
+    checked, and a rule not met is put into words only when the policy list is already
+    in this process's cache (otherwise it is not named; the label and the day stay)."""
     policy_id = (conv.eligibility_event_id or '').strip()
     return build_admin_participant_roster(
         conversation=conv,
@@ -4010,7 +4011,7 @@ def _admin_participant_roster_model(conv: Conversation, *, eligibility_labels: b
         participant_subject=lambda participant: _progress_subject(participant, conv),
         rules_at=(
             (lambda refs: rules_at(
-                find_policy(_cached_eligibility_policies(), policy_id), refs))
+                find_policy(_peek_eligibility_policies(), policy_id), refs))
             if eligibility_labels else None
         ),
     )
@@ -4534,6 +4535,11 @@ def _cached_eligibility_policies() -> list[dict] | None:
         current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''),
         user_agent=_MW_USER_AGENT, logger=current_app.logger,
     )
+
+
+def _peek_eligibility_policies() -> list[dict] | None:
+    """canivote's policy list only if this process already holds it: never a request."""
+    return POLICY_CACHE.peek(current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''))
 
 
 def _eligibility_policies() -> list[dict] | None:

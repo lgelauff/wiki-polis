@@ -8,7 +8,8 @@ what a check observed.
 
 Synthetic accounts only. canivote is faked through ``services.eligibility.requests.get``
 (the ``/check`` call) and ``eligibility_policies.fetch_policies`` (the policy list); both
-record what they were asked.
+record what they were asked. ``_warm`` puts the policy list in the cache, as a visit to
+Settings or the entry page would; ``no_network`` records every outbound request.
 """
 
 import json
@@ -16,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from db import (AdminRole, Conversation, ConversationInvite, EligibilityVerdict,
                 Participant, Participation, db)
@@ -74,6 +76,28 @@ def canivote(app, monkeypatch):
     monkeypatch.setattr(eligibility_policies, 'fetch_policies', fetch)
     with patch('services.eligibility.requests.get', side_effect=fake):
         yield fake
+
+
+def _warm(canivote):
+    """Put the policy list in the cache, as another page's read would have."""
+    from services.eligibility_policies import POLICY_CACHE
+    assert POLICY_CACHE.get(BASE, user_agent='test') is not None
+    assert canivote.policy_fetches == [BASE]
+
+
+@pytest.fixture
+def no_network(app):
+    """canivote configured, nothing cached, and every outbound HTTP request of this
+    process recorded and refused (``requests.get``, sessions, the real policy fetch)."""
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = BASE
+    requested = []
+
+    def refuse(session, method, url, **kwargs):
+        requested.append((method, url))
+        raise requests.ConnectionError('no request may leave from this page')
+
+    with patch('requests.sessions.Session.request', autospec=True, side_effect=refuse):
+        yield requested
 
 
 def _conv(**overrides):
@@ -202,6 +226,7 @@ def test_each_combination_gets_its_labels(
 ):
     person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter', invited=invited)
     _stored(person, stored)
+    _warm(canivote)
 
     eligibility = _row(admin_client, wiki_conv, person)['eligibility']
 
@@ -209,6 +234,7 @@ def test_each_combination_gets_its_labels(
     assert eligibility['rulesNotMet'] == rules
     assert (eligibility['checkedAt'] is not None) is dated
     assert canivote.calls == []
+    assert canivote.policy_fetches == [BASE]  # the warm-up, nothing since
 
 
 def test_after_close_the_last_check_counts_for_good(admin_client, canivote, app):
@@ -373,6 +399,7 @@ def test_a_roster_serialized_without_usernames_carries_no_labels(app, canivote, 
 def test_an_organizer_gets_the_labels(client, canivote, wiki_conv):
     invited, lost = _labelled_people(wiki_conv)
     _viewer(client, wiki_conv, 'organizer')
+    _warm(canivote)
 
     rows = {row['participantId']: row for row in _rows(client, wiki_conv)}
 
@@ -420,6 +447,7 @@ def test_no_observed_value_reaches_the_roster(admin_client, canivote, wiki_conv)
     check_eligibility(person, POLICY, base_url=BASE, user_agent='test')
     asked = list(canivote.calls)
     assert len(asked) == 1
+    _warm(canivote)
 
     response = admin_client.get(f'/api/v1/admin/conversations/{wiki_conv.id}/participants')
 
@@ -445,10 +473,11 @@ def test_the_labels_add_no_username(admin_client, canivote, wiki_conv):
 
 
 def test_rules_that_cannot_be_paired_are_not_named(admin_client, canivote, wiki_conv):
-    """The policy list cannot be read: the label and the day stay, no rule is named."""
+    """The cached policy no longer has that rule at that position: the label and the day
+    stay, no rule is named."""
     person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
-    _store(person, 'not_eligible', failed=[EDITS_REF])
-    canivote.policies_available = False
+    _store(person, 'not_eligible', failed=[{'index': 0, 'metric': 'edit_count'}])
+    _warm(canivote)
 
     eligibility = _row(admin_client, wiki_conv, person)['eligibility']
 
@@ -458,17 +487,43 @@ def test_rules_that_cannot_be_paired_are_not_named(admin_client, canivote, wiki_
     assert canivote.calls == []
 
 
-def test_the_policy_list_is_read_only_to_name_a_rule(admin_client, canivote, wiki_conv):
-    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter', invited=True)
-    _store(person, 'eligible')
-    other = _person(72002, 'Other Person', wiki_conv, 'amber-fox', invited=True)
-    _store(other, 'not_eligible', failed=[EDITS_REF])
+def test_the_policy_list_is_never_fetched_for_the_roster(admin_client, canivote, wiki_conv):
+    """Nothing cached: the rule is not named rather than fetched; label and day stay."""
+    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
+    _store(person, 'not_eligible', failed=[EDITS_REF])
 
-    _rows(admin_client, wiki_conv)
+    eligibility = _row(admin_client, wiki_conv, person)['eligibility']
 
-    # Nobody's label rests on a rule not met (the second person is Invited only).
+    assert eligibility['labels'] == ['no_longer_eligible']
+    assert eligibility['rulesNotMet'] is None
+    assert eligibility['checkedAt'] is not None
     assert canivote.policy_fetches == []
     assert canivote.calls == []
+
+
+def test_no_request_of_any_kind_leaves_from_the_roster(admin_client, no_network, wiki_conv):
+    """Cold cache, canivote configured, every kind of stored check on the list: the roster
+    starts no outbound request at all (not /check, not /policies, not anything else)."""
+    people = []
+    for index, stored in enumerate(sorted(STORED)):
+        person = _person(72100 + index, f'Synthetic Person {index}', wiki_conv,
+                         f'pseudonym-{index}', invited=index % 2 == 1)
+        _stored(person, stored)
+        people.append(person)
+
+    rows = _rows(admin_client, wiki_conv)
+
+    assert len(rows) == len(people)
+    assert all(row['eligibility']['rulesNotMet'] is None for row in rows)
+    assert any(row['eligibility']['labels'] == ['no_longer_eligible'] for row in rows)
+    assert no_network == []
+
+
+def test_the_recorder_sees_a_policy_fetch(app, no_network):
+    """The guard above is not vacuous: the fetching read of the policy list is recorded."""
+    from services.eligibility_policies import POLICY_CACHE
+    assert POLICY_CACHE.get(BASE, user_agent='test') is None
+    assert [url for _method, url in no_network] == [f'{BASE}/policies']
 
 
 def test_openapi_documents_the_optional_eligibility(client):

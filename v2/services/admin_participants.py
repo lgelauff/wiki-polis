@@ -197,8 +197,9 @@ def build_admin_participant_roster(
     ``rules_at``: given only for a viewer who may see the eligibility labels (#406 part e;
     an organizer or a site admin). On a wiki-based consultation each row then gets its
     labels, from the invitation list and the stored checks: this never asks canivote
-    about anyone. ``rules_at`` turns a stored check's rule positions into the policy's
-    rules, and is called only for a row that has some to name.
+    anything. ``rules_at`` turns a stored check's rule positions into the policy's
+    rules (the caller's must not start a request either), and is called only for a row
+    that has some to name.
     """
     participations = (
         Participation.query
