@@ -164,7 +164,7 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     ReminderSettings, ReminderTestMessage,
                                     ReminderTestRefused, default_client_factory,
                                     login_settings, missing_login_parts, send_test_message)
-from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
+from services.reminder_batch import (BatchBusy, ReminderNotFound,
                                      UnknownReminderWiki, email_cap_from)
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
@@ -173,7 +173,9 @@ from services.reminder_messages import MessageSettings
 from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
                                          run_staff_send,
                                          staff_state as staff_reminder_state)
-from services.reminder_batch import run_batch as run_reminder_batch
+from services import reminder_participant_run, reminder_wikis
+# The command's run: for participants, so in dry run (#576 part c). It takes no sender.
+from services.reminder_participant_run import run as run_reminder_batch
 from services.wiki_bot import WIKI_HOSTS
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
@@ -4542,6 +4544,54 @@ def _send_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
     return {'reminderId': result.reminder_id, 'rows': result.rows}
 
 
+def _participant_reminders_api_payload(conv_id: int) -> dict:
+    """Super admins only (#576 part c): what queueing a participant reminder would
+    reach, in counts, and this consultation's queued reminders."""
+    _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    return reminder_participant_run.state(
+        conv, phase_key=_current_stage_key(conv), active_phases=_active_phases,
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'])
+
+
+def _queue_participant_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """A super admin queues one participant reminder: a message type and a day (UTC)."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    reminder = reminder_participant_run.queue(
+        conv, body['reminderType'], body['sendDay'], phase_key=_current_stage_key(conv),
+        now=now, queued_by=actor, active_phases=_active_phases, paused=_reminders_paused())
+    # Counts only: never who would get it.
+    record_audit('reminder.participant_queue', conv_id=conv.id, target_type='reminder',
+                 target_id=reminder.id, reminder_type=reminder.reminder_type,
+                 send_day=reminder.send_day.isoformat(),
+                 wiki_approved=reminder_wikis.is_approved(conv.reminder_wiki),
+                 **reminder_participant_run.queued_counts(
+                     conv, reminder, now=now,
+                     email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP']))
+    return {'reminderId': reminder.id, 'reminderType': reminder.reminder_type,
+            'sendDay': reminder.send_day.isoformat()}
+
+
+def _run_participant_reminder_api_payload(conv_id: int, reminder_id: int) -> dict:
+    """A super admin hands out one queued participant reminder now, in dry run."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    result = reminder_participant_run.run_by_hand(
+        conv, reminder_id, now=datetime.now(timezone.utc).replace(tzinfo=None),
+        triggered_by=actor, active_phases=_active_phases,
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+        paused=_reminders_paused(), over_threshold=_over_unanswered_threshold)
+    record_audit('reminder.participant_run', conv_id=conv.id, target_type='reminder',
+                 target_id=reminder_id, reminder_type=result['reminderType'],
+                 send_day=result['sendDay'],
+                 **{f"{row['channel']}_{row['status']}": row['count']
+                    for row in result['outcomes']})
+    return result
+
+
 def _set_global_admin_api_payload(participant_id: int, body: dict) -> dict:
     if not _is_global_admin():
         _refuse_admin()
@@ -7172,7 +7222,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     @click.option('--by', 'by_username', default=None,
                   help='With --reminder: the super admin who triggers it (Wikimedia username).')
     def process_reminders_cmd(day, reminder_id, by_username):
-        """Handle one day's reminders (#577). Dry run: nothing is sent yet.
+        """Handle one day's reminders (#577): what a super admin queued for that day, on
+        the wikis where the bot is approved. Dry run: nothing is sent yet.
 
         Exit codes: 0 done, or skipped because maintenance mode is on (#619); 1 done, but a
         wiki was unknown or the bot was blocked;
@@ -7207,7 +7258,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         handled_day = (day or now).date()
         try:
             result = run_reminder_batch(
-                handled_day, now=now, active_phases=_active_phases, sender=DryRunSender(),
+                handled_day, now=now, active_phases=_active_phases,
                 email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
                 # Read when the run starts. A running process never sees a changed
                 # setting, so stopping a running job means stopping the job itself.
@@ -7497,6 +7548,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_staff_reminder=_staff_reminder_state_api_payload,
         run_staff_reminder=_run_staff_reminder_api_payload,
         send_staff_reminder=_send_staff_reminder_api_payload,
+        resolve_participant_reminders=_participant_reminders_api_payload,
+        queue_participant_reminder=_queue_participant_reminder_api_payload,
+        run_participant_reminder=_run_participant_reminder_api_payload,
         resolve_admin_participants=_admin_participant_roster_api_payload,
         set_admin_participant_access=_set_admin_participant_access_api_payload,
         resolve_admin_flags=_admin_flag_queue_api_payload,

@@ -45,7 +45,9 @@ result is shown by username, and "held back" would give the row away.
 The sender is passed in (services/reminder_sender.py). Every caller passes the
 dry run, which records what it would send and calls no wiki, except a super
 admin's real send to a consultation's staff (services/reminder_staff_run.py).
-Nothing here logs or returns a username or any message text.
+The real sender is refused on a run that is not narrowed to an audience:
+participant sends stay a dry run (#576 part c, owner B6-7 a). Nothing here logs
+or returns a username or any message text.
 """
 
 import logging
@@ -67,7 +69,9 @@ from services import reminder_mail_state, reminder_wikis
 from services.reminder_lock import (  # noqa: F401  (part of this module's names)
     BatchBusy, LockLost, lock_name, single_flight,
 )
-from services.reminder_sender import DryRunSender, Outcome, Sender  # noqa: F401  (as above)
+from services.reminder_sender import (  # noqa: F401  (as above)
+    DryRunSender, LiveSender, Outcome, Sender,
+)
 from services.reminder_settings import can_get_reminders
 from services.reminders import UNANSWERED, is_expired, recipients
 
@@ -119,6 +123,11 @@ class TriggerNeedsSuperAdmin(PermissionError):
     """A super admin's trigger must say which super admin triggers it."""
 
 
+class LiveSendNeedsAudience(PermissionError):
+    """The real sender was handed to a run with no audience, which is a run for
+    participants. Participant sends are a dry run (#576 part c, owner B6-7 a)."""
+
+
 def email_cap_from(value) -> int:
     """The configured daily wiki-mail cap, kept within 0..20; a bad value means 5."""
     try:
@@ -166,7 +175,14 @@ def run_batch(
     ``over_threshold`` answers who has more unanswered statements than the
     site-wide number (#602), when a reminder of that type is recorded and again
     just before each message. Left out, nobody gets that type.
+
+    The real sender (``LiveSender``) is refused without an ``audience``
+    (``LiveSendNeedsAudience``): a run that is not narrowed reaches participants.
     """
+    if isinstance(sender, LiveSender) and audience is None:
+        # Before anything else, the pause included: a run without an audience reaches
+        # participants, and nothing real goes to participants (B6-7 a).
+        raise LiveSendNeedsAudience()
     is_paused = paused if callable(paused) else (lambda: paused)
     result = BatchResult(day=day)
     if is_paused():
@@ -711,6 +727,11 @@ def _delivered_mail_today(day_start: datetime) -> int:
         .filter(ReminderDelivery.channel == 'email', _maybe_delivered(), _on_day(day_start))
         .scalar()
     )
+
+
+def mail_room_today(now: datetime, email_cap: int) -> int:
+    """How many more wiki-mails fit under the daily cap on ``now``'s UTC day."""
+    return max(email_cap - _delivered_mail_today(datetime.combine(now.date(), time.min)), 0)
 
 
 def _last_mailed_key(group: _Group):

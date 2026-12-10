@@ -125,6 +125,9 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/reminder-dry-run'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-dry-runs'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-staff-sends'): SITE_ADMIN,
+    ('GET', f'{_CONV}/participant-reminders'): SITE_ADMIN,
+    ('POST', f'{_CONV}/participant-reminders'): SITE_ADMIN,
+    ('POST', f'{_CONV}/participant-reminders/<int:reminder_id>/runs'): SITE_ADMIN,
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): SITE_ADMIN,
     ('PUT', f'{_CONV}/schedule'): ORGANIZER,
     ('PUT', f'{_CONV}/phase'): ORGANIZER,
@@ -230,6 +233,8 @@ BODIES = {
     ('POST', f'{_CONV}/reminder-dry-runs'): {'reminderType': 'phase_opened'},
     ('POST', f'{_CONV}/reminder-staff-sends'): {
         'reminderType': 'phase_opened', 'confirmedCounts': {'email': 0, 'talk': 0}},
+    ('POST', f'{_CONV}/participant-reminders'): {
+        'reminderType': 'phase_opened', 'sendDay': '2999-01-01'},
     ('PUT', f'{_CONV}/participants/<int:participant_id>/access'): {'banned': False},
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): {'resolved': True},
     ('PUT', f'{_CONV}/invitations'): {'usernames': ['someone']},
@@ -269,7 +274,9 @@ BODIES = {
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
 }
 # Writes that take no body.
-NO_BODY = {('POST', f'{_CONV}/phase6-initialization'), ('PUT', f'{_FS}/contributions/<side>/skip'),
+NO_BODY = {('POST', f'{_CONV}/phase6-initialization'),
+           ('POST', f'{_CONV}/participant-reminders/<int:reminder_id>/runs'),
+           ('PUT', f'{_FS}/contributions/<side>/skip'),
            ('POST', '/api/v1/reminder-mail-check')}
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 

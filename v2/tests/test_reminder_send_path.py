@@ -274,9 +274,11 @@ def test_the_sender_closes_its_clients(app):
 # ── Where a real sender may be built (#576 part a) ───────────────────────────
 #
 # The real sender is built in exactly one function, for a super admin's send to a
-# consultation's staff. The scheduled command and the staff dry run pass the dry-run
-# sender, written out literally. These tests read the source of every production
-# module, so a second place that builds or passes a real sender fails here.
+# consultation's staff. The staff dry run passes the dry-run sender, written out
+# literally; the scheduled command and the participant routes go through
+# services/reminder_participant_run.py, which takes no sender (#576 part c). These
+# tests read the source of every production module, so a second place that builds or
+# passes a real sender fails here.
 
 V2 = Path(__file__).parents[1]
 _NOT_PRODUCTION = {'tests', 'frontend', 'node_modules', 'static', '__pycache__', '.venv'}
@@ -319,9 +321,11 @@ def _calls(*names):
 
 def test_the_real_sender_is_built_in_one_place_only():
     assert _calls('LiveSender') == [('services/reminder_staff_run.py', 'run_staff_send')]
-    # No other module so much as names it (an alias, a getattr, a re-export).
+    # No other module so much as names it (an alias, a getattr, a re-export), except
+    # the batch, which names it to refuse it on a run without an audience.
     assert sorted(path for path, source in _production_sources() if 'LiveSender' in source) == [
-        'services/reminder_sender.py', 'services/reminder_staff_run.py']
+        'services/reminder_batch.py', 'services/reminder_sender.py',
+        'services/reminder_staff_run.py']
     staff_run = (V2 / 'services' / 'reminder_staff_run.py').read_text(encoding='utf-8')
     assert staff_run.count('LiveSender') == 2          # the import and the one call
 
@@ -330,9 +334,12 @@ def test_the_real_send_is_reached_from_the_super_admin_action_only():
     assert _calls('run_staff_send') == [('app.py', '_send_staff_reminder_api_payload')]
     assert _calls('_send_staff_reminder_api_payload', 'send_staff_reminder') == [
         ('api/admin_routes.py', 'post_staff_reminder_send')]
-    # The batch itself has two callers: the scheduled command and the staff run.
+    # The batch is reached three ways: the scheduled command (through the participant
+    # run, under its imported name), the participant run itself, and the staff run.
     assert _calls('run_batch', 'run_reminder_batch') == [
-        ('app.py', 'process_reminders_cmd'), ('services/reminder_staff_run.py', '_staff_run')]
+        ('app.py', 'process_reminders_cmd'),
+        ('services/reminder_participant_run.py', 'run'),
+        ('services/reminder_staff_run.py', '_staff_run')]
 
 
 def test_every_sender_handed_on_is_listed_here():
@@ -343,8 +350,8 @@ def test_every_sender_handed_on_is_listed_here():
         if isinstance(node, ast.Call)
         for keyword in node.keywords if keyword.arg == 'sender')
     assert passed == [
-        ('app.py', 'process_reminders_cmd', 'DryRunSender()'),
         ('services/reminder_batch.py', 'run_batch', 'sender'),
+        ('services/reminder_participant_run.py', 'run', '_dry_run_sender()'),
         ('services/reminder_staff_run.py', '_staff_run', 'sender'),
         ('services/reminder_staff_run.py', 'run_staff_dry_run', 'DryRunSender()'),
         ('services/reminder_staff_run.py', 'run_staff_send', 'sender'),
@@ -356,9 +363,9 @@ def test_every_sender_handed_on_is_listed_here():
     assert 'sender' in [a.arg for a in run_batch.args.kwonlyargs]
 
 
-def test_the_command_and_the_staff_dry_run_still_use_the_dry_run_sender():
+def test_the_app_hands_on_no_sender_and_the_staff_dry_run_uses_the_dry_run_sender():
     app_source = (V2 / 'app.py').read_text(encoding='utf-8')
-    assert 'LiveSender' not in app_source and app_source.count('sender=DryRunSender()') == 1
+    assert 'LiveSender' not in app_source and 'sender=' not in app_source
     staff_run = (V2 / 'services' / 'reminder_staff_run.py').read_text(encoding='utf-8')
     assert staff_run.count('sender=DryRunSender()') == 1
 
@@ -384,6 +391,16 @@ def test_every_staff_run_refusal_has_its_answer():
     assert set(_STAFF_REFUSAL_TEXT) == set(REFUSALS)
     codes = [code for code, _ in _STAFF_REFUSAL_TEXT.values()]
     assert len(set(codes)) == len(codes)
+
+
+def test_the_app_names_no_sender_and_the_command_runs_the_participant_run():
+    """app.py hands no sender to anything (#576 part c): the command and the participant
+    routes go through services/reminder_participant_run.py, which takes none. The pins on
+    that module are in tests/test_reminder_participant_run.py."""
+    source = (Path(__file__).parents[1] / 'app.py').read_text(encoding='utf-8')
+    assert 'LiveSender' not in source and 'DryRunSender' not in source
+    assert 'sender=' not in source
+    assert 'from services.reminder_participant_run import run as run_reminder_batch' in source
 
 
 # ── The client's opt-out category check ──────────────────────────────────────

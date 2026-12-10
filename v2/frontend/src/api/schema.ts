@@ -219,6 +219,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/participant-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Super admins only (#576 part c): how many participants asked for each message type that is due, per channel, the room under the daily wiki-mail cap, whether the bot is approved for automatic sends on the consultation's wiki, and the consultation's queued reminders with counts per outcome; never a name */
+        get: operations["getParticipantReminders"];
+        put?: never;
+        /** Super admins only (#576 part c): queue one reminder to participants for a day (UTC); nothing is recorded per person and nothing is handed out until a run does that, in dry run */
+        post: operations["postParticipantReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                reminderId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576 part c): hand out one of this consultation's queued reminders now, on any wiki the bot knows, in dry run; nothing is sent */
+        post: operations["postParticipantReminderRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/termination": {
         parameters: {
             query?: never;
@@ -1506,6 +1546,67 @@ export interface components {
                     reason: "not_emailable" | "refused" | "nobots" | "throttled" | "blocked" | "lagged" | "outcome_unknown" | "api_error" | null;
                     errorCode: string | null;
                 }[];
+            };
+        };
+        ParticipantRemindersResponse: {
+            data: {
+                wiki: string;
+                wikiHost: string | null;
+                /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not */
+                automatedSendApproved: boolean;
+                /** @description Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for */
+                today: string;
+                /** @description The last day a reminder can be queued for, as YYYY-MM-DD (UTC) */
+                lastDay: string;
+                reminderTypes: components["schemas"]["StaffReminderType"][];
+                /** @description Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only */
+                counts: {
+                    phase_opened?: components["schemas"]["StaffReminderCounts"];
+                    phase_closing?: components["schemas"]["StaffReminderCounts"];
+                    results?: components["schemas"]["StaffReminderCounts"];
+                };
+                /** @description The daily wiki-mail cap, shared by all consultations */
+                emailCap: number;
+                /** @description How many more wiki-mails fit under the cap today (UTC) */
+                emailRoomToday: number;
+                /** @description This consultation's reminders that are for today or later, or still waiting to be handed out */
+                reminders: components["schemas"]["ParticipantReminder"][];
+            };
+        };
+        ParticipantReminder: {
+            reminderId: number;
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description YYYY-MM-DD (UTC) */
+            sendDay: string;
+            /** @description Whether a run has recorded who gets it */
+            handled: boolean;
+            outcomes: components["schemas"]["ParticipantReminderOutcome"][];
+        };
+        ParticipantReminderOutcome: {
+            /** @enum {string} */
+            channel: "email" | "talk";
+            /** @enum {string} */
+            status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed";
+            count: number;
+        };
+        ParticipantReminderQueueRequest: {
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description YYYY-MM-DD (UTC): today up to 31 days ahead */
+            sendDay: string;
+        };
+        ParticipantReminderQueueResponse: {
+            data: {
+                reminderId: number;
+                reminderType: components["schemas"]["StaffReminderType"];
+                sendDay: string;
+            };
+        };
+        ParticipantReminderRunResponse: {
+            data: {
+                reminderId: number;
+                reminderType: components["schemas"]["StaffReminderType"];
+                sendDay: string;
+                outcomes: components["schemas"]["ParticipantReminderOutcome"][];
             };
         };
         ReminderTestSendResponse: {
@@ -4000,6 +4101,221 @@ export interface operations {
             };
             /** @description Too many runs */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getParticipantReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Participant reminder state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantRemindersResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postParticipantReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParticipantReminderQueueRequest"];
+            };
+        };
+        responses: {
+            /** @description The queued reminder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantReminderQueueResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing queued: this message is already recorded for that day (reminder_exists), it is not due now (not_due), the day is before today or more than 31 days ahead (day_not_allowed), reminders are paused (reminders_paused), or the wiki is unknown to the bot (unknown_wiki) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Maintenance mode is on */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postParticipantReminderRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                reminderId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reminder's rows per channel and outcome, as counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantReminderRunResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or no such reminder on it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing handed out: the reminder's day has not come (not_yet), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Maintenance mode is on */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

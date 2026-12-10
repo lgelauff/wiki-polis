@@ -5,6 +5,7 @@ authorization, and transaction ownership remain injected by the composition root
 """
 
 from collections.abc import Callable
+from datetime import date
 
 from flask import Blueprint, jsonify, request
 
@@ -59,6 +60,7 @@ from services.reminder_staff_run import (
     REFUSALS as STAFF_REFUSALS, CountsChanged, NoRecipients, NotDue, ReminderExists, RemindersPaused, SendUnavailable,
     UnknownWiki,
 )
+from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
 from services.reminders import STAFF_RUN_TYPES
 from services.results_report import ReportPublished
 
@@ -98,6 +100,9 @@ def register_admin_routes(
     resolve_staff_reminder: Callable[[int], dict],
     run_staff_reminder: Callable[[int, dict], dict],
     send_staff_reminder: Callable[[int, dict], dict],
+    resolve_participant_reminders: Callable[[int], dict],
+    queue_participant_reminder: Callable[[int, dict], dict],
+    run_participant_reminder: Callable[[int, int], dict],
     resolve_admin_participants: Callable[[int], dict],
     set_admin_participant_access: Callable[[int, int, dict], dict],
     resolve_admin_flags: Callable[[int], dict],
@@ -307,6 +312,61 @@ def register_admin_routes(
             data = send_staff_reminder(conversation_id, body)
         except STAFF_REFUSALS as exc:
             return _staff_refusal(exc)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/participant-reminders')
+    def get_participant_reminders(conversation_id: int):
+        return _no_store(jsonify({'data': resolve_participant_reminders(conversation_id)}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/participant-reminders')
+    @limiter.limit('6 per minute')
+    def post_participant_reminder(conversation_id: int):
+        body = request.get_json(silent=True)
+        send_day = None
+        if (isinstance(body, dict) and set(body) == {'reminderType', 'sendDay'}
+                and isinstance(body['sendDay'], str) and len(body['sendDay']) == 10):
+            try:
+                send_day = date.fromisoformat(body['sendDay'])
+            except ValueError:
+                send_day = None
+        if send_day is None or body['reminderType'] not in STAFF_RUN_TYPES:
+            return error_response('validation_failed', 'Choose a message type and a day.', 400)
+        try:
+            data = queue_participant_reminder(
+                conversation_id, {'reminderType': body['reminderType'], 'sendDay': send_day})
+        except ReminderExists:
+            return error_response(
+                'reminder_exists', 'This message is already recorded for that day.', 409)
+        except RemindersPaused:
+            return error_response('reminders_paused', 'Reminders are paused.', 409)
+        except UnknownWiki:
+            return error_response(
+                'unknown_wiki', "The bot does not know this consultation's wiki.", 409)
+        except NotDue:
+            return error_response(
+                'not_due', 'This message is not due for this consultation now.', 409)
+        except DayNotAllowed:
+            return error_response(
+                'day_not_allowed', 'Choose today or a day in the coming weeks (UTC).', 409)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/participant-reminders'
+             '/<int:reminder_id>/runs')
+    @limiter.limit('6 per minute')
+    def post_participant_reminder_run(conversation_id: int, reminder_id: int):
+        try:
+            data = run_participant_reminder(conversation_id, reminder_id)
+        except QueuedReminderNotFound:
+            return error_response('not_found', 'No such reminder on this consultation.', 404)
+        except RemindersPaused:
+            return error_response('reminders_paused', 'Reminders are paused.', 409)
+        except NotYet:
+            return error_response('not_yet', "This reminder's day has not come yet.", 409)
+        except UnknownWiki:
+            return error_response(
+                'unknown_wiki', "The bot does not know this consultation's wiki.", 409)
+        except BatchBusy:
+            return error_response('batch_busy', 'Another reminder run is in progress.', 409)
         return _no_store(jsonify({'data': data}))
 
     @bp.get('/admin/conversations/<int:conversation_id>/participants')
