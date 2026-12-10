@@ -207,7 +207,7 @@ def test_the_list_holds_only_the_callers_own_consultations(client, anna, bram):
         {'slug': 'mine', 'title': 'Title of mine', 'settings': _matrix(('email', RESULTS))},
         # Bram's talk-page choice on the shared consultation is not Anna's.
         {'slug': 'shared', 'title': 'Title of shared', 'settings': _matrix()},
-    ]}
+    ], 'mailPaused': False}
 
 
 def test_the_list_names_no_pseudonym_and_no_username(client, anna):
@@ -221,7 +221,7 @@ def test_a_practice_consultation_is_not_listed_and_cannot_be_set(client, anna):
     practice = _conversation('practice', access_policy='demo')
     joined = _join(practice, anna)
     login(client, 'Anna')
-    assert client.get(LIST).get_json()['data'] == {'consultations': []}
+    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
     response = client.put(ONE.format('practice'), json={'settings': _matrix(('email', RESULTS))})
     assert response.status_code == 404 and _stored(joined) == []
 
@@ -305,7 +305,7 @@ def test_not_joined_and_no_such_consultation_answer_alike(client, anna, bram):
     assert not_joined.status_code == missing.status_code == 404
     assert not_joined.get_json() == missing.get_json()
     # Nor does the read say that anyone joined it.
-    assert client.get(LIST).get_json()['data'] == {'consultations': []}
+    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
 
 
 def test_a_person_who_also_joined_changes_only_their_own_row(client, anna, bram):
@@ -327,7 +327,7 @@ def test_staff_get_no_way_to_another_persons_settings(client, anna, role):
         db.session.add(AdminRole(participant_id=staff.id, conversation_id=conv.id, role=role))
         db.session.commit()
     login(client, 'Staff')
-    assert client.get(LIST).get_json()['data'] == {'consultations': []}
+    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
     assert client.put(ONE.format('annas'),
                       json={'settings': _matrix()}).status_code == 404
     assert _stored(hers) == [('email', RESULTS)]

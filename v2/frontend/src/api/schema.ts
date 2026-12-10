@@ -340,6 +340,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reminder-mail-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Check again" for the caller's own paused wiki-mail (#580). Takes no id, no name and no body: the account asked about is the signed-in caller's. A wiki is asked only while the caller is paused, and the pause ends only when a wiki answers that the account can receive wiki-mail */
+        post: operations["postReminderMailCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/identity-reveal": {
         parameters: {
             query?: never;
@@ -1400,6 +1417,8 @@ export interface components {
             data: {
                 /** @description The consultations the caller joined, by title; practice consultations are left out */
                 consultations: components["schemas"]["ReminderSettingsConsultation"][];
+                /** @description Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only */
+                mailPaused: boolean;
             };
         };
         ReminderSettingsRequest: {
@@ -1407,6 +1426,13 @@ export interface components {
         };
         ReminderSettingsUpdateResponse: {
             data: components["schemas"]["ReminderSettingsConsultation"];
+        };
+        /** @description outcome is not_paused (the caller's wiki-mail was not paused; no wiki was asked), resumed (a wiki says the account can receive wiki-mail; the pause has ended), still_paused (the account still cannot receive wiki-mail) or check_failed (no usable answer; the pause stays) */
+        ReminderMailCheckResponse: {
+            data: {
+                /** @enum {string} */
+                outcome: "not_paused" | "resumed" | "still_paused" | "check_failed";
+            };
         };
         StaffReminderResponse: {
             data: {
@@ -4231,6 +4257,53 @@ export interface operations {
             };
             /** @description No consultation with this slug that the caller joined (the two cases answer alike) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postReminderMailCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the check found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderMailCheckResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

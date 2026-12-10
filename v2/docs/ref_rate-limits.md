@@ -73,12 +73,13 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
 | GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
-## Own account — `/api/v1/reminder-settings`
+## Own account — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
 
 | Method | Route | Limit | What a call costs |
 |---|---|---|---|
 | GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
 | PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |
+| POST | `/api/v1/reminder-mail-check` | limit: 3 per minute | the "check again" button for the caller's own paused wiki-mail (#580): for a paused person, one read at the MediaWiki API of each wiki they joined a consultation on, then Meta (two wikis today, up to 10 s each); for anyone else a local read and no upstream call |
 
 ## Participant — `/api/v1/conversations/<slug>/*`
 

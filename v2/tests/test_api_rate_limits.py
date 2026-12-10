@@ -234,6 +234,26 @@ def test_phase6_initialization_returns_429_after_three(limited_app):
     assert breach.get_json()['error']['code'] == 'rate_limited'
 
 
+# "Check again" for paused wiki-mail (#580) can ask two wikis per call; its limit is
+# 3 per minute. The limiter runs before the sign-in check, so signed-out calls spend
+# the budget too and no wiki is ever reached here.
+MAIL_CHECK_LIMIT = 3
+
+
+def test_reminder_mail_check_returns_429_after_three(limited_app):
+    client = limited_app.test_client()
+    url = '/api/v1/reminder-mail-check'
+
+    statuses = [client.post(url).status_code for _ in range(MAIL_CHECK_LIMIT)]
+    assert statuses == [401] * MAIL_CHECK_LIMIT, f'limit fired early, or no sign-in check: {statuses}'
+
+    breach = client.post(url)
+    assert breach.status_code == 429
+    assert breach.mimetype == 'application/json'
+    assert breach.get_json()['error']['code'] == 'rate_limited'
+    assert _documented_limits()[('POST', url)] == f'limit: {MAIL_CHECK_LIMIT} per minute'
+
+
 # #411: Toolforge does not pass a client address that tells visitors apart, and
 # it keeps a forged X-Forwarded-For as the first entry. Limits there are keyed
 # on the signed-in account (or the browser session), never on forwarded headers.

@@ -167,7 +167,7 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
 from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
                                      UnknownReminderWiki, email_cap_from)
 from services.reminders import can_send_reminders
-from services import reminder_settings
+from services import reminder_mail_check, reminder_mail_state, reminder_settings
 from services.reminder_staff_run import run_staff_dry_run, staff_state as staff_reminder_state
 from services.reminder_batch import run_batch as run_reminder_batch
 from services.wiki_bot import WIKI_HOSTS
@@ -3048,10 +3048,15 @@ def _reminder_settings_dto(conversation, settings: dict) -> dict:
 
 def _reminder_settings_api_payload() -> dict:
     participant = _reminder_settings_actor()
-    return {'consultations': [
-        _reminder_settings_dto(conversation, settings)
-        for conversation, settings in reminder_settings.own_settings(participant)
-    ]}
+    return {
+        'consultations': [
+            _reminder_settings_dto(conversation, settings)
+            for conversation, settings in reminder_settings.own_settings(participant)
+        ],
+        # Whether the caller's own wiki-mail is paused (#580). This is the only place
+        # the pause is shown, and only to the person themself.
+        'mailPaused': reminder_mail_state.is_paused(participant.id),
+    }
 
 
 def _set_reminder_settings_api_payload(slug: str, body: dict) -> dict:
@@ -3063,6 +3068,25 @@ def _set_reminder_settings_api_payload(slug: str, body: dict) -> dict:
         abort(404)
     settings = reminder_settings.replace(participation, body['settings'])
     return _reminder_settings_dto(participation.conversation, settings)
+
+
+def _reminder_mail_check_api_payload() -> dict:
+    """ "Check again" for the caller's own paused wiki-mail (#580).
+
+    The person checked is the signed-in caller: the route takes no id, no name and no
+    body. The answer is one word: not paused, resumed, still paused, or could not check.
+    """
+    participant = _reminder_settings_actor()
+    settings = _reminder_settings()
+    outcome = reminder_mail_check.check_again(
+        participant, credentials=settings.credentials_for('email'),
+        client_factory=default_client_factory(settings),
+    )
+    if outcome == reminder_mail_check.RESUMED:
+        # A wiki just said this account can receive wiki-mail, so the caller's own
+        # session says so too: the page's other warning reads it (#576 part b).
+        session['emailable'] = True
+    return {'outcome': outcome}
 
 
 def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
@@ -7285,6 +7309,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         reveal_identity=_reveal_identity_api_payload,
         resolve_reminder_settings=_reminder_settings_api_payload,
         set_reminder_settings=_set_reminder_settings_api_payload,
+        check_reminder_mail=_reminder_mail_check_api_payload,
         resolve_participation_entry=_participation_entry_api_payload,
         join_conversation=_join_conversation_api_payload,
         record_practice_consent=_practice_consent_api_payload,

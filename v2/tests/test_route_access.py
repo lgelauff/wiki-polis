@@ -17,10 +17,11 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
-  - The two reminder-settings routes (OWN_ACCOUNT) are called like participant routes:
+  - The three own-account routes (OWN_ACCOUNT) are called like participant routes:
     signed out, a practice session and an access-code account are refused (401, 403
     ``forbidden``), and the joined participant is let through on A. That another person's
-    settings are never found is in tests/test_reminder_settings.py.
+    settings are never found is in tests/test_reminder_settings.py, and that "check
+    again" acts on the caller's own pause only is in tests/test_reminder_mail_check.py.
   - Participant routes are called on gated consultation G (access-code gate) by the
     callers who may not enter it: signed out, practice session, logged in without a
     role, access-code account of B, site admin. The two SIGNED_IN routes are called on
@@ -154,6 +155,8 @@ ROUTE_ACCESS = {
     # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
     ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
     ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
+    # "Check again" for the caller's own paused wiki-mail (#580): no id in the URL or body.
+    ('POST', '/api/v1/reminder-mail-check'): OWN_ACCOUNT,
 
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
@@ -262,7 +265,8 @@ BODIES = {
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
 }
 # Writes that take no body.
-NO_BODY = {('POST', f'{_CONV}/phase6-initialization'), ('PUT', f'{_FS}/contributions/<side>/skip')}
+NO_BODY = {('POST', f'{_CONV}/phase6-initialization'), ('PUT', f'{_FS}/contributions/<side>/skip'),
+           ('POST', '/api/v1/reminder-mail-check')}
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 
 # ── Callers ───────────────────────────────────────────────────────────────────

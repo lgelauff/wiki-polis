@@ -91,6 +91,7 @@ def create_api_v1_blueprint(
     reveal_identity: Callable[[str], tuple[dict, int]],
     resolve_reminder_settings: Callable[[], dict],
     set_reminder_settings: Callable[[str, dict], dict],
+    check_reminder_mail: Callable[[], dict],
     resolve_participation_entry: Callable[[str], dict],
     join_conversation: Callable[[str, dict], tuple[dict, int]],
     record_practice_consent: Callable[[str], dict],
@@ -402,6 +403,14 @@ def create_api_v1_blueprint(
                 ]}},
             )
         return _no_store(jsonify({'data': set_reminder_settings(slug, body)}))
+
+    # "Check again" for the caller's own paused wiki-mail (#580). No id, no name and no
+    # body: the person checked is the signed-in caller. It can ask two wikis, so the
+    # limit is tight.
+    @bp.post('/reminder-mail-check')
+    @limiter.limit('3 per minute')
+    def post_reminder_mail_check():
+        return _no_store(jsonify({'data': check_reminder_mail()}))
 
     @bp.get('/conversations/<slug>/participation-entry')
     # It may ask canivote for a signed-in account that has not joined (#406 part b), so

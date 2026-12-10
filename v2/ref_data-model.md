@@ -381,9 +381,13 @@ reasons as `reminder_deliveries.reason`) · `paused_at` nullable (set on a miss 
 day: wiki-mail is paused for the person, for every consultation).
 - The row is written and committed before the note is posted and is never removed, so a
   person gets the note once, ever. Clearing `paused_at` ends the pause; the row stays.
+- The pause ends in one way: the person presses "check again" on their reminder settings
+  page and a wiki answers that the account can receive wiki-mail (#580). Only `paused_at`
+  changes then; the date the pause ended is not kept.
 - Per person, not per consultation: it names no consultation and holds no username and no
   message text. It is not unlinked by the reminder retention rule (it is what keeps the
-  note to one) and goes only with the participant. Nothing shows it to organizers or admins.
+  note to one) and goes only with the participant. Nothing shows it to organizers or admins;
+  the person sees on their own settings page whether their wiki-mail is paused.
 
 ### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
 `id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·
