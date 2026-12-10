@@ -76,9 +76,9 @@ from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
-    InvitationNotInConversation, InvitationsClosed, add_conversation_invites,
-    build_invitation_roster, claim_username_invites,
-    remove_conversation_invite,
+    InvitationNotInConversation, InvitationsClosed, InvitationsNotInEffect,
+    add_conversation_invites, build_invitation_roster, claim_username_invites,
+    invitations_in_effect, remove_conversation_invite,
 )
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
@@ -5414,7 +5414,12 @@ def _replace_admin_roles_api_payload(
 
 def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
     # Invitations are access: organizers (and site admins) only (owner, 2026-10-09).
+    # The role is checked first: someone without it learns nothing about the consultation's
+    # access or stage from the refusals below, which are decided before the list is read.
     conv = _require_organizer_for_conv(conv_id)
+    if not invitations_in_effect(conv):
+        # B5-6: under open access, access codes or practice an invitation admits nobody.
+        raise InvitationsNotInEffect()
     if not _joining_open(conv):
         # Q135: past the last participation phase an invitee could never join.
         raise InvitationsClosed()

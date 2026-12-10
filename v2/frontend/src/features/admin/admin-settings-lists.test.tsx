@@ -229,11 +229,13 @@ test('on an access-code consultation the invitation list is greyed, not removed,
   // Owner, 2026-10-09: the Invitations tab is always shown; while invitations are not in
   // effect its content is greyed. Stored invitations may still need cleaning up, so an
   // organizer keeps Remove, as part of the muted list.
-  serveInvitations([invitation(51, 'First editor'), invitation(52, 'Second editor')], true, accessCodes);
+  // The server says adding is not possible here (addInvitations false, #406 part c); the
+  // greyed form stays, with the "not in effect" line as its reason, not the closed line.
+  serveInvitations([invitation(51, 'First editor'), invitation(52, 'Second editor')], true, accessCodes, false);
   let removed = 0;
   server.use(http.delete(url('/api/v1/admin/conversations/7/invitations/:inviteId'), () => {
     removed += 1;
-    serveInvitations([invitation(52, 'Second editor')], true, accessCodes);
+    serveInvitations([invitation(52, 'Second editor')], true, accessCodes, false);
     return HttpResponse.json({data: {
       invitationId: 51, removed: true, invitations: [invitation(52, 'Second editor')],
       links: {invitations: INVITATIONS_URL},
@@ -261,6 +263,7 @@ test('on an access-code consultation the invitation list is greyed, not removed,
   fireEvent.click(remove);
   await waitFor(() => expect(screen.queryByText('First editor')).toBeNull());
   expect(removed).toBe(1);
+  expect(screen.queryByText(testMessages['accept-err-closed']!)).toBeNull();
 });
 
 test('on an access-code consultation a moderator reads the greyed list, with no Remove', async () => {
@@ -282,6 +285,34 @@ test('a live invitation list is not greyed', async () => {
   await screen.findByText('First editor', {}, {timeout: 10_000});
   expect(document.querySelector('.admin-muted')).toBeNull();
   expect(screen.getByRole('textbox')).toBeEnabled();
+});
+
+const wikiBased = {gated: true, gatingType: 'wiki_based', accessPolicy: 'invite_only'} as const;
+
+test('on a wiki-based consultation the invitation list is in effect: not greyed, and adding works', async () => {
+  // #406 part c: under wiki-based access an invitation admits someone as well as the policy.
+  serveInvitations([invitation(51, 'First editor')], true, wikiBased);
+  const sent: unknown[] = [];
+  server.use(http.put(INVITATIONS_URL, async ({request}) => {
+    sent.push(await request.json());
+    return HttpResponse.json({data: {
+      outcome: {added: 1, alreadyPresent: 0, concurrentConflicts: 0, duplicateInputs: 0},
+      invitations: [invitation(51, 'First editor'), invitation(52, 'New editor')],
+      links: {invitations: INVITATIONS_URL},
+    }});
+  }));
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  const box = await screen.findByRole('textbox', {}, {timeout: 10_000});
+  expect(box).toBeEnabled();
+  expect(document.querySelector('.admin-muted')).toBeNull();
+  expect(document.querySelector('.admin-note')).toBeNull();
+  fireEvent.change(box, {target: {value: 'New editor'}});
+  fireEvent.submit(box.closest('form')!);
+
+  await screen.findByText('New editor');
+  expect(sent).toEqual([{usernames: ['New editor']}]);
 });
 
 test('a Roles result goes when another person or role is chosen', async () => {

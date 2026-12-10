@@ -8,7 +8,9 @@ from collections.abc import Callable
 
 from flask import Blueprint, jsonify, request
 
-from services.invites import InvitationsClosed, InviteBatchSaveError
+from services.invites import (
+    InvitationsClosed, InvitationsNotInEffect, InviteBatchSaveError,
+)
 from services.admin_lifecycle import (
     Phase6InitializationConflict, Phase6InitializationSaveFailed,
     Phase6InitializationUnavailable,
@@ -356,6 +358,13 @@ def register_admin_routes(
         except InviteBatchSaveError:
             return error_response(
                 'save_failed', 'The invitations could not be saved safely.', 503,
+            )
+        except InvitationsNotInEffect:
+            # Says only what the access setting is not; nothing about the list (B5-6).
+            return error_response(
+                'invitations_not_in_effect',
+                'Invitations can be added only under invite-only or wiki-based access.',
+                409,
             )
         except InvitationsClosed:
             # The join refusal's code: an invitee added now could never join (Q135).
