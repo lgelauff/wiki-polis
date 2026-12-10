@@ -184,6 +184,10 @@ class Participation(db.Model):
     pseudonym       = db.Column(db.String(80), nullable=False)  # unique across all participations; never deleted
     accepted_at     = db.Column(db.DateTime, nullable=False,
                                 default=lambda: datetime.now(timezone.utc))
+    # DEPRECATED (#576 part b): the two join ticks. The application no longer reads or
+    # writes these; a person's reminder choices live in ReminderOptIn, per channel and
+    # message type. Kept so rolling back the code needs no downgrade; dropped in a later
+    # migration once the reminder_optins table is proven in production.
     notify_email      = db.Column(db.Boolean, default=False, nullable=False)
     notify_talk_page  = db.Column(db.Boolean, default=False, nullable=False)
     # Opt-in identity reveal: set once by participant, irreversible during reveal window.
@@ -740,6 +744,32 @@ class ReminderDelivery(db.Model):
 
     reminder      = db.relationship('Reminder', back_populates='deliveries')
     participation = db.relationship('Participation')
+
+
+class ReminderOptIn(db.Model):
+    """One reminder a person asked for (#576 part b): a row means "send me this message
+    type on this channel for this consultation"; no row means no.
+
+    The join ticks create the rows, and the person changes them on their reminder
+    settings page. Nothing else is stored: not who changed it or when, and not whether a
+    talk-page note names the consultation (that is the organizer's setting, read when a
+    note is sent).
+    """
+    __tablename__ = 'reminder_optins'
+    __table_args__ = (
+        db.UniqueConstraint('participation_id', 'channel', 'reminder_type',
+                            name='uq_reminder_optin'),
+        db.CheckConstraint(_in_list('channel', REMINDER_CHANNELS),
+                           name='ck_reminder_optin_channel'),
+    )
+
+    id               = db.Column(db.Integer, primary_key=True)
+    participation_id = db.Column(db.Integer,
+                                 db.ForeignKey('participations.id', ondelete='CASCADE'),
+                                 nullable=False)
+    channel          = db.Column(db.String(8), nullable=False)
+    # A string, not a check constraint, so a new type needs no migration (as Reminder).
+    reminder_type    = db.Column(db.String(32), nullable=False)
 
 
 # ── Explicit indexes ──────────────────────────────────────────────────────────

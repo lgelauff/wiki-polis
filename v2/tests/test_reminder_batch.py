@@ -8,7 +8,8 @@ from db import Conversation, Participant, Participation, Reminder, ReminderDeliv
 from services.reminder_batch import (
     DryRunSender, Outcome, ReminderNotFound, UnknownReminderWiki, run_batch, unlink_ended,
 )
-from services.reminders import PHASE_OPENED, RESULTS
+from services import reminder_settings
+from services.reminders import PHASE_OPENED, REMINDER_TYPES, RESULTS
 from tests.conftest import _xid
 
 DAY = date(2026, 11, 2)
@@ -51,8 +52,11 @@ def _person():
 
 def _join(conv, person, *, email=True, talk=False):
     joined = Participation(participant_id=person.id, conversation_id=conv.id,
-                           pseudonym=f'p{next(_ids)}', notify_email=email, notify_talk_page=talk)
+                           pseudonym=f'p{next(_ids)}')
     db.session.add(joined)
+    db.session.flush()
+    # The join ticks: a ticked channel is on for every message type (#576 part b).
+    reminder_settings.opt_in(joined, [c for c, on in (('email', email), ('talk', talk)) if on])
     db.session.commit()
     return joined
 
@@ -794,8 +798,9 @@ def test_someone_who_unticks_while_the_run_is_going_is_not_messaged(app):
     reminder = _remind(conv)
 
     def answer(**kw):
-        second.notify_email = False      # unticked while the first mail goes out
-        db.session.commit()
+        # Switched off on the settings page while the first mail goes out.
+        reminder_settings.replace(second, {
+            channel: {kind: False for kind in REMINDER_TYPES} for channel in ('email', 'talk')})
         return Outcome('dry_run', sent_via=kw['wiki'])
     sender = Recording(answer)
     _run(sender)

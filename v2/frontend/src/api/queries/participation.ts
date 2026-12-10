@@ -23,6 +23,27 @@ export async function createIdentityReveal(slug: string, csrfToken: string) {
   ).data;
 }
 
+/** The signed-in person's own reminder choices, for every consultation they joined (#576 part b). */
+export const reminderSettingsQuery = () => queryOptions({
+  queryKey: ['reminder-settings'],
+  queryFn: async () => (await requireApiData(api.GET('/reminder-settings'))).data,
+  staleTime: 0,
+});
+
+export async function putReminderSettings(
+  slug: string,
+  body: components['schemas']['ReminderSettingsRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.PUT('/reminder-settings/{slug}', {
+      params: {path: {slug}},
+      body,
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
 export const participationEntryQuery = (slug: string) => queryOptions({
   queryKey: ['participation-entry', slug],
   queryFn: async () => (

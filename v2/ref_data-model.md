@@ -82,7 +82,7 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 ### `participations` — one row per (participant, conversation)
 `id` PK · `participant_id` FK→participants (**RESTRICT**) · `conversation_id`
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
-bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
+bool=F (deprecated) · `notify_talk_page` bool=F (deprecated) · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
 JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
 `eligibility_checked_at` nullable (deprecated) · `eligibility_detail` JSON nullable
@@ -366,6 +366,19 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
 
+### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
+`id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·
+`reminder_type` str(32) (`phase_opened`|`phase_closing`|`results`; a string, so a new type
+needs no migration). Unique `(participation_id, channel, reminder_type)`.
+- A row means yes, no row means no. The join ticks create rows for every message type of a
+  ticked channel; the person changes them on their reminder settings page (`/reminders`).
+  The send path reads them when a reminder is recorded and again just before it is sent.
+- Replaces `participations.notify_email` / `notify_talk_page`, which the application no
+  longer reads or writes (kept until this table is proven in production).
+- Nothing else is stored: not who changed a choice or when, and not whether a talk-page
+  note names the consultation (the organizer's setting, read when the note is sent).
+  Organizers and admins have no view of these rows.
+
 ## Foreign-key delete behaviour
 
 - `participations.participant_id` → **RESTRICT** (can't delete a participant who has participations).
@@ -389,7 +402,7 @@ proposer_pseudonym)`, `argument_votes(argument_id, participant_id)`,
 `voucher_codes(batch_id)` / `voucher_codes(status)` (`voucher_codes.participant_id` is
 covered by its unique constraint), `reminders(conversation_id)` / `reminders(send_day)`,
 `reminder_deliveries(status)` / `reminder_deliveries(participation_id)`
-(`reminder_id` columns are covered by their unique constraints). (See also the `audit_events` indexes noted in
+(`reminder_id` columns and `reminder_optins.participation_id` are covered by their unique constraints). (See also the `audit_events` indexes noted in
 its own section above.)
 
 ## Known discrepancies

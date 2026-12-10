@@ -93,7 +93,9 @@ export function AdminStaffReminder({conversationId, csrfToken}: {conversationId:
   const state = query.data;
   const type = state && chosen && state.reminderTypes.includes(chosen) ? chosen : state?.reminderTypes[0];
   const run = type ? runs[type] : undefined;
-  const reachesNobody = state ? state.counts.email + state.counts.talk === 0 : false;
+  // People choose their reminders per message type (#576 part b), so the counts follow the type.
+  const counts = state && type ? state.counts[type] : undefined;
+  const reachesNobody = counts ? counts.email + counts.talk === 0 : false;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,7 +114,7 @@ export function AdminStaffReminder({conversationId, csrfToken}: {conversationId:
             {state.reminderTypes.map((key) => <option key={key} value={key}>{msg(TYPE_LABEL[key])}</option>)}
           </select></label></div>
           <div id={describedBy}>
-            <p style={{fontSize: 13, margin: '.5rem 0'}}>{msg('admin-staff-reminder-counts', state.counts.email, state.counts.talk)}</p>
+            <p style={{fontSize: 13, margin: '.5rem 0'}}>{msg('admin-staff-reminder-counts', counts?.email ?? 0, counts?.talk ?? 0)}</p>
             <p style={{fontSize: 13, margin: '.5rem 0'}}>{msg(state.automatedSendApproved ? 'admin-staff-reminder-approved' : 'admin-staff-reminder-not-approved', state.wikiHost ?? state.wiki)}</p>
           </div>
           {reachesNobody ? <p className="muted" style={{fontSize: 13}}>{msg('admin-staff-reminder-empty')}</p>

@@ -14,6 +14,7 @@ import {
   loadIdentityRevealPage,
   loadParticipationEntryPage,
   loadPrivacyPage,
+  loadReminderSettingsPage,
   loadResultsPage,
 } from './route-modules';
 
@@ -21,6 +22,7 @@ const ArgumentGuidancePage = lazy(() => loadGuidancePages().then((module) => ({d
 const StatementGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.StatementGuidancePage})));
 const ParticipationEntryLegacyPage = lazy(() => loadParticipationEntryPage().then((module) => ({default: module.ParticipationEntryLegacyPage})));
 const PrivacyPage = lazy(() => loadPrivacyPage().then((module) => ({default: module.PrivacyPage})));
+const ReminderSettingsPage = lazy(() => loadReminderSettingsPage().then((module) => ({default: module.ReminderSettingsPage})));
 const IdentityRevealLegacyPage = lazy(() => loadIdentityRevealPage().then((module) => ({default: module.IdentityRevealLegacyPage})));
 const ConversationAboutLegacyPage = lazy(() => loadConversationReadPages().then((module) => ({default: module.ConversationAboutLegacyPage})));
 const ConversationOutputPage = lazy(() => loadConversationReadPages().then((module) => ({default: module.ConversationOutputPage})));
@@ -85,6 +87,7 @@ function DeferredRoutes() {
       <Route path="/help/statements" element={<StatementGuidancePage />} />
       <Route path="/help/arguments" element={<ArgumentGuidancePage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/reminders" element={<ReminderSettingsPage />} />
       <Route path="/accept/:slug" element={<ParticipationEntryLegacyPage />} />
       <Route path="/c/:slug" element={<ConversationWorkspacePage />} />
       <Route path="/c/:slug/about" element={<ConversationAboutLegacyPage />} />

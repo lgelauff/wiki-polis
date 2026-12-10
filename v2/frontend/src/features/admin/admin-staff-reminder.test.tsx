@@ -8,6 +8,7 @@ import type {components} from '../../api/schema';
 import {AdminStaffReminder} from './admin-staff-reminder';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
+import {testMessages} from '../../test/handlers';
 import {server} from '../../test/server';
 
 type State = components['schemas']['StaffReminderResponse']['data'];
@@ -19,7 +20,7 @@ const RUN_URL = new URL('/api/v1/admin/conversations/7/reminder-dry-runs', globa
 const state: State = {
   wiki: 'nlwiki', wikiHost: 'nl.wikipedia.org', automatedSendApproved: false,
   reminderTypes: ['phase_opened', 'phase_closing', 'results'],
-  counts: {email: 2, talk: 1},
+  counts: {phase_opened: {email: 2, talk: 1}, phase_closing: {email: 2, talk: 1}, results: {email: 1, talk: 0}},
 };
 
 const run: Run = {reminderId: 3, rows: [
@@ -64,6 +65,19 @@ test('warns with the counts per channel and the bot approval before the dry run'
   expect(screen.queryByRole('table')).toBeNull();
 });
 
+test('the counts follow the chosen message type', async () => {
+  serve();
+  await renderOpen();
+  const counts = (email: number, talk: number) => screen.queryByText(
+    (_, node) => node?.tagName === 'P' && node.textContent === testMessages['admin-staff-reminder-counts']!
+      .replace('$1', String(email)).replace('$2', String(talk)));
+  await screen.findByRole('combobox');
+  expect(counts(2, 1)).not.toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: 'results'}});
+  expect(counts(1, 0)).not.toBeNull();
+  expect(counts(2, 1)).toBeNull();
+});
+
 test('runs the chosen message and lists each person and channel with what would happen', async () => {
   const seen = serve();
   await renderOpen();
@@ -83,7 +97,8 @@ test('runs the chosen message and lists each person and channel with what would 
 
 test('offers no button when no staff member joined and ticked a channel', async () => {
   serve();
-  await renderOpen({...state, counts: {email: 0, talk: 0}});
+  const none = {email: 0, talk: 0};
+  await renderOpen({...state, counts: {phase_opened: none, phase_closing: none, results: none}});
   expect(await screen.findByText('No staff member joined and ticked a channel.')).toBeTruthy();
   expect(screen.queryByRole('button', {name: 'Dry run'})).toBeNull();
 });

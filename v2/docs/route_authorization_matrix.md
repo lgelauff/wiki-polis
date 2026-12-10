@@ -28,7 +28,7 @@ three kinds of thing, and only two of them carry an authorization decision:
    (`app.py:5671`) and the `spa_shell` view (`app.py:5970`). The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
    `request.host` on purpose, so `TRUSTED_HOSTS` validation still applies.
-2. **The JSON API.** All 61 `/api/v1/*` routes. This is where authorization actually
+2. **The JSON API.** All 63 `/api/v1/*` routes. This is where authorization actually
    happens. `v2/api/v1.py` and `v2/api/admin_routes.py` are **thin adapters**: they
    validate the request body and translate exceptions into the error envelope, and they
    contain no authorization logic at all. Every decision is made by the app-layer
@@ -125,8 +125,25 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py:2989) |
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
-`/api/v1/openapi.json` — are listed under "Public routes" below. 22 + 3 + 36 = the 61
+`/api/v1/openapi.json` — are listed under "Public routes" below. 22 + 2 + 3 + 36 = the 63
 `/api/v1/*` routes.
+
+---
+
+## Own-account API — `/api/v1/reminder-settings`
+
+2 routes (#576 part b): a person's own reminder choices, per consultation, channel and
+message type. Same-origin JSON, CSRF-protected by the global `CSRFProtect` like every other
+write. No route takes a participant or participation id: the consultation is named by its
+slug and the participation is looked up for the signed-in caller only, so another person's
+choices can be neither read nor changed. Nothing is recorded about who changed what (no
+audit row), and no admin route returns these choices: organizers, moderators and site admins
+never see them.
+
+| Route | Method | Authorization | Enforced by |
+|---|---|---|---|
+| `/api/v1/reminder-settings` | GET | signed in with a Wikimedia account (401 signed out; 403 `forbidden` for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. Rate-limited 120/min | `_reminder_settings_api_payload` |
+| `/api/v1/reminder-settings/<slug>` | PUT | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |
 
 ---
 
@@ -221,7 +238,7 @@ Served by `_serve_canonical_spa_request` (`app.py:5671`) from `_SPA_ROUTE_PATTER
 Anchored with `fullmatch`, so nothing else 404s into the shell.
 
 ```
-/  /demo  /consultations  /help/statements  /help/arguments  /privacy
+/  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal
 /admin  /admin/conversations/<id>  .../settings  .../termination  .../statements
@@ -293,6 +310,11 @@ consultation B, an organizer of B, the moderator of A, the organizer of A, and a
 Writes are sent schema-valid bodies. A refusal must match the status and error code exactly
 (401 `unauthorized` or 403 `forbidden`). A caller the rule lets through is only checked for
 "not 401 and not 403".
+
+**The two reminder-settings routes** are called signed out (401), as a practice session and
+as an access-code account (403 `forbidden`), and as a joined participant (let through).
+That one person never reaches another's settings is tested in
+`tests/test_reminder_settings.py`.
 
 **Participant routes** (`/api/v1/conversations/<slug>/...`) are called on gated consultation
 G (access-code gate) by the callers who may not enter it: signed out, a practice session,

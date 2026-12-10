@@ -17,6 +17,10 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
+  - The two reminder-settings routes (OWN_ACCOUNT) are called like participant routes:
+    signed out, a practice session and an access-code account are refused (401, 403
+    ``forbidden``), and the joined participant is let through on A. That another person's
+    settings are never found is in tests/test_reminder_settings.py.
   - Participant routes are called on gated consultation G (access-code gate) by the
     callers who may not enter it: signed out, practice session, logged in without a
     role, access-code account of B, site admin. The two SIGNED_IN routes are called on
@@ -75,6 +79,7 @@ PARTICIPANT = 'participant'        # signed in, and the consultation's access po
 SIGNED_IN = 'signed in'            # signed in; access is reported in the answer, not refused
 READER = 'reader'                  # the consultation's access policy; no sign-in needed
 LOGIN_REQUIRED = 'login required'  # `@login_required` (non-API)
+OWN_ACCOUNT = 'own account'        # signed in with a Wikimedia account; own rows only
 
 _ADMIN = '/api/v1/admin'
 _CONV = f'{_ADMIN}/conversations/<int:conversation_id>'
@@ -144,6 +149,11 @@ ROUTE_ACCESS = {
     ('DELETE', f'{_CONV}/featured-arguments/<int:argument_id>'): MODERATOR,
     ('GET', f'{_CONV}/flags'): MODERATOR,
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): MODERATOR,
+
+    # A person's own reminder settings (#576 part b): no consultation access rule, since
+    # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
+    ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
+    ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
 
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
@@ -239,6 +249,9 @@ BODIES = {
     ('PUT', f'{_CONV}/schedule'): {'scheduledAt': None, 'frozen': False},
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
+    ('PUT', '/api/v1/reminder-settings/<slug>'): {'settings': {
+        channel: {'phase_opened': False, 'phase_closing': False, 'results': False}
+        for channel in ('email', 'talk')}},
     ('POST', f'{_PART}/participation'): {'pseudonym': 'blue-fox', 'consent': True},
     ('POST', f'{_PART}/practice-consent'): {'consent': True},
     ('PUT', f'{_FS}/informed-vote'): {'choice': 'agree'},
@@ -289,12 +302,16 @@ _PARTICIPANT_REFUSED = {
     SIGNED_IN: {SIGNED_OUT: UNAUTHORIZED},
     READER: {SIGNED_OUT: ACCESS_REQUIRED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
              CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
+    # An access-code or practice account gets no reminders, so it has no settings.
+    OWN_ACCOUNT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: FORBIDDEN, CODE_OTHER: FORBIDDEN},
 }
-_PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT}
+_PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT,
+                        OWN_ACCOUNT: JOINED}
 
 # A practice session on public consultation A: recorded as answered today; open
 # question (#551). The session is bound to its practice consultation (`access-demo-scope`).
-PRACTICE_ON_PUBLIC = {PARTICIPANT: ACCESS_REQUIRED, SIGNED_IN: ALLOW, READER: ACCESS_REQUIRED}
+PRACTICE_ON_PUBLIC = {PARTICIPANT: ACCESS_REQUIRED, SIGNED_IN: ALLOW, READER: ACCESS_REQUIRED,
+                      OWN_ACCOUNT: FORBIDDEN}
 
 # Where today's answer differs from the route's rule, per (caller, consultation slug).
 OVERRIDES = {

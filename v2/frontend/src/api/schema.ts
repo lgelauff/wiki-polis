@@ -192,7 +192,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and ticked a channel; nothing is sent */
+        /** Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and asked for this message on a channel; nothing is sent */
         post: operations["postStaffReminderDryRun"];
         delete?: never;
         options?: never;
@@ -297,6 +297,42 @@ export interface paths {
         /** Return one participant-visible conversation output */
         get: operations["getConversationOutput"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own reminder choices (#576 part b): every consultation they joined, with each channel and message type on or off. Only the caller's own participations are read */
+        get: operations["getReminderSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-settings/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the caller's own reminder choices for one consultation they joined (#576 part b). Works on the caller's own participation only */
+        put: operations["putReminderSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1344,6 +1380,34 @@ export interface components {
             channel: "email" | "talk";
             recipient: string;
         };
+        /** @description Per message type: whether the person asked for it */
+        ReminderTypeSettings: {
+            phase_opened: boolean;
+            phase_closing: boolean;
+            results: boolean;
+        };
+        /** @description Per channel (wiki-mail, talk page), per message type */
+        ReminderSettings: {
+            email: components["schemas"]["ReminderTypeSettings"];
+            talk: components["schemas"]["ReminderTypeSettings"];
+        };
+        ReminderSettingsConsultation: {
+            slug: string;
+            title: string;
+            settings: components["schemas"]["ReminderSettings"];
+        };
+        ReminderSettingsResponse: {
+            data: {
+                /** @description The consultations the caller joined, by title; practice consultations are left out */
+                consultations: components["schemas"]["ReminderSettingsConsultation"][];
+            };
+        };
+        ReminderSettingsRequest: {
+            settings: components["schemas"]["ReminderSettings"];
+        };
+        ReminderSettingsUpdateResponse: {
+            data: components["schemas"]["ReminderSettingsConsultation"];
+        };
         StaffReminderResponse: {
             data: {
                 wiki: string;
@@ -1351,12 +1415,17 @@ export interface components {
                 /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS */
                 automatedSendApproved: boolean;
                 reminderTypes: components["schemas"]["StaffReminderType"][];
-                /** @description Staff who joined and ticked each channel */
+                /** @description Per message type: staff who joined and asked for it on each channel */
                 counts: {
-                    email: number;
-                    talk: number;
+                    phase_opened: components["schemas"]["StaffReminderCounts"];
+                    phase_closing: components["schemas"]["StaffReminderCounts"];
+                    results: components["schemas"]["StaffReminderCounts"];
                 };
             };
+        };
+        StaffReminderCounts: {
+            email: number;
+            talk: number;
         };
         /** @enum {string} */
         StaffReminderType: "phase_opened" | "phase_closing" | "results";
@@ -4053,6 +4122,124 @@ export interface operations {
             };
             /** @description Participation required */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getReminderSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's consultations and choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putReminderSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsUpdateResponse"];
+                };
+            };
+            /** @description Invalid request: every channel and message type must be given as true or false */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No consultation with this slug that the caller joined (the two cases answer alike) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

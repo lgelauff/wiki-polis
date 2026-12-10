@@ -92,7 +92,9 @@ def test_a_mixed_talk_note_names_only_the_consultations_that_allow_it(app):
 
 
 def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
-    reminder_keys = [k for k in EN if k.startswith('reminder-')]
+    # The bot's message texts; reminder-settings-* is the settings page, not a message.
+    reminder_keys = [k for k in EN if k.startswith('reminder-')
+                     and not k.startswith('reminder-settings-')]
     assert len(reminder_keys) == 16
     for key in reminder_keys:
         assert not re.search(r'\bvote', EN[key], re.I), key
