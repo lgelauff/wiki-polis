@@ -9,7 +9,8 @@ from sqlalchemy.orm import joinedload
 
 from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationInvite,
                 EligibilityVerdict, Participant, Participation, db)
-from services.access import check_access, is_gated_conversation
+from services.access import (check_access, conversation_gating_type,
+                             is_gated_conversation)
 
 ConversationBucket = Literal['needs_attention', 'caught_up', 'inactive', 'archived']
 
@@ -198,53 +199,76 @@ def _not_gated_sql():
     )
 
 
-def _stored_link_sql(participant: Participant, role_conversation_ids: set[int]):
-    """Gated consultations this account has a stored answer for (#405 part a).
+@dataclass(frozen=True)
+class _StoredLinks:
+    """What is stored about one account that the shared check could admit it from, when it
+    has not joined (#405 part a): invitations by user id and roles (consultation ids), and
+    passing verdicts (policy ids). Read in three queries for the whole overview.
 
-    The shared check can admit someone who has not joined only from an invitation by user
-    id, a role on the consultation, or a stored passing verdict for its policy. This
-    names those rows in three queries for the whole overview, so the check then runs only
-    on them and never once per gated consultation. It decides nothing: ``_listed`` asks
-    the shared check about every row it returns.
+    It only narrows which consultations the shared check is asked about, so the check
+    never runs once per gated consultation. It admits nobody: the check still decides
+    every listing that is not by Announce.
     """
-    linked_ids = set(role_conversation_ids)
-    if participant.mw_user_id is not None:
-        linked_ids.update(
-            conversation_id for (conversation_id,) in
-            db.session.query(ConversationInvite.conversation_id)
-            .filter(ConversationInvite.mw_user_id == participant.mw_user_id)
-        )
-    passed_policies = {
-        policy_id for (policy_id,) in
-        db.session.query(EligibilityVerdict.policy_id)
-        .filter(EligibilityVerdict.participant_id == participant.id,
-                EligibilityVerdict.verdict == 'eligible')
-    }
-    clauses = [Conversation.id.in_(linked_ids or [0])]
-    if passed_policies:
-        clauses.append(db.and_(
-            Conversation.gating_type == 'wiki_based',
-            db.func.trim(Conversation.eligibility_event_id).in_(passed_policies),
-        ))
-    return db.or_(*clauses)
+
+    conversation_ids: frozenset[int] = frozenset()
+    passed_policies: frozenset[str] = frozenset()
+
+    @classmethod
+    def load(cls, participant: Participant, role_conversation_ids: set[int]) -> '_StoredLinks':
+        conversation_ids = set(role_conversation_ids)
+        if participant.mw_user_id is not None:
+            conversation_ids.update(
+                conversation_id for (conversation_id,) in
+                db.session.query(ConversationInvite.conversation_id)
+                .filter(ConversationInvite.mw_user_id == participant.mw_user_id)
+            )
+        passed_policies = {
+            policy_id for (policy_id,) in
+            db.session.query(EligibilityVerdict.policy_id)
+            .filter(EligibilityVerdict.participant_id == participant.id,
+                    EligibilityVerdict.verdict == 'eligible')
+        }
+        return cls(frozenset(conversation_ids), frozenset(passed_policies))
+
+    def sql(self):
+        clauses = [Conversation.id.in_(self.conversation_ids or [0])]
+        if self.passed_policies:
+            clauses.append(db.and_(
+                Conversation.gating_type == 'wiki_based',
+                db.func.trim(Conversation.eligibility_event_id).in_(self.passed_policies),
+            ))
+        return db.or_(*clauses)
+
+    def names(self, conv: Conversation) -> bool:
+        if conv.id in self.conversation_ids:
+            return True
+        return (conversation_gating_type(conv) == 'wiki_based'
+                and (conv.eligibility_event_id or '').strip() in self.passed_policies)
 
 
 def _listed(conv: Conversation, participant: Participant | None, *,
             single_consultation_account: bool,
-            joining_open: Callable[[Conversation], bool]) -> bool:
-    """Whether the overview lists ``conv`` for this viewer (#405 part a; owner B5-2/4/5).
+            joining_open: Callable[[Conversation], bool],
+            stored_links: _StoredLinks) -> bool:
+    """Whether the overview lists ``conv`` as one the viewer could join (#405 part a; owner
+    B5-2/4/5). Only for consultations the viewer has not joined: joined ones are listed
+    from the participation and never checked here.
 
     Listed when it is not gated; or it is announced and can still be joined (the join
     page's rule, as Q135: Announce stops listing it once the last participation phase has
     ended or it is closed); or the shared access check admits the viewer from what is
-    stored. The check never asks canivote here (``live_check=False``, and the people it is
-    asked about have not joined). An access-code account is listed only what the check
+    stored. A gated consultation that Announce does not list and the account has no stored
+    link to is not listed, without asking the check: it could only refuse. The check is
+    read with ``live_check=False`` about someone who has not joined, which is the case in
+    which it never asks canivote. An access-code account is listed only what the check
     admits it to, which is its own consultation: Announce lists it nothing.
     """
     still_open = joining_open(conv)
-    if (not single_consultation_account and is_gated_conversation(conv)
-            and conv.announce and still_open):
-        return True
+    if not single_consultation_account and is_gated_conversation(conv):
+        if conv.announce and still_open:
+            return True
+        if not stored_links.names(conv):
+            return False
     return check_access(
         conv, participant, live_check=False, participation_ended=not still_open,
     ).allowed
@@ -280,7 +304,7 @@ def build_conversation_lane(
         lane.public_conversations = [
             conv for conv in query.order_by(Conversation.created_at.desc()).all()
             if demo or _listed(conv, None, single_consultation_account=False,
-                               joining_open=joining_open)
+                               joining_open=joining_open, stored_links=_StoredLinks())
         ]
         lane.signals_map = {
             conv.id: {
@@ -310,6 +334,7 @@ def build_conversation_lane(
         for role in AdminRole.query.filter_by(participant_id=participant.id).all()
     } if participant else set()
 
+    stored_links = _StoredLinks()
     available_query = Conversation.query.filter_by(active=True, paused=False)
     if single_consultation_account:
         available_query = available_query.filter(
@@ -322,7 +347,8 @@ def build_conversation_lane(
     else:
         candidates = [_not_gated_sql(), Conversation.announce.is_(True)]
         if participant:
-            candidates.append(_stored_link_sql(participant, role_conversation_ids))
+            stored_links = _StoredLinks.load(participant, role_conversation_ids)
+            candidates.append(stored_links.sql())
         available_query = available_query.filter(
             Conversation.access_policy != 'demo', db.or_(*candidates))
     # A consultation you moderate but have not joined is deliberately NOT removed from
@@ -335,7 +361,7 @@ def build_conversation_lane(
                           .order_by(Conversation.created_at.desc()).all())
         if _listed(conv, participant,
                    single_consultation_account=single_consultation_account,
-                   joining_open=joining_open)
+                   joining_open=joining_open, stored_links=stored_links)
     ]
 
     if participant:
