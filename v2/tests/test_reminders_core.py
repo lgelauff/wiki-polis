@@ -17,7 +17,7 @@ from db import (
 )
 from services import reminder_settings, reminder_wikis, wiki_bot
 from services.reminders import (
-    PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS, can_send_reminders, is_expired,
+    JOIN_TICK_TYPES, PHASE_CLOSING, PHASE_OPENED, RESULTS, can_send_reminders, is_expired,
     recipients,
 )
 from tests.conftest import _xid
@@ -99,7 +99,7 @@ def test_recipients_are_those_who_ticked_the_channel(conversation):
     mail_only = _join(conversation, email=True)
     talk_only = _join(conversation, talk=True)
     _join(conversation)
-    for kind in REMINDER_TYPES:
+    for kind in JOIN_TICK_TYPES:
         assert recipients(conversation, 'email', kind) == [both, mail_only]
         assert recipients(conversation, 'talk', kind) == [both, talk_only]
 
@@ -169,7 +169,7 @@ def test_a_phase_reminder_without_a_phase_or_an_unknown_type_is_refused():
     with pytest.raises(ValueError):
         is_expired(PHASE_OPENED, None, {'submission'})
     with pytest.raises(ValueError):
-        is_expired('unanswered', None, {'submission'})
+        is_expired('newsletter', 'submission', {'submission'})
 
 
 # ── Tables ────────────────────────────────────────────────────────────────────

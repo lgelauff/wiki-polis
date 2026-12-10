@@ -54,7 +54,7 @@ from services.reminder_batch import BatchBusy
 from services.reminder_staff_run import (
     NoRecipients, NotDue, ReminderExists, RemindersPaused, UnknownWiki,
 )
-from services.reminders import REMINDER_TYPES
+from services.reminders import STAFF_RUN_TYPES
 from services.results_report import ReportPublished
 
 
@@ -257,7 +257,7 @@ def register_admin_routes(
     def post_staff_reminder(conversation_id: int):
         body = request.get_json(silent=True)
         if (not isinstance(body, dict) or set(body) != {'reminderType'}
-                or body['reminderType'] not in REMINDER_TYPES):
+                or body['reminderType'] not in STAFF_RUN_TYPES):
             return error_response('validation_failed', 'Choose a message type.', 400)
         try:
             data = run_staff_reminder(conversation_id, body)

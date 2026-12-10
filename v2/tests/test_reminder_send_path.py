@@ -13,7 +13,7 @@ import i18n
 from services.reminder_batch import Outcome
 from services.reminder_messages import CONTACT_URL, MessageSettings, build_email, build_talk
 from services.reminder_sender import LiveSender
-from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS
+from services.reminders import PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS
 from services.wiki_bot import (
     API_ERROR, BLOCKED, LAGGED, NOT_EMAILABLE, OUTCOME_UNKNOWN, WikiBotClient, WikiBotError,
 )
@@ -38,7 +38,7 @@ def _rem(kind=PHASE_OPENED, phase='submission', conversation=None, **conv):
 
 # ── Texts ─────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('kind', [PHASE_OPENED, PHASE_CLOSING, RESULTS])
+@pytest.mark.parametrize('kind', REMINDER_TYPES)
 def test_every_type_has_a_mail_and_a_talk_text_with_no_missing_message(app, kind):
     for named in (True, False):
         for message in (build_email([_rem(kind, named=named)], SETTINGS),
@@ -112,14 +112,14 @@ def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
     # The bot's message texts; reminder-settings-* is the settings page, not a message.
     reminder_keys = [k for k in EN if k.startswith('reminder-')
                      and not k.startswith('reminder-settings-')]
-    assert len(reminder_keys) == 16
+    assert len(reminder_keys) == 19
     for key in reminder_keys:
         assert not re.search(r'\bvote', EN[key], re.I), key
 
 
 def test_an_unknown_type_is_refused(app):
     with pytest.raises(ValueError):
-        build_email([_rem('unanswered')], SETTINGS)
+        build_email([_rem('newsletter')], SETTINGS)
 
 
 # ── The real sender, against fakes ───────────────────────────────────────────
@@ -381,12 +381,12 @@ def test_each_client_is_opened_once_and_all_are_closed(app):
 def test_a_message_that_cannot_be_built_fails_before_any_wiki_is_asked(app):
     sender, made = _sender({})
     outcome = sender.send(channel='email', wiki='nlwiki', participation=PERSON,
-                          reminders=[_rem('unanswered')])
+                          reminders=[_rem('newsletter')])
     assert outcome == Outcome('failed', reason='api_error', error_code='bad_message')
     assert made == []
 
 
-@pytest.mark.parametrize('kind', [PHASE_OPENED, PHASE_CLOSING, RESULTS])
+@pytest.mark.parametrize('kind', REMINDER_TYPES)
 def test_an_unnamed_note_carries_no_title_slug_or_consultation_link(app, kind):
     for reminders in ([_rem(kind, title='Hidden', slug='hidden')],
                       [_rem(kind, title='Hidden', slug='hidden'), _rem(kind, title='Also', slug='also')]):

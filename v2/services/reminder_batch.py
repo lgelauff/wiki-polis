@@ -20,6 +20,16 @@ Safety, in order of the steps:
   including one still being sent and one whose outcome is unknown.
 - The run checks that it still holds its lock before each message.
 
+The "unanswered items" type (#602) goes only to people who have more statements
+left to answer than the site-wide number. The run is handed a lookup
+(``over_threshold``) that answers "who of these is over the number" and nothing
+else: no count reaches this module, a row, a log line or the result. A row for
+this type exists only for someone who was over the number when it was recorded,
+the question is asked again just before sending, and from the next day on the
+rows of this type are unlinked from their person (``unlink_unanswered``), so
+what stays is how many went out, not to whom. Without a lookup, or without an
+answer, nobody gets this type.
+
 The sender is passed in (services/reminder_sender.py). Every caller passes the
 dry run, which records what it would send and calls no wiki. Nothing here logs
 or returns a username or any message text.
@@ -44,7 +54,7 @@ from services.reminder_lock import (  # noqa: F401  (part of this module's names
     BatchBusy, LockLost, lock_name, single_flight,
 )
 from services.reminder_sender import DryRunSender, Outcome, Sender  # noqa: F401  (as above)
-from services.reminders import is_expired, recipients
+from services.reminders import UNANSWERED, is_expired, recipients
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +64,10 @@ MAX_EMAIL_CAP = 20            # Wikimedia's limit for an unflagged bot
 # A dry run counts as delivered for the cap and the one-a-day rule, so a dry run
 # shows what a live run would do; it also uses up that day's room (#576).
 _DELIVERED = ('sent', 'dry_run')
+
+# "Who of these participations has more unanswered statements than the site-wide
+# number, in this consultation?" Answers with participation ids, never with a count.
+OverThreshold = Callable[[Conversation, list], set]
 
 
 @dataclass
@@ -102,6 +116,7 @@ def run_batch(
     approved: dict[str, str] | None = None, reminder_id: int | None = None,
     triggered_by_id: int | None = None,
     audience: Callable[[Conversation], set[int]] | None = None,
+    over_threshold: OverThreshold | None = None,
 ) -> BatchResult:
     """Handle one day's reminders.
 
@@ -122,6 +137,10 @@ def run_batch(
     ``audience`` (a super admin's trigger only) narrows the recipients to the
     participant ids it returns for the consultation, for a staff-only run
     (#576). It only removes people: everyone left must still be a recipient.
+
+    ``over_threshold`` answers who has more unanswered statements than the
+    site-wide number (#602), when a reminder of that type is recorded and again
+    just before each message. Left out, nobody gets that type.
     """
     is_paused = paused if callable(paused) else (lambda: paused)
     result = BatchResult(day=day)
@@ -144,15 +163,16 @@ def run_batch(
         for reminder in due:
             if reminder.recorded_at is None:
                 _record_deliveries(reminder, active_phases(reminder.conversation), now,
-                                   who=who)
+                                   who=who, over_threshold=over_threshold)
         if reminder_id is None:
             _record_missed(day, approved, now, result)
 
         _hand_out(due, now=now, sender=sender, email_cap=email_cap, result=result,
-                  active_phases=active_phases, is_paused=is_paused, lock=lock, who=who)
+                  active_phases=active_phases, is_paused=is_paused, lock=lock, who=who,
+                  over_threshold=over_threshold)
         result.due = [r.id for r in due]
         result.totals = _totals(due)
-        result.unlinked = unlink_ended(now)
+        result.unlinked = unlink_ended(now) + unlink_unanswered(now)
     return result
 
 
@@ -161,11 +181,20 @@ def _narrowed(audience):
     if audience is None:
         return recipients
 
-    def who(conversation, channel, reminder_type):
+    def who(conversation, channel, reminder_type, *, among=None):
         keep = audience(conversation)
-        return [person for person in recipients(conversation, channel, reminder_type)
+        return [person
+                for person in recipients(conversation, channel, reminder_type, among=among)
                 if person.participant_id in keep]
     return who
+
+
+def _over(conversation, people, over_threshold) -> set[int]:
+    """The participation ids among ``people`` that are over the unanswered number,
+    asked in one go. No lookup, or nobody to ask about: nobody."""
+    if over_threshold is None or not people:
+        return set()
+    return set(over_threshold(conversation, list(people)))
 
 
 def _due_reminders(day, approved, reminder_id, result) -> list[Reminder]:
@@ -255,11 +284,16 @@ def _record_missed(day, approved, now, result) -> None:
 
 
 def _record_deliveries(reminder: Reminder, phases: set[str], now: datetime,
-                       *, expired: bool | None = None, who=recipients) -> None:
+                       *, expired: bool | None = None, who=recipients,
+                       over_threshold: OverThreshold | None = None) -> None:
     """One row per recipient and channel; an expired reminder is recorded as such.
 
     Recipients are inserted in random order, so a row's id says nothing about
     who it was for once it is unlinked.
+
+    "Unanswered items": a row only for the recipients who are over the number
+    now, asked once for both channels. An expired one is recorded for everyone
+    who asked for it, without asking: those rows say nothing about anyone.
     """
     if expired is None:
         expired = is_expired(reminder.reminder_type, reminder.phase_key, phases)
@@ -267,9 +301,16 @@ def _record_deliveries(reminder: Reminder, phases: set[str], now: datetime,
         (row.participation_id, row.channel)
         for row in ReminderDelivery.query.filter_by(reminder_id=reminder.id)
     }
+    asked = {channel: who(reminder.conversation, channel, reminder.reminder_type)
+             for channel in REMINDER_CHANNELS}
+    if reminder.reminder_type == UNANSWERED and not expired:
+        everyone = {person.id: person for people in asked.values() for person in people}
+        over = _over(reminder.conversation, everyone.values(), over_threshold)
+        asked = {channel: [person for person in people if person.id in over]
+                 for channel, people in asked.items()}
     shuffle = random.SystemRandom().shuffle
     for channel in REMINDER_CHANNELS:
-        people = who(reminder.conversation, channel, reminder.reminder_type)
+        people = asked[channel]
         shuffle(people)
         for participation in people:
             if (participation.id, channel) in existing:
@@ -346,7 +387,7 @@ class _Group:
 
 
 def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
-              lock, who) -> None:
+              lock, who, over_threshold=None) -> None:
     """Hand each person their message, one at a time. Runs inside the run lock.
 
     Per message, in this order: the pause, the lock, the claim (committed before
@@ -372,7 +413,7 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
         if not rows:
             continue
         channel = group.channel
-        live, gone = _still_due(rows, channel, who, active_phases)
+        live, gone = _still_due(rows, channel, who, active_phases, over_threshold)
         for row, outcome in gone:
             _finish([row], outcome, now, result)
         if not live:
@@ -420,26 +461,35 @@ def _pending_groups(reminder_ids) -> list[_Group]:
     return list(groups.values())
 
 
-def _still_due(rows, channel, who, active_phases):
+def _still_due(rows, channel, who, active_phases, over_threshold=None):
     """Split claimed rows into those to send and those that fell away, with why.
 
     Still a recipient of this message type, and the reminder still current, read
     after the claim: a throttled run can take minutes, and people change their
-    reminder settings or get banned meanwhile.
+    reminder settings, get banned or lose access meanwhile. Only the people of
+    these rows are asked about.
+
+    "Unanswered items" is no longer current for someone who has answered enough
+    since it was recorded: that row is ``skipped_expired``.
     """
     current, phases = {}, {}
     live, gone = [], []
     for row in rows:
         conv = row.reminder.conversation
-        asked = (conv.id, row.reminder.reminder_type)
+        kind = row.reminder.reminder_type
+        asked = (conv.id, kind)
         if asked not in current:
-            current[asked] = {p.id for p in who(conv, channel, asked[1])}
+            mine = {r.participation_id for r in rows
+                    if (r.reminder.conversation.id, r.reminder.reminder_type) == asked}
+            current[asked] = {p.id for p in who(conv, channel, kind, among=mine)}
         if conv.id not in phases:
             phases[conv.id] = active_phases(conv)
         if row.participation_id not in current[asked]:
             gone.append((row, Outcome('skipped_optout')))
-        elif is_expired(row.reminder.reminder_type, row.reminder.phase_key,
-                        phases[conv.id]):
+        elif is_expired(kind, row.reminder.phase_key, phases[conv.id]):
+            gone.append((row, Outcome('skipped_expired')))
+        elif kind == UNANSWERED and row.participation_id not in _over(
+                conv, [row.participation], over_threshold):
             gone.append((row, Outcome('skipped_expired')))
         else:
             live.append(row)
@@ -554,6 +604,38 @@ def _finish(rows, outcome: Outcome, now: datetime, result: BatchResult) -> None:
         row.sent_via = outcome.sent_via
         row.attempted_at = now
         result.this_run[(row.channel, outcome.status)] += 1
+
+
+def unlink_unanswered(now: datetime) -> int:
+    """Unlink "unanswered items" deliveries from their person from the next day on (#602).
+
+    A row of this type means "this person had more statements left than the number".
+    It stays linked for the UTC day it was handled on, because the daily wiki-mail cap
+    and the one-message-a-day rule count that day's rows per person. After that day
+    the person, the timestamps, the wiki's error code and the sending wiki are cleared,
+    as ``unlink_ended`` does; the row stays, with channel, status and reason, for the
+    totals. A row that was never handed out (recorded as expired) is unlinked at once.
+    Rows still waiting are left to the batch.
+    """
+    day_start = datetime.combine(now.date(), time.min)
+    ids = [row_id for (row_id,) in (
+        db.session.query(ReminderDelivery.id)
+        .join(Reminder, Reminder.id == ReminderDelivery.reminder_id)
+        .filter(Reminder.reminder_type == UNANSWERED,
+                ReminderDelivery.participation_id.isnot(None),
+                ReminderDelivery.status != 'pending',
+                sa.or_(_when().is_(None), _when() < day_start))
+    )]
+    if not ids:
+        return 0
+    unlinked = (
+        ReminderDelivery.query.filter(ReminderDelivery.id.in_(ids))
+        .update({'participation_id': None, 'claimed_at': None, 'attempted_at': None,
+                 'error_code': None, 'sent_via': None},
+                synchronize_session=False)
+    )
+    db.session.commit()
+    return unlinked
 
 
 def unlink_ended(now: datetime) -> int:

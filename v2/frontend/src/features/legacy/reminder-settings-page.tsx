@@ -16,7 +16,7 @@ type Channel = keyof Settings;
 type ReminderType = keyof components['schemas']['ReminderTypeSettings'];
 
 const CHANNELS: readonly Channel[] = ['email', 'talk'];
-const TYPES: readonly ReminderType[] = ['phase_opened', 'phase_closing', 'results'];
+const TYPES: readonly ReminderType[] = ['phase_opened', 'phase_closing', 'results', 'unanswered'];
 
 function channelLabels(msg: Message): Record<Channel, string> {
   return {email: msg('reminder-settings-col-email'), talk: msg('reminder-settings-col-talk')};
@@ -27,6 +27,7 @@ function typeLabels(msg: Message): Record<ReminderType, string> {
     phase_opened: msg('reminder-settings-type-phase-opened'),
     phase_closing: msg('reminder-settings-type-phase-closing'),
     results: msg('reminder-settings-type-results'),
+    unanswered: msg('reminder-settings-type-unanswered'),
   };
 }
 
@@ -69,7 +70,10 @@ function OwnReminderSettings({csrfToken, emailable}: {csrfToken: string; emailab
   return (
     <Page>
       <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 .5rem', maxWidth: 560}}>{msg('reminder-settings-intro')}</p>
-      <p className="muted" style={{fontSize: 13, lineHeight: 1.6, margin: '0 0 1rem', maxWidth: 560}}>{msg('reminder-settings-talk-public')}</p>
+      <p className="muted" style={{fontSize: 13, lineHeight: 1.6, margin: '0 0 .5rem', maxWidth: 560}}>{msg('reminder-settings-talk-public')}</p>
+      {/* What the unanswered-items reminder tells, before anyone ticks it: it is off until they do,
+          on both channels (#602). The number is the site-wide one, the same for everyone. */}
+      <p className="muted" data-unanswered-help style={{fontSize: 13, lineHeight: 1.6, margin: '0 0 1rem', maxWidth: 560}}>{msg('reminder-settings-unanswered-help', data.unansweredThreshold)}</p>
       {/* A warning, not a lock: the ticks stay usable, since the account may be able to
           receive wiki-mail again by the time a reminder goes out. */}
       {mailOn && !emailable && (

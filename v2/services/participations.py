@@ -145,8 +145,8 @@ def join_conversation(
     )
     db.session.add(participation)
     # The two ticks become the person's reminder choices (#576 part b): a ticked channel
-    # is on for every message type, and they change it later on their reminder settings
-    # page. Wiki-mail only when the account can receive it; an access-code or practice
+    # is on for the message types the join screen covers (not "unanswered items", #602),
+    # and they change it later on their reminder settings page. Wiki-mail only when the account can receive it; an access-code or practice
     # account has no ticks at all.
     channels = []
     if reminder_settings.can_get_reminders(participant):

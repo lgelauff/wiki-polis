@@ -250,7 +250,8 @@ BODIES = {
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
     ('PUT', '/api/v1/reminder-settings/<slug>'): {'settings': {
-        channel: {'phase_opened': False, 'phase_closing': False, 'results': False}
+        channel: {'phase_opened': False, 'phase_closing': False, 'results': False,
+                  'unanswered': False}
         for channel in ('email', 'talk')}},
     ('POST', f'{_PART}/participation'): {'pseudonym': 'blue-fox', 'consent': True},
     ('POST', f'{_PART}/practice-consent'): {'consent': True},

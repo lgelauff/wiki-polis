@@ -1385,6 +1385,8 @@ export interface components {
             phase_opened: boolean;
             phase_closing: boolean;
             results: boolean;
+            /** @description The unanswered-items reminder; never switched on by the join ticks */
+            unanswered: boolean;
         };
         /** @description Per channel (wiki-mail, talk page), per message type */
         ReminderSettings: {
@@ -1400,6 +1402,8 @@ export interface components {
             data: {
                 /** @description The consultations the caller joined, by title; practice consultations are left out */
                 consultations: components["schemas"]["ReminderSettingsConsultation"][];
+                /** @description The site-wide number in the unanswered-items reminder (more than this many); the same for everyone */
+                unansweredThreshold: number;
             };
         };
         ReminderSettingsRequest: {
