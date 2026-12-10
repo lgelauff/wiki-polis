@@ -16,11 +16,12 @@ Keeps participations.notify_email and notify_talk_page (deprecate, don't drop, a
 eligibility columns). The application no longer reads or writes them; new rows get false.
 A later migration drops them once reminder_optins is proven in production.
 
-Rollback: the change is additive, so rolling back the code needs no downgrade; the old
-code then reads the ticks as they were at upgrade. A downgrade writes the choices back
-first: a channel's tick is set only when all three message types are on for it, and
-cleared otherwise, so nobody gets a message type they switched off. Choices per message
-type are lost.
+Rollback: rolling back the code needs this downgrade first. The old code reads the two
+ticks, and without the downgrade they still hold what they held at upgrade, so someone who
+has since switched a channel off on the settings page would be messaged again. The
+downgrade writes the choices back: a channel's tick is set only when all three message
+types are on for it, and cleared otherwise, so nobody gets a message type they switched
+off. Choices per message type are lost.
 """
 from alembic import op
 import sqlalchemy as sa

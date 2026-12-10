@@ -186,8 +186,9 @@ class Participation(db.Model):
                                 default=lambda: datetime.now(timezone.utc))
     # DEPRECATED (#576 part b): the two join ticks. The application no longer reads or
     # writes these; a person's reminder choices live in ReminderOptIn, per channel and
-    # message type. Kept so rolling back the code needs no downgrade; dropped in a later
-    # migration once the reminder_optins table is proven in production.
+    # message type. They still hold what they held at the upgrade, so a rollback of the
+    # code must run the migration's downgrade first (it writes the choices back). Dropped
+    # in a later migration once the reminder_optins table is proven in production.
     notify_email      = db.Column(db.Boolean, default=False, nullable=False)
     notify_talk_page  = db.Column(db.Boolean, default=False, nullable=False)
     # Opt-in identity reveal: set once by participant, irreversible during reveal window.
