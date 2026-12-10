@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from flask import current_app
-from sqlalchemy import and_, case, func, or_, update
+from sqlalchemy import and_, case, func, insert, or_, update
 
 from db import ACCOUNT_KIND_VOUCHER, Participant, VoucherBatch, VoucherCode, db
 
@@ -162,7 +162,9 @@ def import_voucher_codes(batch: VoucherBatch, lines: Iterable[str]) -> VoucherIm
     """
     conversation_id = _batch_conversation_id(batch)
     result = VoucherImport()
+    # First pass, no database: sort out blank, malformed and repeated lines, in order.
     seen: set[str] = set()
+    valid: list[tuple[str, bool]] = []  # (code, it repeats an earlier line)
     for line in lines:
         code = normalize_code(line)
         if not code:
@@ -170,15 +172,46 @@ def import_voucher_codes(batch: VoucherBatch, lines: Iterable[str]) -> VoucherIm
         if _IMPORTED_CODE_RE.fullmatch(code) is None:
             result.rejected.append(code)
             continue
-        if code in seen or lookup_voucher(code, conversation_id) is not None:
-            result.duplicates.append(code)
-            continue
+        valid.append((code, code in seen))
         seen.add(code)
-        result.added.append(code)
-        db.session.add(VoucherCode(
-            batch=batch, code_hmac=voucher_code_hmac(code, conversation_id),
-        ))
+    # One lookup per few hundred codes instead of one per line (20000 lines are
+    # allowed). Nothing is flushed meanwhile; the new rows are written in one go below.
+    hmacs = {code: voucher_code_hmac(code, conversation_id) for code in seen}
+    existing = _existing_hmacs(list(hmacs.values()), conversation_id)
+    for code, repeated in valid:
+        if repeated or hmacs[code] in existing:
+            result.duplicates.append(code)
+        else:
+            result.added.append(code)
+    if result.added:
+        # One statement for all rows, not one per row.
+        db.session.add(batch)
+        db.session.flush([batch])
+        db.session.execute(insert(VoucherCode), [
+            {'batch_id': batch.id, 'code_hmac': hmacs[code]} for code in result.added
+        ])
     return result
+
+
+_LOOKUP_CHUNK = 500
+
+
+def _existing_hmacs(hmacs: list[str], conversation_id: int) -> set[str]:
+    """Which of *hmacs* this conversation already has, asked in chunks."""
+    found: set[str] = set()
+    with db.session.no_autoflush:
+        for start in range(0, len(hmacs), _LOOKUP_CHUNK):
+            rows = (
+                db.session.query(VoucherCode.code_hmac)
+                .join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id)
+                .filter(
+                    VoucherCode.code_hmac.in_(hmacs[start:start + _LOOKUP_CHUNK]),
+                    VoucherBatch.conversation_id == conversation_id,
+                )
+                .all()
+            )
+            found.update(row[0] for row in rows)
+    return found
 
 
 def codes_from_lines(lines: Iterable[str]) -> list[str]:

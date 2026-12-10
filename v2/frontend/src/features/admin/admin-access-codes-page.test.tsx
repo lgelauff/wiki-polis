@@ -272,7 +272,7 @@ test('download builds the CSV from the codes on the page, without a request', as
   server.events.removeAllListeners();
 });
 
-test('print marks the one list for the print stylesheet while the dialog is open', async () => {
+test('print marks the one list for the print stylesheet until printing is over', async () => {
   serve([]);
   serveGenerate([[CODE], [OTHER]]);
   renderPage();
@@ -290,6 +290,11 @@ test('print marks the one list for the print stylesheet while the dialog is open
   fireEvent.click(within(sheet('First')).getByRole('button', {name: '(admin-codes-new-print)'}));
 
   expect(marked).toEqual([['(admin-codes-new-heading: First)']]);
+  // print() may return before the print is made: the mark stays until the browser says
+  // printing is over.
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  expect(document.querySelectorAll('.admin-codes__sheet--printing')).toHaveLength(1);
+  fireEvent(globalThis as unknown as Window, new Event('afterprint'));
   await waitFor(() => expect(document.querySelector('.admin-codes__sheet--printing')).toBeNull());
   vi.unstubAllGlobals();
 });

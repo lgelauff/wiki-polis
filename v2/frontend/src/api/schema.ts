@@ -2314,6 +2314,7 @@ export interface components {
             weakCodeLength: number;
         };
         AdminAccessCodeBatchRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
             label: string;
             count: number;
         };
@@ -2357,6 +2358,7 @@ export interface components {
             };
         };
         AdminAccessCodeImportRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
             label: string;
             /** @description One line of the organizer's list per item. */
             codes: string[];

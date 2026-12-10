@@ -125,6 +125,8 @@ flask --app app vouchers set-link-resume <slug> never-ends
   pseudonym. Neither screen links a code to a pseudonym. A withdrawn code cannot be
   brought back; what the participant contributed stays.
 - The console also generates and imports codes (same tab). Generated codes are shown once.
+  If the connection drops while the new codes are on their way, the batch exists and
+  nobody has its codes: withdraw that batch's unused codes and generate again.
 
 ## Monitoring & health
 

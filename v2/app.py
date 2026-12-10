@@ -3988,17 +3988,30 @@ def _generate_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
     db.session.add(batch)
     try:
         codes = generate_voucher_codes(batch, body['count'])
+        # Everything the answer needs is read before the commit. A read that fails
+        # after it would leave codes that work and that nobody was ever shown.
+        db.session.flush()
+        answer = {
+            'batchId': batch.id,
+            'codes': codes,
+            'batches': batch_summaries(conv.id),
+        }
+        conversation_id = conv.id
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         raise AccessCodeSaveFailed() from None
-    record_audit('access_code.generate', conv_id=conv.id, target_type='voucher_batch',
-                 target_id=batch.id, count=len(codes))
-    return {
-        'batchId': batch.id,
-        'codes': codes,
-        'batches': batch_summaries(conv.id),
-    }
+    except Exception:
+        db.session.rollback()
+        raise
+    # The codes are saved: from here nothing may stop the answer.
+    try:
+        record_audit('access_code.generate', conv_id=conversation_id,
+                     target_type='voucher_batch', target_id=answer['batchId'],
+                     count=len(codes))
+    except Exception:
+        current_app.logger.exception('audit failed: access_code.generate')
+    return answer
 
 
 def _withdraw_admin_access_code_batch_api_payload(conv_id: int, batch_id: int) -> dict:

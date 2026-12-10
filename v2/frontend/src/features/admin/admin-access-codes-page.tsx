@@ -88,9 +88,14 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
   const [printing, setPrinting] = useState<number | null>(null);
   const print = useCallback((batchId: number) => {
     flushSync(() => setPrinting(batchId));
+    // The mark comes off when the browser says printing is over, so that printing the
+    // page later prints the page. Not straight after print(): in some browsers that
+    // call returns before the print is made, and the whole page would be printed.
+    const told = 'onafterprint' in globalThis;
+    if (told) globalThis.addEventListener('afterprint', () => setPrinting(null), {once: true});
     globalThis.print();
-    // The dialog is closed: printing this page again prints the page.
-    setPrinting(null);
+    // A browser that never says so: there print() has to be trusted to wait.
+    if (!told) setPrinting(null);
   }, []);
   // Organizers and site admins make and withdraw codes; a moderator reads the counts.
   // New codes are only offered while access is by code: otherwise they let nobody in.

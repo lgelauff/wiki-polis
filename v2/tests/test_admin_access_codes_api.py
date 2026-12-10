@@ -11,6 +11,7 @@ import re
 
 import pytest
 from flask import g
+from sqlalchemy import event
 
 from db import (AdminRole, AuditEvent, CommandReceipt, Conversation, Participant,
                 Participation, VoucherBatch, VoucherCode, db)
@@ -405,7 +406,7 @@ def test_two_imports_of_one_code_at_the_same_moment_save_one(app, room, monkeypa
     """The second import passes its duplicate check before the first is saved. The
     unique HMAC refuses it; nothing of that batch is kept."""
     _batch(room, [CODES[0]], label='Earlier')
-    monkeypatch.setattr('services.vouchers.lookup_voucher', lambda code, conversation_id: None)
+    monkeypatch.setattr('services.vouchers._existing_hmacs', lambda hmacs, conversation_id: set())
 
     response = _import(_staff(app, room, 'organizer'), room, [CODES[0], CODES[1]])
 
@@ -414,6 +415,138 @@ def test_two_imports_of_one_code_at_the_same_moment_save_one(app, room, monkeypa
     assert [batch.label for batch in VoucherBatch.query.all()] == ['Earlier']
     assert VoucherCode.query.count() == 1
 
+
+
+def test_import_asks_the_database_per_few_hundred_lines_not_per_line(app, room):
+    """20000 lines are allowed in one request. The number of statements must not grow
+    with the number of lines: one lookup per 500 codes, and the rows written in bulk."""
+    alphabet = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
+    lines = [f'LOAD{alphabet[i // 900]}{alphabet[i // 30 % 30]}{alphabet[i % 30]}X7' for i in range(1200)]
+    assert len(set(lines)) == 1200
+    _batch(room, lines[:3], label='Earlier')
+    organizer = _staff(app, room, 'organizer')
+    statements = []
+
+    def note(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.split(None, 1)[0].upper())
+
+    event.listen(db.engine, 'before_cursor_execute', note)
+    try:
+        response = _import(organizer, room, [*lines, lines[5], 'no!good'])
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', note)
+
+    assert response.status_code == 200
+    outcome = response.get_json()['data']['outcome']
+    assert (outcome['added'], outcome['duplicates'], outcome['rejected']) == (1197, 4, ['NO!GOOD'])
+    # 1200 codes are 3 lookups; the rest is the caller, the batch, the audit row and the
+    # counts. A statement per line would be over a thousand.
+    assert statements.count('SELECT') <= 20
+    assert len(statements) <= 60
+
+
+def test_import_reports_duplicates_and_added_codes_in_the_order_of_the_list(app, room):
+    """What the chunked lookup must keep, line for line."""
+    _batch(room, [CODES[0]], label='Earlier')
+    batch = VoucherBatch(conversation_id=room.id, label='Now')
+    db.session.add(batch)
+
+    result = import_voucher_codes(batch, [
+        CODES[1], CODES[0], ' ', 'x!', CODES[2].lower(), CODES[1], CODES[0], CODES[3]])
+
+    assert result.added == [CODES[1], CODES[2], CODES[3]]
+    assert result.duplicates == [CODES[0], CODES[1], CODES[0]]
+    assert result.rejected == ['X!']
+
+
+def test_a_summary_read_that_fails_cannot_lose_saved_codes(app, room, monkeypatch):
+    """The answer is put together before the commit. If the counts cannot be read, no
+    batch is saved: there are never saved codes that nobody was shown."""
+    organizer = _staff(app, room, 'organizer')
+    app.config['PROPAGATE_EXCEPTIONS'] = False
+
+    def broken(conversation_id):
+        raise RuntimeError('counts unavailable')
+
+    monkeypatch.setattr('app.batch_summaries', broken)
+
+    response = _generate(organizer, room, count=3)
+
+    assert response.status_code == 500
+    db.session.rollback()
+    assert (VoucherBatch.query.count(), VoucherCode.query.count()) == (0, 0)
+    assert AuditEvent.query.filter_by(operation='access_code.generate').count() == 0
+
+
+def test_generate_answers_with_the_codes_even_when_the_audit_row_fails(app, room, monkeypatch):
+    """After the commit nothing may stand between the codes and the answer."""
+    organizer = _staff(app, room, 'organizer')
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('audit unavailable')
+
+    monkeypatch.setattr('app.record_audit', broken)
+
+    response = _generate(organizer, room, count=3)
+
+    assert response.status_code == 201
+    assert len(response.get_json()['data']['codes']) == 3
+    assert VoucherCode.query.count() == 3
+
+
+@pytest.mark.parametrize('label', [
+    pytest.param('Work\nshop', id='line-break'),
+    pytest.param('Work\x00shop', id='nul'),
+    pytest.param('Work\x1bshop', id='escape'),
+    pytest.param('Work\u202eshop', id='direction-override'),
+    pytest.param('Work\u2066shop', id='direction-isolate'),
+    pytest.param('Work\u200bshop', id='zero-width-space'),
+    pytest.param('Work\ufeffshop', id='byte-order-mark'),
+])
+def test_a_label_with_control_or_format_characters_is_refused(app, room, label):
+    organizer = _staff(app, room, 'organizer')
+
+    made = organizer.post(_url(room), json={'label': label, 'count': 2})
+    imported = _import(organizer, room, [CODES[0]], label=label)
+
+    for response in (made, imported):
+        assert response.status_code == 400
+        assert response.get_json()['error']['code'] == 'validation_failed'
+    assert (VoucherBatch.query.count(), VoucherCode.query.count()) == (0, 0)
+
+
+def test_a_label_keeps_the_joiners_that_ordinary_words_need(app, room):
+    label = '\u06a9\u0627\u0631\u06af\u0627\u0647\u200c\u0647\u0627'  # Persian, with a non-joiner
+
+    response = _staff(app, room, 'organizer').post(_url(room), json={'label': label, 'count': 1})
+
+    assert response.status_code == 201
+    assert VoucherBatch.query.one().label == label
+
+
+@pytest.mark.parametrize('send', [
+    pytest.param(lambda c, room, ids: c.post(_url(room), json={'label': 'Workshop', 'count': 2}),
+                 id='generate'),
+    pytest.param(lambda c, room, ids: _import(c, room, [CODES[2]]), id='import'),
+    pytest.param(lambda c, room, ids: _withdraw_batch(c, room, ids['batch']), id='withdraw-batch'),
+    pytest.param(lambda c, room, ids: _withdraw_code(c, room, CODES[1]), id='withdraw-code'),
+    pytest.param(lambda c, room, ids: _withdraw_participant(c, room, ids['account']),
+                 id='withdraw-participant'),
+])
+def test_a_write_without_a_csrf_token_is_refused_when_csrf_is_on(app, room, send):
+    """The other tests run with CSRF off. None of these routes may be exempt."""
+    batch = _batch(room, CODES[:2])
+    _, account = _join(app, room, CODES[0], 'quiet-otter')
+    organizer = _staff(app, room, 'organizer')
+    app.config['WTF_CSRF_ENABLED'] = True
+
+    response = send(organizer, room, {'batch': batch.id, 'account': account})
+
+    assert response.status_code == 400
+    assert response.get_json()['error']['code'] == 'csrf_failed'
+    assert VoucherBatch.query.count() == 1
+    assert [_status(code, room) for code in CODES[:2]] == ['redeemed', 'unused']
+    assert AuditEvent.query.filter(AuditEvent.operation.like('access_code.%')).count() == 0
 
 
 # ── Withdraw ──────────────────────────────────────────────────────────────────

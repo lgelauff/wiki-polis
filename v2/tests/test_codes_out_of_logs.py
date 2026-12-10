@@ -366,7 +366,7 @@ def test_a_failed_save_of_an_import_does_not_record_the_codes(
     """Two imports of one code at the same moment: the database refuses the second
     with an error that names the statement and its parameters. The parameters are
     HMACs, and neither the answer nor a log line may hold the code."""
-    monkeypatch.setattr('services.vouchers.lookup_voucher', lambda code, conversation_id: None)
+    monkeypatch.setattr('services.vouchers._existing_hmacs', lambda hmacs, conversation_id: set())
 
     response = _import_codes(_staff_client(limited_app, room, 'organizer'), room.id, CODE)
 
@@ -448,23 +448,41 @@ def test_a_generated_code_that_is_then_used_is_not_recorded(
         recorded.assert_not_recorded(code)
 
 
-@pytest.mark.parametrize('failing', ['app.batch_summaries', 'app.record_audit'])
-def test_a_failure_after_the_codes_were_made_does_not_record_them(
-        limited_app, room, recorded, made, monkeypatch, failing):  # noqa: F811
-    """The codes exist and the answer is lost: the traceback and the 500 hold none."""
-    def boom(*_args, **_kwargs):
-        raise RuntimeError('induced failure')
+def _boom(*_args, **_kwargs):
+    raise RuntimeError('induced failure')
 
+
+def test_a_failure_before_the_codes_are_saved_does_not_record_them(
+        limited_app, room, recorded, made, monkeypatch):  # noqa: F811
+    """The answer is put together before the commit. When that fails the codes were
+    made in memory and none is saved: the traceback and the 500 hold none."""
     limited_app.config['PROPAGATE_EXCEPTIONS'] = False
-    monkeypatch.setattr(failing, boom)
+    monkeypatch.setattr('app.batch_summaries', _boom)
 
     response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
 
     assert response.status_code == 500
-    assert VoucherCode.query.count() == 1 + len(made)
+    db.session.rollback()
+    assert VoucherCode.query.count() == 1
     assert any(r.exc_info for r in recorded.records)
     for code in made:
         assert code.lower() not in response.get_data(as_text=True).lower()
+        recorded.assert_not_recorded(code)
+
+
+def test_a_failed_audit_row_does_not_record_the_saved_codes(
+        limited_app, room, recorded, made, monkeypatch):  # noqa: F811
+    """The codes are saved and the audit row fails: the answer still has the codes,
+    and the logged traceback holds none."""
+    monkeypatch.setattr('app.record_audit', _boom)
+
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    assert response.status_code == 201
+    assert response.get_json()['data']['codes'] == made
+    assert VoucherCode.query.count() == 1 + len(made)
+    assert any(r.exc_info for r in recorded.records)
+    for code in made:
         recorded.assert_not_recorded(code)
 
 

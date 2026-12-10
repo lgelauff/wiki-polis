@@ -4,6 +4,7 @@ This module registers admin routes on the API v1 blueprint. Application services
 authorization, and transaction ownership remain injected by the composition root.
 """
 
+import unicodedata
 from collections.abc import Callable
 
 from flask import Blueprint, jsonify, request
@@ -63,6 +64,7 @@ from services.vouchers import (
 
 # One line of an imported list: a code, or a line of the console's own CSV (code,url).
 _CODE_LINE_MAX_LENGTH = 2048
+_LABEL_JOINERS = '\u200c\u200d'
 
 
 def register_admin_routes(
@@ -392,8 +394,16 @@ def register_admin_routes(
 
     def _valid_batch_label(body) -> bool:
         label = body.get('label')
-        return (isinstance(label, str) and bool(label.strip())
-                and len(label.strip()) <= LABEL_MAX_LENGTH)
+        if not isinstance(label, str):
+            return False
+        label = label.strip()
+        # The label is shown in a confirmation dialog and as the printed heading: no
+        # control characters (line breaks, NUL) and no format characters (direction
+        # overrides, invisible marks). The two joiners stay: scripts such as Persian
+        # need the zero-width non-joiner inside ordinary words.
+        return (bool(label) and len(label) <= LABEL_MAX_LENGTH
+                and not any(unicodedata.category(char) in ('Cc', 'Cf')
+                            and char not in _LABEL_JOINERS for char in label))
 
     @bp.post('/admin/conversations/<int:conversation_id>/access-code-batches')
     @limiter.limit('5 per minute')
