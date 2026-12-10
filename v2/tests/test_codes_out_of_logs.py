@@ -1,11 +1,12 @@
-"""An access code never reaches a log or a database row we control (#663).
+"""An access code never reaches a log or a store we control (#663).
 
 A code arrives in a link (/c/<slug>/v?v=<code> or /c/<slug>?v=<code>) or in the
 form on the code page. Either way the code page sends it in the JSON body of
 POST /api/v1/conversations/<slug>/access-code; opening a link only serves the
 page. Whatever the answer is (signed in, wrong code, throttled, a server error),
-the code must be in no log record of any logger at any level, and in no row of
-any table, audit rows included.
+the code must be in no log record of any logger at any level, in nothing written
+to stdout or stderr, in no row of any table (audit rows included), and in no
+stored session.
 
 The rule holds for every route that takes a code, not for one page. To cover a
 new route, add one line to CODE_ROUTES.
@@ -16,13 +17,14 @@ the app, and that log must not hold the query string either.
 import configparser
 import logging
 import re
+import sys
 import traceback
 from pathlib import Path
 
 import pytest
 
 from app import _VOUCHER_SESSION_FAILURE_LIMIT, limiter
-from db import AuditEvent, Conversation, VoucherBatch, VoucherCode, db
+from db import Conversation, VoucherBatch, VoucherCode, db
 from logging_setup import RedactingJsonFormatter, RedactingTextFormatter
 from services.vouchers import import_voucher_codes
 from tests.test_api_rate_limits import limited_app  # noqa: F401  (fixture)
@@ -34,8 +36,10 @@ SLUG = 'room'
 SESSION_BUDGET = int(_VOUCHER_SESSION_FAILURE_LIMIT.split()[0])
 
 # Every way a code can reach the app: (client, slug, code) -> the final response.
-# One line per route. A new route that takes a code gets a line here and is then
-# held to every scenario below.
+# A new route that takes a code MUST get a line here; it is then held to every
+# scenario below. A route that works differently (a code in a JSON body, say)
+# brings its own request function: only the three arguments and the returned
+# response are fixed.
 def _enter(c, slug, code, **more):
     """What the code page does with a code: the JSON body of the entry API."""
     return c.post(f'/api/v1/conversations/{slug}/access-code', json={'code': code, **more})
@@ -77,7 +81,8 @@ def _records_holding(records, code: str) -> list[str]:
 
 
 def _rows_holding(code: str) -> list[str]:
-    """Rows of any table that hold *code*, as 'table: row'."""
+    """Rows of any table that hold *code*, as 'table: row'. Audit rows are rows of
+    one of these tables."""
     needle = code.lower()
     found = []
     for table in db.metadata.sorted_tables:
@@ -87,15 +92,44 @@ def _rows_holding(code: str) -> list[str]:
     return found
 
 
-def assert_code_was_not_recorded(records, code: str) -> None:
-    assert any(getattr(r, 'http_path', None) for r in records), \
-        'no request line was captured, so the check would prove nothing'
-    assert _records_holding(records, code) == []
-    assert _rows_holding(code) == []
-    for event in AuditEvent.query.all():
-        assert code.lower() not in repr(
-            (event.operation, event.target_type, event.target_id, event.outcome,
-             event.detail)).lower()
+def _session_files(session_dir: Path) -> list[bytes]:
+    return [f.read_bytes() for f in session_dir.rglob('*') if f.is_file()]
+
+
+def _sessions_holding(session_dir: Path, code: str) -> list[str]:
+    """Stored sessions that hold *code*.
+
+    The test app keeps sessions in files; production keeps them in the `sessions`
+    table. Both store what the same session interface saved, so the files show
+    what a session row would hold.
+    """
+    needle = code.lower().encode()
+    return [f'session: {data!r}' for data in _session_files(session_dir)
+            if needle in data.lower()]
+
+
+class Recorded:
+    """Everything the app wrote while a test ran, and where to look for a code."""
+
+    def __init__(self, records, session_dir, capfd):
+        self.records = records
+        self._session_dir = session_dir
+        self._capfd = capfd
+        self._printed = ''
+
+    def holding(self, code: str) -> list[str]:
+        """Every place that holds *code*; empty when it was not recorded."""
+        out, err = self._capfd.readouterr()
+        self._printed += out + err  # kept: a test may ask about a second code
+        found = _records_holding(self.records, code)
+        if code.lower() in self._printed.lower():
+            found.append(f'stdout/stderr: {self._printed!r}')
+        return found + _rows_holding(code) + _sessions_holding(self._session_dir, code)
+
+    def assert_not_recorded(self, code: str) -> None:
+        assert any(getattr(r, 'http_path', None) for r in self.records), \
+            'no request line was captured, so the check would prove nothing'
+        assert self.holding(code) == []
 
 
 @pytest.fixture
@@ -130,6 +164,13 @@ def every_log_record():
 
 
 @pytest.fixture
+def recorded(every_log_record, tmp_path, capfd):
+    """Log records, output that bypasses logging (print, sys.stderr), table rows and
+    stored sessions. limited_app keeps its sessions under tmp_path/sessions."""
+    return Recorded(every_log_record, tmp_path / 'sessions', capfd)
+
+
+@pytest.fixture
 def slug(limited_app):  # noqa: F811
     """A consultation behind access codes, with CODE imported and unused."""
     limiter.reset()
@@ -147,23 +188,23 @@ def slug(limited_app):  # noqa: F811
 # ── Every route, every answer ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize('send', CODE_ROUTES)
-def test_a_code_that_signs_in_is_not_recorded(limited_app, slug, every_log_record, send):  # noqa: F811
+def test_a_code_that_signs_in_is_not_recorded(limited_app, slug, recorded, send):  # noqa: F811
     send(limited_app.test_client(), slug, CODE)
 
     assert VoucherCode.query.filter_by(status='redeemed').count() == 1  # it was used
-    assert_code_was_not_recorded(every_log_record, CODE)
+    recorded.assert_not_recorded(CODE)
 
 
 @pytest.mark.parametrize('send', CODE_ROUTES)
-def test_a_wrong_code_is_not_recorded(limited_app, slug, every_log_record, send):  # noqa: F811
+def test_a_wrong_code_is_not_recorded(limited_app, slug, recorded, send):  # noqa: F811
     send(limited_app.test_client(), slug, WRONG)
 
     assert VoucherCode.query.filter_by(status='redeemed').count() == 0
-    assert_code_was_not_recorded(every_log_record, WRONG)
+    recorded.assert_not_recorded(WRONG)
 
 
 @pytest.mark.parametrize('send', CODE_ROUTES)
-def test_a_throttled_code_is_not_recorded(limited_app, slug, every_log_record, send):  # noqa: F811
+def test_a_throttled_code_is_not_recorded(limited_app, slug, recorded, send):  # noqa: F811
     client = limited_app.test_client()
     for _ in range(SESSION_BUDGET):
         send(client, slug, WRONG)
@@ -171,21 +212,21 @@ def test_a_throttled_code_is_not_recorded(limited_app, slug, every_log_record, s
     throttled = send(client, slug, CODE)
 
     assert throttled.status_code == 429
-    assert_code_was_not_recorded(every_log_record, CODE)
-    assert_code_was_not_recorded(every_log_record, WRONG)
+    recorded.assert_not_recorded(CODE)
+    recorded.assert_not_recorded(WRONG)
 
 
 @pytest.mark.parametrize('send', CODE_ROUTES)
 def test_a_code_for_an_unknown_consultation_is_not_recorded(
-        limited_app, slug, every_log_record, send):  # noqa: F811
+        limited_app, slug, recorded, send):  # noqa: F811
     send(limited_app.test_client(), 'no-such-consultation', CODE)
 
-    assert_code_was_not_recorded(every_log_record, CODE)
+    recorded.assert_not_recorded(CODE)
 
 
 @pytest.mark.parametrize('send', CODE_ROUTES)
 def test_a_server_error_does_not_record_the_code(
-        limited_app, slug, every_log_record, monkeypatch, send):  # noqa: F811
+        limited_app, slug, recorded, monkeypatch, send):  # noqa: F811
     """Every view fails, so the request ends in Flask's own exception log and the
     500 handler. Neither may carry the address with its query string."""
     def boom(**_view_args):
@@ -198,8 +239,31 @@ def test_a_server_error_does_not_record_the_code(
     response = send(limited_app.test_client(), slug, CODE)
 
     assert response.status_code == 500
-    assert any(r.exc_info for r in every_log_record)  # the traceback was logged
-    assert_code_was_not_recorded(every_log_record, CODE)
+    assert any(r.exc_info for r in recorded.records)  # the traceback was logged
+    recorded.assert_not_recorded(CODE)
+
+
+# ── A code inside ?next= of the login link ────────────────────────────────────
+
+@pytest.mark.parametrize('next_value', [
+    pytest.param(f'/c/{SLUG}/v?v={CODE}', id='plain'),
+    pytest.param(f'%2Fc%2F{SLUG}%2Fv%3Fv%3D{CODE}', id='percent-encoded'),
+    pytest.param(f'/c/{SLUG}/v?uselang=en%26v%3D{CODE}', id='second-parameter'),
+])
+def test_a_code_in_a_login_next_is_not_kept(limited_app, slug, recorded, tmp_path, next_value):  # noqa: F811
+    """/login keeps ?next= in the session until the Wikimedia login is done. A code
+    link given as next is kept without its code, so no session row holds it."""
+    limited_app.config['OAUTH_CLIENT_ID'] = 'test-client'
+    limited_app.config['OAUTH_REDIRECT_URI'] = 'https://proto.example/oauth-callback'
+    client = limited_app.test_client()
+
+    response = client.get(f'/login?next={next_value}')
+
+    assert response.status_code == 302
+    with client.session_transaction() as kept:
+        assert kept['next'].split('?')[0] == f'/c/{SLUG}/v'  # the page itself is kept
+    assert CODE not in response.headers['Location']
+    recorded.assert_not_recorded(CODE)
 
 
 # ── The check itself ──────────────────────────────────────────────────────────
@@ -234,6 +298,29 @@ def test_every_log_record_sees_a_quiet_logger_that_does_not_propagate(every_log_
     assert _records_holding(every_log_record, CODE)
 
 
+@pytest.mark.parametrize('write', [
+    pytest.param(lambda: print(f'attempt {CODE}'), id='stdout'),
+    pytest.param(lambda: sys.stderr.write(f'attempt {CODE.lower()}\n'), id='stderr'),
+])
+def test_the_check_finds_a_code_written_past_logging(limited_app, recorded, write):  # noqa: F811
+    write()
+    assert recorded.holding(CODE)
+
+
+def test_the_check_finds_a_code_in_a_stored_session(limited_app, recorded):  # noqa: F811
+    client = limited_app.test_client()
+    with client.session_transaction() as kept:
+        kept['next'] = f'/c/{SLUG}/v?v={CODE}'
+    assert recorded.holding(CODE)
+
+
+def test_the_check_finds_a_code_in_a_table_row(limited_app, recorded):  # noqa: F811
+    db.session.add(Conversation(slug='leak', polis_id='leak123456', title=f'Room {CODE}',
+                                active=True))
+    db.session.commit()
+    assert recorded.holding(CODE)
+
+
 # ── Output of the app's formatters ────────────────────────────────────────────
 
 @pytest.mark.parametrize('formatter', [
@@ -264,6 +351,7 @@ _SAFE_LOG_VARIABLES = {
     'pid', 'wid', 'core', 'switches',
     'secs', 'msecs', 'micros', 'time', 'ctime', 'epoch', 'ltime', 'ftime', 'tmsecs', 'tmicros',
     'size', 'hsize', 'rsize', 'cl',
+    'werr', 'rerr', 'ioerr',  # counts of failed reads and writes
 }
 
 
@@ -285,8 +373,9 @@ def test_uwsgi_request_log_has_no_query_string():
 
 
 def test_uwsgi_error_lines_that_print_the_request_uri_are_off():
-    """uWSGI prints the full request URI when a client goes away mid-answer, and
-    when harakiri kills a slow request."""
+    """uWSGI prints the full request URI when a write to a client fails, in the
+    SIGPIPE report of a worker with fewer than 2 threads, and when harakiri kills a
+    slow request."""
     options = _uwsgi_options()
     assert options.get('ignore-sigpipe', '').lower() == 'true'
     assert options.get('ignore-write-errors', '').lower() == 'true'

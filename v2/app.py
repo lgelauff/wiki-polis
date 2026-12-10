@@ -7276,9 +7276,11 @@ def _register_routes(app: Flask) -> None:
         # Deep links arrive as /login?next=/c/<slug> (SPA client routes are not
         # behind login_required, so the decorator's session['next'] never fires).
         # Store the validated same-origin path for the OAuth callback (#432).
+        # Without an access code: the session is stored, and a code is stored
+        # nowhere (#663). The holder lands on the code page and types it.
         next_url = request.args.get('next', '').strip()
         if next_url:
-            session['next'] = _safe_redirect(next_url, '/')
+            session['next'] = _without_voucher_code(_safe_redirect(next_url, '/'))
 
         code_verifier  = secrets.token_urlsafe(64)
         code_challenge = base64.urlsafe_b64encode(

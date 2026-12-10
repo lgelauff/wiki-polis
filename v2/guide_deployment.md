@@ -449,13 +449,14 @@ cd ~ && toolforge webservice restart
 
 Copy the whole file. Do not write a shorter one by hand: without the `log-format` line uWSGI logs the full address of every request, access codes included.
 
-Then check that the request log no longer holds the query string. Open `https://<tool>.toolforge.org/health?v=not-a-code` once and look at its line in the log:
+Then check that the request log no longer holds the query string. Open `https://<tool>.toolforge.org/health?v=not-a-code` once, then run on the tool:
 
 ```bash
-grep -a health ~/uwsgi.log | tail -3
+grep -ac 'not-a-code' ~/uwsgi.log          # must print 0
+grep -a 'GET /health => ' ~/uwsgi.log | tail -1   # must print one line: the new format is in use
 ```
 
-The line must show `GET /health` with nothing after the path. If it still shows `?v=not-a-code`, the tool is not using the copied file; do not hand out links with codes until that is solved.
+If the first command prints anything but `0`, or the second prints nothing, the tool is not using the copied file; do not hand out links with codes until that is solved.
 
 This covers the logs Proto controls. The Toolforge front proxy also sees the full address of every request; it is run by Wikimedia Cloud Services and is outside this file. Lines written to `uwsgi.log` before the change stay as they are.
 
