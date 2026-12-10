@@ -95,6 +95,14 @@ def roster_eligibility(
     return RosterEligibility(tuple(labels), rule_refs, verdict.checked_at)
 
 
+def _utc_day(value) -> str | None:
+    """The UTC calendar day, ``YYYY-MM-DD``, with no time of day."""
+    if value is None:
+        return None
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(timezone.utc).date().isoformat()
+
+
 @dataclass(frozen=True)
 class AdminParticipantRow:
     participation: Participation
@@ -119,7 +127,9 @@ class AdminParticipantRow:
             data['eligibility'] = {
                 'labels': list(self.eligibility.labels),
                 'rulesNotMet': self.rules_not_met,
-                'checkedAt': _utc_iso(self.eligibility.checked_at),
+                # The day only: a check runs on the person's own page view, so its time
+                # of day would tell an organizer when that username was here.
+                'checkedOn': _utc_day(self.eligibility.checked_at),
             }
         return data
 

@@ -2233,10 +2233,10 @@ export interface components {
             /** @description The policy's rules the stored check found not met, each once, when the label is no_longer_eligible; null when there are none to name or they cannot be paired with the policy. */
             rulesNotMet: components["schemas"]["EligibilityPolicyRule"][] | null;
             /**
-             * Format: date-time
-             * @description When the stored check was answered, when a label rests on it (eligible or no_longer_eligible); otherwise null.
+             * Format: date
+             * @description The UTC day (YYYY-MM-DD) of the stored check, when a label rests on it (eligible or no_longer_eligible); otherwise null. Only the day: a check runs on the person's own page view, so its time of day is not sent.
              */
-            checkedAt: string | null;
+            checkedOn: string | null;
         };
         AdminStatementProgress: {
             total: number;

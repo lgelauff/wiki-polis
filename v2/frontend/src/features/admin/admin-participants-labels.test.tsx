@@ -60,9 +60,9 @@ const labelsIn = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('[d
 
 test('each label the roster sends shows beside the name, in the order sent', async () => {
   serve([
-    person(31, 'Synthetic-A', {labels: ['invited', 'eligible'], rulesNotMet: null, checkedAt: '2026-12-01T10:00:00Z'}),
-    person(32, 'Synthetic-B', {labels: ['invited'], rulesNotMet: null, checkedAt: null}),
-    person(33, 'Synthetic-C', {labels: [], rulesNotMet: null, checkedAt: null}),
+    person(31, 'Synthetic-A', {labels: ['invited', 'eligible'], rulesNotMet: null, checkedOn: '2026-12-01'}),
+    person(32, 'Synthetic-B', {labels: ['invited'], rulesNotMet: null, checkedOn: null}),
+    person(33, 'Synthetic-C', {labels: [], rulesNotMet: null, checkedOn: null}),
   ]);
 
   const both = labelsIn(await rowOf('Synthetic-A'));
@@ -85,7 +85,7 @@ test('"No longer eligible" names the rules not met and the day of the check', as
       // No words for this rule in the console: shown as canivote wrote it, never dropped.
       {metric: 'a_new_metric', operator: 'at_least', value: 3},
     ],
-    checkedAt: '2026-12-01T10:00:00Z',
+    checkedOn: '2026-12-01',
   })]);
 
   const row = await rowOf('Synthetic-A');
@@ -102,12 +102,15 @@ test('"No longer eligible" names the rules not met and the day of the check', as
 
   const check = row.querySelector<HTMLElement>('[data-eligibility="last-check"]')!;
   expect(check.querySelector('dt')).toHaveTextContent(testMessages['participants-th-last-check']!);
-  expect(check.querySelector('time')).toHaveAttribute('datetime', '2026-12-01T10:00:00Z');
+  const day = check.querySelector('time')!;
+  expect(day).toHaveAttribute('datetime', '2026-12-01');
+  // A day only: no time of day on hover either.
+  expect(day).not.toHaveAttribute('title');
 });
 
 test('without rules to name, only the day of the check is a fact', async () => {
   serve([person(31, 'Synthetic-A', {
-    labels: ['eligible'], rulesNotMet: null, checkedAt: '2026-12-01T10:00:00Z',
+    labels: ['eligible'], rulesNotMet: null, checkedOn: '2026-12-01',
   })]);
 
   const row = await rowOf('Synthetic-A');

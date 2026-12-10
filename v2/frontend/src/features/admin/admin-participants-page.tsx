@@ -7,6 +7,7 @@ import {
   adminParticipantRosterQuery,
   adminSettingsQuery,
 } from '../../api/queries';
+import {useDateFormat} from '../../i18n/dates';
 import {useMessage, type Message} from '../../i18n/messages';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
@@ -45,6 +46,7 @@ export function AdminParticipantsPage({
   csrfToken: string;
 }) {
   const msg = useMessage();
+  const {date} = useDateFormat();
   const {data} = useSuspenseQuery(adminParticipantRosterQuery(conversationId));
   const {data: settings} = useSuspenseQuery(adminSettingsQuery(conversationId));
   const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
@@ -137,10 +139,12 @@ export function AdminParticipantsPage({
                         </dd>
                       </div>
                     )}
-                    {eligibility?.checkedAt && (
+                    {eligibility?.checkedOn && (
                       <div data-eligibility="last-check">
                         <dt>{msg('participants-th-last-check')}</dt>
-                        <dd><AdminTime value={eligibility.checkedAt} /></dd>
+                        {/* A day, not a moment: the roster sends no time of day, and there
+                            is none on hover either (so not AdminTime). */}
+                        <dd><time dateTime={eligibility.checkedOn}>{date(eligibility.checkedOn)}</time></dd>
                       </div>
                     )}
                   </dl>

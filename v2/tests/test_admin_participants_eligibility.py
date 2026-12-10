@@ -232,7 +232,7 @@ def test_each_combination_gets_its_labels(
 
     assert eligibility['labels'] == labels
     assert eligibility['rulesNotMet'] == rules
-    assert (eligibility['checkedAt'] is not None) is dated
+    assert (eligibility['checkedOn'] is not None) is dated
     assert canivote.calls == []
     assert canivote.policy_fetches == [BASE]  # the warm-up, nothing since
 
@@ -318,7 +318,7 @@ def test_could_not_measure_is_not_access_lost(admin_client, canivote, wiki_conv)
     _stored(person, 'could-not-measure')
 
     eligibility = _row(admin_client, wiki_conv, person)['eligibility']
-    assert eligibility == {'labels': [], 'rulesNotMet': None, 'checkedAt': None}
+    assert eligibility == {'labels': [], 'rulesNotMet': None, 'checkedOn': None}
 
     participation = Participation.query.filter_by(participant_id=person.id).one()
     decision = check_access(wiki_conv, person, participation=participation)
@@ -357,13 +357,13 @@ def test_a_moderator_gets_no_labels_at_all(client, canivote, wiki_conv):
     assert response.status_code == 200
     data = response.get_json()['data']
     assert [row['pseudonym'] for row in data['participants']] == ['amber-fox', 'quiet-otter']
-    organizer_only = {'eligibility', 'labels', 'rulesNotMet', 'checkedAt'}
+    organizer_only = {'eligibility', 'labels', 'rulesNotMet', 'checkedAt', 'checkedOn'}
     for row in data['participants']:
         assert not organizer_only & set(row)
         assert row['username'] is None
     # Nothing anywhere in the payload: no label word, no rule, no check date.
     text = response.get_data(as_text=True)
-    for word in ('eligib', 'invited', 'rulesNotMet', 'checkedAt', 'edit_count',
+    for word in ('eligib', 'invited', 'rulesNotMet', 'checkedAt', 'checkedOn', 'edit_count',
                  'is_blocked'):
         assert word not in text
     assert canivote.calls == []
@@ -454,13 +454,33 @@ def test_no_observed_value_reaches_the_roster(admin_client, canivote, wiki_conv)
     eligibility = response.get_json()['data']['participants'][0]['eligibility']
     assert eligibility['labels'] == ['no_longer_eligible']
     assert eligibility['rulesNotMet'] == [EDITS_RULE]
-    assert set(eligibility) == {'labels', 'rulesNotMet', 'checkedAt'}
+    assert set(eligibility) == {'labels', 'rulesNotMet', 'checkedOn'}
     text = response.get_data(as_text=True)
     for observed in (str(OBSERVED_COUNT), OBSERVED_DISPLAY, 'observed', 'display',
                      'explanation', 'criteria'):
         assert observed not in text
     # Reading the list asked canivote nothing more.
     assert canivote.calls == asked
+
+
+def test_the_check_is_told_as_a_day_without_a_time(admin_client, canivote, wiki_conv):
+    """A check runs on the person's own page view: only its UTC day is sent, never the
+    time of day, anywhere in the payload."""
+    person = _person(72001, 'Synthetic Person', wiki_conv, 'quiet-otter')
+    moment = datetime(2026, 11, 30, 23, 47, 13, tzinfo=timezone.utc)
+    db.session.add(EligibilityVerdict(
+        participant_id=person.id, policy_id=POLICY, verdict='not_eligible',
+        failed_rules=[EDITS_REF], unmeasured_rules=[], checked_at=moment, attempted_at=moment,
+    ))
+    db.session.commit()
+
+    response = admin_client.get(f'/api/v1/admin/conversations/{wiki_conv.id}/participants')
+
+    eligibility = response.get_json()['data']['participants'][0]['eligibility']
+    assert eligibility['checkedOn'] == '2026-11-30'
+    text = response.get_data(as_text=True)
+    assert '23:47' not in text
+    assert '2026-11-30T' not in text
 
 
 def test_the_labels_add_no_username(admin_client, canivote, wiki_conv):
@@ -483,7 +503,7 @@ def test_rules_that_cannot_be_paired_are_not_named(admin_client, canivote, wiki_
 
     assert eligibility['labels'] == ['no_longer_eligible']
     assert eligibility['rulesNotMet'] is None
-    assert eligibility['checkedAt'] is not None
+    assert eligibility['checkedOn'] is not None
     assert canivote.calls == []
 
 
@@ -496,7 +516,7 @@ def test_the_policy_list_is_never_fetched_for_the_roster(admin_client, canivote,
 
     assert eligibility['labels'] == ['no_longer_eligible']
     assert eligibility['rulesNotMet'] is None
-    assert eligibility['checkedAt'] is not None
+    assert eligibility['checkedOn'] is not None
     assert canivote.policy_fetches == []
     assert canivote.calls == []
 
@@ -533,7 +553,7 @@ def test_openapi_documents_the_optional_eligibility(client):
     assert 'eligibility' in participant['properties']
     assert 'eligibility' not in participant['required']
     eligibility = schemas['AdminParticipantEligibility']
-    assert set(eligibility['properties']) == {'labels', 'rulesNotMet', 'checkedAt'}
+    assert set(eligibility['properties']) == {'labels', 'rulesNotMet', 'checkedOn'}
     assert eligibility['additionalProperties'] is False
     assert set(eligibility['properties']['labels']['items']['enum']) == {
         'invited', 'eligible', 'no_longer_eligible',
