@@ -330,7 +330,7 @@ def test_access_code_accounts_are_never_in_a_file(client, world, file):
     assert ReminderOptIn.query.join(
         Participation, Participation.id == ReminderOptIn.participation_id).filter(
         Participation.participant_id.in_([world['code'].id, world['code_named'].id])
-    ).count() == 4 * len(REMINDER_TYPES)
+    ).count() == 4 * len(updates_download.UPDATE_TYPES)
     text = _fetch(_admin(client, world), world['here'], file).data.decode('utf-8-sig')
     assert 'Code With Name' not in text
     assert len(text.splitlines()) == {'csv': 1 + len(EXPECTED), 'talk_list': 5}[file]
@@ -549,7 +549,13 @@ def test_the_update_types_are_named_here_and_a_new_reminder_type_changes_nothing
 
 def test_agreed_means_every_message_type_on_that_channel(app):
     conv = _conversation('types')
-    for n, kinds in enumerate([REMINDER_TYPES, REMINDER_TYPES[:-1], REMINDER_TYPES[:1], ()]):
+    update_types = updates_download.UPDATE_TYPES
+    other_types = tuple(kind for kind in REMINDER_TYPES if kind not in update_types)
+    assert other_types          # a reminder type that is no update exists (#602)
+    for n, kinds in enumerate([update_types, update_types[:-1], update_types[:1], (),
+                               # A reminder type that is no update: it does not make
+                               # someone agreed, and leaving it off does not undo it.
+                               REMINDER_TYPES, other_types]):
         _join(conv, _person(f'Person {n}'), f'pseudonym-{n}',
               [('email', kind) for kind in kinds])
     # A type from a newer version does not count for or against.
@@ -559,5 +565,6 @@ def test_agreed_means_every_message_type_on_that_channel(app):
     db.session.commit()
     assert updates_download.agreed_accounts(conv) == [
         updates_download.Agreed('Person 0', email=True, talk=False),
+        updates_download.Agreed('Person 4', email=True, talk=False),
         updates_download.Agreed('Person 9', email=False, talk=True),
     ]

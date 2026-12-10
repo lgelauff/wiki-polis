@@ -172,7 +172,10 @@ def test_staff_are_not_shown_a_persons_pause(client, anna, role, no_wiki):
         db.session.commit()
     login(client, 'Staff')
     # Their own page and their own check are about themselves.
-    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
+    # The number is the site-wide one, the same for everyone (#602).
+    assert client.get(LIST).get_json()['data'] == {
+        'consultations': [], 'mailPaused': False,
+        'unansweredThreshold': client.application.config['REMINDERS_UNANSWERED_THRESHOLD']}
     assert _outcome(client.post(CHECK)) == 'not_paused'
     assert _state(anna).paused_at == PAUSED_AT
     # The participant list staff do see says nothing about anyone's wiki-mail.

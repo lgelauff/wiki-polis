@@ -563,7 +563,9 @@ def test_the_settings_payload_gives_the_number_and_nothing_about_the_callers_cou
     with patch('app.PolisServerClient.get_statement_progress_for_participants',
                side_effect=AssertionError('the settings page never asks Polis')):
         data = client.get(SETTINGS).get_json()['data']
-    assert set(data) == {'consultations', 'unansweredThreshold'}
+    # `mailPaused` is the caller's own wiki-mail pause (#580): no count either.
+    assert set(data) == {'consultations', 'mailPaused', 'unansweredThreshold'}
+    assert data['mailPaused'] is False
     assert data['unansweredThreshold'] == N
     assert set(data['consultations'][0]) == {'slug', 'title', 'settings'}
 

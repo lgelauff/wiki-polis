@@ -401,8 +401,8 @@ def test_a_missing_or_renamed_account_gets_no_note_and_no_miss(app, nl, meta):
                ('metawiki', 'email'): FakeClient('metawiki', emailable=meta),
                ('nlwiki', 'talk'): talk}
     with _live(clients) as sender:
-        result = _run(sender)
-        _run(sender, now=NEXT_DAY)
+        result = _run_live(sender, reminder)
+        _run_live(sender, reminder, now=NEXT_DAY)
     assert talk.posts == [] and ReminderMailState.query.count() == 0
     assert _rows(reminder) == [('email', 'failed', 'api_error')]
     assert ReminderDelivery.query.one().error_code == 'no_such_account'
@@ -580,6 +580,19 @@ def _live(clients, **kw):
                       messages=SETTINGS, **kw)
 
 
+def _everyone(conv):
+    return {joined.participant_id
+            for joined in Participation.query.filter_by(conversation_id=conv.id)}
+
+
+def _run_live(sender, reminder, **kw):
+    """The batch refuses the real sender on a run without an audience (#576 part c),
+    so the real sender runs the way it can: a trigger of this reminder, narrowed to
+    an audience. The audience is everyone who joined, so nobody is left out and the
+    note path is the same one."""
+    return _run(sender, reminder_id=reminder.id, audience=_everyone, **kw)
+
+
 @pytest.mark.parametrize('names', [True, False])
 def test_the_posted_note_names_no_consultation_whatever_the_organizer_set(app, names):
     conv = _conversation(reminder_talk_names_consultation=names)
@@ -587,10 +600,10 @@ def test_the_posted_note_names_no_consultation_whatever_the_organizer_set(app, n
     db.session.commit()
     person = _person()
     joined = _join(conv, person)
-    _remind(conv)
+    reminder = _remind(conv)
     mail, talk = FakeClient('metawiki', emailable=False), FakeClient('metawiki')
     with _live({('metawiki', 'email'): mail, ('metawiki', 'talk'): talk}) as sender:
-        _run(sender)
+        _run_live(sender, reminder)
     assert mail.sent == [] and len(talk.posts) == 1
     username, title, text = talk.posts[0]
     assert username == person.mw_username
@@ -622,7 +635,7 @@ def test_the_note_respects_the_talk_pages_opt_outs_and_keeps_a_failure(app, clie
     reminder = _remind(conv)
     mail, talk = FakeClient('metawiki', emailable=False), FakeClient('metawiki', **client)
     with _live({('metawiki', 'email'): mail, ('metawiki', 'talk'): talk}) as sender:
-        _run(sender)
+        _run_live(sender, reminder)
     assert talk.posts == []
     state = _state(person)
     assert (state.note_status, state.note_reason) == ('failed', reason)
@@ -639,11 +652,11 @@ def test_notes_and_reminders_on_one_wiki_share_the_talk_page_spacing(app):
     cannot, talker = _person(), _person()
     _join(conv, cannot)
     _join(conv, talker, email=False, talk=True)
-    _remind(conv)
+    reminder = _remind(conv)
     mail, talk = FakeClient('metawiki', emailable=False), FakeClient('metawiki')
     with _live({('metawiki', 'email'): mail, ('metawiki', 'talk'): talk}, sleep=sleep,
                clock=lambda: now[0]) as sender:
-        _run(sender)
+        _run_live(sender, reminder)
     assert len(talk.posts) == 2 and slept == [pytest.approx(10.0)]
 
 

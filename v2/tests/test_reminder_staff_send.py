@@ -13,7 +13,7 @@ import pytest
 import app as app_module
 from db import (ACCOUNT_KIND_VOUCHER, AdminRole, AuditEvent, Conversation, Participation,
                 Reminder, ReminderDelivery, db)
-from services import reminder_batch, reminder_staff_run
+from services import reminder_batch, reminder_settings, reminder_staff_run
 from services.reminder_batch import BatchBusy
 from tests.conftest import login
 from tests.test_reminder_send_path import FakeClient
@@ -96,8 +96,9 @@ def people(app, conv):
 
 
 def _send(client, conv, reminder_type='phase_opened', *, query=''):
-    """What the page does: read the counts, then send with the counts it showed."""
-    counts = client.get(STATE.format(conv.id)).get_json()['data']['counts']
+    """What the page does: read the counts, then send with the counts it showed for
+    the chosen message type (the state gives them per type, #576 part b)."""
+    counts = client.get(STATE.format(conv.id)).get_json()['data']['counts'][reminder_type]
     return client.post(SEND.format(conv.id) + query,
                        json={'reminderType': reminder_type, 'confirmedCounts': counts})
 
@@ -226,7 +227,10 @@ def test_someone_whose_role_ended_during_the_run_gets_nothing(admin_client, conv
 def test_the_state_gives_the_counts_per_channel_and_says_sending_is_set_up(
         admin_client, conv, people, wiki):
     data = admin_client.get(STATE.format(conv.id)).get_json()['data']
-    assert data['counts'] == {'email': 1, 'talk': 1} and data['sendAvailable'] is True
+    # Per message type that is due now, and per channel within it (#576 part b).
+    assert data['reminderTypes'] == ['phase_opened', 'phase_closing']
+    assert data['counts'] == {kind: {'email': 1, 'talk': 1} for kind in data['reminderTypes']}
+    assert data['sendAvailable'] is True
     assert wiki.clients == []
 
 
@@ -422,13 +426,14 @@ def test_someone_who_opts_in_after_the_count_is_not_added_to_a_confirmed_send(
     is recorded and nothing is sent."""
     counted = reminder_staff_run._staff_counts
 
-    def count_then_opt_in(conversation, staff):
-        counts = counted(conversation, staff)
+    def count_then_opt_in(conversation, reminder_type, staff):
+        counts = counted(conversation, reminder_type, staff)
         joined = Participation.query.filter_by(participant_id=people['moderator'].id).one()
-        joined.notify_email = True
+        reminder_settings.opt_in(joined, ['email'])
         db.session.commit()
         return counts
-    response_counts = admin_client.get(STATE.format(conv.id)).get_json()['data']['counts']
+    response_counts = admin_client.get(
+        STATE.format(conv.id)).get_json()['data']['counts']['phase_opened']
     monkeypatch.setattr(reminder_staff_run, '_staff_counts', count_then_opt_in)
     response = admin_client.post(SEND.format(conv.id), json={
         'reminderType': 'phase_opened', 'confirmedCounts': response_counts})
