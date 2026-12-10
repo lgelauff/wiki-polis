@@ -308,6 +308,18 @@
         }
       }
     },
+    "/reminder-mail-check": {
+      "post": {
+        "operationId": "postReminderMailCheck",
+        "summary": "\"Check again\" for the caller's own paused wiki-mail (#580). Takes no id, no name and no body: the account asked about is the signed-in caller's. A wiki is asked only while the caller is paused, and the pause ends only when a wiki answers that the account can receive wiki-mail",
+        "responses": {
+          "200": {"description": "What the check found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReminderMailCheckResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "An access-code or practice account: it gets no reminders", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/identity-reveal": {
       "parameters": [
         {
@@ -1314,9 +1326,10 @@
       "ReminderTypeSettings": {"type": "object", "required": ["phase_opened", "phase_closing", "results"], "additionalProperties": false, "description": "Per message type: whether the person asked for it", "properties": {"phase_opened": {"type": "boolean"}, "phase_closing": {"type": "boolean"}, "results": {"type": "boolean"}}},
       "ReminderSettings": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "Per channel (wiki-mail, talk page), per message type", "properties": {"email": {"$ref": "#/components/schemas/ReminderTypeSettings"}, "talk": {"$ref": "#/components/schemas/ReminderTypeSettings"}}},
       "ReminderSettingsConsultation": {"type": "object", "required": ["slug", "title", "settings"], "additionalProperties": false, "properties": {"slug": {"type": "string", "minLength": 1}, "title": {"type": "string"}, "settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
-      "ReminderSettingsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["consultations"], "additionalProperties": false, "properties": {"consultations": {"type": "array", "description": "The consultations the caller joined, by title; practice consultations are left out", "items": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}}}}},
+      "ReminderSettingsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["consultations", "mailPaused"], "additionalProperties": false, "properties": {"consultations": {"type": "array", "description": "The consultations the caller joined, by title; practice consultations are left out", "items": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}, "mailPaused": {"type": "boolean", "description": "Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only"}}}}},
       "ReminderSettingsRequest": {"type": "object", "required": ["settings"], "additionalProperties": false, "properties": {"settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
       "ReminderSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}},
+      "ReminderMailCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "description": "outcome is not_paused (the caller's wiki-mail was not paused; no wiki was asked), resumed (a wiki says the account can receive wiki-mail; the pause has ended), still_paused (the account still cannot receive wiki-mail) or check_failed (no usable answer; the pause stays)", "properties": {"data": {"type": "object", "required": ["outcome"], "additionalProperties": false, "properties": {"outcome": {"type": "string", "enum": ["not_paused", "resumed", "still_paused", "check_failed"]}}}}},
       "StaffReminderResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "reminderTypes", "counts"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count)", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}}}}}}},
       "StaffReminderCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}},
       "StaffReminderType": {"type": "string", "enum": ["phase_opened", "phase_closing", "results"]},

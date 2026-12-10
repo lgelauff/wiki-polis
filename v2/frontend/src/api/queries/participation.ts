@@ -44,6 +44,16 @@ export async function putReminderSettings(
   ).data;
 }
 
+/** "Check again" for the signed-in person's own paused wiki-mail (#580). It names nobody: the
+ *  server checks the caller's own account. */
+export async function checkReminderMail(csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/reminder-mail-check', {
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
 export const participationEntryQuery = (slug: string) => queryOptions({
   queryKey: ['participation-entry', slug],
   queryFn: async () => (

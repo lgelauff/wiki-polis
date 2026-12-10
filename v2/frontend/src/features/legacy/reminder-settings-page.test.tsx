@@ -13,6 +13,7 @@ import {server} from '../../test/server';
 
 type Consultation = components['schemas']['ReminderSettingsConsultation'];
 type Settings = components['schemas']['ReminderSettings'];
+type CheckOutcome = components['schemas']['ReminderMailCheckResponse']['data']['outcome'];
 
 const url = (path: string) => new URL(path, globalThis.location.origin).toString();
 const off = {phase_opened: false, phase_closing: false, results: false};
@@ -37,15 +38,17 @@ function session(state: 'authenticated' | 'voucher' | 'anonymous', emailable = t
   }})));
 }
 
-/** Serves the list, and stores each PUT the way the server does: the answer is what was sent. */
-function serve(consultations: Consultation[], reply?: () => Response) {
+/** Serves the list, and stores each PUT the way the server does: the answer is what was sent.
+ *  `mailPaused` is the person's wiki-mail pause as the server holds it; a test may change it. */
+function serve(consultations: Consultation[], reply?: () => Response, mailPaused = false) {
   const stored = new Map(consultations.map((item) => [item.slug, item]));
   const puts: Array<{slug: string; body: unknown; csrf: string | null}> = [];
+  const pause = {on: mailPaused};
   let reads = 0;
   server.use(
     http.get(url('/api/v1/reminder-settings'), () => {
       reads += 1;
-      return HttpResponse.json({data: {consultations: [...stored.values()]}});
+      return HttpResponse.json({data: {consultations: [...stored.values()], mailPaused: pause.on}});
     }),
     http.put(url('/api/v1/reminder-settings/:slug'), async ({request, params}) => {
       const slug = String(params.slug);
@@ -57,8 +60,23 @@ function serve(consultations: Consultation[], reply?: () => Response) {
       return HttpResponse.json({data: item});
     }),
   );
-  return {puts, reads: () => reads};
+  return {puts, reads: () => reads, pause};
 }
+
+/** Serves "check again": records each call and answers with the outcome, or with `reply`. */
+function serveCheck(answer: CheckOutcome | (() => Response)) {
+  const checks: Array<{body: string; csrf: string | null}> = [];
+  server.use(http.post(url('/api/v1/reminder-mail-check'), async ({request}) => {
+    checks.push({body: await request.text(), csrf: request.headers.get('X-CSRFToken')});
+    return typeof answer === 'function' ? answer() : HttpResponse.json({data: {outcome: answer}});
+  }));
+  return checks;
+}
+
+const pausedBox = () => document.querySelector('[data-mail-paused]');
+const pausedTicks = () => [...document.querySelectorAll<HTMLInputElement>('input[data-paused]')];
+const checkButton = () => screen.getByRole('button', {name: testMessages['reminder-settings-mail-check']!});
+const checkStatus = () => document.querySelector('[data-mail-check]');
 
 function renderPage() {
   return render(
@@ -77,9 +95,10 @@ const CHANNEL_KEYS = {email: 'reminder-settings-col-email', talk: 'reminder-sett
 
 /** The box for one consultation, message type and channel, found by the name a screen reader
  *  announces: the three labels it points at. */
-function box(item: Consultation, type: keyof typeof TYPE_KEYS, channel: keyof typeof CHANNEL_KEYS) {
+function box(item: Consultation, type: keyof typeof TYPE_KEYS, channel: keyof typeof CHANNEL_KEYS, paused = false) {
+  const header = paused && channel === 'email' ? 'reminder-settings-col-email-paused' : CHANNEL_KEYS[channel];
   return screen.getByRole<HTMLInputElement>('checkbox', {
-    name: `${item.title} ${testMessages[TYPE_KEYS[type]]!} ${testMessages[CHANNEL_KEYS[channel]]!}`,
+    name: `${item.title} ${testMessages[TYPE_KEYS[type]]!} ${testMessages[header]!}`,
   });
 }
 
@@ -188,4 +207,123 @@ test('the footer links a logged-in Wikimedia account to the page, and nobody els
   renderPage();
   await screen.findByText(testMessages['reminder-settings-voucher']!);
   expect(document.querySelector('footer a[href="/reminders"]')).toBeNull();
+});
+
+// ── Wiki-mail paused, and "check again" (#580) ──────────────────────────────────────────────
+
+test('paused wiki-mail shows the warning with its link and button, marks the wiki-mail boxes only, and locks none', async () => {
+  const {puts} = serve([strategy, budget], undefined, true);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(pausedBox()).not.toBeNull();
+  expect(pausedBox()!.querySelector('a')?.getAttribute('href')).toContain('Special:Preferences');
+  expect(checkButton()).toBeTruthy();
+  // Every wiki-mail box is marked and announced as paused; no talk-page box is.
+  expect(pausedTicks()).toHaveLength(6);
+  for (const item of [strategy, budget]) {
+    for (const type of ['phase_opened', 'phase_closing', 'results'] as const) {
+      const mail = box(item, type, 'email', true);
+      expect(mail.hasAttribute('data-paused')).toBe(true);
+      expect(mail.checked).toBe(item.settings.email[type]);          // the choice is kept
+      expect(mail.disabled).toBe(false);
+      expect(box(item, type, 'talk').hasAttribute('data-paused')).toBe(false);
+    }
+  }
+  // A paused person can still switch a wiki-mail reminder off.
+  fireEvent.click(box(strategy, 'results', 'email', true));
+  await waitFor(() => expect(box(strategy, 'results', 'email', true).checked).toBe(false));
+  expect(puts).toHaveLength(1);
+});
+
+test('under qqx, the paused warning and each answer of the check carry no English', async () => {
+  renderAsQqx();
+  serve([strategy], undefined, true);
+  serveCheck('still_paused');
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(pausedBox()!.querySelector('button')!);
+  await waitFor(() => expect(checkStatus()!.getAttribute('data-mail-check')).toBe('still_paused'));
+  expect(untranslatedCopy([document.querySelector('.container')], ['Community strategy'])).toEqual([]);
+});
+
+test('wiki-mail that is not paused shows no pause warning, no button and no marked box', async () => {
+  serve([strategy, budget]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(pausedBox()).toBeNull();
+  expect(screen.queryByRole('button', {name: testMessages['reminder-settings-mail-check']!})).toBeNull();
+  expect(pausedTicks()).toEqual([]);
+});
+
+test('while paused, the pause warning stands in for the cannot-receive warning', async () => {
+  session('authenticated', false);
+  serve([strategy], undefined, true);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  expect(document.querySelectorAll('.close-warning')).toHaveLength(1);
+  expect(pausedBox()).not.toBeNull();
+});
+
+test('check again names nobody, sends the CSRF token, and a resumed pause takes the warning and the marks away', async () => {
+  serve([strategy], undefined, true);
+  const checks = serveCheck('resumed');
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(checkButton());
+  await waitFor(() => expect(pausedBox()).toBeNull());
+  expect(checks).toEqual([{body: '', csrf: 'test-csrf-token'}]);
+  expect(pausedTicks()).toEqual([]);
+  expect(box(strategy, 'results', 'email').checked).toBe(true);      // the choices are kept
+  expect(checkStatus()!.getAttribute('data-mail-check')).toBe('resumed');
+  expect(checkStatus()!.textContent).toBe(testMessages['reminder-settings-mail-check-resumed']);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('check again for an account that still cannot receive wiki-mail keeps the warning and says so', async () => {
+  serve([strategy], undefined, true);
+  const checks = serveCheck('still_paused');
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(checkButton());
+  await waitFor(() => expect(checkStatus()!.getAttribute('data-mail-check')).toBe('still_paused'));
+  expect(checkStatus()!.textContent).toBe(testMessages['reminder-settings-mail-check-still-paused']);
+  expect(checks).toHaveLength(1);
+  expect(pausedBox()).not.toBeNull();
+  expect(pausedTicks()).toHaveLength(3);
+  expect(checkButton()).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a check that could not be made keeps the warning and shows the could-not-check line', async () => {
+  serve([strategy], undefined, true);
+  serveCheck('check_failed');
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(checkButton());
+  expect((await screen.findByRole('alert')).textContent).toBe(testMessages['reminder-settings-mail-check-failed']);
+  expect(checkStatus()!.textContent).toBe('');
+  expect(pausedBox()).not.toBeNull();
+  expect(pausedTicks()).toHaveLength(3);
+});
+
+test('a refused check (too many requests) shows the could-not-check line and reads the settings again', async () => {
+  const {reads} = serve([strategy], undefined, true);
+  serveCheck(() => HttpResponse.json({error: {code: 'rate_limited', message: 'Too many requests'}}, {status: 429}));
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(checkButton());
+  expect((await screen.findByRole('alert')).textContent).toBe(testMessages['reminder-settings-mail-check-failed']);
+  await waitFor(() => expect(reads()).toBe(2));
+  expect(pausedBox()).not.toBeNull();
+});
+
+test('a check answered "not paused" (the pause ended elsewhere) takes the warning away without a message', async () => {
+  serve([strategy], undefined, true);
+  serveCheck('not_paused');
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  fireEvent.click(checkButton());
+  await waitFor(() => expect(pausedBox()).toBeNull());
+  expect(checkStatus()!.textContent).toBe('');
+  expect(screen.queryByRole('alert')).toBeNull();
 });

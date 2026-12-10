@@ -9,10 +9,14 @@ Per person, across all their consultations (``reminder_mail_states``):
 - A miss on a later day sets ``paused_at``. While it is set, the batch sends the person
   no wiki-mail at all. Clearing ``paused_at`` ends the pause; the row stays, so a later
   miss pauses again without a second note.
+- The pause ends in one way only: the person presses "check again" on their own
+  reminder settings page and a wiki answers that the account can receive wiki-mail
+  (#580, services/reminder_mail_check.py, which calls ``resume``).
 
-Nothing here posts or mails; services/reminder_batch.py decides and the sender acts.
-The row holds no username, no consultation and no message text, and nothing in the
-application shows it to organizers or admins.
+Nothing here posts, mails or asks a wiki; services/reminder_batch.py decides and the
+sender acts. The row holds no username, no consultation and no message text, and
+nothing in the application shows it to organizers or admins: only the person sees, on
+their own settings page, whether their wiki-mail is paused.
 """
 
 from datetime import datetime, timedelta
@@ -65,6 +69,22 @@ def pause(state: ReminderMailState, now: datetime) -> None:
     if state.paused_at is None:
         state.paused_at = now
     db.session.commit()
+
+
+def resume(participant_id: int) -> bool:
+    """End this person's pause; True when there was one. Committed.
+
+    Only ``paused_at`` changes. The row and its note fields stay as they are, and a
+    person without a row gets none: the row is what keeps the note to one, ever.
+    """
+    ended = (
+        ReminderMailState.query
+        .filter(ReminderMailState.participant_id == participant_id,
+                ReminderMailState.paused_at.isnot(None))
+        .update({'paused_at': None}, synchronize_session=False)
+    )
+    db.session.commit()
+    return bool(ended)
 
 
 def settle_stale_notes(now: datetime, older_than: timedelta) -> int:

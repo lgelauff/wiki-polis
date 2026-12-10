@@ -658,7 +658,11 @@ def test_nothing_new_tells_staff_about_a_persons_mail(app):
         for pattern in ('*.py', 'api/*.py', 'services/*.py') for path in root.glob(pattern)
         if 'ReminderMailState' in path.read_text(encoding='utf-8')
         or 'reminder_mail_state' in path.read_text(encoding='utf-8'))
-    assert readers == ['db.py', 'services/reminder_batch.py', 'services/reminder_mail_state.py']
+    # app.py and reminder_mail_check.py: the person's own settings page and its "check
+    # again" button (#580). Both work on the signed-in caller only; that no staff route
+    # shows the pause is in tests/test_reminder_mail_check.py.
+    assert readers == ['app.py', 'db.py', 'services/reminder_batch.py',
+                       'services/reminder_mail_check.py', 'services/reminder_mail_state.py']
 
 
 # ── Migration ─────────────────────────────────────────────────────────────────
