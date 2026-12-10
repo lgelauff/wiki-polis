@@ -945,10 +945,10 @@ test('Basics names the three things that are not built yet', async () => {
   const lines = within(screen.getByRole('main')).getAllByText(/^Also coming:/);
   expect(lines).toHaveLength(3);
   expect(lines.map((line) => line.textContent)).toEqual([
-    'Also coming: the language the consultation is written in — not available yet (#473)',
+    'Also coming: the language the consultation is written in — not available yet (#513)',
     'Also coming: keeping the submission form open while new statements are no longer shown'
-    + ' — not available yet (#473)',
-    'Also coming: publishing the moderation log — not available yet (#473)',
+    + ' — not available yet (#304)',
+    'Also coming: publishing the moderation log — not available yet (#549)',
   ]);
   for (const line of lines) {
     // A control whose value nothing reads is not a control: muted like the frame's own
@@ -1272,13 +1272,13 @@ test('the Access codes tab is the strip and one line about what is not built yet
   expect(screen.queryByRole('heading', {name: 'Access codes'})).toBeNull();
   expect(within(tabs()).getByRole('link', {name: 'Access codes'}))
     .toHaveAttribute('aria-current', 'page');
-  // Every access-code action is parked (#368): the page says so once instead of offering a
+  // Every access-code action is parked (#544): the page says so once instead of offering a
   // control that saves nothing.
   const lines = within(screen.getByRole('main')).getAllByText(/^Also coming:/);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
     'Also coming: generating, importing, checking and withdrawing access codes here'
-    + ' — not available yet (#368)',
+    + ' — not available yet (#544)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
   expect(lines[0]).toHaveClass('admin-shell__coming');

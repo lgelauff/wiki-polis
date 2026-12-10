@@ -80,7 +80,7 @@ export function AdminModerationPeoplePage({conversationId, csrfToken}: {
 
         {/* The moderator/organizer split, progress, batch label and joined day need fields
             the roster does not return yet (#473). */}
-        <AdminComing what="the moderator and organizer roles per person, and when they joined" issue={473} />
+        <AdminComing what="the moderator and organizer roles per person, and when they joined" issue={664} />
       </div>
     </AdminShell>
   );

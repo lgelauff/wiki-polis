@@ -167,7 +167,7 @@ export function AdminParticipantsPage({
 
         {/* The spec splits this page into a moderator's columns and an organizer's and adds
             the batch label and the joined day. The roster carries none of those fields yet. */}
-        <AdminComing what="the moderator and organizer roles per person, their batch, and the day they joined" issue={473} />
+        <AdminComing what="the moderator and organizer roles per person, their batch, and the day they joined" issue={664} />
       </div>
     </AdminShell>
   );

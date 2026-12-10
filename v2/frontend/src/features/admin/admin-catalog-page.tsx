@@ -293,8 +293,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         <AdminReminderTest csrfToken={csrfToken} />
 
         {/* What is not built yet, last on the page (see `AdminComing`). */}
-        <AdminComing what="phase, participation counts, organizers, last action, and following or hiding a consultation" issue={473} />
-        <AdminComing what="access code use, correct and wrong codes per consultation" issue={473} />
+        <AdminComing what="phase, participation counts, organizers, last action, and following or hiding a consultation" issue={664} />
+        <AdminComing what="access code use, correct and wrong codes per consultation" issue={664} />
       </div>
     </AdminShell>
   );
