@@ -3,7 +3,9 @@
 Fixed texts from the message catalogue, with the consultation and a link filled
 in. Whoever triggers a send cannot add free text. Every message ends with the
 same footer: why the person gets it, that Proto sends it through Protowikibot,
-and how to stop it. No operator is named.
+and how to stop it: a link to the person's reminder settings page in Proto
+(#576 part b). That link is the same for everyone: it carries no token and names
+no consultation, and the page asks for a login. No operator is named.
 
 A talk page is public. A consultation is named on a talk page only when its
 ``reminder_talk_names_consultation`` setting is on; otherwise the note says "a
@@ -27,6 +29,8 @@ BOT_ACCOUNT = 'Protowikibot'
 # Where a person writes with a question or request: the one contact link, used in the
 # reminder mail footer. Replies to the bot's mail are not read (#623).
 CONTACT_URL = 'https://meta.wikimedia.org/wiki/Talk:Proto'
+# The signed-in page where a person changes or stops their reminders (#576 part b).
+SETTINGS_PATH = '/reminders'
 # Every message is in English for now (see above).
 _LOCALE = i18n.SOURCE_LOCALE
 
@@ -59,6 +63,11 @@ def _plain_wikitext(text: str) -> str:
 
 def _consultations(reminders) -> int:
     return len({r.conversation.id for r in reminders})
+
+
+def settings_link(settings: MessageSettings) -> str:
+    """The stop link: the reminder settings page. No token, no consultation, no person."""
+    return f"{settings.base_url.rstrip('/')}{SETTINGS_PATH}"
 
 
 def _link(settings: MessageSettings, conversation) -> str:
@@ -107,7 +116,7 @@ def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
         subject = i18n.resolve('reminder-mail-subject-combined', locale, (len(reminders),))
     items = [_named_item(r, settings, locale) for r in reminders]
     footer = i18n.resolve('reminder-mail-footer', locale, (
-        _consultations(reminders), CONTACT_URL,
+        _consultations(reminders), CONTACT_URL, settings_link(settings),
     ))
     body = '\n\n'.join(items + ['--', footer])
     return ReminderMessage(subject=subject, body=body, summary='')
@@ -126,7 +135,7 @@ def build_talk(reminders, settings: MessageSettings) -> ReminderMessage:
                                   (settings.base_url.rstrip('/'),)))
     footer = i18n.resolve('reminder-talk-footer-named' if all(named) else
                           'reminder-talk-footer-unnamed', locale,
-                          (_consultations(reminders),))
+                          (_consultations(reminders), settings_link(settings)))
     title = i18n.resolve('reminder-talk-title', locale, (len(reminders),))
     body = '\n\n'.join([f'* {item}' for item in items] + [f"''{footer}''"])
     summary = i18n.resolve('reminder-talk-summary', locale)

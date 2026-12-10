@@ -52,7 +52,8 @@ def test_a_mail_names_the_consultation_links_to_it_and_ends_with_the_footer(app)
     assert 'Library hours' in message.subject
     assert 'https://proto.example/c/library-hours' in message.body
     assert i18n.resolve('phase-label-submission', 'en') in message.body   # the phase name, reused
-    footer = i18n.resolve('reminder-mail-footer', 'en', (1, CONTACT_URL))
+    footer = i18n.resolve('reminder-mail-footer', 'en',
+                          (1, CONTACT_URL, 'https://proto.example/reminders'))
     assert message.body.endswith(footer)                     # the footer key, not its wording
     assert 'run by' not in message.body                      # no operator is named
     assert message.body.rstrip().endswith(CONTACT_URL)       # the one contact link
@@ -89,6 +90,22 @@ def test_a_mixed_talk_note_names_only_the_consultations_that_allow_it(app):
                          SETTINGS)
     assert 'Library hours' in message.body
     assert 'Secret' not in message.body and '/c/secret' not in message.body
+
+
+@pytest.mark.parametrize('named', [True, False])
+def test_every_reminder_points_to_the_settings_page_without_a_token(app, named):
+    """The stop link (#576 part b): the same signed-in page for everyone."""
+    link = 'https://proto.example/reminders'
+    mail = build_email([_rem(named=named)], SETTINGS)
+    talk = build_talk([_rem(named=named)], SETTINGS)
+    for message in (mail, talk):
+        assert f'{link} ' in message.body          # the bare address: nothing is added to it
+        assert f'{link}?' not in message.body and f'{link}/' not in message.body
+    footer = i18n.resolve('reminder-talk-footer-named' if named else
+                          'reminder-talk-footer-unnamed', 'en', (1, link))
+    assert talk.body.endswith(f"''{footer}''")
+    if not named:
+        assert 'library-hours' not in talk.body and 'Library hours' not in talk.body
 
 
 def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
