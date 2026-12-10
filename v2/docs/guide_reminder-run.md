@@ -61,29 +61,38 @@ Signs: a failure mail saying "Another reminder run is in progress; nothing was h
 minutes.
 
 1. **Look.** `toolforge jobs list` and `toolforge jobs show process-reminders` say whether a
-   run is going and since when; `toolforge jobs logs process-reminders` (or the job's `.out`
-   and `.err` files in the tool's home) shows what it printed. A run by hand from the admin
-   console runs inside the web service, not in a job, and shows up only in the web log.
+   job run is going and since when; `toolforge jobs logs process-reminders` (or the job's
+   `.out` and `.err` files in the tool's home) shows what it printed. These commands do not
+   see a run by hand: a run started from the admin console runs inside the web service, not
+   in a job, and shows up only in the web log. So "no job is running" does not mean "no run
+   is running".
 2. **Stop new work.** Set `REMINDERS_PAUSED=1` (`toolforge envvars create REMINDERS_PAUSED 1`)
-   so the next run handles nothing. A run that is already going does not see the change.
-3. **Stop the run that is going,** if it is a job: `toolforge jobs delete process-reminders`.
-   That also removes the schedule; `toolforge jobs load ~/wiki-polis/jobs.yaml` (or the next
-   deploy) puts it back. A run by hand inside the web service stops with
-   `toolforge webservice restart`.
+   so the next job run handles nothing. An environment variable reaches a process only when
+   it starts: a job run that is already going does not see it, and neither does the web
+   service, so runs by hand from the admin console stay possible until step 3 has restarted
+   the web service.
+3. **Stop what is going, and make the pause reach the web service.**
+   - A job run: `toolforge jobs delete process-reminders`. That also removes the schedule;
+     `toolforge jobs load ~/wiki-polis/jobs.yaml` (or the next deploy) puts it back.
+   - The web service: `toolforge webservice restart`, always, also when step 1 showed no job
+     run. It ends a run by hand that may be going inside it (which step 1 cannot show), and
+     the restarted service reads `REMINDERS_PAUSED`, so the admin console refuses new runs by
+     hand from then on.
 4. **The lock needs no clean-up.** One run at a time is kept by a MariaDB named lock,
    `proto-reminder-batch:<database name>`, held on the run's own database connection. It ends
    when that connection ends, so a stopped or killed process frees it. If runs are still
    refused while nothing is running, the connection outlived its process: on the bastion,
    `sql tools`, then `SELECT IS_USED_LOCK('proto-reminder-batch:<database name>');` gives the
    connection id holding it (NULL: free), and `KILL <id>;` ends it. Only do this when step 1
-   shows no run.
+   shows no job run and step 3 has restarted the web service.
 5. **What the stopped run left.** Each message is claimed, sent and saved on its own. The one
    message that was claimed and not saved is recorded as `failed` / `outcome_unknown` by the
    next run that starts 30 minutes or more after the claim, and is never sent again. Rows not
    yet claimed stay `pending`: a run later the same UTC day hands them out; after that day, on
    an approved wiki, the next run records them as `skipped_expired`. Nothing is sent twice.
-6. **Start again.** Remove `REMINDERS_PAUSED` (`toolforge envvars delete REMINDERS_PAUSED`).
-   The next scheduled run carries on. To run now:
+6. **Start again.** Remove `REMINDERS_PAUSED` (`toolforge envvars delete REMINDERS_PAUSED`)
+   and restart the web service once more (`toolforge webservice restart`): until then the
+   admin console keeps refusing runs by hand. The next scheduled run carries on by itself. To run now:
    `toolforge jobs run reminders-once --command ./wiki-polis/v2/bin/process-reminders.sh --image python3.13 --wait`.
 7. **Tell the owner what happened:** the day, the exit code or the timeout, and the counts the
    command printed. The counts per reminder are also on the consultation's overview in the
