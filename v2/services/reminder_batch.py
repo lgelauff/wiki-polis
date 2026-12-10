@@ -495,7 +495,7 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
     """
     day_start = _day_start(now)
     groups = _pending_groups([r.id for r in due], day_start=day_start, approved=approved,
-                             triggered=triggered)
+                             triggered=triggered, dry_run=isinstance(sender, DryRunSender))
     if not groups:
         return
     # Read once per run: the lock keeps a second run from counting at the same time.
@@ -541,12 +541,18 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
         db.session.commit()
 
 
-def _pending_groups(reminder_ids, *, day_start, approved, triggered) -> list[_Group]:
+def _pending_groups(reminder_ids, *, day_start, approved, triggered,
+                    dry_run=False) -> list[_Group]:
     """The rows to hand out, grouped per message: the unclaimed waiting rows of these
     reminders, and wiki-mail delayed on an earlier day (#579).
 
     The scheduled run takes delayed mail of any reminder on a wiki approved for
     automatic sends; a super admin's trigger only that of the triggered reminder.
+
+    A dry run (``dry_run``) takes no delayed mail at all. Only a real send can hold a
+    mail back, and a dry run would record it as ``dry_run``: the person's one message
+    of the day, and a slot under the mail cap, for a mail that never went out
+    (2026-12-10, finding A). Left alone, it waits for a real send or expires.
     """
     waiting = sa.and_(ReminderDelivery.reminder_id.in_(reminder_ids),
                       ReminderDelivery.status == 'pending',
@@ -554,9 +560,10 @@ def _pending_groups(reminder_ids, *, day_start, approved, triggered) -> list[_Gr
     delayed = _delayed_before(day_start)
     if triggered:
         delayed = sa.and_(delayed, ReminderDelivery.reminder_id.in_(reminder_ids))
+    wanted = waiting if dry_run else sa.or_(waiting, delayed)
     pending = (
         ReminderDelivery.query
-        .filter(sa.or_(waiting, delayed), ReminderDelivery.participation_id.isnot(None))
+        .filter(wanted, ReminderDelivery.participation_id.isnot(None))
         .order_by(ReminderDelivery.reminder_id, ReminderDelivery.id)
         .all()
     )

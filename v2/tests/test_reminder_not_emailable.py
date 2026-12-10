@@ -67,6 +67,10 @@ class Wiki:
         return self._note() if self._note else Outcome('sent', sent_via=wiki)
 
 
+# These tests check the batch's mechanics with a fake sender that can report
+# not_emailable on any run. Production holds mail back only in a staff "Send for real";
+# that path and the next day's dry runs are in
+# test_reminder_staff_send.py::test_a_mail_held_back_by_a_real_send_is_not_settled_as_a_dry_run_the_next_day.
 def _run(sender, *, now=NOW, phases=None, approved=APPROVED, **kw):
     if kw.get('reminder_id') is not None:
         kw.setdefault('triggered_by_id', 1)

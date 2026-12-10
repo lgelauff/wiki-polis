@@ -518,3 +518,49 @@ def test_a_stale_claim_from_a_dead_run_is_settled_and_never_resent(
     stale = ReminderDelivery.query.filter_by(reminder_id=old.id).one()
     assert (stale.status, stale.reason) == ('failed', 'outcome_unknown')
     assert len(wiki.mailed) == 1            # today's mail only; the old one is not resent
+
+
+# ── A real mail held back, then the next day's dry runs (finding A, 2026-12-10) ─
+
+def test_a_mail_held_back_by_a_real_send_is_not_settled_as_a_dry_run_the_next_day(
+        admin_client, app, conv, people, wiki, admin_participant, monkeypatch):
+    """The path production takes: a staff "Send for real" to an account that cannot
+    receive wiki-mail holds the mail back a day. The next day's scheduled run (always a
+    dry run for participants, B6-7 a) and a run by hand of that reminder must not record
+    it as ``dry_run``: that would use up the person's one message of the day for a mail
+    that never went out. It waits for a real send, or expires."""
+    from datetime import time, timedelta
+
+    from services import reminder_participant_run, reminder_wikis
+    from services.reminder_participant_run import QueuedReminderNotFound
+
+    # The bot is approved on nlwiki, so the scheduled run looks at this wiki's rows.
+    monkeypatch.setattr(reminder_wikis, 'AUTOMATED_SEND_WIKIS', {'nlwiki': '#581'})
+    wiki.options = {'emailable': False}
+    response = _send(admin_client, conv)
+    assert response.status_code == 200, response.get_json()
+    reminder_id = response.get_json()['data']['reminderId']
+    mail = ReminderDelivery.query.filter_by(reminder_id=reminder_id, channel='email').one()
+    assert mail.status == 'delayed_not_emailable'
+    assert mail.participation.participant_id == people['organizer'].id
+
+    day_two = datetime.combine(mail.attempted_at.date() + timedelta(days=1), time(6))
+    reminder_participant_run.run(day_two.date(), now=day_two,
+                                 active_phases=app_module._active_phases, email_cap=20)
+    db.session.expire_all()
+    assert db.session.get(ReminderDelivery, mail.id).status == 'delayed_not_emailable'
+
+    with pytest.raises(QueuedReminderNotFound):
+        reminder_participant_run.run_by_hand(
+            conv, reminder_id, now=day_two, triggered_by=admin_participant,
+            active_phases=app_module._active_phases, email_cap=20, paused=False)
+    db.session.expire_all()
+    assert db.session.get(ReminderDelivery, mail.id).status == 'delayed_not_emailable'
+    assert ReminderDelivery.query.filter_by(status='dry_run').count() == 0
+
+    # Nobody retried it for real on the day after: it expires, as any day that passed.
+    day_three = day_two + timedelta(days=1)
+    reminder_participant_run.run(day_three.date(), now=day_three,
+                                 active_phases=app_module._active_phases, email_cap=20)
+    db.session.expire_all()
+    assert db.session.get(ReminderDelivery, mail.id).status == 'skipped_expired'
