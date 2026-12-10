@@ -134,8 +134,9 @@ def test_state_counts_staff_per_channel_and_says_whether_the_wiki_is_approved(
     assert data == {
         'wiki': 'nlwiki', 'wikiHost': 'nl.wikipedia.org', 'automatedSendApproved': False,
         'reminderTypes': ['phase_opened', 'phase_closing'],
-        'counts': {kind: {'email': 1, 'talk': 0}
-                   for kind in ('phase_opened', 'phase_closing', 'results')},
+        # A type that is not due has no count: with one staff member, a count is
+        # that person's choice.
+        'counts': {kind: {'email': 1, 'talk': 0} for kind in ('phase_opened', 'phase_closing')},
     }
 
 

@@ -374,10 +374,15 @@ needs no migration). Unique `(participation_id, channel, reminder_type)`.
   ticked channel; the person changes them on their reminder settings page (`/reminders`).
   The send path reads them when a reminder is recorded and again just before it is sent.
 - Replaces `participations.notify_email` / `notify_talk_page`, which the application no
-  longer reads or writes (kept until this table is proven in production).
+  longer reads or writes (kept until this table is proven in production). They still hold
+  their values from the upgrade: rolling the code back needs the migration's downgrade
+  first, which writes the choices back (a tick only when all three types are on).
 - Nothing else is stored: not who changed a choice or when, and not whether a talk-page
   note names the consultation (the organizer's setting, read when the note is sent).
-  Organizers and admins have no view of these rows.
+  Nobody but the person sees these rows, with one exception: the super-admin staff dry
+  run shows staff members' own choices for the message type it is run for.
+- A practice consultation never has recipients, whatever rows exist (a consultation can
+  be switched to practice after people opted in, and the settings page does not list it).
 
 ## Foreign-key delete behaviour
 

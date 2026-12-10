@@ -137,8 +137,10 @@ message type. Same-origin JSON, CSRF-protected by the global `CSRFProtect` like 
 write. No route takes a participant or participation id: the consultation is named by its
 slug and the participation is looked up for the signed-in caller only, so another person's
 choices can be neither read nor changed. Nothing is recorded about who changed what (no
-audit row), and no admin route returns these choices: organizers, moderators and site admins
-never see them.
+audit row). Nobody but the person sees their choices, with one exception: the super-admin
+staff dry run (`/api/v1/admin/conversations/<id>/reminder-dry-run` and `-dry-runs`) shows
+staff members' own choices for the message type it is run for, as it did before per channel;
+its counts cover only the message types that are due. Organizers and moderators see none.
 
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|

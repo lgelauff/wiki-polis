@@ -3026,8 +3026,10 @@ def _identity_reveal_api_payload(slug: str) -> dict:
 
 # ── A person's own reminder settings (#576 part b) ────────────────────────────
 # Both routes work on the caller's own participations only: no route takes a
-# participant or participation id, and nothing is recorded about who changed what, so
-# organizers and admins never see a person's choices.
+# participant or participation id, and nothing is recorded about who changed what.
+# Nobody but the person sees their choices, except that the super-admin staff dry run
+# shows staff members' own choices for the message type it is run for (as it did before,
+# per channel).
 
 def _reminder_settings_actor() -> 'Participant':
     """The signed-in Wikimedia account behind a reminder settings call. An access-code

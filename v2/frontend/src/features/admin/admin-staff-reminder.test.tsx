@@ -105,7 +105,7 @@ test('offers no button when no staff member joined and ticked a channel', async 
 
 test('says so when no message is due', async () => {
   serve();
-  await renderOpen({...state, reminderTypes: []});
+  await renderOpen({...state, reminderTypes: [], counts: {}});
   expect(await screen.findByText('No reminder is due for this consultation now.')).toBeTruthy();
   expect(screen.queryByRole('button', {name: 'Dry run'})).toBeNull();
 });

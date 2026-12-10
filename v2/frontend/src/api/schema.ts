@@ -1415,11 +1415,11 @@ export interface components {
                 /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS */
                 automatedSendApproved: boolean;
                 reminderTypes: components["schemas"]["StaffReminderType"][];
-                /** @description Per message type: staff who joined and asked for it on each channel */
+                /** @description Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count) */
                 counts: {
-                    phase_opened: components["schemas"]["StaffReminderCounts"];
-                    phase_closing: components["schemas"]["StaffReminderCounts"];
-                    results: components["schemas"]["StaffReminderCounts"];
+                    phase_opened?: components["schemas"]["StaffReminderCounts"];
+                    phase_closing?: components["schemas"]["StaffReminderCounts"];
+                    results?: components["schemas"]["StaffReminderCounts"];
                 };
             };
         };

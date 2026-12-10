@@ -65,18 +65,20 @@ def staff_state(conversation, *, admin_usernames: Iterable[str], phase_key: str,
     phases = active_phases(conversation)
     staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
     wiki = conversation.reminder_wiki
+    due = [kind for kind in REMINDER_TYPES
+           if not is_expired(kind, _phase_for(kind, phase_key), phases)]
     return {
         'wiki': wiki,
         'wikiHost': WIKI_HOSTS.get(wiki),
         'automatedSendApproved': reminder_wikis.is_approved(wiki),
-        'reminderTypes': [
-            kind for kind in REMINDER_TYPES
-            if not is_expired(kind, _phase_for(kind, phase_key), phases)],
-        # Per message type: people choose their reminders per type (#576 part b).
+        'reminderTypes': due,
+        # Per message type, since people choose their reminders per type (#576 part b),
+        # and only for the types a run can be made for now: with one staff member a
+        # count is that person's choice, so no count is given beyond what a run shows.
         'counts': {
             kind: {channel: len(_staff_recipients(conversation, channel, kind, staff))
                    for channel in REMINDER_CHANNELS}
-            for kind in REMINDER_TYPES
+            for kind in due
         },
     }
 

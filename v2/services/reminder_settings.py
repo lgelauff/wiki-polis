@@ -6,8 +6,10 @@ first rows (``opt_in``), and the person changes them on their reminder settings 
 when a reminder is recorded and again just before it is sent.
 
 Everything here works on one person's own participations. Nothing lists other people's
-choices, and nothing is written about who changed what or when: organizers and admins
-never see a person's choices.
+choices, and nothing is written about who changed what or when. Nobody but the person
+sees their choices, with one exception: the super-admin staff dry run
+(services/reminder_staff_run.py) shows staff members' own choices for the message type
+it is run for, as it did before per channel.
 """
 
 from collections.abc import Iterable
