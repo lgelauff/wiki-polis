@@ -8,6 +8,7 @@ import {LogoutNoticeProvider} from './features/legacy/logout-notice';
 import {ConversationLanePage} from './features/legacy/conversation-lane-page';
 import {ConversationWorkspacePage} from './features/legacy/conversation-workspace-page';
 import {
+  loadAccessCodePage,
   loadAdminRoutes,
   loadConversationReadPages,
   loadGuidancePages,
@@ -17,6 +18,7 @@ import {
   loadResultsPage,
 } from './route-modules';
 
+const AccessCodePage = lazy(() => loadAccessCodePage().then((module) => ({default: module.AccessCodePage})));
 const ArgumentGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.ArgumentGuidancePage})));
 const StatementGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.StatementGuidancePage})));
 const ParticipationEntryLegacyPage = lazy(() => loadParticipationEntryPage().then((module) => ({default: module.ParticipationEntryLegacyPage})));
@@ -92,6 +94,7 @@ function DeferredRoutes() {
       <Route path="/c/:slug/outputs/:outputKey" element={<ConversationOutputPage />} />
       <Route path="/c/:slug/report" element={<ResultsRoute />} />
       <Route path="/c/:slug/reveal" element={<IdentityRevealLegacyPage />} />
+      <Route path="/c/:slug/v" element={<AccessCodePage />} />
       <Route path="/admin" element={<AdminHomeRoute />} />
       <Route path="/site-admin" element={<AdminCatalogRoute />} />
       <Route path="/admin/conversations/:conversationId" element={<AdminLifecycleRoute />} />

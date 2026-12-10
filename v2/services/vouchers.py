@@ -189,6 +189,22 @@ def lookup_voucher(code: str, conversation_id: int) -> VoucherCode | None:
     )
 
 
+class AccessCodeRefused(Exception):
+    """Entering a code signed nobody in.
+
+    ``reason`` is one of: ``empty``, ``too-short``, ``invalid`` (wrong, revoked,
+    expired-unredeemed and in-flight alike), ``link-ended`` (a link past its batch's
+    resume date: type the code), ``already-joined`` (this browser already takes part
+    here with another code) and ``switch-required`` (another account would be logged
+    out: ask first). ``details`` never holds the code.
+    """
+
+    def __init__(self, reason: str, details: dict | None = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.details = details
+
+
 @dataclass(frozen=True)
 class VoucherEntry:
     """What entering a code would do. ``invalid`` covers wrong, revoked,

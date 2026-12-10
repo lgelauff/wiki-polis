@@ -91,8 +91,9 @@ Flask's exception logs and pytest's `caplog`).
   final line **including tracebacks**. This is a backstop, **not** a licence to log
   sensitive data — the full redaction catalogue is Plan 3. See `tests/test_logging.py`.
 - **Access codes stay out of every log we control (#663).** A code arrives in a link
-  (`/c/<slug>/v?v=<code>`, `/c/<slug>?v=<code>`) or in the form on the code page. Three
-  things keep it out:
+  (`/c/<slug>/v?v=<code>`, `/c/<slug>?v=<code>`) or in the form on the code page. Either
+  way the page sends it in the JSON body of
+  `POST /api/v1/conversations/<slug>/access-code`. Three things keep it out:
   - The app logs `request.path` only. No log call, error handler or audit row may use
     `request.url`, `request.full_path`, the query string, or a form or JSON value that
     can be a code. This holds for every route, not only the code page.

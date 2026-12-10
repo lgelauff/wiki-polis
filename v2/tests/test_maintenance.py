@@ -151,9 +151,10 @@ def test_writes_go_through_when_the_switch_is_off(app, auth_client, conversation
     assert response.status_code != 503
 
 
-def test_the_voucher_form_post_answers_with_the_page(app, client, conversation):
+def test_entering_an_access_code_is_paused_like_every_api_write(app, client, conversation):
     _switch_on(app)
-    _assert_maintenance_page(client.post('/c/test-conv/v', data={'code': 'x'}))
+    _assert_maintenance_json(client.post('/api/v1/conversations/test-conv/access-code',
+                                         json={'code': 'x'}))
 
 
 def test_logout_stays_possible(app, auth_client):

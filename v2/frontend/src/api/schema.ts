@@ -572,6 +572,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/access-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * What the code page shows before a code is entered
+         * @description Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.
+         */
+        get: operations["getAccessCodePage"];
+        put?: never;
+        /**
+         * Enter an access code: join with it, or log back in to its account
+         * @description Public. The code travels in the request body only, never in the address, and no answer repeats it. A first use creates the code's single-consultation account; a later use logs its holder back in. On success the session is replaced, so the client loads the next page afresh. Refusals by error code: `access_code_required` (400, nothing was sent), `access_code_too_short` (400, details AccessCodeTooShortDetails), `access_code_invalid` (403, details AccessCodeInvalidDetails; one answer for a wrong, withdrawn, expired or in-use code), `access_code_link_ended` (403, the code came from a link that no longer logs in: it has to be typed), `access_code_already_joined` (409, this browser already takes part here with another code), `access_code_switch_required` (409, details AccessCodeSwitchDetails: another account is logged in; send the code again with confirm true to log it out) and `access_code_throttled` (429 with Retry-After, details AccessCodeThrottledDetails: too many refused codes from this browser session). Only refused codes count towards that limit.
+         */
+        post: operations["enterAccessCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/flags": {
         parameters: {
             query?: never;
@@ -3064,6 +3090,62 @@ export interface components {
                 conversation: string;
             };
         };
+        AccessCodePageResponse: {
+            data: components["schemas"]["AccessCodePage"];
+        };
+        AccessCodePage: {
+            /** @description The consultation's title, as its organizers wrote it. */
+            title: string;
+            links: {
+                conversation: string;
+            };
+        };
+        AccessCodeEntryRequest: {
+            /** @description The access code as typed or as it came in a link. Capitals, spaces and hyphens do not matter. */
+            code: string;
+            /** @description True after the visitor agreed that the account logged in in this browser is logged out. */
+            confirm?: boolean;
+            /** @description True when the code came from a link (?v=) and was not typed. */
+            linked?: boolean;
+        };
+        AccessCodeEntryResponse: {
+            data: components["schemas"]["AccessCodeEntryReceipt"];
+        };
+        AccessCodeEntryReceipt: {
+            links: {
+                /** @description The consultation's page, to load afresh. */
+                conversation: string;
+            };
+        };
+        AccessCodeTooShortDetails: {
+            /** @description The fewest letters and digits an access code can have. */
+            minLength: number;
+        };
+        AccessCodeInvalidDetails: {
+            /** @description True when what was sent contains I, L, O or U, which generated codes never use. It depends on what was sent only, never on whether a code exists. */
+            excludedLetters: boolean;
+        };
+        AccessCodeThrottledDetails: {
+            retryAfterSeconds: number;
+        };
+        AccessCodeSwitchDetails: {
+            /**
+             * @description The kind of account that continuing logs out of this browser.
+             * @enum {string}
+             */
+            current: "wikimedia" | "access-code";
+            /** @description For an access-code account: the consultation it belongs to. Null for a Wikimedia account. */
+            currentConsultation: {
+                title: string;
+                href: string;
+            } | null;
+            /** @description The consultation the code is for. */
+            consultation: {
+                title: string;
+                /** @description The start of its introduction as plain text; empty when it has none. */
+                excerpt: string;
+            };
+        };
         ContentFlagResponse: {
             data: components["schemas"]["ContentFlagReceipt"];
         };
@@ -4916,6 +4998,117 @@ export interface operations {
             };
             /** @description No participation: the conversation was not opened (practice) or joined */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAccessCodePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The consultation's title */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCodePageResponse"];
+                };
+            };
+            /** @description No consultation with this slug that takes access codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    enterAccessCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessCodeEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Logged in with the code's account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCodeEntryResponse"];
+                };
+            };
+            /** @description Malformed body, no code, or shorter than any code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The code cannot be used, or its link no longer logs in */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No consultation with this slug that takes access codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Another account is logged in in this browser */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many refused codes; wait */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
