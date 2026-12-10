@@ -99,6 +99,13 @@ export function AccessCodePage() {
   const [typed, setTyped] = useState('');
   const [step, setStep] = useState<Step>({kind: 'form', error: null});
   const input = useRef<HTMLInputElement>(null);
+  // False once the visitor has left this page. An answer that arrives after that must
+  // not move them away from where they went.
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => { onPage.current = false; };
+  }, []);
 
   async function send(attempt: Attempt, confirm = false) {
     setStep({kind: 'sending', attempt});
@@ -108,9 +115,16 @@ export function AccessCodePage() {
         ...(attempt.linked ? {linked: true} : {}),
         ...(confirm ? {confirm: true} : {}),
       }, session.csrfToken);
+      if (!onPage.current) {
+        // The code was accepted after the visitor left: the session changed, so what
+        // the app has cached is read again. No navigation.
+        void queryClient.invalidateQueries();
+        return;
+      }
       // Entering a code replaces the session: the consultation is loaded afresh.
       fullPageLoad.to(withOtherParams(receipt.links.conversation, location.search));
     } catch (error) {
+      if (!onPage.current) return;
       if (error instanceof ApiContractError && error.code === 'access_code_switch_required') {
         setStep({kind: 'switch', attempt, details: error.details as SwitchDetails});
         return;

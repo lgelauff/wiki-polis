@@ -252,6 +252,34 @@ test('after a refusal the same form sends again', async () => {
   expect(sent.map((request) => request.body)).toEqual([{code: 'ZZ99YY88XX77'}, {code: CODE}]);
 });
 
+test('an answer that arrives after the visitor left the page moves them nowhere', async () => {
+  serveSession();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let answered = false;
+  server.use(
+    http.get(ENTRY, () => HttpResponse.json({data: {title: TITLE, links: {conversation: `/c/${SLUG}`}}})),
+    http.post(ENTRY, async () => {
+      await held;
+      answered = true;
+      return signedIn();
+    }),
+  );
+  renderAt(PAGE);
+  await typeAndSend(CODE);
+  await waitFor(() => expect(atSend.addresses).toHaveLength(1));
+  // Leave while the code is being checked.
+  fireEvent.click(screen.getByRole('link', {name: testMessages['login-prompt-back']!}));
+  await waitFor(() => expect(screen.getByTestId('router-location')).toHaveTextContent('/consultations'));
+  const sessionReads = client.getQueryState(['session'])?.dataUpdateCount ?? 0;
+  release();
+  await waitFor(() => expect(answered).toBe(true));
+  // The session changed on the server, so the app reads it again; it does not navigate.
+  await waitFor(() => expect(client.getQueryState(['session'])?.dataUpdateCount ?? 0).toBeGreaterThan(sessionReads));
+  expect(pageLoads).toEqual([]);
+  expect(screen.getByTestId('router-location')).toHaveTextContent('/consultations');
+});
+
 // ── A linked code: /c/<slug>/v?v=<code> ───────────────────────────────────────
 
 test('a linked code is out of the address before it is sent, and is sent like a typed one', async () => {
