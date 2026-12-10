@@ -15,6 +15,7 @@ test.each([
   ['/c/topic/outputs/map?download=0', 'conversation-read'],
   ['/c/topic/report#methodology', 'results'],
   ['/c/topic/reveal', 'identity-reveal'],
+  ['/c/topic/v', 'access-code'],
   ['/c/topic', null],
   ['/consultations', null],
 ])('maps %s to lazy chunk %s', (path, expected) => {

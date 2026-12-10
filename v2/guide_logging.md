@@ -88,10 +88,40 @@ Flask's exception logs and pytest's `caplog`).
 - A minimal `RedactingFormatter` scrubs URL-embedded credentials, sha256/`xid`-shaped hex,
   voucher codes (any `?v=`/`&v=` query value and any `/v/<segment>` path), and
   `key: value` secrets (authorization / cookie / token / password / api-key) from the
-  final line **including tracebacks**. It only reaches the app's own logger: uWSGI and
-  the Toolforge front proxy keep their own access logs, which record the request line —
-  including a `?v=` voucher code — unless configured not to. This is a backstop, **not** a licence to log
+  final line **including tracebacks**. This is a backstop, **not** a licence to log
   sensitive data — the full redaction catalogue is Plan 3. See `tests/test_logging.py`.
+- **Access codes stay out of every log we control (#663).** A code arrives in a link
+  (`/c/<slug>/v?v=<code>`, `/c/<slug>?v=<code>`) or in the form on the code page. Either
+  way the page sends it in the JSON body of
+  `POST /api/v1/conversations/<slug>/access-code`. Three things keep it out:
+  - The app logs `request.path` only. No log call, error handler or audit row may use
+    `request.url`, `request.full_path`, the query string, or a form or JSON value that
+    can be a code. This holds for every route, not only the code page.
+  - The formatter rule above takes a `v=` value out of any line that still carries one,
+    for example the request line of the development server.
+  - uWSGI writes its own request line, outside the app. `ops/uwsgi.ini` sets a
+    `log-format` with the path and without the query string. It also switches off
+    uWSGI's report of a failed write to a client that went away, which prints the full
+    address. The SIGPIPE report prints the address only when a worker has fewer than
+    2 threads; we run 20, and it is off as well so that a lower `threads` cannot bring
+    it back. The request line counts failed writes instead (`werr`, `ioerr`). The file
+    takes effect only after it is copied to the tool (see `guide_deployment.md`,
+    "Add uwsgi.ini").
+  - `/login?next=` is kept in the session until the Wikimedia login is done. A code
+    link given as `next` is kept without its code, so no stored session holds one.
+
+  `tests/test_codes_out_of_logs.py` sends a code through every route that takes one and
+  fails if it reaches a log record of any logger, stdout or stderr, a row of any table,
+  or a stored session. A new route that takes a code gets one line in `CODE_ROUTES`
+  there.
+
+  The uWSGI request line is not a trusted record. Its path is percent-decoded and
+  written as it is, so a `%0a` in a path starts a new line in `uwsgi.log`. A code sent
+  in the path (`/c/<slug>/v/<code>`, not a link we hand out) is written there in full;
+  only the app's own lines redact it. The app's JSON line is the record to rely on.
+
+  Not covered: the Toolforge front proxy logs the full address. It is run by Wikimedia
+  Cloud Services; that is accepted.
 - The startup fingerprint logs only the DB **scheme** (`make_url(...).drivername`) and
   booleans — never a URL with a password or any credential.
 

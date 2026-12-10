@@ -34,7 +34,7 @@ three kinds of thing, and only two of them carry an authorization decision:
    contain no authorization logic at all. Every decision is made by the app-layer
    function each adapter delegates to, wired by keyword in `create_app`
    (`app.py:5744-5813`).
-3. **A handful of non-API routes** — OAuth, health, logout, and the voucher entry form.
+3. **A handful of non-API routes** — OAuth, health and logout.
    These do carry their own checks, and they are listed separately below.
 
 The consequence worth internalising: **adding a shell path grants no access.** A page at
@@ -202,6 +202,12 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/invitations` | GET | moderator or global admin; a moderator reads the roster with `capabilities.manageInvitations=false` (adding and removing invitations is organizer-only) | `_admin_invitation_roster_api_payload` (app.py:3476) |
 | `/api/v1/admin/conversations/<id>/invitations` | PUT | conversation **organizer** or global admin | `_add_admin_invitations_api_payload` (app.py:4456) |
 | `/api/v1/admin/conversations/<id>/invitations/<int:invite_id>` | DELETE | conversation **organizer** or global admin | `_remove_admin_invitation_api_payload` (app.py:4479) |
+| `/api/v1/admin/conversations/<id>/access-code-batches` | GET | moderator or global admin; counts per batch, never a code. A moderator reads them with `capabilities.manage=false` (making, importing and withdrawing codes is organizer-only) | `_admin_access_code_batches_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/access-code-batches` | POST | conversation **organizer** or global admin; the answer holds the new codes, and no later answer does | `_generate_admin_access_codes_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/access-code-imports` | POST | conversation **organizer** or global admin; the body holds the codes, the answer lists only lines that were not saved | `_import_admin_access_codes_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/access-code-batches/<int:batch_id>/withdrawal` | POST | conversation **organizer** or global admin; the batch must belong to this consultation (404 otherwise); only codes nobody joined with | `_withdraw_admin_access_code_batch_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/access-code-withdrawals` | POST | conversation **organizer** or global admin; one answer for an unknown, a withdrawn and a valid code, plus whether an account was logged out, never which | `_withdraw_admin_access_code_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/participants/<int:participant_id>/access-withdrawal` | POST | conversation **organizer** or global admin; for an account that joined this consultation with a code (404 not joined here, 409 not a code account); the answer holds nothing about the code | `_withdraw_admin_participant_access_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/statements` | GET | moderator or global admin | `_admin_statements_api_payload` (app.py:3812) |
 | `/api/v1/admin/conversations/<id>/statements` | POST | moderator or global admin | `_add_admin_seed_statement_api_payload` (app.py:3975) |
 | `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/moderation` | PUT | moderator or global admin | `_moderate_admin_statement_api_payload` (app.py:3895) |
@@ -242,7 +248,8 @@ Route parameters are abbreviated in the table above (`<int:conversation_id>` →
 | `/login` | GET | **public**, rate-limited 20/min + per-site unauthenticated limit | Starts PKCE (S256) OAuth. The `state` and `code_verifier` are written to the Flask session here. |
 | `/oauth-callback` | GET | **public**, rate-limited 30/min | Compares `?state=` against the session value, then exchanges the code with the session's verifier. |
 | `/logout` | POST | `@login_required` | Clears the session. |
-| `/c/<slug>/v` | GET, POST | **public** | Voucher redemption. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited on a per-session failure budget; POST is CSRF-protected. A linked code arrives as `?v=<code>` and is redeemed on open. |
+| `/api/v1/conversations/<slug>/access-code` | GET | **public** | What the code page (`/c/<slug>/v`) shows before a code is entered: the consultation's title. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited 120/min. |
+| `/api/v1/conversations/<slug>/access-code` | POST | **public** | Access-code entry (`_enter_access_code_api_payload`): redeems a code or signs its holder back in. The code is in the JSON body, never in the address, and no answer repeats it. 404s as the GET does. CSRF-protected; rate-limited on a per-session failed-attempt budget and the site-wide unauthenticated ceiling. One answer (`access_code_invalid`) covers every code that cannot be used. |
 | `/static/*` | GET | **public** | `Cache-Control: public, max-age=604800` on 200s. The SPA bundle's own URLs carry Vite's content hash, so a new build changes them; the git SHA is shown in the SPA footer and served by `/api/v1/session`. |
 
 ---
@@ -256,7 +263,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 ```
 /  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
-/c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal
+/c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /admin/conversations/<id>  .../settings  .../termination  .../statements
 .../featured  .../participants  .../flags  .../invites  .../roles
 /app  /app/<path>
@@ -266,11 +273,12 @@ An allowlist rather than a catch-all, deliberately: a catch-all would make the b
 404 page unreachable for HTML and return 200 for every typo (`app.py:2344-2350`).
 `tests/test_spa_canonical_routes.py` enforces the allowlist against the React router.
 
-Note that a **linked voucher code** is handled before the shell is served:
-`_linked_voucher_redirect()` (`app.py:389`) intercepts `/c/<slug>/v?v=<code>` and
-`/c/<slug>?v=<code>` and redeems rather than serving the shell. The credential never
-reaches the client bundle, and `Referrer-Policy: strict-origin` is applied on exactly
-those paths.
+Note on a **linked access code**: `_linked_voucher_redirect()` sends
+`/c/<slug>?v=<code>` on to the code page, `/c/<slug>/v?v=<code>`, which is the shell like
+any other page. No GET redeems a code. The page takes the code out of the address at once
+and sends it in the body of `POST /api/v1/conversations/<slug>/access-code`. The code page
+is served `no-store` with `X-Robots-Tag: noindex, nofollow`, and
+`Referrer-Policy: strict-origin` is applied on exactly those paths.
 
 ---
 

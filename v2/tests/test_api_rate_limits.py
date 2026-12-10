@@ -203,13 +203,15 @@ def test_every_api_route_has_a_row(limited_app):
     mismatches = []
     for key, cell in sorted(documented.items()):
         if cell.startswith('limit:'):
-            expected = [parse_limit(cell.removeprefix('limit:').strip())]
+            # A route with two limits lists both, separated by ';'.
+            expected = [parse_limit(part.strip())
+                        for part in cell.removeprefix('limit:').split(';')]
         elif cell.startswith('no limit, because'):
             expected = []
         else:
             mismatches.append((key, f'unreadable Limit cell: {cell!r}'))
             continue
-        if declared[key] != expected:
+        if sorted(declared[key], key=str) != sorted(expected, key=str):
             mismatches.append((key, f'doc says {expected}, code has {declared[key]}'))
     assert not mismatches, mismatches
 

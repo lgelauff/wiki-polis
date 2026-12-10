@@ -437,18 +437,28 @@ exit
 
 Wikimedia OAuth tokens exceed uWSGI's default 4 KB header buffer, causing silent failures. The webservice also needs **threaded workers** to handle concurrent voters — the app is I/O-bound (each request blocks on Particiapi / Polis Postgres), so threads clear far more in-flight requests than the default single-threaded workers.
 
-The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (record of truth). Toolforge reads it from `~/www/python/uwsgi.ini` — that is the required location, and `deploy.sh` does **not** copy it — so install it once per tool:
+The file also sets what uWSGI writes to `uwsgi.log` for each request: the method and the path, never the query string. A link with an access code (`/c/<slug>/v?v=<code>`) carries the code in the query string, so uWSGI's default request line would store it (#663).
+
+The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (record of truth). Toolforge reads it from `~/www/python/uwsgi.ini` — that is the required location, and `deploy.sh` does **not** copy it. So copy it by hand, on **both** tools (`wiki-polis` and `wiki-polis-dev`), once at setup and again after every change to the file:
 
 ```bash
+# on the tool account (after `become wiki-polis`, and again after `become wiki-polis-dev`)
 cp ~/wiki-polis/v2/ops/uwsgi.ini ~/www/python/uwsgi.ini
 cd ~ && toolforge webservice restart
 ```
 
-Or write it directly:
+Copy the whole file. Do not write a shorter one by hand: without the `log-format` line uWSGI logs the full address of every request, access codes included.
+
+Then check that the request log no longer holds the query string. Open `https://<tool>.toolforge.org/health?v=not-a-code` once, then run on the tool:
 
 ```bash
-printf '[uwsgi]\nbuffer-size = 65536\nenable-threads = true\nprocesses = 4\nthreads = 20\n' > ~/www/python/uwsgi.ini
+grep -ac 'not-a-code' ~/uwsgi.log          # must print 0
+grep -a 'GET /health => ' ~/uwsgi.log | tail -1   # must print one line: the new format is in use
 ```
+
+If the first command prints anything but `0`, or the second prints nothing, the tool is not using the copied file; do not hand out links with codes until that is solved.
+
+This covers the logs Proto controls. The Toolforge front proxy also sees the full address of every request; it is run by Wikimedia Cloud Services and is outside this file. Lines written to `uwsgi.log` before the change stay as they are.
 
 The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with the load test** (`synthetic_traffic.py`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (raise with `toolforge webservice --mem 2Gi --cpu 1 python3.13 start`). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
 

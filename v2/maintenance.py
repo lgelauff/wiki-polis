@@ -13,8 +13,9 @@ One switch: a flag file. While it exists, the app
     the help pages, the message catalogue, the session, login and logout;
   - and the ``process-phase-schedules`` and ``process-reminders`` jobs skip their run.
 
-Not everything stops writing. Login sessions are stored in the database, logging in creates
-or updates the participant's row, and a site admin who opens a voucher link still redeems it.
+Not everything stops writing. Login sessions are stored in the database, and logging in
+creates or updates the participant's row. Entering an access code is an API write, so it is
+refused like the others, for a site admin too.
 Votes, statements, arguments, joins and admin commands do not change.
 
 The file is read on each request, so turning it on or off needs no deploy and no restart.

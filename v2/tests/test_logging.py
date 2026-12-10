@@ -245,3 +245,38 @@ def test_successful_static_hit_not_logged(client, caplog):
         assert not static_recs                          # skipped to keep logs signal-dense
     else:
         pytest.skip('static asset not served in this checkout')
+
+
+# ── The participant id on a record is read without a query ───────────────────
+
+def test_participant_id_for_a_record_never_asks_the_database(app):
+    """A log record can be made while the session is fetching a connection, where a
+    query is an error. Reading `.id` of an expired object would be one."""
+    from sqlalchemy import event
+
+    from db import Participant, db
+    from logging_setup import _participant_id_without_query
+
+    person = Participant(mw_user_id=71, mw_username='Logged', xid='x' * 64)
+    assert _participant_id_without_query(None) is None
+    assert _participant_id_without_query(person) is None  # not saved yet: no id
+    db.session.add(person)
+    assert _participant_id_without_query(person) is None  # pending
+    db.session.commit()  # expires the object
+    statements = []
+
+    def note(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(db.engine, 'before_cursor_execute', note)
+    try:
+        expired = _participant_id_without_query(person)
+        assert statements == []
+        loaded = person.id  # this read loads the object
+        assert statements != []
+        del statements[:]
+        assert _participant_id_without_query(person) == loaded == expired
+        assert statements == []
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', note)
+    assert isinstance(expired, int)

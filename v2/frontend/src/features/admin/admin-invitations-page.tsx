@@ -22,7 +22,7 @@ type Roster = components['schemas']['AdminInvitationRoster'];
 type Settings = components['schemas']['AdminSettings'];
 
 /** The answer to who gets in, in the words the Access tab uses for it. */
-function admissionName(msg: Message, conversation: Settings['conversation']): string {
+export function admissionName(msg: Message, conversation: Settings['conversation']): string {
   if (conversation.accessPolicy === 'demo') return msg('admin-access-admission-practice');
   if (!conversation.gated) return msg('admin-access-admission-anyone');
   switch (conversation.gatingType) {

@@ -111,7 +111,6 @@ function VoucherCodePrompt({slug}: {slug: string}) {
         <h1 ref={heading} tabIndex={-1} style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>{msg('forbidden-voucher-heading')}</h1>
         <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem', maxWidth: 520}}>{msg('login-prompt-voucher-body')}</p>
         <p style={{margin: '0 0 1.5rem'}}>
-          {/* Served by Flask; InternalLink renders a full-page link for it. */}
           <InternalLink className="btn-primary" href={`/c/${encodeURIComponent(slug)}/v`}>{msg('forbidden-voucher-link')}</InternalLink>
         </p>
         <InternalLink href="/consultations" style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('login-prompt-back')}</InternalLink>

@@ -14,7 +14,7 @@ them:
 - **Deploy a new version** → [Ongoing deploys](guide_deployment.md#ongoing-deploys) (or `bash ~/wiki-polis/deploy.sh`).
 - **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (must run inside the webservice shell).
 - **Toolforge quirks** → [Toolforge gotchas](guide_deployment.md#toolforge-gotchas).
-- **Create voucher codes** → [Voucher codes](#voucher-codes) below (until the organizer screens exist).
+- **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
 
 ## Seeds stored escaped before #616
 
@@ -55,8 +55,8 @@ says why on stderr for each row it leaves.
 
 ## Voucher codes
 
-Until the organizer screens exist (#368), codes for a voucher-gated process are created
-from the shell. On Toolforge, run these inside the webservice shell, like a migration
+Organizers make and import codes in the admin console (Settings › Access codes, #544).
+The same can be done from the shell; setting a link end date can only be done there. On Toolforge, run these inside the webservice shell, like a migration
 ([Database migrations](guide_deployment.md#database-migrations)): the database settings
 only exist there.
 
@@ -113,11 +113,20 @@ flask --app app vouchers set-link-resume <slug> never-ends
   Sequential or patterned lists (`ROOM001`, `ROOM002`) are guessable at any length. For
   organizer-made codes, ask for 8 or more random letters and digits; short codes are
   only safe with IP lockout (#458) or for low-stakes processes.
-- **If guessing happens,** it shows as a spike in 429s on `/c/<slug>/v` and in
+- **If guessing happens,** it shows as a spike in 429s on
+  `POST /api/v1/conversations/<slug>/access-code` and in
   unauthenticated traffic generally. Revoke and reissue the batch with longer codes.
 - **Handle the output as credentials.** Whoever holds a code is that participant.
   Delete `codes.txt` from the shell once it has been handed over.
-- **Revoking** has no command yet (`services.vouchers.revoke_voucher` exists).
+- **Withdrawing** is done in the admin console, by an organizer or a site admin; there is
+  no command. Settings › Access codes withdraws the unused codes of a batch, or one code
+  typed in (in use or not: an account that joined with it is logged out on its next
+  request). Content › Participants withdraws the code a participant joined with, by
+  pseudonym. Neither screen links a code to a pseudonym. A withdrawn code cannot be
+  brought back; what the participant contributed stays.
+- The console also generates and imports codes (same tab). Generated codes are shown once.
+  If the connection drops while the new codes are on their way, the batch exists and
+  nobody has its codes: withdraw that batch's unused codes and generate again.
 
 ## Monitoring & health
 
@@ -157,6 +166,16 @@ flask --app app vouchers set-link-resume <slug> never-ends
   **force text mode with `grep -a`** or matches are silently hidden ("binary file
   matches"). Filter rotation noise: `tail -50 …/uwsgi.log | grep -av lseek`. See
   [Investigating a 5xx](#investigating-a-5xx) for reading the status code correctly.
+  The file holds two kinds of lines: uWSGI's own request line (method, path, status,
+  time; no query string, so no access code from a link, #663) and the app's JSON lines.
+  The request-line format comes from `v2/ops/uwsgi.ini`, which is copied to the tool by
+  hand (`guide_deployment.md`, "Add uwsgi.ini").
+  **A uWSGI request line is not trusted input.** Its path is percent-decoded and
+  written as it is: a request with `%0a` in the path starts a new line, which can look
+  like any other line in the file. A code sent in the path (`/c/<slug>/v/<code>`, not a
+  link we hand out) is written in full. The app's JSON line, with its `request_id`, is
+  the record to rely on. `werr` and `ioerr` on the request line count failed writes and
+  reads: a client that went away before the answer was sent.
 - **VPS (Polis / Particiapi / Postgres):** `docker logs <container>`, or
   `docker-compose logs <service>` from the `particiapp-docker` directory for
   **production**. For **staging** the stack runs under a non-default compose project
@@ -219,11 +238,13 @@ When a 5xx is reported (by a soak run, monitoring, or a user), work outside-in:
 
        grep -a "<path fragment>" /data/project/<tool>/uwsgi.log | tail -20
 
-   **Read the status correctly.** A uwsgi access line ends with the real status in
-   `(HTTP/1.1 NNN)`. The `req: 503/1521` field near the *start* of the line is uwsgi's
-   request counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
-   - request appears with `(HTTP/1.1 5xx)` → the app (or a backend it proxied to)
-     produced it → go to step 2.
+   **Read the status correctly.** A uwsgi request line has the status after `=>`:
+   `[pid: 12] GET /c/demo => 200 in 41 ms, 5120 bytes, werr 0, ioerr 0 [...]`.
+   The path has no query string (#663). Lines from before that format was installed end with the status in
+   `(HTTP/1.1 NNN)`; their `req: 503/1521` field near the *start* is uwsgi's request
+   counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
+   - request appears with `=> 5xx` (older lines: `(HTTP/1.1 5xx)`) → the app (or a
+     backend it proxied to) produced it → go to step 2.
    - request is **absent** (its neighbours are logged, it isn't) → **Toolforge's front
      proxy** returned the 5xx (usually 503) because the webservice pod was momentarily
      unavailable/saturated. The app never saw it. Transient; if frequent, raise the

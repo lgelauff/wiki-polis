@@ -4,6 +4,7 @@ This module registers admin routes on the API v1 blueprint. Application services
 authorization, and transaction ownership remain injected by the composition root.
 """
 
+import unicodedata
 from collections.abc import Callable
 from datetime import date
 
@@ -63,7 +64,15 @@ from services.reminder_staff_run import (
 from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
 from services.reminders import STAFF_RUN_TYPES
 from services.results_report import ReportPublished
+from services.admin_participants import NotACodeAccount
+from services.vouchers import (
+    AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH, is_too_short,
+)
 from services.updates_download import UnknownFile
+
+# One line of an imported list: a code, or a line of the console's own CSV (code,url).
+_CODE_LINE_MAX_LENGTH = 2048
+_LABEL_JOINERS = '\u200c\u200d'
 
 
 # Why a staff reminder run was refused; in each case nothing was recorded or sent.
@@ -113,6 +122,12 @@ def register_admin_routes(
     resolve_admin_invites: Callable[[int], dict],
     add_admin_invites: Callable[[int, dict], dict],
     remove_admin_invite: Callable[[int, int], dict],
+    resolve_admin_access_code_batches: Callable[[int], dict],
+    generate_admin_access_codes: Callable[[int, dict], dict],
+    import_admin_access_codes: Callable[[int, dict], dict],
+    withdraw_admin_access_code_batch: Callable[[int, int], dict],
+    withdraw_admin_access_code: Callable[[int, dict], dict],
+    withdraw_admin_participant_access: Callable[[int, int], dict],
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
@@ -493,6 +508,117 @@ def register_admin_routes(
         return _no_store(jsonify({
             'data': remove_admin_invite(conversation_id, invite_id),
         }))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/access-code-batches')
+    def get_admin_conversation_access_code_batches(conversation_id: int):
+        return _no_store(jsonify({
+            'data': resolve_admin_access_code_batches(conversation_id),
+        }))
+
+    def _valid_batch_label(body) -> bool:
+        label = body.get('label')
+        if not isinstance(label, str):
+            return False
+        label = label.strip()
+        # The label is shown in a confirmation dialog and as the printed heading: no
+        # control characters (line breaks, NUL) and no format characters (direction
+        # overrides, invisible marks). The two joiners stay: scripts such as Persian
+        # need the zero-width non-joiner inside ordinary words.
+        return (bool(label) and len(label) <= LABEL_MAX_LENGTH
+                and not any(unicodedata.category(char) in ('Cc', 'Cf')
+                            and char not in _LABEL_JOINERS for char in label))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/access-code-batches')
+    @limiter.limit('5 per minute')
+    def post_admin_access_code_batch(conversation_id: int):
+        body = request.get_json(silent=True)
+        count = body.get('count') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or set(body) != {'label', 'count'}
+                or not _valid_batch_label(body)
+                or not isinstance(count, int) or isinstance(count, bool)
+                or not 1 <= count <= BATCH_MAX_CODES):
+            return error_response(
+                'validation_failed', 'Provide a label and a number of codes.', 400,
+                details={'fields': {
+                    'label': ['Use a label of 1 to 255 characters.'],
+                    'count': [f'Use a whole number from 1 to {BATCH_MAX_CODES}.'],
+                }},
+            )
+        try:
+            data = generate_admin_access_codes(conversation_id, body)
+        except AccessCodeSaveFailed:
+            return error_response(
+                'save_failed', 'The codes could not be saved; none were made.', 503,
+            )
+        # The only answer that ever holds these codes: never stored by a browser or proxy.
+        return _no_store(jsonify({'data': data})), 201
+
+    # A refusal of these routes never repeats what was sent: the body holds codes.
+    @bp.post('/admin/conversations/<int:conversation_id>/access-code-imports')
+    @limiter.limit('5 per minute')
+    def post_admin_access_code_import(conversation_id: int):
+        body = request.get_json(silent=True)
+        codes = body.get('codes') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or set(body) != {'label', 'codes'}
+                or not _valid_batch_label(body)
+                or not isinstance(codes, list) or not codes
+                or len(codes) > BATCH_MAX_CODES
+                or any(not isinstance(line, str)
+                       or len(line) > _CODE_LINE_MAX_LENGTH
+                       for line in codes)):
+            return error_response(
+                'validation_failed', 'Provide a label and a list of codes.', 400,
+                details={'fields': {
+                    'label': ['Use a label of 1 to 255 characters.'],
+                    'codes': ['Use a non-empty list of lines, one code per line.'],
+                }},
+            )
+        try:
+            data = import_admin_access_codes(conversation_id, body)
+        except AccessCodeSaveFailed:
+            return error_response(
+                'save_failed', 'The codes could not be saved; nothing was imported.', 503,
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>'
+             '/access-code-batches/<int:batch_id>/withdrawal')
+    @limiter.limit('10 per minute')
+    def post_admin_access_code_batch_withdrawal(conversation_id: int, batch_id: int):
+        return _no_store(jsonify({
+            'data': withdraw_admin_access_code_batch(conversation_id, batch_id),
+        }))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/access-code-withdrawals')
+    @limiter.limit('10 per minute')
+    def post_admin_access_code_withdrawal(conversation_id: int):
+        body = request.get_json(silent=True)
+        code = body.get('code') if isinstance(body, dict) else None
+        # Refused only for what cannot be a code at all (nothing, or shorter than any
+        # code). Everything else gets the one answer, whether or not such a code exists.
+        if (not isinstance(body, dict) or set(body) != {'code'}
+                or not isinstance(code, str) or len(code) > _CODE_LINE_MAX_LENGTH
+                or is_too_short(code)):
+            return error_response(
+                'validation_failed', 'Provide the code to withdraw.', 400,
+                details={'fields': {'code': ['Type the whole access code.']}},
+            )
+        return _no_store(jsonify({
+            'data': withdraw_admin_access_code(conversation_id, body),
+        }))
+
+    @bp.post('/admin/conversations/<int:conversation_id>'
+             '/participants/<int:participant_id>/access-withdrawal')
+    @limiter.limit('30 per minute')
+    def post_admin_participant_access_withdrawal(conversation_id: int, participant_id: int):
+        try:
+            data = withdraw_admin_participant_access(conversation_id, participant_id)
+        except NotACodeAccount:
+            return error_response(
+                'not_a_code_account',
+                'This participant did not join with an access code.', 409,
+            )
+        return _no_store(jsonify({'data': data}))
 
     @bp.get('/admin/conversations/<int:conversation_id>/roles')
     def get_admin_conversation_roles(conversation_id: int):
