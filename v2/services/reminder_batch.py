@@ -1,4 +1,4 @@
-"""The daily reminder batch (#577): who gets what today, recorded, in dry-run.
+"""The daily reminder batch (#577): who gets what today, recorded and handed out.
 
 ``run_batch`` handles one day. For each reminder due that day it records one
 delivery per recipient and channel, then hands each person at most one message
@@ -21,8 +21,9 @@ Safety, in order of the steps:
 - The run checks that it still holds its lock before each message.
 
 The sender is passed in (services/reminder_sender.py). Every caller passes the
-dry run, which records what it would send and calls no wiki. Nothing here logs
-or returns a username or any message text.
+dry run, which records what it would send and calls no wiki, except a super
+admin's real send to a consultation's staff (services/reminder_staff_run.py).
+Nothing here logs or returns a username or any message text.
 """
 
 import logging

@@ -190,6 +190,16 @@ export async function postStaffReminderDryRun(
   }))).data;
 }
 
+export async function postStaffReminderSend(
+  conversationId: number,
+  body: components['schemas']['StaffReminderSendRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/reminder-staff-sends', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
 export const adminLifecycleQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-lifecycle', conversationId],
   queryFn: async () => (

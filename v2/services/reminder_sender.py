@@ -4,9 +4,10 @@
 ``Outcome`` it returns. ``DryRunSender`` records what it would send and calls no
 wiki. ``LiveSender`` is the real one, through the Proto bot's MediaWiki client.
 
-Nothing wires ``LiveSender`` into ``flask process-reminders`` yet: the command still uses
-``DryRunSender``, and #577 adds no live switch. It exists so its behaviour can be
-reviewed and tested against a fake wiki before any real send is allowed.
+``LiveSender`` is built in one place only: a super admin's real send to a
+consultation's staff (``run_staff_send`` in services/reminder_staff_run.py, #576).
+``flask process-reminders`` and the staff dry run use ``DryRunSender``.
+tests/test_reminder_send_path.py fails if that changes.
 
 Per message:
 

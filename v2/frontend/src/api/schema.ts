@@ -200,6 +200,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/reminder-staff-sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576): record one reminder for today and send it for real, through the Proto bot, to the consultation's organizers, moderators and super admins who joined and ticked a channel, and to nobody else. Needs both bot logins on the server */
+        post: operations["postStaffReminderSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/termination": {
         parameters: {
             query?: never;
@@ -1350,6 +1369,8 @@ export interface components {
                 wikiHost: string | null;
                 /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS */
                 automatedSendApproved: boolean;
+                /** @description Whether a real send is set up on this server: both bot logins and Proto's public address */
+                sendAvailable: boolean;
                 reminderTypes: components["schemas"]["StaffReminderType"][];
                 /** @description Staff who joined and ticked each channel */
                 counts: {
@@ -1362,6 +1383,14 @@ export interface components {
         StaffReminderType: "phase_opened" | "phase_closing" | "results";
         StaffReminderDryRunRequest: {
             reminderType: components["schemas"]["StaffReminderType"];
+        };
+        StaffReminderSendRequest: {
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description The recipients per channel the super admin saw in the confirm step; the send is refused if they changed */
+            confirmedCounts: {
+                email: number;
+                talk: number;
+            };
         };
         StaffReminderDryRunResponse: {
             data: {
@@ -3766,6 +3795,86 @@ export interface operations {
                 };
             };
             /** @description Nothing recorded: this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postStaffReminderSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffReminderSendRequest"];
+            };
+        };
+        responses: {
+            /** @description Per person and channel: the username and the delivery row's outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReminderDryRunResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing recorded or sent: sending is not set up on this server (send_unavailable), the recipients per channel differ from confirmedCounts (counts_changed), this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
             409: {
                 headers: {
                     [name: string]: unknown;

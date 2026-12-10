@@ -129,6 +129,7 @@ def test_state_counts_staff_per_channel_and_says_whether_the_wiki_is_approved(
     # Results only go out once the consultation is closed, so it is not offered yet.
     assert data == {
         'wiki': 'nlwiki', 'wikiHost': 'nl.wikipedia.org', 'automatedSendApproved': False,
+        'sendAvailable': False,
         'reminderTypes': ['phase_opened', 'phase_closing'],
         'counts': {'email': 1, 'talk': 0},
     }

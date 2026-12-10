@@ -221,6 +221,13 @@ TAGS:
     - admin-staff-reminder-busy
     - admin-staff-reminder-unknown-wiki
     - admin-staff-reminder-not-due
+    - admin-staff-reminder-send-btn
+    - admin-staff-reminder-send-confirm
+    - admin-staff-reminder-send-unavailable
+    - admin-staff-reminder-sending
+    - admin-staff-reminder-send-done
+    - admin-staff-reminder-counts-changed
+    - admin-staff-reminder-outcome-sent
     - admin-roles-assigned
     - admin-roles-change
     - admin-roles-empty

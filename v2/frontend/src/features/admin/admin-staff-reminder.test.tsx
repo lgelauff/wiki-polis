@@ -2,7 +2,7 @@ import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
-import {expect, test} from 'vitest';
+import {afterEach, expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {AdminStaffReminder} from './admin-staff-reminder';
@@ -15,9 +15,12 @@ type Run = components['schemas']['StaffReminderDryRunResponse']['data'];
 
 const STATE_URL = new URL('/api/v1/admin/conversations/7/reminder-dry-run', globalThis.location.origin).toString();
 const RUN_URL = new URL('/api/v1/admin/conversations/7/reminder-dry-runs', globalThis.location.origin).toString();
+const SEND_URL = new URL('/api/v1/admin/conversations/7/reminder-staff-sends', globalThis.location.origin).toString();
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const state: State = {
-  wiki: 'nlwiki', wikiHost: 'nl.wikipedia.org', automatedSendApproved: false,
+  wiki: 'nlwiki', wikiHost: 'nl.wikipedia.org', automatedSendApproved: false, sendAvailable: true,
   reminderTypes: ['phase_opened', 'phase_closing', 'results'],
   counts: {email: 2, talk: 1},
 };
@@ -40,16 +43,17 @@ function serve(reply: () => Response = () => HttpResponse.json({data: run}), see
   return seen;
 }
 
-async function renderOpen(stateData: State = state) {
+async function renderOpen(stateData: State = state, locale = 'en') {
   server.use(http.get(STATE_URL, () => HttpResponse.json({data: stateData})));
   render(
     <QueryClientProvider client={createQueryClient()}>
       <Suspense fallback={null}>
-        <MessageProvider locale="en"><AdminStaffReminder conversationId={7} csrfToken="test-csrf-token" /></MessageProvider>
+        <MessageProvider locale={locale}><AdminStaffReminder conversationId={7} csrfToken="test-csrf-token" /></MessageProvider>
       </Suspense>
     </QueryClientProvider>,
   );
-  const details = (await screen.findByText('Staff dry run', {selector: 'summary'})).closest('details')!;
+  const summary = locale === 'qqx' ? '(admin-staff-reminder-summary)' : 'Dry run or send to staff';
+  const details = (await screen.findByText(summary, {selector: 'summary'})).closest('details')!;
   details.open = true;
   fireEvent(details, new Event('toggle'));
 }
@@ -99,7 +103,7 @@ test('the fold and the button have different names, and the button points at the
   serve();
   await renderOpen();
   const button = await screen.findByRole('button', {name: 'Dry run'});
-  expect(screen.getByText('Staff dry run', {selector: 'summary'})).toBeTruthy();
+  expect(screen.getByText('Dry run or send to staff', {selector: 'summary'})).toBeTruthy();
   expect(button.getAttribute('aria-describedby')).toBeTruthy();
   expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent)
     .toContain('Staff who opted in: wiki-mail 2, talk page 1.');
@@ -129,4 +133,94 @@ test.each([
   await renderOpen();
   fireEvent.click(await screen.findByRole('button', {name: 'Dry run'}));
   expect(await screen.findByText(text)).toBeTruthy();
+});
+
+// ── Send for real (#576 part a). Keys and structure only, under qqx. ──────────
+
+/** Serve the real send; returns the bodies it was sent. */
+function serveSend(reply: () => Response) {
+  const sent: unknown[] = [];
+  server.use(http.post(SEND_URL, async ({request}) => {
+    sent.push(await request.json());
+    return reply();
+  }));
+  return sent;
+}
+
+const sentRun: Run = {reminderId: 4, rows: [
+  {username: 'Organizer', channel: 'email', status: 'sent', reason: null, errorCode: null},
+  {username: 'Organizer', channel: 'talk', status: 'failed', reason: 'nobots', errorCode: null},
+]};
+
+test('the confirm step gives the counts per channel, and declining sends nothing', async () => {
+  const dryRuns = serve();
+  const sent = serveSend(() => HttpResponse.json({data: sentRun}));
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  await renderOpen(state, 'qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(admin-staff-reminder-send-btn)'}));
+  expect(confirm.mock.calls).toEqual([['(admin-staff-reminder-send-confirm: 2, 1, nl.wikipedia.org)']]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual([]);
+  expect(dryRuns).toEqual([]);
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('once confirmed, the send carries the type and the counts that were shown', async () => {
+  serve();
+  const sent = serveSend(() => HttpResponse.json({data: sentRun}));
+  vi.stubGlobal('confirm', vi.fn(() => true));
+  await renderOpen(state, 'qqx');
+  fireEvent.change(await screen.findByRole('combobox'), {target: {value: 'phase_closing'}});
+  fireEvent.click(screen.getByRole('button', {name: '(admin-staff-reminder-send-btn)'}));
+  const table = await screen.findByRole('table');
+  expect(sent).toEqual([{reminderType: 'phase_closing', confirmedCounts: {email: 2, talk: 1}}]);
+  const statuses = within(table).getAllByRole('row').slice(1).map((row) =>
+    within(row).getAllByRole('cell').map((cell) => cell.textContent));
+  expect(statuses).toEqual([
+    ['Organizer', '(admin-reminder-test-channel-email)', '(admin-staff-reminder-outcome-sent)'],
+    ['Organizer', '(admin-reminder-test-channel-talk)', '(admin-reminder-test-failed-nobots)'],
+  ]);
+});
+
+test('the send button is a button of its own, not the form\'s submit, and points at the counts', async () => {
+  serve();
+  await renderOpen(state, 'qqx');
+  const send = await screen.findByRole('button', {name: '(admin-staff-reminder-send-btn)'});
+  const dryRun = screen.getByRole('button', {name: '(admin-staff-reminder-btn)'});
+  expect(send.getAttribute('type')).toBe('button');
+  expect(dryRun.getAttribute('type')).toBe('submit');
+  expect(document.getElementById(send.getAttribute('aria-describedby')!)?.textContent)
+    .toContain('(admin-staff-reminder-counts: 2, 1)');
+});
+
+test('where sending is not set up there is no send button, and the page says so', async () => {
+  serve();
+  await renderOpen({...state, sendAvailable: false}, 'qqx');
+  expect(await screen.findByText('(admin-staff-reminder-send-unavailable)')).toBeTruthy();
+  expect(screen.queryByRole('button', {name: '(admin-staff-reminder-send-btn)'})).toBeNull();
+  expect(screen.getByRole('button', {name: '(admin-staff-reminder-btn)'})).toBeTruthy();
+});
+
+test('no send button when no staff member opted in', async () => {
+  serve();
+  await renderOpen({...state, counts: {email: 0, talk: 0}}, 'qqx');
+  expect(await screen.findByText('(admin-staff-reminder-empty)')).toBeTruthy();
+  expect(screen.queryByRole('button', {name: '(admin-staff-reminder-send-btn)'})).toBeNull();
+});
+
+test.each([
+  ['counts_changed', '(admin-staff-reminder-counts-changed)'],
+  ['send_unavailable', '(admin-staff-reminder-send-unavailable)'],
+  ['reminders_paused', '(admin-staff-reminder-paused)'],
+  ['reminder_exists', '(admin-staff-reminder-exists)'],
+  ['batch_busy', '(admin-staff-reminder-busy)'],
+])('a %s refusal of the send is shown with its own message', async (code, key) => {
+  serve();
+  serveSend(() => HttpResponse.json({error: {code, message: 'server text'}}, {status: 409}));
+  vi.stubGlobal('confirm', vi.fn(() => true));
+  await renderOpen(state, 'qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(admin-staff-reminder-send-btn)'}));
+  expect(await screen.findByText(key, {selector: 'p.admin-error'})).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
 });

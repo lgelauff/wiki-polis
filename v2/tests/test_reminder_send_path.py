@@ -1,6 +1,8 @@
 """Reminder texts and the real sender, against a fake wiki (#577). No network."""
 
+import ast
 import json
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -233,9 +235,119 @@ def test_the_sender_closes_its_clients(app):
     assert talk.closed
 
 
-def test_the_command_still_uses_the_dry_run_sender():
-    source = (Path(__file__).parents[1] / 'app.py').read_text(encoding='utf-8')
-    assert 'LiveSender' not in source and 'sender=DryRunSender()' in source
+# ── Where a real sender may be built (#576 part a) ───────────────────────────
+#
+# The real sender is built in exactly one function, for a super admin's send to a
+# consultation's staff. The scheduled command and the staff dry run pass the dry-run
+# sender, written out literally. These tests read the source of every production
+# module, so a second place that builds or passes a real sender fails here.
+
+V2 = Path(__file__).parents[1]
+_NOT_PRODUCTION = {'tests', 'frontend', 'node_modules', 'static', '__pycache__', '.venv'}
+
+
+def _production_sources():
+    """(path relative to v2, source) for every Python module the app can import."""
+    for folder, folders, files in os.walk(V2):
+        folders[:] = sorted(d for d in folders if d not in _NOT_PRODUCTION)
+        for name in sorted(files):
+            if name.endswith('.py'):
+                path = Path(folder) / name
+                yield path.relative_to(V2).as_posix(), path.read_text(encoding='utf-8')
+
+
+def _inside(tree):
+    """(node, name of the innermost function around it) for every node."""
+    def walk(node, function):
+        for child in ast.iter_child_nodes(node):
+            inner = (child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     else function)
+            yield child, function
+            yield from walk(child, inner)
+    return walk(tree, None)
+
+
+def _called_name(node):
+    if isinstance(node, ast.Call):
+        return getattr(node.func, 'id', None) or getattr(node.func, 'attr', None)
+    return None
+
+
+def _calls(*names):
+    """Sorted (file, function) for every call of one of these names in production code."""
+    return sorted((path, function)
+                  for path, source in _production_sources()
+                  for node, function in _inside(ast.parse(source))
+                  if _called_name(node) in names)
+
+
+def test_the_real_sender_is_built_in_one_place_only():
+    assert _calls('LiveSender') == [('services/reminder_staff_run.py', 'run_staff_send')]
+    # No other module so much as names it (an alias, a getattr, a re-export).
+    assert sorted(path for path, source in _production_sources() if 'LiveSender' in source) == [
+        'services/reminder_sender.py', 'services/reminder_staff_run.py']
+    staff_run = (V2 / 'services' / 'reminder_staff_run.py').read_text(encoding='utf-8')
+    assert staff_run.count('LiveSender') == 2          # the import and the one call
+
+
+def test_the_real_send_is_reached_from_the_super_admin_action_only():
+    assert _calls('run_staff_send') == [('app.py', '_send_staff_reminder_api_payload')]
+    assert _calls('_send_staff_reminder_api_payload', 'send_staff_reminder') == [
+        ('api/admin_routes.py', 'post_staff_reminder_send')]
+    # The batch itself has two callers: the scheduled command and the staff run.
+    assert _calls('run_batch', 'run_reminder_batch') == [
+        ('app.py', 'process_reminders_cmd'), ('services/reminder_staff_run.py', '_staff_run')]
+
+
+def test_every_sender_handed_on_is_listed_here():
+    passed = sorted(
+        (path, function, ast.unparse(keyword.value))
+        for path, source in _production_sources()
+        for node, function in _inside(ast.parse(source))
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords if keyword.arg == 'sender')
+    assert passed == [
+        ('app.py', 'process_reminders_cmd', 'DryRunSender()'),
+        ('services/reminder_batch.py', 'run_batch', 'sender'),
+        ('services/reminder_staff_run.py', '_staff_run', 'sender'),
+        ('services/reminder_staff_run.py', 'run_staff_dry_run', 'DryRunSender()'),
+        ('services/reminder_staff_run.py', 'run_staff_send', 'sender'),
+    ]
+    # run_batch takes its sender by keyword only, so the list above cannot be sidestepped
+    # with a positional argument.
+    batch = ast.parse((V2 / 'services' / 'reminder_batch.py').read_text(encoding='utf-8'))
+    run_batch = next(n for n in batch.body if getattr(n, 'name', None) == 'run_batch')
+    assert 'sender' in [a.arg for a in run_batch.args.kwonlyargs]
+
+
+def test_the_command_and_the_staff_dry_run_still_use_the_dry_run_sender():
+    app_source = (V2 / 'app.py').read_text(encoding='utf-8')
+    assert 'LiveSender' not in app_source and app_source.count('sender=DryRunSender()') == 1
+    staff_run = (V2 / 'services' / 'reminder_staff_run.py').read_text(encoding='utf-8')
+    assert staff_run.count('sender=DryRunSender()') == 1
+
+
+def test_the_staff_send_works_out_its_audience_itself():
+    """No caller can hand the staff run its recipients: neither entry point nor the
+    shared run takes an audience, and the run passes its own to the batch."""
+    tree = ast.parse((V2 / 'services' / 'reminder_staff_run.py').read_text(encoding='utf-8'))
+    functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ('run_staff_send', 'run_staff_dry_run', '_staff_run'):
+        args = functions[name].args
+        taken = {a.arg for a in args.args + args.kwonlyargs}
+        assert not taken & {'audience', 'staff', 'recipients', 'who'}, name
+    handed = [(_called_name(node), ast.unparse(keyword.value))
+              for node in ast.walk(functions['_staff_run']) if isinstance(node, ast.Call)
+              for keyword in node.keywords if keyword.arg == 'audience']
+    assert sorted(handed) == [('record_reminder', 'audience'), ('run_batch', 'audience')]
+
+
+def test_every_staff_run_refusal_has_its_answer():
+    from api.admin_routes import _STAFF_REFUSAL_TEXT
+    from services.reminder_staff_run import REFUSALS
+    assert set(_STAFF_REFUSAL_TEXT) == set(REFUSALS)
+    codes = [code for code, _ in _STAFF_REFUSAL_TEXT.values()]
+    assert len(set(codes)) == len(codes)
 
 
 # ── The client's opt-out category check ──────────────────────────────────────
