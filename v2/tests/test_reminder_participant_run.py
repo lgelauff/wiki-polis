@@ -420,6 +420,36 @@ def test_a_run_by_hand_is_refused_while_paused_or_while_another_run_holds_the_lo
     assert AuditEvent.query.filter_by(operation='reminder.participant_run').count() == 0
 
 
+def test_a_staff_dry_run_reminder_run_through_the_participant_route_reaches_no_participant(
+        admin_client, conv, people):
+    """A staff dry run is a reminder of the consultation too, so its id can be given to
+    the participant route. It was recorded for staff only and is never recorded again, so
+    the run by hand adds no row: a participant without a staff role gets nothing."""
+    organizer = _person()
+    db.session.add(AdminRole(participant_id=organizer.id, conversation_id=conv.id,
+                             role='organizer'))
+    db.session.commit()
+    staff_row = _join(conv, organizer, email=True, talk=True)
+    dry_run = admin_client.post(f'/api/v1/admin/conversations/{conv.id}/reminder-dry-runs',
+                                json={'reminderType': 'phase_opened'})
+    assert dry_run.status_code == 200, dry_run.get_json()
+    reminder_id = dry_run.get_json()['data']['reminderId']
+    before = sorted((row.participation_id, row.channel, row.status)
+                    for row in ReminderDelivery.query)
+    assert before == [(staff_row.id, 'email', 'dry_run'), (staff_row.id, 'talk', 'dry_run')]
+
+    response = admin_client.post(RUN.format(conv.id, reminder_id))
+    assert response.status_code == 200, response.get_json()
+    db.session.expire_all()
+    assert sorted((row.participation_id, row.channel, row.status)
+                  for row in ReminderDelivery.query) == before
+    participants = {person.id for person in people}
+    assert not any(row.participation_id in participants for row in ReminderDelivery.query)
+    assert response.get_json()['data']['outcomes'] == [
+        {'channel': 'email', 'status': 'dry_run', 'count': 1},
+        {'channel': 'talk', 'status': 'dry_run', 'count': 1}]
+
+
 # ── Counts only ───────────────────────────────────────────────────────────────
 
 def test_payloads_and_audit_rows_carry_counts_and_never_a_person(admin_client, conv, people):
@@ -666,3 +696,38 @@ def test_a_reminder_is_only_ever_created_by_a_super_admins_action():
         first = functions[payload].body[1] if isinstance(
             functions[payload].body[0], ast.Expr) else functions[payload].body[0]
         assert '_staff_reminder_actor()' in ast.unparse(first), payload
+
+
+def test_an_audience_is_handed_to_the_batch_from_the_staff_run_only():
+    """The batch lets the real sender through only on a run narrowed to an audience, and
+    the batch cannot know that an audience means "staff": that rests on who passes one.
+    So every place in production code that hands ``audience=`` to ``run_batch`` or
+    ``record_reminder`` is listed here, and a new caller fails this test.
+
+    For the merge with the staff "Send for real" branch (#576 part a): its call sites
+    (there ``_staff_run`` in services/reminder_staff_run.py) replace or join the two
+    below, and nothing outside services/reminder_staff_run.py may appear. A participant
+    path that passes an audience, whatever it contains, is the thing this guards."""
+    handed, spread = [], []
+    for path, source in _production_sources():
+        for function in ast.walk(ast.parse(source)):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for node in ast.walk(function):
+                if _called(node) not in ('run_batch', 'record_reminder', 'run_reminder_batch'):
+                    continue
+                arguments = [keyword.arg for keyword in node.keywords]
+                if 'audience' in arguments:
+                    handed.append((path, function.name, _called(node)))
+                if None in arguments or any(isinstance(a, ast.Starred) for a in node.args):
+                    spread.append((path, function.name))
+    assert sorted(handed) == [
+        ('services/reminder_staff_run.py', 'run_staff_dry_run', 'record_reminder'),
+        ('services/reminder_staff_run.py', 'run_staff_dry_run', 'run_batch'),
+    ]
+    assert spread == []                  # no *args or **kwargs that could carry one
+    # An audience can only be given by keyword, so the list above cannot be sidestepped.
+    batch = ast.parse((V2 / 'services' / 'reminder_batch.py').read_text(encoding='utf-8'))
+    for name in ('run_batch', 'record_reminder'):
+        function = next(n for n in batch.body if getattr(n, 'name', None) == name)
+        assert 'audience' in [a.arg for a in function.args.kwonlyargs], name
