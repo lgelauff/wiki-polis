@@ -232,11 +232,12 @@ def test_a_failure_is_recorded_with_its_reason_and_not_moved_to_the_other_channe
     conv = _conversation()
     _join(conv, _person(), email=True, talk=False)
     reminder = _remind(conv)
-    sender = Recording(lambda **kw: Outcome('failed', reason='not_emailable'))
+    # Not ``not_emailable``: that one has its own path (#579, test_reminder_not_emailable.py).
+    sender = Recording(lambda **kw: Outcome('failed', reason='refused'))
     _run(sender)
     assert len(sender.calls) == 1
     row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
-    assert (row.channel, row.status, row.reason) == ('email', 'failed', 'not_emailable')
+    assert (row.channel, row.status, row.reason) == ('email', 'failed', 'refused')
 
 
 def test_a_blocked_bot_stops_that_wiki_only(app):
@@ -515,7 +516,7 @@ def test_failed_mail_does_not_use_up_the_cap(app):
 
     def answer(**kw):
         calls.append(1)
-        return (Outcome('failed', reason='not_emailable') if len(calls) == 1
+        return (Outcome('failed', reason='refused') if len(calls) == 1
                 else Outcome('dry_run', sent_via=kw['wiki']))
     _run(Recording(answer), cap=2)
     assert sorted(s for _, s in _statuses(reminder)) == ['dry_run', 'dry_run', 'failed']

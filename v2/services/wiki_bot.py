@@ -226,6 +226,26 @@ class WikiBotClient:
         users = (payload.get('query') or {}).get('users') or [{}]
         return bool(users[0].get('emailable'))
 
+    def mail_status(self, username: str) -> bool | None:
+        """Whether the account can receive wiki-mail on this wiki, or None when the wiki
+        did not answer about an account: no such user here (renamed, vanished, never
+        attached), an invalid name, or an answer without a user entry.
+
+        ``is_emailable`` says False for all of those. Use this where "cannot receive
+        wiki-mail" has consequences for the person (#579): only an answer that carries
+        the account's ``userid`` says something about that account.
+        """
+        payload = self._call('GET', {
+            'action': 'query', 'list': 'users', 'ususers': username, 'usprop': 'emailable',
+        })
+        query = payload.get('query')
+        users = query.get('users') if isinstance(query, dict) else None
+        user = users[0] if isinstance(users, list) and users else None
+        if (not isinstance(user, dict) or not user.get('userid')
+                or user.get('missing') or user.get('invalid')):
+            return None
+        return bool(user.get('emailable'))
+
     def talk_page_allows_bot(self, username: str) -> bool:
         """Whether the user's talk page, after following a redirect, lets this bot post."""
         payload = self._call('GET', {

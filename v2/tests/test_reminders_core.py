@@ -402,5 +402,9 @@ def test_the_migration_upgrades_and_downgrades_cleanly():
 
 def test_the_migration_keeps_the_same_closed_lists_as_the_models():
     migration = _migration()
-    assert migration._STATUSES == db_module.REMINDER_DELIVERY_STATUSES
+    # The statuses of that revision; a5b6c7d8e9f1 adds delayed_not_emailable (#579) and
+    # test_reminder_not_emailable.py checks that one against the model.
+    assert migration._STATUSES == tuple(
+        s for s in db_module.REMINDER_DELIVERY_STATUSES
+        if s != db_module.REMINDER_DELAYED_NOT_EMAILABLE)
     assert migration._REASONS == db_module.REMINDER_FAILURE_REASONS

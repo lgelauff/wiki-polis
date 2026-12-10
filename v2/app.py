@@ -7129,6 +7129,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         if result.stale_claims:
             click.echo(f'Unsettled claims from an earlier run, recorded as outcome_unknown: '
                        f'{result.stale_claims}.')
+        if result.notes or result.mail_paused:
+            # Counts only (#579): never who.
+            click.echo('Accounts that cannot receive wiki-mail: talk-page notes '
+                       + (', '.join(f'{status}: {n}' for status, n in sorted(result.notes.items()))
+                          or '-')
+                       + f'; wiki-mail paused for: {result.mail_paused}.')
         if result.unknown_wiki:
             current_app.logger.error('reminders on a wiki the bot does not know: %s',
                                      result.unknown_wiki)

@@ -463,11 +463,12 @@ def _optins(conn):
         'ORDER BY participation_id, channel, reminder_type'))]
 
 
-def test_the_migration_is_the_single_head_on_the_previous_head():
+def test_the_migration_sits_on_the_previous_head():
+    # The single-head check moved with the head: test_reminder_not_emailable.py (#579).
     migration = _migration()
     assert (migration.revision, migration.down_revision) == (REVISION, 'e2f3a4b5c6d7')
     script = ScriptDirectory(str(VERSIONS.parent))
-    assert script.get_heads() == [REVISION]
+    assert script.get_revision(REVISION) is not None
 
 
 def test_the_migration_names_the_message_types_that_exist_today():

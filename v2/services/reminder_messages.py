@@ -13,6 +13,11 @@ Proto consultation" and links to Proto's front page, not to the consultation.
 On a talk page the organizer-written title is shown as plain text, never as
 wikitext.
 
+One more text is not a reminder: the note for an account that cannot receive
+wiki-mail (#579, ``build_not_emailable_note``). It is posted on a public talk
+page, so it is the same for everyone: it is built from the settings link alone,
+with no consultation, no person and no reminder to take anything from.
+
 Every message is in English for now. A message in the consultation's language
 would tell anyone reading a public talk page, or the wiki-mail log, which
 language community's consultation the person joined, so the language choice
@@ -142,3 +147,19 @@ def build_talk(reminders, settings: MessageSettings) -> ReminderMessage:
     body = '\n\n'.join([f'* {item}' for item in items] + [f"''{footer}''"])
     summary = i18n.resolve('reminder-talk-summary', locale)
     return ReminderMessage(subject=title, body=body, summary=summary)
+
+
+def build_not_emailable_note(settings: MessageSettings) -> ReminderMessage:
+    """The one talk-page note for an account that cannot receive wiki-mail (#579).
+
+    Public, and the same for everyone. It takes no reminder and no person, so it
+    cannot name a consultation, whatever the organizer's setting says, and it says
+    nothing about what the person did in Proto.
+    """
+    locale = _LOCALE
+    return ReminderMessage(
+        subject=i18n.resolve('reminder-note-not-emailable-title', locale),
+        body=i18n.resolve('reminder-note-not-emailable-body', locale,
+                          (settings_link(settings),)),
+        summary=i18n.resolve('reminder-note-not-emailable-summary', locale),
+    )

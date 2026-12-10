@@ -659,8 +659,13 @@ class VoucherCode(db.Model):
 REMINDER_CHANNELS = ('email', 'talk')
 REMINDER_DELIVERY_STATUSES = (
     'pending', 'sent', 'dry_run', 'combined', 'skipped_expired', 'skipped_optout',
-    'not_sent_limit', 'failed',
+    'not_sent_limit', 'failed', 'delayed_not_emailable',
 )
+# A wiki-mail held back one day because the account could not receive it (#579). It is
+# not a failure: it has no reason, and the next day's run tries it once more.
+REMINDER_DELAYED_NOT_EMAILABLE = 'delayed_not_emailable'
+# How the one talk-page note of #579 ended (reminder_mail_states.note_status).
+REMINDER_NOTE_STATUSES = ('sent', 'dry_run', 'failed')
 # Every reason the bot client (services/wiki_bot.py) can raise is one of these.
 REMINDER_FAILURE_REASONS = (
     'not_emailable', 'refused', 'nobots', 'throttled', 'blocked', 'lagged', 'outcome_unknown',
@@ -735,7 +740,7 @@ class ReminderDelivery(db.Model):
                                  db.ForeignKey('participations.id', ondelete='SET NULL'),
                                  nullable=True)
     channel          = db.Column(db.String(8), nullable=False)
-    status           = db.Column(db.String(16), nullable=False, default='pending',
+    status           = db.Column(db.String(32), nullable=False, default='pending',
                                  server_default='pending')
     reason           = db.Column(db.String(16), nullable=True)
     error_code       = db.Column(db.String(64), nullable=True)   # the wiki's code, for api_error
@@ -771,6 +776,43 @@ class ReminderOptIn(db.Model):
     channel          = db.Column(db.String(8), nullable=False)
     # A string, not a check constraint, so a new type needs no migration (as Reminder).
     reminder_type    = db.Column(db.String(32), nullable=False)
+
+
+class ReminderMailState(db.Model):
+    """A person whose account could not receive wiki-mail (#579): the one talk-page note
+    they got about it, and whether wiki-mail is paused for them.
+
+    A row is written, and committed, just before the note is posted, and it is never
+    removed: one row per person is what keeps the note to one, ever. ``note_status`` is
+    empty while the note is being posted. ``paused_at`` is set on a second miss on a
+    later day; while it is set the person gets no wiki-mail from any consultation.
+    Clearing ``paused_at`` (and nothing else) ends the pause.
+
+    Per person, not per consultation, and never unlinked: the row names no consultation
+    and holds no username and no message text. Nothing shows it to organizers or admins.
+    """
+    __tablename__ = 'reminder_mail_states'
+    __table_args__ = (
+        db.UniqueConstraint('participant_id', name='uq_reminder_mail_state_participant'),
+        db.CheckConstraint(
+            f"(note_status IS NULL AND note_reason IS NULL) "
+            f"OR (note_status = 'failed' AND note_reason IS NOT NULL "
+            f"AND {_in_list('note_reason', REMINDER_FAILURE_REASONS)}) "
+            f"OR (note_status IN ('sent', 'dry_run') AND note_reason IS NULL)",
+            name='ck_reminder_mail_state_note',
+        ),
+    )
+
+    id              = db.Column(db.Integer, primary_key=True)
+    participant_id  = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                                nullable=False)
+    # The first miss: when the note was claimed, and the wiki whose talk page it went to
+    # (the note counts as that day's talk-page message there).
+    note_claimed_at = db.Column(db.DateTime, nullable=False)
+    note_wiki       = db.Column(db.String(32), nullable=False)
+    note_status     = db.Column(db.String(16), nullable=True)
+    note_reason     = db.Column(db.String(16), nullable=True)
+    paused_at       = db.Column(db.DateTime, nullable=True)
 
 
 # ── Explicit indexes ──────────────────────────────────────────────────────────
