@@ -200,6 +200,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/updates-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Site admins only (#323): how many accounts agreed to updates for this consultation, per channel; counts only, no names */
+        get: operations["getUpdatesDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/updates-downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Site admins only (#323): one file of the usernames that agreed to updates for this consultation, built for this request and never stored; every download writes an audit row without usernames */
+        post: operations["postUpdatesDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/termination": {
         parameters: {
             query?: never;
@@ -1407,6 +1445,17 @@ export interface components {
         };
         ReminderSettingsUpdateResponse: {
             data: components["schemas"]["ReminderSettingsConsultation"];
+        };
+        UpdatesDownloadResponse: {
+            /** @description Accounts that agreed to every message type on the channel for this consultation */
+            data: {
+                email: number;
+                talk: number;
+            };
+        };
+        UpdatesDownloadRequest: {
+            /** @enum {string} */
+            file: "csv" | "talk_list";
         };
         StaffReminderResponse: {
             data: {
@@ -3844,6 +3893,127 @@ export interface operations {
                 };
             };
             /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUpdatesDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts per channel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdatesDownloadResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postUpdatesDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatesDownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc; a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid request: no such file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many downloads */
             429: {
                 headers: {
                     [name: string]: unknown;

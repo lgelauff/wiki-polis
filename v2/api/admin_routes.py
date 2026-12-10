@@ -6,7 +6,7 @@ authorization, and transaction ownership remain injected by the composition root
 
 from collections.abc import Callable
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from services.invites import InvitationsClosed, InviteBatchSaveError
 from services.admin_lifecycle import (
@@ -56,6 +56,7 @@ from services.reminder_staff_run import (
 )
 from services.reminders import REMINDER_TYPES
 from services.results_report import ReportPublished
+from services.updates_download import UnknownFile
 
 
 def register_admin_routes(
@@ -73,6 +74,8 @@ def register_admin_routes(
     send_reminder_test: Callable[[dict], dict],
     resolve_staff_reminder: Callable[[int], dict],
     run_staff_reminder: Callable[[int, dict], dict],
+    resolve_updates_download: Callable[[int], dict],
+    make_updates_download: Callable,
     resolve_admin_participants: Callable[[int], dict],
     set_admin_participant_access: Callable[[int, int, dict], dict],
     resolve_admin_flags: Callable[[int], dict],
@@ -278,6 +281,29 @@ def register_admin_routes(
         except BatchBusy:
             return error_response('batch_busy', 'Another reminder run is in progress.', 409)
         return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/updates-download')
+    def get_updates_download(conversation_id: int):
+        return _no_store(jsonify({'data': resolve_updates_download(conversation_id)}))
+
+    # A POST, so the CSRF check applies: another site cannot make a site admin's browser
+    # fetch the list or write the audit row. The body is not checked here, unlike the
+    # other writes: `make_updates_download` refuses the caller first and reads it after.
+    @bp.post('/admin/conversations/<int:conversation_id>/updates-downloads')
+    @limiter.limit('6 per minute')
+    def post_updates_download(conversation_id: int):
+        body = request.get_json(silent=True)
+        file = body.get('file') if isinstance(body, dict) and set(body) == {'file'} else None
+        try:
+            download = make_updates_download(
+                conversation_id, file if isinstance(file, str) else None)
+        except UnknownFile:
+            return error_response('validation_failed', 'Choose a file.', 400)
+        response = Response(download.body, mimetype=download.mimetype)
+        response.headers['Content-Disposition'] = (
+            f'attachment; filename="{download.filename}"')
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return _no_store(response)
 
     @bp.get('/admin/conversations/<int:conversation_id>/participants')
     def get_admin_conversation_participants(conversation_id: int):

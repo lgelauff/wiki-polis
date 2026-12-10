@@ -119,6 +119,26 @@
         "429": {"description": "Too many runs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/updates-download": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {"operationId": "getUpdatesDownload", "summary": "Site admins only (#323): how many accounts agreed to updates for this consultation, per channel; counts only, no names", "responses": {
+        "200": {"description": "Counts per channel", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdatesDownloadResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin permission required (the database flag; a configured site admin without it is refused)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/updates-downloads": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {"operationId": "postUpdatesDownload", "summary": "Site admins only (#323): one file of the usernames that agreed to updates for this consultation, built for this request and never stored; every download writes an audit row without usernames", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdatesDownloadRequest"}}}}, "responses": {
+        "200": {"description": "The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc; a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only", "content": {"text/csv": {"schema": {"type": "string"}}, "text/plain": {"schema": {"type": "string"}}}},
+        "400": {"description": "Invalid request: no such file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin permission required (the database flag; a configured site admin without it is refused)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many downloads", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/admin/conversations/{conversationId}/termination": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {"operationId": "getAdminConversationTermination", "summary": "Inspect live empty-conversation deletion eligibility", "responses": {
@@ -1315,6 +1335,8 @@
       "ReminderSettingsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["consultations"], "additionalProperties": false, "properties": {"consultations": {"type": "array", "description": "The consultations the caller joined, by title; practice consultations are left out", "items": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}}}}},
       "ReminderSettingsRequest": {"type": "object", "required": ["settings"], "additionalProperties": false, "properties": {"settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
       "ReminderSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}},
+      "UpdatesDownloadResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "Accounts that agreed to every message type on the channel for this consultation", "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}}}},
+      "UpdatesDownloadRequest": {"type": "object", "required": ["file"], "additionalProperties": false, "properties": {"file": {"type": "string", "enum": ["csv", "talk_list"]}}},
       "StaffReminderResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "reminderTypes", "counts"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count)", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}}}}}}},
       "StaffReminderCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}},
       "StaffReminderType": {"type": "string", "enum": ["phase_opened", "phase_closing", "results"]},

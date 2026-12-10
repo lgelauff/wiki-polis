@@ -221,6 +221,12 @@ TAGS:
     - admin-staff-reminder-busy
     - admin-staff-reminder-unknown-wiki
     - admin-staff-reminder-not-due
+    - admin-updates-download-heading
+    - admin-updates-download-summary
+    - admin-updates-download-purpose
+    - admin-updates-download-counts
+    - admin-updates-download-btn-csv
+    - admin-updates-download-btn-talk
     - admin-roles-assigned
     - admin-roles-change
     - admin-roles-empty

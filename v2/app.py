@@ -170,6 +170,7 @@ from services.reminders import can_send_reminders
 from services import reminder_settings
 from services.reminder_staff_run import run_staff_dry_run, staff_state as staff_reminder_state
 from services.reminder_batch import run_batch as run_reminder_batch
+from services import updates_download
 from services.wiki_bot import WIKI_HOSTS
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
@@ -4383,6 +4384,52 @@ def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
     return {'reminderId': result.reminder_id, 'rows': result.rows}
 
 
+def _updates_download_actor() -> 'Participant':
+    """The site admin behind a download of who agreed to updates (#323).
+
+    Stricter than `_is_global_admin()`: only the database flag `Participant.is_global_admin`
+    counts. A username that is a site admin through the server configuration alone
+    (`ADMIN_USERS`) is refused until the flag is granted, so every download has a
+    participant row as its actor. A practice session is not a sign-in.
+    """
+    participant = _current_participant()
+    if participant is None or participant.is_demo or not participant.is_global_admin:
+        _refuse_admin()
+    return participant
+
+
+def _updates_download_state_api_payload(conv_id: int) -> dict:
+    """Counts only, per channel: what the screen shows before a download."""
+    _updates_download_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    return updates_download.counts(conv)
+
+
+def _updates_download_file(conv_id: int, file: str | None) -> 'updates_download.Download':
+    """One file of who agreed to updates for one consultation, built in memory.
+
+    The role check comes first, before the consultation is looked up or the request is
+    read. The audit row is written before the file is handed out, and not through
+    `record_audit`, which carries on when the row cannot be written: here a failed write
+    is an error and nobody gets a file. The row holds ids, the file kind and counts,
+    never a username.
+    """
+    actor = _updates_download_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    made_at = datetime.now(timezone.utc)
+    download = updates_download.build(conv, file, made_at)
+    db.session.add(AuditEvent(
+        actor_participant_id=actor.id, conversation_id=conv.id,
+        operation='updates.download', target_type='updates_download', target_id=file,
+        outcome='ok', ts=made_at, detail={'rows': download.rows, **download.counts}))
+    db.session.commit()
+    current_app.logger.info(
+        'audit %s', 'updates.download',
+        extra={'audit': True, 'operation': 'updates.download', 'conversation_id': conv.id,
+               'target_type': 'updates_download', 'target_id': file, 'outcome': 'ok'})
+    return download
+
+
 def _set_global_admin_api_payload(participant_id: int, body: dict) -> dict:
     if not _is_global_admin():
         _refuse_admin()
@@ -7298,6 +7345,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         send_reminder_test=_send_reminder_test_api_payload,
         resolve_staff_reminder=_staff_reminder_state_api_payload,
         run_staff_reminder=_run_staff_reminder_api_payload,
+        resolve_updates_download=_updates_download_state_api_payload,
+        make_updates_download=_updates_download_file,
         resolve_admin_participants=_admin_participant_roster_api_payload,
         set_admin_participant_access=_set_admin_participant_access_api_payload,
         resolve_admin_flags=_admin_flag_queue_api_payload,
