@@ -76,6 +76,7 @@ def test_admin_roster_api_uses_shared_scoped_engagement_projection(
         'statementProgress': {'total': 5, 'voted': 3, 'remaining': 2},
         'arguments': {'submitted': 1, 'prioritized': 1},
         'lastEngagementAt': '2026-08-13T09:30:00Z',
+        'canWithdrawAccess': False,
         'access': {'banned': False, 'changedAt': None, 'summary': None},
     }]
     serialized = json.dumps(data)

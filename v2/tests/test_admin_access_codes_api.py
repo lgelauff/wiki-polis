@@ -12,10 +12,10 @@ import re
 import pytest
 from flask import g
 
-from db import (AdminRole, AuditEvent, CommandReceipt, Conversation, Participant, VoucherBatch, VoucherCode,
-                db)
+from db import (AdminRole, AuditEvent, CommandReceipt, Conversation, Participant,
+                Participation, VoucherBatch, VoucherCode, db)
 from services.vouchers import BATCH_MAX_CODES, import_voucher_codes, voucher_code_hmac
-from tests.conftest import _xid, login
+from tests.conftest import CONSENTED, _xid, login
 
 CODES = ['K7Q2M9X4TBCD', 'M3N8P5R6SVWX', 'A1B2C3D4E5F6', 'G7H8J9K0M1N2']
 
@@ -413,6 +413,294 @@ def test_two_imports_of_one_code_at_the_same_moment_save_one(app, room, monkeypa
     assert response.get_json()['error']['code'] == 'save_failed'
     assert [batch.label for batch in VoucherBatch.query.all()] == ['Earlier']
     assert VoucherCode.query.count() == 1
+
+
+
+# ── Withdraw ──────────────────────────────────────────────────────────────────
+
+WITHDRAWN = {'withdrawn': True, 'accountLoggedOut': False}
+WITHDRAWN_IN_USE = {'withdrawn': True, 'accountLoggedOut': True}
+
+
+def _join(app, conversation, code, pseudonym):
+    """Join with *code* and take part under *pseudonym*; returns (browser, account id)."""
+    browser = app.test_client()
+    response = browser.post(
+        f'/api/v1/conversations/{conversation.slug}/access-code', json={'code': code})
+    assert response.status_code == 200, response.get_json()
+    voucher = VoucherCode.query.filter_by(
+        code_hmac=voucher_code_hmac(code, conversation.id)).one()
+    db.session.add(Participation(**CONSENTED, participant_id=voucher.participant_id,
+                                 conversation_id=conversation.id, pseudonym=pseudonym))
+    db.session.commit()
+    return browser, voucher.participant_id
+
+
+def _withdraw_code(client, conversation, code):
+    return client.post(_url(conversation, 'access-code-withdrawals'), json={'code': code})
+
+
+def _withdraw_batch(client, conversation, batch_id):
+    return client.post(_url(conversation, f'access-code-batches/{batch_id}/withdrawal'))
+
+
+def _withdraw_participant(client, conversation, participant_id):
+    return client.post(_url(conversation, f'participants/{participant_id}/access-withdrawal'))
+
+
+def _status(code, conversation):
+    return VoucherCode.query.filter_by(
+        code_hmac=voucher_code_hmac(code, conversation.id)).one().status
+
+
+def _entry_answer(app, conversation, code):
+    response = app.test_client().post(
+        f'/api/v1/conversations/{conversation.slug}/access-code', json={'code': code})
+    return response.status_code, (response.get_json().get('error') or {}).get('code')
+
+
+def _roster(client, conversation):
+    return client.get(_url(conversation, 'participants')).get_json()['data']['participants']
+
+
+def test_withdrawing_a_batch_touches_only_codes_nobody_joined_with(app, room):
+    batch = _batch(room, CODES[:3])
+    other = _batch(room, [CODES[3]], label='Other batch')
+    browser, _account = _join(app, room, CODES[0], 'quiet-otter')
+    organizer = _staff(app, room, 'organizer')
+
+    response = _withdraw_batch(organizer, room, batch.id)
+
+    assert response.status_code == 200
+    assert response.headers['Cache-Control'] == 'no-store'
+    data = response.get_json()['data']
+    assert (data['batchId'], data['withdrawn']) == (batch.id, 2)
+    assert {row['label']: row['counts'] for row in data['batches']} == {
+        'Workshop': {'unused': 0, 'redeemed': 1, 'withdrawn': 2},
+        'Other batch': {'unused': 1, 'redeemed': 0, 'withdrawn': 0},
+    }
+    assert [_status(code, room) for code in CODES] == [
+        'redeemed', 'revoked', 'revoked', 'unused']
+    assert other.id != batch.id
+    # A withdrawn code is answered like a wrong one; the code in use still works.
+    assert _entry_answer(app, room, CODES[1]) == _entry_answer(app, room, 'ZZ99YY88XX77') == (
+        403, 'access_code_invalid')
+    assert browser.get(f'/api/v1/conversations/{room.slug}/workspace').status_code == 200
+    event = AuditEvent.query.filter_by(operation='access_code.withdraw_batch').one()
+    assert (event.target_type, event.target_id, event.detail) == (
+        'voucher_batch', str(batch.id), {'count': 2})
+    # Again: nothing left to withdraw, and no second audit row.
+    assert _withdraw_batch(organizer, room, batch.id).get_json()['data']['withdrawn'] == 0
+    assert AuditEvent.query.filter_by(operation='access_code.withdraw_batch').count() == 1
+
+
+def test_a_batch_of_another_consultation_answers_404_and_stays_as_it_is(app, room, conversation):
+    """The batch id is checked against the consultation in the address."""
+    theirs = _batch(conversation, CODES[:2], label='Theirs')
+    organizer = _staff(app, room, 'organizer')
+
+    response = _withdraw_batch(organizer, room, theirs.id)
+    missing = _withdraw_batch(organizer, room, 999)
+
+    assert (response.status_code, missing.status_code) == (404, 404)
+    assert response.get_json() == missing.get_json()
+    assert [_status(code, conversation) for code in CODES[:2]] == ['unused', 'unused']
+    assert AuditEvent.query.count() == 0
+
+
+def test_a_typed_code_is_answered_alike_whether_unknown_withdrawn_or_valid(app, room):
+    _batch(room, CODES[:2])
+    organizer = _staff(app, room, 'organizer')
+    _withdraw_code(organizer, room, CODES[1])  # withdrawn before
+
+    answers = {
+        'valid until now': _withdraw_code(organizer, room, f' {CODES[0][:4]}-{CODES[0][4:]} '.lower()),
+        'withdrawn before': _withdraw_code(organizer, room, CODES[1]),
+        'never existed': _withdraw_code(organizer, room, 'ZZ99YY88XX77'),
+        'too long to be a code': _withdraw_code(organizer, room, 'A' * 80),
+    }
+
+    for name, response in answers.items():
+        assert (response.status_code, response.get_json()) == (200, {'data': WITHDRAWN}), name
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert not _holds_a_code(response, room)
+    assert len({response.get_data() for response in answers.values()}) == 1
+    assert [_status(code, room) for code in CODES[:2]] == ['revoked', 'revoked']
+    assert _entry_answer(app, room, CODES[0]) == (403, 'access_code_invalid')
+
+
+def test_a_typed_code_in_use_logs_its_account_out_and_never_names_it(app, room):
+    _batch(room, CODES[:2])
+    browser, account = _join(app, room, CODES[0], 'quiet-otter')
+    organizer = _staff(app, room, 'organizer')
+    assert browser.get(f'/api/v1/conversations/{room.slug}/workspace').status_code == 200
+
+    response = _withdraw_code(organizer, room, CODES[0])
+
+    assert (response.status_code, response.get_json()) == (200, {'data': WITHDRAWN_IN_USE})
+    text = response.get_data(as_text=True)
+    assert 'quiet-otter' not in text and str(account) not in text
+    # The account is refused and logged out on its next request; its participation stays.
+    refused = browser.get(f'/api/v1/conversations/{room.slug}/explore')
+    assert refused.status_code == 403
+    assert refused.get_json()['error']['details']['reason'] == 'access-voucher-revoked'
+    assert browser.get('/api/v1/session').get_json()['data']['state'] == 'anonymous'
+    assert Participation.query.filter_by(participant_id=account).one().pseudonym == 'quiet-otter'
+    # The same answer every time for a code somebody joined with.
+    assert _withdraw_code(organizer, room, CODES[0]).get_json() == {'data': WITHDRAWN_IN_USE}
+    event = AuditEvent.query.filter_by(operation='access_code.withdraw_code').one()
+    assert (event.target_type, event.target_id, event.detail) == (None, None, {'in_use': True})
+
+
+@pytest.mark.parametrize('body', [
+    pytest.param({}, id='nothing'),
+    pytest.param({'code': ''}, id='empty'),
+    pytest.param({'code': 'AB-1 2'}, id='shorter-than-any-code'),
+    pytest.param({'code': 12345678}, id='not-text'),
+    pytest.param({'code': 'A' * 2049}, id='too-long'),
+    pytest.param({'code': CODES[0], 'participantId': 1}, id='extra-field'),
+])
+def test_what_cannot_be_a_code_is_refused_without_repeating_it(app, room, body):
+    _batch(room, CODES[:1])
+
+    response = _staff(app, room, 'organizer').post(
+        _url(room, 'access-code-withdrawals'), json=body)
+
+    assert response.status_code == 400
+    assert not _holds_a_code(response, room)
+    assert _status(CODES[0], room) == 'unused'
+
+
+def test_withdrawing_access_by_pseudonym_never_says_anything_about_the_code(app, room):
+    batch = _batch(room, CODES[:2], label='Workshop Utrecht')
+    browser, account = _join(app, room, CODES[0], 'quiet-otter')
+    organizer = _staff(app, room, 'organizer')
+
+    response = _withdraw_participant(organizer, room, account)
+
+    assert response.status_code == 200
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert response.get_json() == {'data': {'participantId': account, 'withdrawn': True}}
+    text = response.get_data(as_text=True)
+    assert not _holds_a_code(response, room)
+    assert 'Workshop' not in text and f'"batchId": {batch.id}' not in text
+    assert _status(CODES[0], room) == 'revoked'
+    refused = browser.get(f'/api/v1/conversations/{room.slug}/explore')
+    assert refused.get_json()['error']['details']['reason'] == 'access-voucher-revoked'
+    # Again, the same answer: it does not tell a valid code from a withdrawn one.
+    assert _withdraw_participant(organizer, room, account).get_data() == response.get_data()
+    event = AuditEvent.query.filter_by(operation='access_code.withdraw_participant').one()
+    assert (event.target_type, event.target_id, event.detail) == ('participant', str(account), {})
+
+
+def test_the_two_withdraw_screens_do_not_link_a_code_to_a_pseudonym(app, room):
+    """Both directions (owner, 2026-12-10). Whatever is withdrawn on one screen, the
+    other screen answers exactly as it would have without it, and neither read (the
+    participants, the batch counts) changes with a withdrawal of an account's code."""
+    _batch(room, CODES[:3], label='Workshop Utrecht')
+    _join(app, room, CODES[0], 'quiet-otter')
+    _join(app, room, CODES[1], 'brisk-heron')
+    organizer = _staff(app, room, 'organizer')
+    accounts = {row['pseudonym']: row['participantId'] for row in _roster(organizer, room)}
+    roster_before = organizer.get(_url(room, 'participants')).get_data()
+    counts_before = organizer.get(_url(room)).get_data()
+
+    # Direction 1: a code is withdrawn by typing it. Nothing about any participant moves,
+    # and withdrawing by pseudonym answers the same for its account as for the other one.
+    by_code = _withdraw_code(organizer, room, CODES[0])
+    assert organizer.get(_url(room, 'participants')).get_data() == roster_before
+    assert organizer.get(_url(room)).get_data() == counts_before
+    its_account = _withdraw_participant(organizer, room, accounts['quiet-otter'])
+    assert its_account.get_json()['data'] == {
+        'participantId': accounts['quiet-otter'], 'withdrawn': True}
+
+    # Direction 2: access is withdrawn by pseudonym. No count of any batch moves, and
+    # typing that account's code answers as typing the first one did.
+    other_account = _withdraw_participant(organizer, room, accounts['brisk-heron'])
+    assert set(other_account.get_json()['data']) == set(its_account.get_json()['data'])
+    assert organizer.get(_url(room, 'participants')).get_data() == roster_before
+    assert organizer.get(_url(room)).get_data() == counts_before
+    assert _withdraw_code(organizer, room, CODES[1]).get_data() == by_code.get_data()
+
+    # Neither screen's answers hold what the other one knows.
+    for row in _roster(organizer, room):
+        assert set(row) == {'participantId', 'username', 'pseudonym', 'statementProgress',
+                            'arguments', 'lastEngagementAt', 'canWithdrawAccess', 'access'}
+    for response in (by_code, organizer.get(_url(room))):
+        text = response.get_data(as_text=True)
+        assert 'quiet-otter' not in text and 'brisk-heron' not in text
+    for response in (its_account, other_account, organizer.get(_url(room, 'participants'))):
+        assert not _holds_a_code(response, room)
+        assert 'Workshop' not in response.get_data(as_text=True)
+
+
+def test_the_roster_offers_withdrawing_access_to_organizers_for_code_accounts_only(
+        app, room, participant):
+    _batch(room, CODES[:1])
+    _join(app, room, CODES[0], 'quiet-otter')
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
+                                 conversation_id=room.id, pseudonym='wiki-person'))
+    db.session.commit()
+
+    def offered(role):
+        return {row['pseudonym']: row['canWithdrawAccess']
+                for row in _roster(_staff(app, room, role), room)}
+
+    assert offered('organizer') == {'quiet-otter': True, 'wiki-person': False}
+    assert offered('site admin') == {'quiet-otter': True, 'wiki-person': False}
+    assert offered('moderator') == {'quiet-otter': False, 'wiki-person': False}
+
+
+def test_withdrawing_access_is_for_code_accounts_of_this_consultation(
+        app, room, conversation, participant):
+    _batch(room, CODES[:1])
+    _batch(conversation, CODES[1:2])
+    conversation.gated, conversation.gating_type = True, 'voucher'
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
+                                 conversation_id=room.id, pseudonym='wiki-person'))
+    db.session.commit()
+    _, elsewhere = _join(app, conversation, CODES[1], 'far-away')
+    organizer = _staff(app, room, 'organizer')
+
+    wikimedia = _withdraw_participant(organizer, room, participant.id)
+    other_consultation = _withdraw_participant(organizer, room, elsewhere)
+    nobody = _withdraw_participant(organizer, room, 999)
+
+    assert (wikimedia.status_code, wikimedia.get_json()['error']['code']) == (
+        409, 'not_a_code_account')
+    assert (other_consultation.status_code, nobody.status_code) == (404, 404)
+    assert _status(CODES[1], conversation) == 'redeemed'
+    assert AuditEvent.query.count() == 0
+
+
+@pytest.mark.parametrize('withdraw', [
+    pytest.param(lambda c, room, ids: _withdraw_batch(c, room, ids['batch']), id='batch'),
+    pytest.param(lambda c, room, ids: _withdraw_code(c, room, CODES[1]), id='code'),
+    pytest.param(lambda c, room, ids: _withdraw_participant(c, room, ids['account']),
+                 id='participant'),
+])
+def test_withdrawing_is_for_organizers_and_site_admins(app, room, conversation, client, withdraw):
+    batch = _batch(room, CODES[:2])
+    _, account = _join(app, room, CODES[0], 'quiet-otter')
+    ids = {'batch': batch.id, 'account': account}
+    callers = {
+        'signed out': (client, 401),
+        'no role': (_staff(app, room, 'no role'), 403),
+        'moderator': (_staff(app, room, 'moderator'), 403),
+        'organizer elsewhere': (_staff(app, conversation, 'organizer'), 403),
+        'the code account itself': (None, 403),
+    }
+    code_account = app.test_client()
+    with code_account.session_transaction() as sess:
+        sess['xid'] = db.session.get(Participant, account).xid
+    callers['the code account itself'] = (code_account, 403)
+
+    answers = {name: withdraw(caller, room, ids).status_code
+               for name, (caller, _expected) in callers.items()}
+
+    assert answers == {name: expected for name, (_caller, expected) in callers.items()}
+    assert [_status(code, room) for code in CODES[:2]] == ['redeemed', 'unused']
+    assert withdraw(_staff(app, room, 'site admin'), room, ids).status_code == 200
 
 
 def test_openapi_documents_the_batch_counts(client):

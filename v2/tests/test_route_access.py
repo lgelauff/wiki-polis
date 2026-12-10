@@ -130,6 +130,9 @@ ROUTE_ACCESS = {
     ('DELETE', f'{_CONV}/invitations/<int:invite_id>'): ORGANIZER,
     ('POST', f'{_CONV}/access-code-batches'): ORGANIZER,
     ('POST', f'{_CONV}/access-code-imports'): ORGANIZER,
+    ('POST', f'{_CONV}/access-code-batches/<int:batch_id>/withdrawal'): ORGANIZER,
+    ('POST', f'{_CONV}/access-code-withdrawals'): ORGANIZER,
+    ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'): ORGANIZER,
     ('POST', f'{_CONV}/phase6-initialization'): ORGANIZER,
     ('GET', f'{_CONV}/settings'): MODERATOR,
     ('GET', f'{_CONV}/roles'): MODERATOR,
@@ -224,6 +227,7 @@ BODIES = {
     ('PUT', f'{_CONV}/invitations'): {'usernames': ['someone']},
     ('POST', f'{_CONV}/access-code-batches'): {'label': 'Batch', 'count': 1},
     ('POST', f'{_CONV}/access-code-imports'): {'label': 'Batch', 'codes': ['K7Q2M9X4TBCD']},
+    ('POST', f'{_CONV}/access-code-withdrawals'): {'code': 'K7Q2M9X4TBCD'},
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): {'roles': []},
     ('PUT', f'{_CONV}/settings'): {
         'title': 'A', 'introHtml': '', 'outroHtml': '', 'accessPolicy': 'public',
@@ -256,7 +260,11 @@ BODIES = {
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
 }
 # Writes that take no body.
-NO_BODY = {('POST', f'{_CONV}/phase6-initialization'), ('PUT', f'{_FS}/contributions/<side>/skip')}
+NO_BODY = {
+    ('POST', f'{_CONV}/phase6-initialization'), ('PUT', f'{_FS}/contributions/<side>/skip'),
+    ('POST', f'{_CONV}/access-code-batches/<int:batch_id>/withdrawal'),
+    ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'),
+}
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 
 # ── Callers ───────────────────────────────────────────────────────────────────

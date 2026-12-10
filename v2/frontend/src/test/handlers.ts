@@ -358,7 +358,7 @@ export const handlers = [
           pseudonym: 'quiet-otter',
           statementProgress: {total: 12, voted: 8, remaining: 4},
           arguments: {submitted: 2, prioritized: 5},
-          lastEngagementAt: '2026-08-13T09:30:00Z',
+          lastEngagementAt: '2026-08-13T09:30:00Z', canWithdrawAccess: false,
           access: {banned: false, changedAt: null, summary: null},
         }],
         dataAvailability: {statementProgress: true},

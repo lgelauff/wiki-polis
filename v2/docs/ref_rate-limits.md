@@ -146,6 +146,9 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | no limit, because staff only (moderator), and it is a local read of counts | local |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | limit: 5 per minute | local write: one row per new code, at most 20000 a request (the command line's cap). The answer holds the new codes, once, with `no-store` |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-imports` | limit: 5 per minute | local write: one row per imported code (at most 20000 lines a request), after one lookup per line. The body holds codes: no refusal repeats it |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches/<int:batch_id>/withdrawal` | limit: 10 per minute | local write: one update over the batch's unused codes |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-withdrawals` | limit: 10 per minute | local lookup and at most one row written. The body holds a code, and every code gets the same answer, so the limit also bounds trying codes: each try that hits a code withdraws it |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access-withdrawal` | limit: 30 per minute | local write: at most one row |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 5 per minute | Polis writes, one per imported row |

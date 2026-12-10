@@ -332,6 +332,57 @@ def revoke_voucher(voucher: VoucherCode) -> None:
     voucher.reserved_until = None
 
 
+def withdraw_unused_codes(batch: VoucherBatch) -> int:
+    """Withdraw every code of *batch* that nobody has joined with; return how many.
+
+    One conditional UPDATE, so a code that is being redeemed at the same moment is
+    either withdrawn before it is claimed or left alone: a code somebody joined with
+    is never touched here. The caller commits.
+    """
+    result = db.session.execute(
+        update(VoucherCode)
+        .where(
+            VoucherCode.batch_id == batch.id,
+            VoucherCode.status.in_(('unused', 'reserved')),
+            VoucherCode.participant_id.is_(None),
+        )
+        .values(status='revoked', revoked_at=_utcnow(), reserved_until=None)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount
+
+
+def withdraw_code(code: str, conversation_id: int) -> VoucherCode | None:
+    """Withdraw the code as typed, in use or not; return its row, or None when this
+    conversation has no such code. A code that is withdrawn already is left as it is.
+    The caller commits.
+    """
+    voucher = lookup_voucher(code, conversation_id)
+    if voucher is not None and voucher.status != 'revoked':
+        revoke_voucher(voucher)
+    return voucher
+
+
+def withdraw_participant_code(participant_id: int, conversation_id: int) -> bool:
+    """Withdraw the code *participant_id* joined this conversation with; return whether
+    that changed anything. The account is then refused and logged out on its next
+    request (services/access.py). The caller commits.
+    """
+    voucher = (
+        VoucherCode.query
+        .join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id)
+        .filter(
+            VoucherCode.participant_id == participant_id,
+            VoucherBatch.conversation_id == conversation_id,
+        )
+        .first()
+    )
+    if voucher is None or voucher.status == 'revoked':
+        return False
+    revoke_voucher(voucher)
+    return True
+
+
 def _utc_iso(value: datetime | None) -> str | None:
     if value is None:
         return None

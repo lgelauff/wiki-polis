@@ -101,13 +101,13 @@ from services.vouchers import (
     BATCH_MAX_CODES, CODE_MAX_LENGTH, CODE_MIN_LENGTH, WEAK_CODE_LENGTH,
     AccessCodeRefused, AccessCodeSaveFailed, batch_summaries, classify_voucher,
     codes_from_lines,
-    generate_voucher_codes,
+    generate_voucher_codes, withdraw_code, withdraw_unused_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
 from services.admin_participants import (
     ParticipantNotInConversation, build_admin_participant_roster,
-    set_participant_access,
+    set_participant_access, withdraw_participant_access,
 )
 from services.admin_moderation import (
     FlagNotInConversation, build_admin_flag_queue, resolve_content_flag,
@@ -3828,7 +3828,26 @@ def _admin_participant_roster_api_payload(conv_id: int) -> dict:
         conversation_link=_admin_client_link(conv.id),
         # A moderator who does not also organize sees pseudonyms only.
         include_usernames=_can_organize(conv),
+        # Withdrawing access is the organizers', as everything about access codes.
+        can_withdraw_access=_can_organize(conv),
     )
+
+
+def _withdraw_admin_participant_access_api_payload(conv_id: int, participant_id: int) -> dict:
+    """Withdraw the access code one participant joined with, by pseudonym (#544).
+
+    The other half of withdrawing a code by typing it. This one knows the participant
+    and never says anything about the code: not the code, not its batch, not when it
+    was made or used, and not whether it had been withdrawn already. Together the two
+    answers give nobody a way to tell which code belongs to which pseudonym.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    try:
+        withdraw_participant_access(
+            conversation=conv, participant_id=participant_id, audit=record_audit)
+    except ParticipantNotInConversation:
+        abort(404, description='Participant not found in this conversation.')
+    return {'participantId': participant_id, 'withdrawn': True}
 
 
 def _set_admin_participant_access_api_payload(
@@ -3980,6 +3999,50 @@ def _generate_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
         'codes': codes,
         'batches': batch_summaries(conv.id),
     }
+
+
+def _withdraw_admin_access_code_batch_api_payload(conv_id: int, batch_id: int) -> dict:
+    """Withdraw the codes of one batch that nobody has joined with (#544). A code in
+    use is not touched: that is done per code, or per participant."""
+    conv = _require_organizer_for_conv(conv_id)
+    # The batch must be this consultation's: a role here gives nothing elsewhere.
+    batch = VoucherBatch.query.filter_by(id=batch_id, conversation_id=conv.id).first()
+    if batch is None:
+        abort(404, description='Batch not found in this conversation.')
+    withdrawn = withdraw_unused_codes(batch)
+    db.session.commit()
+    if withdrawn:
+        record_audit('access_code.withdraw_batch', conv_id=conv.id,
+                     target_type='voucher_batch', target_id=batch_id, count=withdrawn)
+    return {
+        'batchId': batch_id,
+        'withdrawn': withdrawn,
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _withdraw_admin_access_code_api_payload(conv_id: int, body: dict) -> dict:
+    """Withdraw one code by typing it, whether or not it is in use (#544).
+
+    The answer has two facts and no more. `withdrawn` is always true: afterwards nobody
+    gets in with what was typed, and that holds just as well for a code this
+    consultation never had and for one withdrawn before, so the three are answered
+    alike. `accountLoggedOut` says whether somebody had joined with the code (owner,
+    2026-12-10); it is true for such a code every time, also when it was withdrawn
+    before, so the answer does not depend on what was done on the Participants page.
+    It never says which account: no pseudonym, no id, no batch.
+
+    The code is in the request body only. The audit row has no code, no batch and no
+    participant, and is written only when a code was withdrawn by this request.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    voucher = withdraw_code(body['code'], conv.id)
+    changed = voucher is not None and voucher in db.session.dirty
+    db.session.commit()
+    in_use = voucher is not None and voucher.redeemed_at is not None
+    if changed:
+        record_audit('access_code.withdraw_code', conv_id=conv.id, in_use=in_use)
+    return {'withdrawn': True, 'accountLoggedOut': in_use}
 
 
 def _managed_polis_creation() -> bool:
@@ -7174,6 +7237,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
         generate_admin_access_codes=_generate_admin_access_codes_api_payload,
         import_admin_access_codes=_import_admin_access_codes_api_payload,
+        withdraw_admin_access_code_batch=_withdraw_admin_access_code_batch_api_payload,
+        withdraw_admin_access_code=_withdraw_admin_access_code_api_payload,
+        withdraw_admin_participant_access=_withdraw_admin_participant_access_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,

@@ -117,6 +117,14 @@ TAGS:
     - admin-codes-new-once
     - admin-codes-new-print
     - admin-codes-unavailable
+    - admin-codes-withdraw-batch
+    - admin-codes-withdraw-batch-confirm
+    - admin-codes-withdraw-batch-done
+    - admin-codes-withdraw-code-confirm
+    - admin-codes-withdraw-code-done
+    - admin-codes-withdraw-code-done-in-use
+    - admin-codes-withdraw-code-heading
+    - admin-codes-withdraw-code-submit
     - admin-common-policy-invited
     - admin-common-policy-open
     - admin-common-policy-practice
@@ -525,11 +533,13 @@ TAGS:
     - invites-empty
     - invites-label-usernames
     - invites-th-added
+    - participants-access-withdrawn
     - participants-ban-reason-ph
     - participants-banned
     - participants-banned-since
     - participants-btn-ban
     - participants-btn-unban
+    - participants-btn-withdraw-access
     - participants-empty
     - participants-no-actions
     - participants-progress-unavailable
@@ -539,6 +549,7 @@ TAGS:
     - participants-th-remaining
     - participants-th-voted
     - participants-unban-note-ph
+    - participants-withdraw-access-confirm
     - phase-route-default_7
     - phase-route-no_informed_vote
     - phase-route-short_results

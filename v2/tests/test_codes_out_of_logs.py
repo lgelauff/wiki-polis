@@ -266,8 +266,13 @@ def _import_codes(c, conversation_id, code):
                   json={'label': 'Own codes', 'codes': [code]})
 
 
+def _withdraw_typed_code(c, conversation_id, code):
+    return c.post(_admin_url(conversation_id, 'access-code-withdrawals'), json={'code': code})
+
+
 ADMIN_CODE_ROUTES = [
     pytest.param(_import_codes, 5, id='import'),
+    pytest.param(_withdraw_typed_code, 10, id='withdraw-typed-code'),
 ]
 
 
@@ -367,6 +372,37 @@ def test_a_failed_save_of_an_import_does_not_record_the_codes(
 
     assert response.status_code == 503
     assert CODE.lower() not in response.get_data(as_text=True).lower()
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('in_use', [False, True], ids=['unused', 'in-use'])
+def test_a_withdrawn_code_is_not_recorded(limited_app, room, recorded, in_use):  # noqa: F811
+    """CODE exists. Withdrawn by typing it, unused or after somebody joined with it,
+    it is in no log record, no table row (the audit row included) and no session."""
+    if in_use:
+        assert _enter(limited_app.test_client(), room.slug, CODE).status_code == 200
+        g.pop('participant', None)  # the test's app context outlives that request
+
+    response = _withdraw_typed_code(_staff_client(limited_app, room, 'organizer'), room.id, CODE)
+
+    assert response.get_json() == {'data': {'withdrawn': True, 'accountLoggedOut': in_use}}
+    assert VoucherCode.query.one().status == 'revoked'
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('body', [
+    pytest.param({'code': CODE, CODE: True}, id='extra-field'),
+    pytest.param({'code': [CODE]}, id='not-text'),
+    pytest.param({'kode': CODE}, id='wrong-name'),
+])
+def test_a_malformed_withdrawal_is_refused_without_recording_or_repeating_it(
+        limited_app, room, recorded, body):  # noqa: F811
+    response = _staff_client(limited_app, room, 'organizer').post(
+        _admin_url(room.id, 'access-code-withdrawals'), json=body)
+
+    assert response.status_code == 400
+    assert CODE.lower() not in response.get_data(as_text=True).lower()
+    assert VoucherCode.query.one().status == 'unused'
     recorded.assert_not_recorded(CODE)
 
 

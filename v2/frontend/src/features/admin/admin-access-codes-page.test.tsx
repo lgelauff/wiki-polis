@@ -125,8 +125,7 @@ test('each batch is one row with its label and its three counts, as text', async
   serve([batch(61, 'Workshop', 8, 3, 1), batch(62, null, 2, 0, 0)]);
   renderPage();
 
-  await screen.findByText('Workshop', {exact: false}, {timeout: 10_000});
-  expect(rows()).toHaveLength(2);
+  await waitFor(() => expect(rows()).toHaveLength(2), {timeout: 10_000});
   expect(rows()[0]).toHaveTextContent('(admin-codes-counts: 8, 3, 1)');
   expect(rows()[1]).toHaveTextContent('(admin-codes-batch-unlabelled)');
   expect(rows()[1]).toHaveTextContent('(admin-codes-counts: 2, 0, 0)');
@@ -441,16 +440,170 @@ test('a chosen file is read into the list in the browser; nothing is sent yet', 
   expect(sent).toEqual([]);
 });
 
-test.each([
-  ['a moderator', {manage: false}],
-  ['anyone while access is not by code', {gatingType: 'invite_only' as const}],
-])('%s gets the counts and no form', async (_who, options) => {
-  serve([batch(61, 'Workshop')], options);
+test('a moderator gets the counts and nothing to press or type', async () => {
+  serve([batch(61, 'Workshop')], {manage: false});
   renderPage();
 
-  await screen.findByText('Workshop', {exact: false}, {timeout: 10_000});
-  expect(screen.queryByRole('heading', {name: '(admin-codes-import-heading)'})).toBeNull();
-  expect(screen.queryByRole('heading', {name: '(admin-codes-generate-heading)'})).toBeNull();
+  await waitFor(() => expect(rows()).toHaveLength(1), {timeout: 10_000});
+  for (const key of ['import', 'generate', 'withdraw-code']) {
+    expect(screen.queryByRole('heading', {name: `(admin-codes-${key}-heading)`})).toBeNull();
+  }
   expect(within(main()).queryAllByRole('textbox')).toEqual([]);
   expect(within(main()).queryAllByRole('button')).toEqual([]);
+});
+
+test('while access is not by code an organizer can withdraw codes, not add them', async () => {
+  serve([batch(61, 'Workshop')], {gatingType: 'invite_only'});
+  renderPage();
+
+  await waitFor(() => expect(rows()).toHaveLength(1), {timeout: 10_000});
+  expect(screen.queryByRole('heading', {name: '(admin-codes-import-heading)'})).toBeNull();
+  expect(screen.queryByRole('heading', {name: '(admin-codes-generate-heading)'})).toBeNull();
+  expect(within(main()).getAllByRole('button').map((button) => button.textContent)).toEqual([
+    '(admin-codes-withdraw-batch) — Workshop', '(admin-codes-withdraw-code-submit)',
+  ]);
+});
+
+// ── Withdraw ──────────────────────────────────────────────────────────────────
+
+const WITHDRAWALS_URL = url('/api/v1/admin/conversations/7/access-code-withdrawals');
+const batchWithdrawalUrl = (id: number) => `${BATCHES_URL}/${id}/withdrawal`;
+const polite = () => document.querySelector('[aria-live="polite"]');
+const withdrawButton = (row: HTMLElement) => within(row).queryByRole('button', {name: /^\(admin-codes-withdraw-batch\)/});
+
+test('withdrawing a batch asks first, sends once, shows the new counts and says so', async () => {
+  serve([batch(61, 'Workshop', 8, 3, 0), batch(62, 'All used', 0, 4, 0)]);
+  const sent: Array<string | null> = [];
+  server.use(http.post(batchWithdrawalUrl(61), ({request}) => {
+    sent.push(request.headers.get('X-CSRFToken'));
+    return HttpResponse.json({data: {batchId: 61, withdrawn: 8,
+      batches: [batch(61, 'Workshop', 0, 3, 8), batch(62, 'All used', 0, 4, 0)]}});
+  }));
+  const asked: string[] = [];
+  let answer = false;
+  vi.stubGlobal('confirm', (question: string) => { asked.push(question); return answer; });
+  renderPage();
+  await waitFor(() => expect(rows()).toHaveLength(2), {timeout: 10_000});
+
+  // Nothing unused, nothing to withdraw: no button. The action is red and names its batch.
+  expect(withdrawButton(rows()[1]!)).toBeNull();
+  const button = withdrawButton(rows()[0]!)!;
+  expect(button).toHaveClass('admin-row__text-button--danger');
+  expect(button).toHaveAccessibleName('(admin-codes-withdraw-batch) — Workshop');
+
+  fireEvent.click(button);
+  expect(asked).toEqual(['(admin-codes-withdraw-batch-confirm: Workshop, 8)']);
+  expect(sent).toEqual([]);
+  answer = true;
+  fireEvent.click(button);
+  fireEvent.click(button);
+
+  await waitFor(() => expect(rows()[0]).toHaveTextContent('(admin-codes-counts: 0, 3, 8)'));
+  expect(sent).toEqual(['test-csrf-token']);
+  expect(polite()).toHaveTextContent('(admin-codes-withdraw-batch-done: 8)');
+  expect(withdrawButton(rows()[0]!)).toBeNull();
+  await waitFor(() => expect(rows()[0]!.querySelector('.admin-row__text')).toHaveFocus());
+  vi.unstubAllGlobals();
+});
+
+test('a failed batch withdrawal is said as an error and the row keeps its button', async () => {
+  serve([batch(61, 'Workshop', 8, 3, 0)]);
+  server.use(http.post(batchWithdrawalUrl(61), () => HttpResponse.json(
+    {error: {code: 'not_found', message: 'No such batch.'}}, {status: 404})));
+  vi.stubGlobal('confirm', () => true);
+  renderPage();
+  await waitFor(() => expect(rows()).toHaveLength(1), {timeout: 10_000});
+
+  fireEvent.click(withdrawButton(rows()[0]!)!);
+
+  // The console's own always-mounted region reads the toast out.
+  await waitFor(() => expect(document.querySelector('[aria-live="assertive"]')).toHaveTextContent('(adminconv-command-failed)'));
+  expect(document.querySelector('.toast--error')).toHaveTextContent('(adminconv-command-failed)');
+  expect(withdrawButton(rows()[0]!)).toBeEnabled();
+  vi.unstubAllGlobals();
+});
+
+function serveWithdrawal(accountLoggedOut: boolean) {
+  const sent: Array<{body: unknown; csrf: string | null}> = [];
+  server.use(http.post(WITHDRAWALS_URL, async ({request}) => {
+    sent.push({body: await request.json(), csrf: request.headers.get('X-CSRFToken')});
+    return HttpResponse.json({data: {withdrawn: true, accountLoggedOut}});
+  }));
+  return sent;
+}
+
+async function typeCode(code: string) {
+  await screen.findByRole('heading', {name: '(admin-codes-withdraw-code-heading)'}, {timeout: 10_000});
+  const section = form('admin-codes-withdraw-code-heading');
+  const input = field(section, 'voucher-page-label');
+  fireEvent.change(input, {target: {value: code}});
+  fireEvent.click(within(section).getByRole('button', {name: '(admin-codes-withdraw-code-submit)'}));
+  return {section, input};
+}
+
+test('withdrawing a typed code asks first, sends it once, and keeps it nowhere', async () => {
+  serve([batch(61, 'Workshop', 8, 3, 0)]);
+  const sent = serveWithdrawal(false);
+  let counts = 0;
+  server.events.on('request:start', ({request}) => {
+    if (request.method === 'GET' && request.url === BATCHES_URL) counts += 1;
+  });
+  const asked: string[] = [];
+  let answer = false;
+  vi.stubGlobal('confirm', (question: string) => { asked.push(question); return answer; });
+  const client = createQueryClient();
+  renderPage(client);
+
+  const {section, input} = await typeCode(CODE);
+  expect(asked).toEqual(['(admin-codes-withdraw-code-confirm)']);
+  expect(sent).toEqual([]);
+  expect(input).toHaveValue(CODE);
+  answer = true;
+  const before = counts;
+  fireEvent.click(within(section).getByRole('button', {name: '(admin-codes-withdraw-code-submit)'}));
+
+  expect(await within(section).findByText('(admin-codes-withdraw-code-done)')).toBeVisible();
+  expect(within(section).getByRole('status')).toHaveTextContent('(admin-codes-withdraw-code-done)');
+  expect(sent).toEqual([{body: {code: CODE}, csrf: 'test-csrf-token'}]);
+  // The code is gone from the field, and was never in a cache, a store or the address.
+  expect(input).toHaveValue('');
+  expect(document.body).not.toHaveTextContent(CODE);
+  expect(placesHolding(client, CODE)).toEqual([]);
+  // The counts are read again: the code may have been one of a batch.
+  await waitFor(() => expect(counts).toBeGreaterThan(before));
+  expect(input).toHaveAccessibleDescription('(voucher-page-hint)');
+  expect(unkeyedWords(section)).toEqual([]);
+  server.events.removeAllListeners();
+  vi.unstubAllGlobals();
+});
+
+test('a typed code that was in use adds only that its account is logged out', async () => {
+  serve([batch(61, 'Workshop', 8, 3, 0)]);
+  serveWithdrawal(true);
+  vi.stubGlobal('confirm', () => true);
+  renderPage();
+
+  const {section} = await typeCode(CODE);
+
+  expect(await within(section).findByText('(admin-codes-withdraw-code-done-in-use)')).toBeVisible();
+  // Neither message takes a parameter: nothing the answer holds could name the account.
+  expect(within(section).getByRole('status').textContent).toBe('(admin-codes-withdraw-code-done-in-use)');
+  vi.unstubAllGlobals();
+});
+
+test('a failed code withdrawal is said as an error and keeps what was typed', async () => {
+  serve([]);
+  server.use(http.post(WITHDRAWALS_URL, () => HttpResponse.json(
+    {error: {code: 'rate_limited', message: 'Too many.'}}, {status: 429})));
+  vi.stubGlobal('confirm', () => true);
+  const client = createQueryClient();
+  renderPage(client);
+
+  const {section, input} = await typeCode(CODE);
+
+  expect(await within(section).findByRole('alert')).toHaveTextContent('(adminconv-command-failed)');
+  expect(within(section).getByRole('status')).toBeEmptyDOMElement();
+  expect(input).toHaveValue(CODE);
+  expect(placesHolding(client, CODE)).toEqual([]);
+  vi.unstubAllGlobals();
 });

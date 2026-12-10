@@ -56,7 +56,10 @@ from services.reminder_staff_run import (
 )
 from services.reminders import REMINDER_TYPES
 from services.results_report import ReportPublished
-from services.vouchers import AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH
+from services.admin_participants import NotACodeAccount
+from services.vouchers import (
+    AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH, is_too_short,
+)
 
 # One line of an imported list: a code, or a line of the console's own CSV (code,url).
 _CODE_LINE_MAX_LENGTH = 2048
@@ -87,6 +90,9 @@ def register_admin_routes(
     resolve_admin_access_code_batches: Callable[[int], dict],
     generate_admin_access_codes: Callable[[int, dict], dict],
     import_admin_access_codes: Callable[[int, dict], dict],
+    withdraw_admin_access_code_batch: Callable[[int, int], dict],
+    withdraw_admin_access_code: Callable[[int, dict], dict],
+    withdraw_admin_participant_access: Callable[[int, int], dict],
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
@@ -439,6 +445,45 @@ def register_admin_routes(
         except AccessCodeSaveFailed:
             return error_response(
                 'save_failed', 'The codes could not be saved; nothing was imported.', 503,
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>'
+             '/access-code-batches/<int:batch_id>/withdrawal')
+    @limiter.limit('10 per minute')
+    def post_admin_access_code_batch_withdrawal(conversation_id: int, batch_id: int):
+        return _no_store(jsonify({
+            'data': withdraw_admin_access_code_batch(conversation_id, batch_id),
+        }))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/access-code-withdrawals')
+    @limiter.limit('10 per minute')
+    def post_admin_access_code_withdrawal(conversation_id: int):
+        body = request.get_json(silent=True)
+        code = body.get('code') if isinstance(body, dict) else None
+        # Refused only for what cannot be a code at all (nothing, or shorter than any
+        # code). Everything else gets the one answer, whether or not such a code exists.
+        if (not isinstance(body, dict) or set(body) != {'code'}
+                or not isinstance(code, str) or len(code) > _CODE_LINE_MAX_LENGTH
+                or is_too_short(code)):
+            return error_response(
+                'validation_failed', 'Provide the code to withdraw.', 400,
+                details={'fields': {'code': ['Type the whole access code.']}},
+            )
+        return _no_store(jsonify({
+            'data': withdraw_admin_access_code(conversation_id, body),
+        }))
+
+    @bp.post('/admin/conversations/<int:conversation_id>'
+             '/participants/<int:participant_id>/access-withdrawal')
+    @limiter.limit('30 per minute')
+    def post_admin_participant_access_withdrawal(conversation_id: int, participant_id: int):
+        try:
+            data = withdraw_admin_participant_access(conversation_id, participant_id)
+        except NotACodeAccount:
+            return error_response(
+                'not_a_code_account',
+                'This participant did not join with an access code.', 409,
             )
         return _no_store(jsonify({'data': data}))
 

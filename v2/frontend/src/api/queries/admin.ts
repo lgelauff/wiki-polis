@@ -138,6 +138,42 @@ export async function postAdminAccessCodeImport(
   ).data;
 }
 
+export async function postAdminAccessCodeBatchWithdrawal(
+  conversationId: number, batchId: number, csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST(
+      '/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal',
+      {params: {path: {conversationId, batchId}}, headers: {'X-CSRFToken': csrfToken}},
+    ))
+  ).data;
+}
+
+/** Withdraw one code by typing it. Called directly, never through a React Query
+ *  mutation: the mutation cache keeps a mutation's variables, and this one is a code. */
+export async function postAdminAccessCodeWithdrawal(
+  conversationId: number,
+  body: components['schemas']['AdminAccessCodeWithdrawalRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/admin/conversations/{conversationId}/access-code-withdrawals', {
+      params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+export async function postAdminParticipantAccessWithdrawal(
+  conversationId: number, participantId: number, csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST(
+      '/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal',
+      {params: {path: {conversationId, participantId}}, headers: {'X-CSRFToken': csrfToken}},
+    ))
+  ).data;
+}
+
 export const adminRoleRosterQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-role-roster', conversationId],
   queryFn: async () => (await requireApiData(api.GET('/admin/conversations/{conversationId}/roles', {params: {path: {conversationId}}}))).data,

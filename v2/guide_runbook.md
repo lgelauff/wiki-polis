@@ -14,7 +14,7 @@ them:
 - **Deploy a new version** → [Ongoing deploys](guide_deployment.md#ongoing-deploys) (or `bash ~/wiki-polis/deploy.sh`).
 - **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (must run inside the webservice shell).
 - **Toolforge quirks** → [Toolforge gotchas](guide_deployment.md#toolforge-gotchas).
-- **Create voucher codes** → [Voucher codes](#voucher-codes) below (until the organizer screens exist).
+- **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
 
 ## Seeds stored escaped before #616
 
@@ -55,8 +55,8 @@ says why on stderr for each row it leaves.
 
 ## Voucher codes
 
-Until the organizer screens exist (#368), codes for a voucher-gated process are created
-from the shell. On Toolforge, run these inside the webservice shell, like a migration
+Organizers make and import codes in the admin console (Settings › Access codes, #544).
+The same can be done from the shell; setting a link end date can only be done there. On Toolforge, run these inside the webservice shell, like a migration
 ([Database migrations](guide_deployment.md#database-migrations)): the database settings
 only exist there.
 
@@ -118,7 +118,13 @@ flask --app app vouchers set-link-resume <slug> never-ends
   unauthenticated traffic generally. Revoke and reissue the batch with longer codes.
 - **Handle the output as credentials.** Whoever holds a code is that participant.
   Delete `codes.txt` from the shell once it has been handed over.
-- **Revoking** has no command yet (`services.vouchers.revoke_voucher` exists).
+- **Withdrawing** is done in the admin console, by an organizer or a site admin; there is
+  no command. Settings › Access codes withdraws the unused codes of a batch, or one code
+  typed in (in use or not: an account that joined with it is logged out on its next
+  request). Content › Participants withdraws the code a participant joined with, by
+  pseudonym. Neither screen links a code to a pseudonym. A withdrawn code cannot be
+  brought back; what the participant contributed stays.
+- The console also generates and imports codes (same tab). Generated codes are shown once.
 
 ## Monitoring & health
 

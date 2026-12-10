@@ -1,4 +1,4 @@
-import {useCallback, useId, useRef, useState, type ChangeEvent, type FormEvent} from 'react';
+import {useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent} from 'react';
 import {flushSync} from 'react-dom';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
@@ -8,11 +8,15 @@ import {
   adminLifecycleQuery,
   adminSettingsQuery,
   postAdminAccessCodeBatch,
+  postAdminAccessCodeBatchWithdrawal,
   postAdminAccessCodeImport,
+  postAdminAccessCodeWithdrawal,
 } from '../../api/queries';
 import {admissionName} from './admin-invitations-page';
 import {AdminSettingsFrame} from './admin-settings-page';
+import {useAnnouncer} from './admin-announcer';
 import {AdminTime} from './admin-time';
+import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {useMessage} from '../../i18n/messages';
 
 type Batch = components['schemas']['AdminAccessCodeBatch'];
@@ -99,6 +103,23 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
       (current) => current ? {...current, batches} : current,
     );
   }, [queryClient, conversationId]);
+  // A row action says its result through the console's announcer, and its failure in a
+  // toast, as on Invitations; a form says its own under itself.
+  const announcer = useAnnouncer();
+  const {announce} = announcer;
+  const [toast, setToast] = useState<LegacyToastMessage | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+  const batchWithdrawn = useCallback((batches: Batch[], count: number) => {
+    showBatches(batches);
+    announce(msg('admin-codes-withdraw-batch-done', count));
+  }, [showBatches, announce, msg]);
+  const failed = useCallback(() => {
+    setToast({id: Date.now(), category: 'error', message: msg('adminconv-command-failed')});
+  }, [msg]);
+  // A typed code may have been one of a batch: read the counts again.
+  const codeWithdrawn = useCallback(() => {
+    void queryClient.invalidateQueries({queryKey: adminAccessCodeBatchesQuery(conversationId).queryKey});
+  }, [queryClient, conversationId]);
   const unavailableId = useId();
   const listHeadingId = useId();
   return (
@@ -107,6 +128,8 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
       gatingType={settings.conversation.gatingType}
       lifecycle={lifecycle}
       tab="vouchers"
+      toast={<LegacyToast toast={toast} onDismiss={dismissToast} />}
+      announcer={announcer}
     >
       <div className={inEffect ? undefined : 'admin-muted'}>
         {!inEffect && <p className="admin-note" id={unavailableId}>
@@ -127,28 +150,146 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
           <h2 id={listHeadingId}>{msg('admin-codes-list-heading')}</h2>
           {data.batches.length ? (
             <ul className="admin-rows">
-              {data.batches.map((batch) => <BatchRow key={batch.id} batch={batch} />)}
+              {data.batches.map((batch) => <BatchRow key={batch.id} batch={batch}
+                conversationId={conversationId} csrfToken={csrfToken}
+                canManage={data.capabilities.manage}
+                onWithdrawn={batchWithdrawn} onFailed={failed} />)}
             </ul>
           ) : <p className="admin-empty">{msg('admin-codes-empty')}</p>}
         </section>
+        {/* Withdrawing stays possible while the codes are not in effect: a code that
+            leaked is worth withdrawing whatever the access setting is today. */}
+        {data.capabilities.manage && <WithdrawCodeForm conversationId={conversationId}
+          csrfToken={csrfToken} onWithdrawn={codeWithdrawn} />}
       </div>
     </AdminSettingsFrame>
   );
 }
 
-function BatchRow({batch}: {batch: Batch}) {
+/** One batch: label, counts, the day it was made, and for an organizer the withdrawal of
+ *  its unused codes. That cannot be undone, so it is red and asks first. Codes in use
+ *  are not touched here: such a code is withdrawn by typing it, or per participant. */
+function BatchRow({batch, conversationId, csrfToken, canManage, onWithdrawn, onFailed}: {
+  batch: Batch;
+  conversationId: number;
+  csrfToken: string;
+  canManage: boolean;
+  onWithdrawn: (batches: Batch[], count: number) => void;
+  onFailed: () => void;
+}) {
   const msg = useMessage();
+  const {pending, run} = useOneAtATime();
+  const name = batch.label ?? msg('admin-codes-batch-unlabelled');
+  // The button leaves the row once nothing is left to withdraw; focus goes to the row's
+  // text, where the new counts are.
+  const textRef = useRef<HTMLDivElement>(null);
+  const focusText = useRef(false);
+  useEffect(() => {
+    if (focusText.current && batch.counts.unused === 0) {
+      focusText.current = false;
+      textRef.current?.focus();
+    }
+  });
+
+  function withdraw() {
+    if (!globalThis.confirm(msg('admin-codes-withdraw-batch-confirm', name, batch.counts.unused))) return;
+    void run(async () => {
+      try {
+        const receipt = await postAdminAccessCodeBatchWithdrawal(conversationId, batch.id, csrfToken);
+        focusText.current = true;
+        onWithdrawn(receipt.batches, receipt.withdrawn);
+      } catch {
+        onFailed();
+      }
+    });
+  }
+
   return (
     <li className="admin-row" data-row-id={batch.id}>
-      <div className="admin-row__text">
-        {batch.label ?? msg('admin-codes-batch-unlabelled')}
+      <div className="admin-row__text" ref={textRef} tabIndex={-1}>
+        {name}
         <span className="admin-row__suffix">
           {' · '}
           {msg('admin-codes-counts', batch.counts.unused, batch.counts.redeemed, batch.counts.withdrawn)}
         </span>
       </div>
       <div className="admin-row__counts"><AdminTime value={batch.createdAt} /></div>
+      {canManage && batch.counts.unused > 0 && <div className="admin-row__actions">
+        <button type="button" className="admin-row__text-button admin-row__text-button--danger"
+          disabled={pending} onClick={withdraw}>
+          {msg('admin-codes-withdraw-batch')}
+          {' '}<span className="sr-only">{`— ${name}`}</span>
+        </button>
+      </div>}
     </li>
+  );
+}
+
+/** Withdraw one code by typing it, in use or not.
+ *
+ *  The answer says that nobody gets in with the code and, when somebody had joined with
+ *  it, that their account is logged out. It says the first also for a code that never
+ *  existed or was withdrawn before, and it never says whose account: an organizer who
+ *  handed a code to someone they know must not learn that person's pseudonym here.
+ *
+ *  The typed code is this form's state until it is sent, then it is cleared. */
+function WithdrawCodeForm({conversationId, csrfToken, onWithdrawn}: {
+  conversationId: number;
+  csrfToken: string;
+  onWithdrawn: () => void;
+}) {
+  const msg = useMessage();
+  const headingId = useId();
+  const hintId = useId();
+  const [code, setCode] = useState('');
+  const [result, setResult] = useState<{inUse: boolean} | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const {pending, run} = useOneAtATime();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!code.trim() || !globalThis.confirm(msg('admin-codes-withdraw-code-confirm'))) return;
+    void run(async () => {
+      try {
+        const receipt = await postAdminAccessCodeWithdrawal(conversationId, {code}, csrfToken);
+        setResult({inUse: receipt.accountLoggedOut});
+        setFailed(false);
+        setCode('');
+        onWithdrawn();
+      } catch {
+        setResult(null);
+        setFailed(true);
+      }
+      setAttempt((value) => value + 1);
+    });
+  }
+
+  return (
+    <section className="admin-form" aria-labelledby={headingId}>
+      <h2 id={headingId}>{msg('admin-codes-withdraw-code-heading')}</h2>
+      <form onSubmit={submit}>
+        <label className="admin-field admin-field--medium">
+          {msg('voucher-page-label')}
+          <input type="text" name="code" required value={code} autoComplete="off"
+            autoCapitalize="characters" spellCheck={false} aria-describedby={hintId}
+            onChange={(event) => setCode(event.target.value)} />
+        </label>
+        <p className="admin-status" id={hintId}>{msg('voucher-page-hint')}</p>
+        <div className="admin-form__actions">
+          <button type="submit" className="admin-button" disabled={pending}>
+            {msg('admin-codes-withdraw-code-submit')}
+          </button>
+        </div>
+        {/* Always mounted, keyed per attempt, so the same answer twice is read twice. */}
+        <div role="status">
+          {result && <p className="admin-status" key={attempt}>
+            {msg(result.inUse ? 'admin-codes-withdraw-code-done-in-use' : 'admin-codes-withdraw-code-done')}
+          </p>}
+        </div>
+        {failed && <p className="admin-error" role="alert" key={attempt}>{msg('adminconv-command-failed')}</p>}
+      </form>
+    </section>
   );
 }
 
