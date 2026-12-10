@@ -115,6 +115,11 @@ class ReminderNotFound(LookupError):
     pass
 
 
+class StaffRunReminder(RuntimeError):
+    """A trigger without an audience named a staff run's reminder. Only the staff run
+    that made it hands it out (owner, 2026-12-10)."""
+
+
 class UnknownReminderWiki(ValueError):
     """The consultation's reminder wiki is not one the bot knows."""
 
@@ -199,7 +204,8 @@ def run_batch(
 
     with single_flight() as lock:
         result.stale_claims = _settle_stale_claims(now)
-        due = _due_reminders(day, approved, reminder_id, result)
+        due = _due_reminders(day, approved, reminder_id, result,
+                             staff_run=audience is not None)
         if reminder_id is not None and due[0].triggered_at is None:
             due[0].triggered_at = now
             due[0].triggered_by_id = triggered_by_id
@@ -243,16 +249,22 @@ def _over(conversation, people, over_threshold) -> set[int]:
     return set(over_threshold(conversation, list(people)))
 
 
-def _due_reminders(day, approved, reminder_id, result) -> list[Reminder]:
+def _due_reminders(day, approved, reminder_id, result, *, staff_run=False) -> list[Reminder]:
+    """The reminders this run handles. A staff run's reminder is handed out only by
+    that staff run (``staff_run``: a run with an audience). The scheduled run skips it,
+    and a trigger by hand or by ``--reminder`` is refused."""
     if reminder_id is not None:
         reminder = db.session.get(Reminder, reminder_id)
         if reminder is None:
             raise ReminderNotFound(reminder_id)
+        if reminder.staff_run and not staff_run:
+            raise StaffRunReminder(reminder_id)
         if not reminder_wikis.is_known_wiki(reminder.conversation.reminder_wiki):
             raise UnknownReminderWiki(reminder.conversation.reminder_wiki)
         return [reminder]
     return [reminder
-            for reminder in Reminder.query.filter_by(send_day=day).order_by(Reminder.id)
+            for reminder in (Reminder.query.filter_by(send_day=day, staff_run=False)
+                             .order_by(Reminder.id))
             if _triage(reminder, approved, result)]
 
 

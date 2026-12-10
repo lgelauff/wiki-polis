@@ -166,7 +166,7 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     ReminderSettings, ReminderTestMessage,
                                     ReminderTestRefused, default_client_factory,
                                     login_settings, missing_login_parts, send_test_message)
-from services.reminder_batch import (BatchBusy, ReminderNotFound,
+from services.reminder_batch import (BatchBusy, ReminderNotFound, StaffRunReminder,
                                      UnknownReminderWiki, email_cap_from)
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
@@ -7346,6 +7346,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             )
         except ReminderNotFound:
             refuse(f'No reminder {reminder_id}.')
+        except StaffRunReminder:
+            refuse(f"Reminder {reminder_id} is a super admin's own test run; "
+                   'only that run hands it out.')
         except UnknownReminderWiki as exc:
             refuse(f'Reminder {reminder_id} is set to a wiki the bot does not know: {exc}.')
         except BatchBusy:

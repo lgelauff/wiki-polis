@@ -14,12 +14,14 @@ recipients, so the real sender never gets a participant without a staff role.
 The per-person result is read back from the delivery rows the batch stores;
 nothing else is stored, and no message text is kept.
 
-A dry run is an ordinary reminder moment (#576, an open question): it takes the
-day's one-per-moment slot for its type and phase, and its ``dry_run`` rows count
-toward the daily wiki-mail cap and the one-message-per-day rule, as every dry
-run of the batch does. So a run can show "held back" because of another run the
-same day, and a real send after a dry run on the same day reaches nobody the
-dry run already covered.
+A staff run is a reminder moment of its own (``Reminder.staff_run``; owner,
+2026-12-10): it does not count as that day's participant reminder, so a staff run
+and the participant reminder of the same type and phase can both exist for one
+day, and a second staff run of that moment is refused. The scheduled run, a
+trigger by hand and the queue's list leave staff-run reminders alone. Its
+``dry_run`` rows still count toward the daily wiki-mail cap and the
+one-message-per-day rule, as every dry run of the batch does. So a run can show
+"held back" because of another run the same day.
 
 The "unanswered items" type (#602) has no staff run (``STAFF_RUN_TYPES``): the
 result is shown per username, and for that type "would send" means "has many
@@ -44,7 +46,8 @@ from services.wiki_bot import WIKI_HOSTS
 
 
 class ReminderExists(RuntimeError):
-    """This consultation already has this reminder for today (one per moment)."""
+    """This consultation already has this reminder for today (one per moment; a staff
+    run and a participant reminder are separate moments)."""
 
 
 class RemindersPaused(RuntimeError):
@@ -191,16 +194,19 @@ def _staff_run(
     counts = _staff_counts(conversation, reminder_type, audience(conversation))
     if not any(counts.values()):
         raise NoRecipients()
+    # Only another staff run of this moment is in the way: a participant reminder for
+    # today is a moment of its own (owner, 2026-12-10).
     moment = Reminder.query.filter_by(
         conversation_id=conversation.id, reminder_type=reminder_type, phase_key=phase,
-        send_day=now.date()).first()
+        send_day=now.date(), staff_run=True).first()
     if moment is not None:
         raise ReminderExists()
     if confirmed_counts is not None and confirmed_counts != counts:
         raise CountsChanged()
 
     reminder = Reminder(conversation_id=conversation.id, reminder_type=reminder_type,
-                        phase_key=phase, send_day=now.date(), created_by_id=triggered_by.id)
+                        phase_key=phase, send_day=now.date(), created_by_id=triggered_by.id,
+                        staff_run=True)
 
     def as_confirmed():
         # The recipients are read again when the rows are recorded, so someone who

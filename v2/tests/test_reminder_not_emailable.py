@@ -755,10 +755,12 @@ def _upgraded(conn):
     return migration
 
 
-def test_the_migration_is_the_single_head_on_the_previous_head():
+def test_the_migration_is_on_the_previous_head_and_in_the_single_line():
     migration = _migration()
     assert (migration.revision, migration.down_revision) == (REVISION, 'f3a4b5c6d7e8')
-    assert ScriptDirectory(str(VERSIONS.parent)).get_heads() == [REVISION]
+    script = ScriptDirectory(str(VERSIONS.parent))
+    [head] = script.get_heads()
+    assert REVISION in {rev.revision for rev in script.walk_revisions('base', head)}
 
 
 def test_the_migration_knows_the_statuses_and_reasons_of_the_model():

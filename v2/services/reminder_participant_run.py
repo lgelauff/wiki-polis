@@ -138,7 +138,9 @@ def state(conversation, *, phase_key: str, active_phases: Callable, now: datetim
            if not is_expired(kind, _phase_for(kind, phase_key), phases)]
     listed = (
         Reminder.query
+        # A staff run's reminder is not a participant reminder (owner, 2026-12-10).
         .filter(Reminder.conversation_id == conversation.id,
+                Reminder.staff_run.is_(False),
                 sa.or_(Reminder.send_day >= today, Reminder.recorded_at.is_(None)))
         .order_by(Reminder.send_day, Reminder.id)
         .all()
@@ -181,9 +183,11 @@ def queue(conversation, reminder_type: str, send_day: date, *, phase_key: str,
     phase = _phase_for(reminder_type, phase_key)
     if is_expired(reminder_type, phase, active_phases(conversation)):
         raise NotDue()
+    # A staff run on that day is a moment of its own and does not stand in the way
+    # (owner, 2026-12-10).
     moment = Reminder.query.filter_by(
         conversation_id=conversation.id, reminder_type=reminder_type, phase_key=phase,
-        send_day=send_day).first()
+        send_day=send_day, staff_run=False).first()
     if moment is not None:
         raise ReminderExists()
     reminder = Reminder(conversation_id=conversation.id, reminder_type=reminder_type,
@@ -209,9 +213,13 @@ def run_by_hand(conversation, reminder_id: int, *, now: datetime, triggered_by: 
                 active_phases: Callable, email_cap: int, paused: bool,
                 over_threshold: OverThreshold | None = None) -> dict:
     """A super admin hands out one of this consultation's reminders now, on any wiki
-    the bot knows, in dry run. Returns the reminder's rows per channel and status."""
+    the bot knows, in dry run. Returns the reminder's rows per channel and status.
+
+    A staff run's reminder is not one of them: only that staff run hands it out, so it
+    is not found here."""
     reminder = db.session.get(Reminder, reminder_id)
-    if reminder is None or reminder.conversation_id != conversation.id:
+    if (reminder is None or reminder.conversation_id != conversation.id
+            or reminder.staff_run):
         raise QueuedReminderNotFound(reminder_id)
     if paused:
         raise RemindersPaused()

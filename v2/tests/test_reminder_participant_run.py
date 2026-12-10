@@ -422,9 +422,9 @@ def test_a_run_by_hand_is_refused_while_paused_or_while_another_run_holds_the_lo
 
 def test_a_staff_dry_run_reminder_run_through_the_participant_route_reaches_no_participant(
         admin_client, conv, people):
-    """A staff dry run is a reminder of the consultation too, so its id can be given to
-    the participant route. It was recorded for staff only and is never recorded again, so
-    the run by hand adds no row: a participant without a staff role gets nothing."""
+    """A staff run's id given to the participant route is not found (owner, 2026-12-10:
+    a staff run is not a participant reminder): the run by hand adds no row and settles
+    none, and a participant without a staff role gets nothing."""
     organizer = _person()
     db.session.add(AdminRole(participant_id=organizer.id, conversation_id=conv.id,
                              role='organizer'))
@@ -439,15 +439,88 @@ def test_a_staff_dry_run_reminder_run_through_the_participant_route_reaches_no_p
     assert before == [(staff_row.id, 'email', 'dry_run'), (staff_row.id, 'talk', 'dry_run')]
 
     response = admin_client.post(RUN.format(conv.id, reminder_id))
-    assert response.status_code == 200, response.get_json()
+    assert response.status_code == 404, response.get_json()
     db.session.expire_all()
     assert sorted((row.participation_id, row.channel, row.status)
                   for row in ReminderDelivery.query) == before
     participants = {person.id for person in people}
     assert not any(row.participation_id in participants for row in ReminderDelivery.query)
-    assert response.get_json()['data']['outcomes'] == [
-        {'channel': 'email', 'status': 'dry_run', 'count': 1},
-        {'channel': 'talk', 'status': 'dry_run', 'count': 1}]
+    assert AuditEvent.query.filter_by(operation='reminder.participant_run').count() == 0
+
+
+# ── A staff run is a moment of its own (owner, 2026-12-10) ────────────────────
+
+def _staff_dry_run(admin_client, conv, kind='phase_opened'):
+    return admin_client.post(f'/api/v1/admin/conversations/{conv.id}/reminder-dry-runs',
+                             json={'reminderType': kind})
+
+
+@pytest.fixture
+def organizer_joined(conv):
+    organizer = _person()
+    db.session.add(AdminRole(participant_id=organizer.id, conversation_id=conv.id,
+                             role='organizer'))
+    db.session.commit()
+    return _join(conv, organizer, email=True, talk=True)
+
+
+def test_a_staff_dry_run_today_leaves_todays_participant_reminder_free(
+        admin_client, conv, people, organizer_joined):
+    staff = _staff_dry_run(admin_client, conv)
+    assert staff.status_code == 200, staff.get_json()
+    staff_id = staff.get_json()['data']['reminderId']
+
+    queued = _queue(admin_client, conv)
+    assert queued.status_code == 200, queued.get_json()
+    queued_id = queued.get_json()['data']['reminderId']
+    assert queued_id != staff_id
+    assert db.session.get(Reminder, staff_id).staff_run is True
+    assert db.session.get(Reminder, queued_id).staff_run is False
+    # Still one of each per moment.
+    assert _queue(admin_client, conv).get_json()['error']['code'] == 'reminder_exists'
+    assert _staff_dry_run(admin_client, conv).get_json()['error']['code'] == 'reminder_exists'
+
+
+def test_a_participant_reminder_queued_for_today_leaves_the_staff_run_free(
+        admin_client, conv, people, organizer_joined):
+    queued = _queue(admin_client, conv)
+    assert queued.status_code == 200, queued.get_json()
+
+    staff = _staff_dry_run(admin_client, conv)
+    assert staff.status_code == 200, staff.get_json()
+    assert staff.get_json()['data']['reminderId'] != queued.get_json()['data']['reminderId']
+    # The queued reminder is untouched: nothing recorded for it yet.
+    db.session.expire_all()
+    queued_reminder = db.session.get(Reminder, queued.get_json()['data']['reminderId'])
+    assert queued_reminder.recorded_at is None
+    assert ReminderDelivery.query.filter_by(reminder_id=queued_reminder.id).count() == 0
+
+
+def test_the_queue_list_leaves_out_staff_runs(admin_client, conv, people, organizer_joined):
+    staff_id = _staff_dry_run(admin_client, conv).get_json()['data']['reminderId']
+    queued_id = _queue(admin_client, conv).get_json()['data']['reminderId']
+    listed = admin_client.get(STATE.format(conv.id)).get_json()['data']['reminders']
+    assert [row['reminderId'] for row in listed] == [queued_id]
+    assert staff_id not in [row['reminderId'] for row in listed]
+
+
+def test_the_scheduled_run_and_the_command_leave_a_staff_run_alone(
+        admin_client, app, conv, people, organizer_joined, approved, admin_participant):
+    staff_id = _staff_dry_run(admin_client, conv).get_json()['data']['reminderId']
+    before = sorted((row.id, row.status, row.attempted_at)
+                    for row in ReminderDelivery.query.filter_by(reminder_id=staff_id))
+
+    scheduled = _command(app)
+    assert scheduled.exit_code == 0, scheduled.output
+    assert 'Reminders handled: -;' in scheduled.output
+
+    by_hand = _command(app, '--reminder', str(staff_id), '--by', admin_participant.mw_username)
+    assert by_hand.exit_code == 2
+    assert 'own test run' in by_hand.output
+    assert sorted((row.id, row.status, row.attempted_at)
+                  for row in ReminderDelivery.query.filter_by(reminder_id=staff_id)) == before
+    participants = {person.id for person in people}
+    assert not any(row.participation_id in participants for row in ReminderDelivery.query)
 
 
 # ── Counts only ───────────────────────────────────────────────────────────────

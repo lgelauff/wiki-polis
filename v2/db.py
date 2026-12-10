@@ -679,11 +679,12 @@ def _in_list(column: str, values: tuple[str, ...]) -> str:
 
 class Reminder(db.Model):
     # One reminder per moment: the same type and phase for one consultation on one
-    # day is sent once (owner, 2026-10-31).
+    # day is sent once (owner, 2026-10-31). A super admin's staff run is a moment of its
+    # own, beside the participant reminder (``staff_run``, owner 2026-12-10).
     __tablename__ = 'reminders'
     __table_args__ = (
         db.UniqueConstraint('conversation_id', 'reminder_type', 'phase_key', 'send_day',
-                            name='uq_reminder_moment'),
+                            'staff_run', name='uq_reminder_moment'),
     )
 
     id              = db.Column(db.Integer, primary_key=True)
@@ -706,6 +707,11 @@ class Reminder(db.Model):
     # Set when the batch recorded this reminder's deliveries; a recorded reminder is
     # never recorded again, even after its rows were unlinked from their people.
     recorded_at     = db.Column(db.DateTime, nullable=True)
+    # A super admin's staff-only run (#576), dry or real. It does not count as that
+    # day's participant reminder (owner, 2026-12-10): the scheduled run, a trigger by
+    # hand and the queue's list leave it alone, and only the staff run hands it out.
+    staff_run       = db.Column(db.Boolean, nullable=False, default=False,
+                                server_default=sa.false())
 
     conversation = db.relationship('Conversation')
     deliveries   = db.relationship('ReminderDelivery', back_populates='reminder',
