@@ -481,9 +481,12 @@ def test_a_legacy_gate_without_a_type_may_be_saved_unchanged(
 # ── Announce (#406 part f; owner B5-3) ────────────────────────────────────────
 
 def _available_slugs(client):
+    # The app fixture keeps one app context open for the whole test, so the viewer one
+    # request resolved would otherwise still be there for the next request.
     from flask import g
     g.pop('participant', None)
     response = client.get('/api/v1/conversations?space=real')
+    g.pop('participant', None)
     assert response.status_code == 200, response.get_json()
     return {card['slug'] for card in response.get_json()['data']['groups']['available']}
 
