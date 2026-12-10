@@ -9,7 +9,9 @@ Everything here works on one person's own participations. Nothing lists other pe
 choices, and nothing is written about who changed what or when. Nobody but the person
 sees their choices, with one exception: the super-admin staff dry run
 (services/reminder_staff_run.py) shows staff members' own choices for the message type
-it is run for, as it did before per channel.
+it is run for, as it did before per channel. And site admins can download, per
+consultation, who has every message type ticked on a channel (services/updates_download.py,
+#323): by username, without the types.
 """
 
 from collections.abc import Iterable

@@ -165,6 +165,8 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | no limit, because staff only (site admin), and it is a local read | local; counts only |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | limit: 6 per minute | local write: queues one reminder for a day |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | limit: 6 per minute | runs the reminder batch for one reminder, in dry run; takes the run lock |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/updates-download` | no limit, because staff only (site admin), and it is a local read of two counts | local |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/updates-downloads` | limit: 6 per minute | local read; hands out usernames and writes an audit row per download (#323) |
 | POST | `/api/v1/admin/global-admin-grants` | no limit, because staff only (site admin), and it grants one person | local write |
 | PUT | `/api/v1/admin/global-admins/<int:participant_id>` | no limit, because staff only (site admin), and it sets one person | local write |
 | GET | `/api/v1/admin/reminder-test` | no limit, because staff only (site admin), and it is a local read | local |

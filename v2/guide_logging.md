@@ -114,7 +114,8 @@ Canonical operation names (keep stable; add here when you add a route):
 `conversation.create|edit|pause|close`, `phase.set`, `phase.advance`, `phase6.init`,
 `global_admin.grant|revoke`, `role.grant|revoke`, `invite.add|remove`,
 `statement.moderate|seed|seed_import`, `strict_moderation.set`,
-`featured.confirm|add|remove`, `argument.delete`.
+`featured.confirm|add|remove`, `argument.delete`, `updates.download` (a site admin
+downloaded who agreed to updates, #323: `target_id` is the file kind, `detail` holds counts).
 
 ## Adding a log statement — checklist
 

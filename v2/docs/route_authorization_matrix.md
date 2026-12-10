@@ -144,6 +144,12 @@ its counts cover only the message types that are due. Organizers and moderators 
 Whether a person's wiki-mail is paused (#579) is shown to that person only, in the GET
 below; no staff route or view reads it.
 
+A second exception, for site admins only (#323): the download of who agreed to updates for
+one consultation (`/api/v1/admin/conversations/<id>/updates-download` and `-downloads`, in
+the admin table below) lists, by username, the accounts that have every message type ticked
+on a channel for that consultation. It never shows which types a person ticked, and never a
+pseudonym.
+
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|
 | `/api/v1/reminder-settings` | GET | signed in with a Wikimedia account (401 signed out; 403 `forbidden` for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
@@ -208,6 +214,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | DELETE | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py:4179) |
 | `/api/v1/admin/conversations/<id>/flags` | GET | moderator or global admin | `_admin_flag_queue_api_payload` (app.py:4811) |
 | `/api/v1/admin/conversations/<id>/flags/<int:flag_id>/resolution` | PUT | moderator or global admin | `_resolve_admin_flag_api_payload` (app.py:4824) |
+| `/api/v1/admin/conversations/<id>/updates-download` | GET | **site admin by the database flag only** (`Participant.is_global_admin`): a username that is a site admin through `ADMIN_USERS` alone is refused with 403 until the flag is granted, and so is a practice session. Two counts (wiki-mail, talk page), no names, no audit row | `_updates_download_state_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/updates-downloads` | POST | as the GET, and checked before the consultation is looked up and before the body is read (so a caller without the flag gets 401/403 whatever it sends). A POST so that the CSRF check applies. Returns one file, built in memory and never stored: a CSV (username, agreed to wiki-mail, agreed to talk page, consultation, time made) or a plain `User talk:Name` list of talk-page opt-ins. One consultation per file; access-code, practice and banned accounts are never in it; usernames only, no pseudonym and no id. `Cache-Control: no-store`, `Content-Disposition: attachment`. An `updates.download` audit row (who, consultation, file, counts; no usernames) is written before the file is handed out; if it cannot be written, there is no file. Rate-limited 6/min | `_updates_download_file` (app.py), `services/updates_download.py` |
 | `/api/v1/admin/conversations/<id>/phase6-initialization` | POST | conversation **organizer** or global admin | `_initialize_admin_phase6_api_payload` (app.py:4323) |
 | `/api/v1/admin/conversations/<id>/participant-reminders` | GET | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). Returns counts only: how many participants asked for each due message per channel, and the consultation's queued reminders with counts per outcome. Never a username or pseudonym | `_participant_reminders_api_payload` (app.py), `state` (services/reminder_participant_run.py) |
 | `/api/v1/admin/conversations/<id>/participant-reminders` | POST | **global admin only**, as the GET. Queues one reminder (message type and UTC day); records nobody and hands out nothing. Audit row `reminder.participant_queue`: who queued, consultation, type, day, counts per channel; never a recipient | `_queue_participant_reminder_api_payload` (app.py), `queue` (services/reminder_participant_run.py) |

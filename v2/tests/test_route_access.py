@@ -128,6 +128,8 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/participant-reminders'): SITE_ADMIN,
     ('POST', f'{_CONV}/participant-reminders'): SITE_ADMIN,
     ('POST', f'{_CONV}/participant-reminders/<int:reminder_id>/runs'): SITE_ADMIN,
+    ('GET', f'{_CONV}/updates-download'): SITE_ADMIN,
+    ('POST', f'{_CONV}/updates-downloads'): SITE_ADMIN,
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): SITE_ADMIN,
     ('PUT', f'{_CONV}/schedule'): ORGANIZER,
     ('PUT', f'{_CONV}/phase'): ORGANIZER,
@@ -235,6 +237,7 @@ BODIES = {
         'reminderType': 'phase_opened', 'confirmedCounts': {'email': 0, 'talk': 0}},
     ('POST', f'{_CONV}/participant-reminders'): {
         'reminderType': 'phase_opened', 'sendDay': '2999-01-01'},
+    ('POST', f'{_CONV}/updates-downloads'): {'file': 'csv'},
     ('PUT', f'{_CONV}/participants/<int:participant_id>/access'): {'banned': False},
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): {'resolved': True},
     ('PUT', f'{_CONV}/invitations'): {'usernames': ['someone']},

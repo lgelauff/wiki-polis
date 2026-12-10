@@ -126,6 +126,32 @@ def over_unanswered_threshold(
             if name and name in counts and counts[name]['remaining'] > threshold}
 
 
+def eligible_participations(conversation):
+    """Query of the participations in this consultation that may get a reminder at all:
+    joined, with a Wikimedia account that has a username, not a demo account and not
+    under an active ban here. Access-code accounts are never in it.
+
+    One copy of the rule, for ``recipients`` and for the site admins' download of who
+    agreed to updates (services/updates_download.py, #323). A practice consultation is
+    the caller's check: it has nobody.
+    """
+    banned = db.session.query(ConversationBan.participant_id).filter(
+        ConversationBan.conversation_id == conversation.id,
+        ConversationBan.lifted_at.is_(None),
+    )
+    return (
+        Participation.query
+        .join(Participant, Participant.id == Participation.participant_id)
+        .filter(
+            Participation.conversation_id == conversation.id,
+            Participant.account_kind == ACCOUNT_KIND_WIKIMEDIA,
+            Participant.mw_username.isnot(None),
+            Participant.is_demo.is_(False),
+            Participation.participant_id.notin_(banned),
+        )
+    )
+
+
 def recipients(conversation, channel: str, reminder_type: str, *,
                among: Iterable[int] | None = None) -> list[Participation]:
     """Joined participants with a Wikimedia account who asked for this message type
@@ -157,21 +183,9 @@ def recipients(conversation, channel: str, reminder_type: str, *,
         ReminderOptIn.channel == channel,
         ReminderOptIn.reminder_type == reminder_type,
     )
-    banned = db.session.query(ConversationBan.participant_id).filter(
-        ConversationBan.conversation_id == conversation.id,
-        ConversationBan.lifted_at.is_(None),
-    )
     query = (
-        Participation.query
-        .join(Participant, Participant.id == Participation.participant_id)
-        .filter(
-            Participation.conversation_id == conversation.id,
-            Participation.id.in_(asked),
-            Participant.account_kind == ACCOUNT_KIND_WIKIMEDIA,
-            Participant.mw_username.isnot(None),
-            Participant.is_demo.is_(False),
-            Participation.participant_id.notin_(banned),
-        )
+        eligible_participations(conversation)
+        .filter(Participation.id.in_(asked))
     )
     if among is not None:
         query = query.filter(Participation.id.in_(list(among)))
