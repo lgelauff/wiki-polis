@@ -23,8 +23,9 @@ NOW = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)
 
 # What Announce lists for anyone, logged in or not: the open consultation and every
 # announced gated one that can still be joined.
-ANNOUNCED = {'open', 'invite-ann', 'wiki-ann', 'code-ann', 'unset-ann'}
-GATED_UNANNOUNCED = {'invite', 'wiki', 'code', 'wiki-ended'}
+ANNOUNCED = {'open', 'invite-ann', 'wiki-ann', 'code-ann', 'migrated-ann'}
+GATED_UNANNOUNCED = {'invite', 'wiki', 'code', 'wiki-ended', 'migrated', 'migrated-ended'}
+MIGRATED = {'migrated-ann', 'migrated', 'migrated-ended-ann', 'migrated-ended'}
 
 
 @pytest.fixture
@@ -42,15 +43,19 @@ def canivote(app):
         yield calls
 
 
-def _conv(slug, *, gating_type=None, gated=None, announce=False, ended=False, **extra):
-    is_gated = gating_type is not None if gated is None else gated
+def _conv(slug, *, gating_type=None, announce=False, ended=False, migrated=False,
+          preparation=False, policy=True):
+    """``migrated``: the row migration b0c1d2e3f4a5 made of an open consultation that held
+    a policy: gated, no gating type, the old 'public' policy kept, the policy id kept."""
+    is_gated = gating_type is not None or migrated
     conv = Conversation(
         slug=slug, polis_id=f'polis-{slug}', title=f'Title {slug}', active=True,
-        access_policy='invite_only' if is_gated else 'public',
+        access_policy='invite_only' if gating_type is not None else 'public',
         gated=is_gated, gating_type=gating_type, announce=announce,
-        eligibility_event_id=POLICY if gating_type == 'wiki_based' else None,
+        eligibility_event_id=(POLICY if policy and (gating_type == 'wiki_based' or migrated)
+                              else None),
         # Explore is a participation phase; the report is past the last one (default_7).
-        phase_submission=not ended, phase_public_results=ended, **extra,
+        phase_submission=not ended and not preparation, phase_public_results=ended,
     )
     db.session.add(conv)
     return conv
@@ -66,8 +71,10 @@ def world(app):
         _conv('wiki-ann', gating_type='wiki_based', announce=True),
         _conv('code', gating_type='voucher'),
         _conv('code-ann', gating_type='voucher', announce=True),
-        # A migrated row: gated, no gating type chosen yet, announced.
-        _conv('unset-ann', gated=True, announce=True),
+        _conv('migrated-ann', migrated=True, announce=True),
+        _conv('migrated', migrated=True),
+        _conv('migrated-ended-ann', migrated=True, announce=True, ended=True),
+        _conv('migrated-ended', migrated=True, ended=True),
         # Past the last participation phase: joining is closed.
         _conv('invite-ended-ann', gating_type='invite_only', announce=True, ended=True),
         _conv('wiki-ended', gating_type='wiki_based', ended=True),
@@ -303,7 +310,6 @@ def test_an_access_code_account_sees_only_its_own_consultation(client, canivote,
     assert data['groups']['available'][0]['capabilities']['join'] is True
     assert _joined(data) == set()
     assert data['groups']['moderating'] == []
-    assert _overview(client, 'demo')['groups']['available'] == []
     assert canivote == []
 
 
@@ -349,6 +355,126 @@ def test_a_practice_consultation_is_not_listed_for_an_access_code_account(
     assert canivote == []
 
 
+# ── Migrated rows: gated, no gating type, the old 'public' policy ─────────────
+
+def test_a_migrated_gated_row_is_listed_by_announce_only_and_to_who_joined(
+    app, auth_client, canivote, world, participant,
+):
+    logged_out = app.test_client()
+    # Logged out, and logged in with nothing stored: only the announced, joinable one.
+    assert _available(logged_out) & MIGRATED == {'migrated-ann'}
+    assert _available(auth_client) & MIGRATED == {'migrated-ann'}
+
+    for slug in MIGRATED:
+        db.session.add(Participation(**CONSENTED, participant_id=participant.id,
+                                     conversation_id=world[slug].id, pseudonym=f'owl-{slug}'))
+    db.session.commit()
+    data = _overview(auth_client)
+
+    assert MIGRATED <= _joined(data)
+    assert not MIGRATED & {card['slug'] for card in data['groups']['available']}
+    assert canivote == []
+
+
+# ── Preparation, practice guests, wiki-based without a policy ─────────────────
+
+def test_an_announced_consultation_in_preparation_is_listed_like_an_open_one(
+    app, auth_client, canivote, world,
+):
+    _conv('open-prep', preparation=True)
+    _conv('invite-prep-ann', gating_type='invite_only', announce=True, preparation=True)
+    _conv('invite-prep', gating_type='invite_only', preparation=True)
+    db.session.commit()
+    expected = ANNOUNCED | {'open-prep', 'invite-prep-ann'}
+
+    assert _available(app.test_client()) == expected
+    assert _available(auth_client) == expected
+    assert canivote == []
+
+
+def test_a_practice_guest_sees_the_real_space_as_a_logged_out_visitor(
+    client, canivote, world,
+):
+    practice = Conversation(slug='practice', polis_id='polis-practice', title='Practice',
+                            active=True, access_policy='demo')
+    guest = Participant(mw_user_id=-900001, mw_username='Demo-guest-test', xid='d' * 64,
+                        is_demo=True)
+    db.session.add_all([practice, guest])
+    db.session.commit()
+    with client.session_transaction() as sess:
+        sess['xid'] = guest.xid
+        sess['demo_conversation_id'] = practice.id
+
+    data = _overview(client)
+
+    assert data['authenticated'] is False
+    assert {card['slug'] for card in data['groups']['available']} == ANNOUNCED
+    assert canivote == []
+
+
+@pytest.mark.parametrize('link', ['role', 'invitation'])
+def test_a_wiki_based_consultation_without_a_policy_is_listed_to_nobody_new(
+    auth_client, canivote, world, participant, link,
+):
+    conv = _conv('wiki-no-policy', gating_type='wiki_based', policy=False)
+    db.session.flush()
+    if link == 'role':
+        db.session.add(AdminRole(participant_id=participant.id, conversation_id=conv.id,
+                                 role='organizer'))
+    else:
+        db.session.add(ConversationInvite(conversation_id=conv.id,
+                                          mw_username=participant.mw_username,
+                                          mw_user_id=participant.mw_user_id))
+    db.session.commit()
+
+    # The shared check answers "no policy" before it looks at invitations or roles.
+    assert _available(auth_client) == ANNOUNCED
+    assert canivote == []
+
+
+# ── Joined, access lost since: still under the viewer's own consultations ─────
+
+def test_someone_who_joined_and_lost_access_keeps_the_consultation_in_their_joined_lanes(
+    auth_client, canivote, world, participant,
+):
+    # Invite-only with no invitation (it was removed); wiki-based with a refusal stored.
+    for slug in ('invite', 'wiki'):
+        db.session.add(Participation(**CONSENTED, participant_id=participant.id,
+                                     conversation_id=world[slug].id, pseudonym=f'elk-{slug}'))
+    _verdict(participant, 'not_eligible')
+
+    data = _overview(auth_client)
+
+    assert {'invite', 'wiki'} <= _joined(data)
+    assert canivote == []
+
+
+def test_an_access_code_account_that_joined_keeps_its_card_after_the_code_is_withdrawn(
+    client, canivote, world,
+):
+    _login_code_account(client, _code_account(world['code'], status='revoked', joined=True))
+
+    data = _overview(client)
+
+    assert _joined(data) == {'code'}
+    assert data['groups']['available'] == []
+    assert canivote == []
+
+
+def test_an_access_code_account_that_never_joined_is_still_listed_after_joining_closed(
+    client, canivote, world,
+):
+    """What the shared check answers today: a redeemed code admits at every stage."""
+    world['code'].phase_submission, world['code'].phase_public_results = False, True
+    db.session.commit()
+    _login_code_account(client, _code_account(world['code']))
+
+    data = _overview(client)
+
+    assert [card['slug'] for card in data['groups']['available']] == ['code']
+    assert canivote == []
+
+
 # ── Cost: no query per gated consultation ─────────────────────────────────────
 
 def _queries(client):
@@ -379,10 +505,20 @@ def test_gated_consultations_the_viewer_has_no_stored_link_to_cost_no_query(
         db.session.flush()
         db.session.add(ConversationInvite(conversation_id=conv.id, mw_username='someone else',
                                           mw_user_id=4242))
+    # Announced, past the last participation phase: Announce lists them no longer, and with
+    # no stored link the shared check is not asked about them either.
+    for index in range(12):
+        gating_type = ('invite_only', 'wiki_based', 'voucher', None)[index % 4]
+        conv = _conv(f'bulk-ended-{index}', gating_type=gating_type, announce=True,
+                     ended=True, migrated=gating_type is None)
+        db.session.flush()
+        db.session.add(ConversationInvite(conversation_id=conv.id, mw_username='someone else',
+                                          mw_user_id=4242))
     db.session.commit()
     _overview(auth_client)
 
     assert _queries(auth_client) == before
+    assert _available(auth_client) == ANNOUNCED
     assert canivote == []
 
 
