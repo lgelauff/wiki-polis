@@ -281,6 +281,10 @@ def test_a_run_that_breaks_off_is_audited(admin_client, conv, people, wiki, monk
     {'REMINDERS_BOT_EMAIL_USERNAME': ''}, {'REMINDERS_BOT_EMAIL_PASSWORD': ''},
     {'REMINDERS_BOT_TALK_USERNAME': ''}, {'REMINDERS_BOT_TALK_PASSWORD': ''},
     {'OAUTH_REDIRECT_URI': ''}, {'OAUTH_REDIRECT_URI': 'proto.example/oauth-callback'},
+    {'OAUTH_REDIRECT_URI': 'http://proto.example/oauth-callback'},
+    {'OAUTH_REDIRECT_URI': 'https://proto.example@evil.example/oauth-callback'},
+    {'OAUTH_REDIRECT_URI': 'https://name:word@proto.example/oauth-callback'},
+    {'OAUTH_REDIRECT_URI': 'https:///oauth-callback'}, {'OAUTH_REDIRECT_URI': 'https://:443/x'},
 ])
 def test_without_a_bot_login_or_address_the_send_is_unavailable(
         admin_client, app, conv, people, wiki, missing):
@@ -375,6 +379,63 @@ def test_while_another_run_holds_the_lock_nothing_is_sent_or_left_behind(
     assert response.get_json()['error']['code'] == 'batch_busy'
     assert Reminder.query.count() == 0 and ReminderDelivery.query.count() == 0
     assert wiki.mailed == [] and wiki.posted == []
+
+
+@pytest.mark.parametrize('other_run', ['claimed', 'handed_out'])
+def test_a_busy_run_that_took_a_row_keeps_it_and_a_retry_sends_nothing(
+        admin_client, conv, people, wiki, monkeypatch, other_run):
+    """The run that holds the lock picked this reminder up: it claimed the organizer's
+    mail (and, in one case, settled it). The refused request must not delete that row
+    or the reminder, or a retry would mail the organizer a second time."""
+    real = reminder_batch.single_flight
+
+    @contextmanager
+    def held_by_a_run_that_took_the_mail():
+        row = ReminderDelivery.query.filter_by(channel='email').one()
+        row.claimed_at = datetime(2026, 11, 20, 9)
+        if other_run == 'handed_out':
+            row.status, row.attempted_at = 'dry_run', datetime(2026, 11, 20, 9)
+        db.session.commit()
+        raise BatchBusy()
+        yield
+    monkeypatch.setattr(reminder_batch, 'single_flight', held_by_a_run_that_took_the_mail)
+    response = _send(admin_client, conv)
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'reminder_exists'
+    assert Reminder.query.count() == 1
+    kept = ReminderDelivery.query.one()            # the unclaimed talk row is gone
+    assert kept.channel == 'email' and kept.claimed_at is not None
+    assert kept.participation.participant_id == people['organizer'].id
+
+    monkeypatch.setattr(reminder_batch, 'single_flight', real)   # the other run is done
+    again = _send(admin_client, conv)
+    assert again.status_code == 409
+    assert again.get_json()['error']['code'] == 'reminder_exists'
+    assert wiki.mailed == [] and wiki.posted == []
+    assert ReminderDelivery.query.count() == 1
+
+
+def test_someone_who_opts_in_after_the_count_is_not_added_to_a_confirmed_send(
+        admin_client, conv, people, wiki, monkeypatch):
+    """The recipients are read twice: for the count, and when the rows are recorded.
+    The moderator ticks wiki-mail between the two. One mail was confirmed, so nothing
+    is recorded and nothing is sent."""
+    counted = reminder_staff_run._staff_counts
+
+    def count_then_opt_in(conversation, staff):
+        counts = counted(conversation, staff)
+        joined = Participation.query.filter_by(participant_id=people['moderator'].id).one()
+        joined.notify_email = True
+        db.session.commit()
+        return counts
+    response_counts = admin_client.get(STATE.format(conv.id)).get_json()['data']['counts']
+    monkeypatch.setattr(reminder_staff_run, '_staff_counts', count_then_opt_in)
+    response = admin_client.post(SEND.format(conv.id), json={
+        'reminderType': 'phase_opened', 'confirmedCounts': response_counts})
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'counts_changed'
+    assert _nothing_happened(wiki)
+    assert AuditEvent.query.filter_by(operation='reminder.staff_send').count() == 0
 
 
 # ── The batch's rules hold for a real send ────────────────────────────────────

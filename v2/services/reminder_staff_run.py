@@ -191,25 +191,50 @@ def _staff_run(
 
     reminder = Reminder(conversation_id=conversation.id, reminder_type=reminder_type,
                         phase_key=phase, send_day=now.date(), created_by_id=triggered_by.id)
+
+    def as_confirmed():
+        # The recipients are read again when the rows are recorded, so someone who
+        # ticked a channel since the count above would be added. What is recorded
+        # must be what was confirmed, or nothing is recorded.
+        if confirmed_counts is None:
+            return
+        recorded = {
+            channel: ReminderDelivery.query.filter_by(
+                reminder_id=reminder.id, channel=channel, status='pending').count()
+            for channel in REMINDER_CHANNELS}
+        if recorded != confirmed_counts:
+            raise CountsChanged()
+
     try:
         db.session.add(reminder)
         db.session.flush()
-        record_reminder(reminder, phases, now, audience=audience)
+        record_reminder(reminder, phases, now, audience=audience, before_commit=as_confirmed)
     except IntegrityError:
         db.session.rollback()
         raise ReminderExists() from None
+    except CountsChanged:
+        db.session.rollback()
+        raise
     try:
         run_batch(now.date(), now=now, active_phases=active_phases, sender=sender,
                   email_cap=email_cap, reminder_id=reminder.id,
                   triggered_by_id=triggered_by.id, audience=audience)
     except BatchBusy:
-        # The batch never started: nothing was handed out, so the reminder goes again
-        # and the admin can retry once the other run has finished.
+        # This run's batch never started. The reminder was committed before the lock
+        # was asked for, so the run that holds the lock may have picked it up and be
+        # handing out its rows. Only rows nobody took are removed; the reminder goes
+        # only if none are left, and then the admin can retry. Otherwise it stays,
+        # with what the other run did, and this moment counts as used.
         db.session.rollback()
-        ReminderDelivery.query.filter_by(reminder_id=reminder.id).delete(
-            synchronize_session=False)
-        Reminder.query.filter_by(id=reminder.id).delete(synchronize_session=False)
+        (ReminderDelivery.query
+         .filter_by(reminder_id=reminder.id, status='pending', claimed_at=None)
+         .delete(synchronize_session=False))
+        taken = ReminderDelivery.query.filter_by(reminder_id=reminder.id).count()
+        if not taken:
+            Reminder.query.filter_by(id=reminder.id).delete(synchronize_session=False)
         db.session.commit()
+        if taken:
+            raise ReminderExists() from None
         raise
     except BaseException:
         # Rows this run did not hand out are closed, so no later run hands them out

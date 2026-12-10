@@ -211,14 +211,19 @@ def _totals(due) -> Counter:
 
 
 def record_reminder(reminder: Reminder, phases: set[str], now: datetime, *,
-                    audience: Callable[[Conversation], set[int]] | None = None) -> None:
+                    audience: Callable[[Conversation], set[int]] | None = None,
+                    before_commit: Callable[[], None] | None = None) -> None:
     """Record a new reminder and its deliveries in one commit.
 
     For a reminder added to the session but not yet committed: nobody, the
     scheduled run included, can see it before its rows exist and ``recorded_at``
     is set, so it is never recorded a second time for a wider audience (#576).
+
+    ``before_commit`` runs once the rows exist and before they are committed; if
+    it raises, the caller rolls back and nothing was recorded.
     """
-    _record_deliveries(reminder, phases, now, who=_narrowed(audience))
+    _record_deliveries(reminder, phases, now, who=_narrowed(audience),
+                       before_commit=before_commit)
 
 
 def _record_missed(day, approved, now, result) -> None:
@@ -256,7 +261,8 @@ def _record_missed(day, approved, now, result) -> None:
 
 
 def _record_deliveries(reminder: Reminder, phases: set[str], now: datetime,
-                       *, expired: bool | None = None, who=recipients) -> None:
+                       *, expired: bool | None = None, who=recipients,
+                       before_commit: Callable[[], None] | None = None) -> None:
     """One row per recipient and channel; an expired reminder is recorded as such.
 
     Recipients are inserted in random order, so a row's id says nothing about
@@ -285,6 +291,9 @@ def _record_deliveries(reminder: Reminder, phases: set[str], now: datetime,
             except IntegrityError:
                 pass   # another run recorded it first
     reminder.recorded_at = now
+    if before_commit is not None:
+        db.session.flush()
+        before_commit()
     db.session.commit()
 
 
