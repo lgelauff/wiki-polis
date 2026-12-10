@@ -993,6 +993,23 @@
         }
       }
     },
+    "/admin/conversations/{conversationId}/access-code-imports": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeImport", "summary": "Import the organizers' own access codes as one labelled batch",
+        "description": "The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeImportRequest"}}}},
+        "responses": {
+          "200": {"description": "What was imported, and the refreshed batches", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeImportResponse"}}}},
+          "400": {"description": "No label, or no list of lines; the refusal does not repeat the body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "The batch could not be saved; nothing was imported", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/roles": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {
@@ -1603,7 +1620,7 @@
         "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatches"}}
       },
       "AdminAccessCodeBatches": {
-        "type": "object", "required": ["conversation", "batches", "capabilities", "links"], "additionalProperties": false,
+        "type": "object", "required": ["conversation", "batches", "capabilities", "limits", "links"], "additionalProperties": false,
         "properties": {
           "conversation": {
             "type": "object", "required": ["id", "slug", "title"], "additionalProperties": false,
@@ -1611,6 +1628,7 @@
           },
           "batches": {"type": "array", "description": "Newest first.", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}},
           "capabilities": {"type": "object", "required": ["manage"], "additionalProperties": false, "properties": {"manage": {"type": "boolean", "description": "Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only."}}},
+          "limits": {"$ref": "#/components/schemas/AdminAccessCodeLimits"},
           "links": {
             "type": "object", "required": ["self", "conversation", "entry"], "additionalProperties": false,
             "properties": {"self": {"type": "string"}, "conversation": {"type": "string"}, "entry": {"type": "string", "description": "Path of the page where a code is entered. A link to hand out is this path with ?v=<code>."}}
@@ -1632,6 +1650,41 @@
               "withdrawn": {"type": "integer", "minimum": 0, "description": "Withdrawn before anybody joined with it."}
             }
           }
+        }
+      },
+      "AdminAccessCodeLimits": {
+        "type": "object", "required": ["codesPerRequest", "codeMinLength", "codeMaxLength", "weakCodeLength"], "additionalProperties": false,
+        "properties": {
+          "codesPerRequest": {"type": "integer", "minimum": 1, "description": "The most codes one request may make or import."},
+          "codeMinLength": {"type": "integer", "minimum": 1}, "codeMaxLength": {"type": "integer", "minimum": 1},
+          "weakCodeLength": {"type": "integer", "minimum": 1, "description": "An imported code shorter than this, or of digits only, is counted as easy to guess."}
+        }
+      },
+      "AdminAccessCodeImportRequest": {
+        "type": "object", "required": ["label", "codes"], "additionalProperties": false,
+        "properties": {
+          "label": {"type": "string", "minLength": 1, "maxLength": 255},
+          "codes": {"type": "array", "minItems": 1, "maxItems": 20000, "description": "One line of the organizer's list per item.", "items": {"type": "string", "maxLength": 2048}}
+        }
+      },
+      "AdminAccessCodeImportResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeImportReceipt"}}
+      },
+      "AdminAccessCodeImportReceipt": {
+        "type": "object", "required": ["batchId", "outcome", "batches"], "additionalProperties": false,
+        "properties": {
+          "batchId": {"type": ["integer", "null"], "description": "The new batch, or null when no line was a valid new code and nothing was saved."},
+          "outcome": {
+            "type": "object", "required": ["added", "duplicates", "weak", "rejected"], "additionalProperties": false,
+            "properties": {
+              "added": {"type": "integer", "minimum": 0},
+              "duplicates": {"type": "integer", "minimum": 0, "description": "Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed."},
+              "weak": {"type": "integer", "minimum": 0, "description": "Imported codes that are easy to guess. Counted, never listed."},
+              "rejected": {"type": "array", "description": "Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved.", "items": {"type": "string"}}
+            }
+          },
+          "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
         }
       },
       "AdminFlagQueueResponse": {

@@ -1077,7 +1077,7 @@ test.each([
           <MessageProvider locale="en">
             {page === 'invitations'
               ? <AdminInvitationsPage conversationId={7} csrfToken="test-csrf-token" />
-              : <AdminAccessCodesPage conversationId={7} />}
+              : <AdminAccessCodesPage conversationId={7} csrfToken="test-csrf-token" />}
           </MessageProvider>
         </Suspense>
       </MemoryRouter>

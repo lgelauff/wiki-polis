@@ -301,6 +301,7 @@ export const handlers = [
         counts: {unused: 8, redeemed: 3, withdrawn: 1},
       }],
       capabilities: {manage: true},
+      limits: {codesPerRequest: 20000, codeMinLength: 5, codeMaxLength: 64, weakCodeLength: 8},
       links: {
         self: '/api/v1/admin/conversations/7/access-code-batches',
         conversation: '/admin/conversations/7', entry: '/c/community-strategy/v',

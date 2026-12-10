@@ -109,6 +109,20 @@ export const adminAccessCodeBatchesQuery = (conversationId: number) => queryOpti
   staleTime: 10_000,
 });
 
+/** Import the organizers' own codes. Called directly, never through a React Query
+ *  mutation: the mutation cache keeps a mutation's variables, and these hold codes. */
+export async function postAdminAccessCodeImport(
+  conversationId: number,
+  body: components['schemas']['AdminAccessCodeImportRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/admin/conversations/{conversationId}/access-code-imports', {
+      params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
 export const adminRoleRosterQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-role-roster', conversationId],
   queryFn: async () => (await requireApiData(api.GET('/admin/conversations/{conversationId}/roles', {params: {path: {conversationId}}}))).data,

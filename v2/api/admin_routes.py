@@ -56,6 +56,10 @@ from services.reminder_staff_run import (
 )
 from services.reminders import REMINDER_TYPES
 from services.results_report import ReportPublished
+from services.vouchers import AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH
+
+# One line of an imported list: a code, or a line of the console's own CSV (code,url).
+_CODE_LINE_MAX_LENGTH = 2048
 
 
 def register_admin_routes(
@@ -81,6 +85,7 @@ def register_admin_routes(
     add_admin_invites: Callable[[int, dict], dict],
     remove_admin_invite: Callable[[int, int], dict],
     resolve_admin_access_code_batches: Callable[[int], dict],
+    import_admin_access_codes: Callable[[int, dict], dict],
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
@@ -377,6 +382,39 @@ def register_admin_routes(
         return _no_store(jsonify({
             'data': resolve_admin_access_code_batches(conversation_id),
         }))
+
+    def _valid_batch_label(body) -> bool:
+        label = body.get('label')
+        return (isinstance(label, str) and bool(label.strip())
+                and len(label.strip()) <= LABEL_MAX_LENGTH)
+
+    # A refusal of these routes never repeats what was sent: the body holds codes.
+    @bp.post('/admin/conversations/<int:conversation_id>/access-code-imports')
+    @limiter.limit('5 per minute')
+    def post_admin_access_code_import(conversation_id: int):
+        body = request.get_json(silent=True)
+        codes = body.get('codes') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or set(body) != {'label', 'codes'}
+                or not _valid_batch_label(body)
+                or not isinstance(codes, list) or not codes
+                or len(codes) > BATCH_MAX_CODES
+                or any(not isinstance(line, str)
+                       or len(line) > _CODE_LINE_MAX_LENGTH
+                       for line in codes)):
+            return error_response(
+                'validation_failed', 'Provide a label and a list of codes.', 400,
+                details={'fields': {
+                    'label': ['Use a label of 1 to 255 characters.'],
+                    'codes': ['Use a non-empty list of lines, one code per line.'],
+                }},
+            )
+        try:
+            data = import_admin_access_codes(conversation_id, body)
+        except AccessCodeSaveFailed:
+            return error_response(
+                'save_failed', 'The codes could not be saved; nothing was imported.', 503,
+            )
+        return _no_store(jsonify({'data': data}))
 
     @bp.get('/admin/conversations/<int:conversation_id>/roles')
     def get_admin_conversation_roles(conversation_id: int):

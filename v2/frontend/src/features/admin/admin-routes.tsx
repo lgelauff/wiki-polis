@@ -123,7 +123,7 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
     case 'settings-invitations':
       return <AdminInvitationsPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-vouchers':
-      return <AdminAccessCodesPage conversationId={conversationId} />;
+      return <AdminAccessCodesPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-roles':
       return <AdminRolesPage conversationId={conversationId} csrfToken={session.csrfToken} />;
   }

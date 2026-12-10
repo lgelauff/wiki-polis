@@ -10,8 +10,9 @@ tests/test_codes_out_of_logs.py.
 import pytest
 from flask import g
 
-from db import AdminRole, Conversation, Participant, VoucherBatch, VoucherCode, db
-from services.vouchers import import_voucher_codes, voucher_code_hmac
+from db import (AdminRole, AuditEvent, Conversation, Participant, VoucherBatch, VoucherCode,
+                db)
+from services.vouchers import BATCH_MAX_CODES, import_voucher_codes, voucher_code_hmac
 from tests.conftest import _xid, login
 
 CODES = ['K7Q2M9X4TBCD', 'M3N8P5R6SVWX', 'A1B2C3D4E5F6', 'G7H8J9K0M1N2']
@@ -98,6 +99,8 @@ def test_batches_list_label_day_and_counts_and_never_a_code(app, room):
     assert response.status_code == 200
     assert response.headers['Cache-Control'] == 'no-store'
     data = response.get_json()['data']
+    assert data['limits'] == {'codesPerRequest': 20000, 'codeMinLength': 5,
+                              'codeMaxLength': 64, 'weakCodeLength': 8}
     assert [(row['label'], row['counts']) for row in data['batches']] == [
         (None, {'unused': 1, 'redeemed': 0, 'withdrawn': 0}),
         ('Workshop', {'unused': 3, 'redeemed': 0, 'withdrawn': 0}),
@@ -154,6 +157,144 @@ def test_the_counts_need_a_role_on_this_consultation(app, room, conversation, cl
     assert no_role.get(_url(room)).status_code == 403
     assert elsewhere.get(_url(room)).status_code == 403
     assert client.get(_url(room).replace(str(room.id), '999')).status_code == 404
+
+
+
+# ── Import ────────────────────────────────────────────────────────────────────
+
+def _import(client, conversation, lines, label='Own codes'):
+    return client.post(_url(conversation, 'access-code-imports'),
+                       json={'label': label, 'codes': lines})
+
+
+def test_import_saves_a_labelled_batch_and_reports_what_it_left_out(app, room):
+    _batch(room, [CODES[0]], label='Earlier')
+    organizer = _staff(app, room, 'organizer')
+
+    response = _import(organizer, room, [
+        CODES[1], f' {CODES[2][:4]}-{CODES[2][4:8]} {CODES[2][8:]} '.lower(),  # two new codes
+        CODES[1],            # listed twice
+        CODES[0],            # exists in this consultation already
+        '12345678',          # digits only: imported, counted as weak
+        'AB1', 'not a code!',  # not codes
+        '', '   ',           # blank lines
+    ])
+
+    assert response.status_code == 200
+    assert response.headers['Cache-Control'] == 'no-store'
+    data = response.get_json()['data']
+    assert data['outcome'] == {
+        'added': 3, 'duplicates': 2, 'weak': 1, 'rejected': ['AB1', 'NOTACODE!'],
+    }
+    batch = db.session.get(VoucherBatch, data['batchId'])
+    assert (batch.conversation_id, batch.label, len(batch.vouchers)) == (room.id, 'Own codes', 3)
+    assert {row['label']: row['counts']['unused'] for row in data['batches']} == {
+        'Earlier': 1, 'Own codes': 3}
+    # Duplicates and weak codes may be live codes: counted, not listed.
+    assert not _holds_a_code(response, room, CODES[:3] + ['12345678'])
+    # Each imported code works at entry, however it was written in the list.
+    _enter(app, room, CODES[2])
+
+
+def test_import_stores_the_hmac_and_an_audit_row_without_a_code(app, room):
+    organizer = _staff(app, room, 'organizer')
+
+    data = _import(organizer, room, CODES[:2]).get_json()['data']
+
+    assert {row.code_hmac for row in VoucherCode.query.all()} == {
+        voucher_code_hmac(code, room.id) for code in CODES[:2]}
+    event = AuditEvent.query.filter_by(operation='access_code.import').one()
+    assert (event.conversation_id, event.target_type, event.target_id, event.detail) == (
+        room.id, 'voucher_batch', str(data['batchId']), {'count': 2})
+
+
+def test_import_saves_nothing_when_no_line_is_a_new_code(app, room):
+    _batch(room, [CODES[0]], label='Earlier')
+    organizer = _staff(app, room, 'organizer')
+
+    response = _import(organizer, room, [CODES[0], 'AB1'])
+
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert data['batchId'] is None
+    assert data['outcome'] == {'added': 0, 'duplicates': 1, 'weak': 0, 'rejected': ['AB1']}
+    assert [batch.label for batch in VoucherBatch.query.all()] == ['Earlier']
+    assert VoucherCode.query.count() == 1
+    assert AuditEvent.query.filter_by(operation='access_code.import').count() == 0
+
+
+def test_import_takes_the_consoles_own_csv_as_it_is(app, room):
+    """The download is `code,url` with a header line; it imports as is (#473)."""
+    organizer = _staff(app, room, 'organizer')
+
+    data = _import(organizer, room, [
+        'code,url',
+        f'{CODES[0]},https://proto.example/c/other/v?v={CODES[0]}',
+        f'{CODES[1]},https://proto.example/c/other/v?v={CODES[1]}',
+    ]).get_json()['data']
+
+    assert data['outcome'] == {'added': 2, 'duplicates': 0, 'weak': 0, 'rejected': []}
+    _enter(app, room, CODES[1])
+
+
+def test_the_same_code_can_be_imported_into_two_consultations(app, room, conversation):
+    site_admin = _staff(app, room, 'site admin')
+
+    first = _import(site_admin, room, [CODES[0]]).get_json()['data']
+    second = _import(site_admin, conversation, [CODES[0]]).get_json()['data']
+
+    assert (first['outcome']['added'], second['outcome']['added']) == (1, 1)
+
+
+@pytest.mark.parametrize('body', [
+    pytest.param({'codes': [CODES[0]]}, id='no-label'),
+    pytest.param({'label': '   ', 'codes': [CODES[0]]}, id='blank-label'),
+    pytest.param({'label': 'x' * 256, 'codes': [CODES[0]]}, id='label-too-long'),
+    pytest.param({'label': 'Own', 'codes': []}, id='no-lines'),
+    pytest.param({'label': 'Own', 'codes': CODES[0]}, id='codes-not-a-list'),
+    pytest.param({'label': 'Own', 'codes': [CODES[0], 7]}, id='line-not-text'),
+    pytest.param({'label': 'Own', 'codes': ['A' * 2049]}, id='line-too-long'),
+    pytest.param({'label': 'Own', 'codes': ['ABCDE'] * (BATCH_MAX_CODES + 1)}, id='too-many-lines'),
+    pytest.param({'label': 'Own', 'codes': [CODES[0]], 'expires': '2027-01-01'}, id='extra-field'),
+])
+def test_import_refuses_a_malformed_body_without_repeating_it(app, room, body):
+    response = _staff(app, room, 'organizer').post(
+        _url(room, 'access-code-imports'), json=body)
+
+    assert response.status_code == 400
+    assert response.get_json()['error']['code'] == 'validation_failed'
+    assert not _holds_a_code(response, room)
+    assert VoucherBatch.query.count() == 0
+
+
+def test_import_is_for_organizers_and_site_admins(app, room, conversation, client):
+    callers = {
+        'signed out': (client, 401),
+        'no role': (_staff(app, room, 'no role'), 403),
+        'moderator': (_staff(app, room, 'moderator'), 403),
+        'organizer elsewhere': (_staff(app, conversation, 'organizer'), 403),
+    }
+
+    answers = {name: _import(caller, room, [CODES[0]]).status_code
+               for name, (caller, _expected) in callers.items()}
+
+    assert answers == {name: expected for name, (_caller, expected) in callers.items()}
+    assert VoucherBatch.query.count() == 0
+    assert _import(_staff(app, room, 'site admin'), room, [CODES[0]]).status_code == 200
+
+
+def test_two_imports_of_one_code_at_the_same_moment_save_one(app, room, monkeypatch):
+    """The second import passes its duplicate check before the first is saved. The
+    unique HMAC refuses it; nothing of that batch is kept."""
+    _batch(room, [CODES[0]], label='Earlier')
+    monkeypatch.setattr('services.vouchers.lookup_voucher', lambda code, conversation_id: None)
+
+    response = _import(_staff(app, room, 'organizer'), room, [CODES[0], CODES[1]])
+
+    assert response.status_code == 503
+    assert response.get_json()['error']['code'] == 'save_failed'
+    assert [batch.label for batch in VoucherBatch.query.all()] == ['Earlier']
+    assert VoucherCode.query.count() == 1
 
 
 def test_openapi_documents_the_batch_counts(client):

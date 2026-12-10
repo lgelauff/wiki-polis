@@ -798,6 +798,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/access-code-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the organizers' own access codes as one labelled batch
+         * @description The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -2187,6 +2209,7 @@ export interface components {
                 /** @description Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only. */
                 manage: boolean;
             };
+            limits: components["schemas"]["AdminAccessCodeLimits"];
             links: {
                 self: string;
                 conversation: string;
@@ -2209,6 +2232,36 @@ export interface components {
                 /** @description Withdrawn before anybody joined with it. */
                 withdrawn: number;
             };
+        };
+        AdminAccessCodeLimits: {
+            /** @description The most codes one request may make or import. */
+            codesPerRequest: number;
+            codeMinLength: number;
+            codeMaxLength: number;
+            /** @description An imported code shorter than this, or of digits only, is counted as easy to guess. */
+            weakCodeLength: number;
+        };
+        AdminAccessCodeImportRequest: {
+            label: string;
+            /** @description One line of the organizer's list per item. */
+            codes: string[];
+        };
+        AdminAccessCodeImportResponse: {
+            data: components["schemas"]["AdminAccessCodeImportReceipt"];
+        };
+        AdminAccessCodeImportReceipt: {
+            /** @description The new batch, or null when no line was a valid new code and nothing was saved. */
+            batchId: number | null;
+            outcome: {
+                added: number;
+                /** @description Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed. */
+                duplicates: number;
+                /** @description Imported codes that are easy to guess. Counted, never listed. */
+                weak: number;
+                /** @description Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved. */
+                rejected: string[];
+            };
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
         };
         AdminFlagQueueResponse: {
             data: components["schemas"]["AdminFlagQueue"];
@@ -5837,6 +5890,87 @@ export interface operations {
             };
             /** @description Conversation not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeImportRequest"];
+            };
+        };
+        responses: {
+            /** @description What was imported, and the refreshed batches */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeImportResponse"];
+                };
+            };
+            /** @description No label, or no list of lines; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; nothing was imported */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

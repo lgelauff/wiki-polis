@@ -96,6 +96,17 @@ TAGS:
     - admin-codes-batch-unlabelled
     - admin-codes-counts
     - admin-codes-empty
+    - admin-codes-import-codes
+    - admin-codes-import-duplicates
+    - admin-codes-import-file
+    - admin-codes-import-heading
+    - admin-codes-import-none
+    - admin-codes-import-rejected
+    - admin-codes-import-submit
+    - admin-codes-import-weak
+    - admin-codes-imported
+    - admin-codes-label
+    - admin-codes-label-default
     - admin-codes-list-heading
     - admin-codes-unavailable
     - admin-common-policy-invited

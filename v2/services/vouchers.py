@@ -46,6 +46,11 @@ _IMPORTED_CODE_RE = re.compile(rf'^[0-9A-Z]{{{CODE_MIN_LENGTH},{CODE_MAX_LENGTH}
 # Below this, or digits only, an imported code is easy to guess within the
 # failed-attempt budget: 200 five-digit PINs give about 170 hits a day.
 WEAK_CODE_LENGTH = 8
+# The most codes one request may make or import: the command line's limit for
+# `vouchers generate`, and the admin console's for a batch (#544).
+BATCH_MAX_CODES = 20000
+# A label is required in the admin console; the column takes 255 characters.
+LABEL_MAX_LENGTH = 255
 
 
 def _voucher_hmac_secret() -> str:
@@ -176,6 +181,22 @@ def import_voucher_codes(batch: VoucherBatch, lines: Iterable[str]) -> VoucherIm
     return result
 
 
+def codes_from_lines(lines: Iterable[str]) -> list[str]:
+    """The code on each line of an organizer's list, for import_voucher_codes().
+
+    The admin console's own download is a CSV with a `code,url` header (#473: it
+    re-imports as is), so a line is read up to its first comma and that header line is
+    left out. A plain list of codes, one per line, has no comma and is passed through.
+    """
+    codes = []
+    for index, line in enumerate(lines):
+        first, comma, _rest = line.partition(',')
+        if index == 0 and comma and first.strip().lower() == 'code':
+            continue
+        codes.append(first)
+    return codes
+
+
 def lookup_voucher(code: str, conversation_id: int) -> VoucherCode | None:
     """Find a voucher row by normalised code, within one conversation."""
     return (
@@ -187,6 +208,11 @@ def lookup_voucher(code: str, conversation_id: int) -> VoucherCode | None:
         )
         .first()
     )
+
+
+class AccessCodeSaveFailed(Exception):
+    """A batch could not be saved, for example because the same code was imported
+    twice at the same moment. Nothing of the batch is kept."""
 
 
 class AccessCodeRefused(Exception):

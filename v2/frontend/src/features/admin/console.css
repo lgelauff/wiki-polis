@@ -973,6 +973,17 @@
   margin-block: 1rem 1.5rem;
 }
 
+/* Settings › Access codes: lines of an imported list that are not codes. Plain text, set
+   in the monospace face so that 0 and O, 1 and I can be told apart. */
+.admin-shell .admin-page .admin-codes__rejected {
+  margin: .25rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 /* A group of checkboxes: its legend is a label like any other, the boxes in one line. */
 .admin-shell .admin-page .admin-choices {
   display: flex;

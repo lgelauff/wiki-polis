@@ -98,8 +98,10 @@ from services.argument_commands import (
 )
 from services.content_flags import submit_content_flag
 from services.vouchers import (
-    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, AccessCodeRefused, batch_summaries,
-    classify_voucher, generate_voucher_codes,
+    BATCH_MAX_CODES, CODE_MAX_LENGTH, CODE_MIN_LENGTH, WEAK_CODE_LENGTH,
+    AccessCodeRefused, AccessCodeSaveFailed, batch_summaries, classify_voucher,
+    codes_from_lines,
+    generate_voucher_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
@@ -3896,6 +3898,13 @@ def _admin_access_code_batches_api_payload(conv_id: int) -> dict:
         'conversation': {'id': conv.id, 'slug': conv.slug, 'title': conv.title},
         'batches': batch_summaries(conv.id),
         'capabilities': {'manage': _can_organize(conv)},
+        # What the forms of the page need to say about a code and a batch.
+        'limits': {
+            'codesPerRequest': BATCH_MAX_CODES,
+            'codeMinLength': CODE_MIN_LENGTH,
+            'codeMaxLength': CODE_MAX_LENGTH,
+            'weakCodeLength': WEAK_CODE_LENGTH,
+        },
         'links': {
             'self': url_for(
                 'api_v1.get_admin_conversation_access_code_batches',
@@ -3905,6 +3914,44 @@ def _admin_access_code_batches_api_payload(conv_id: int) -> dict:
             # Where a code is entered. A link to hand out is this address with ?v=<code>.
             'entry': _path_conversation(conv.slug, page='v'),
         },
+    }
+
+
+def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Import the organizers' own codes as one labelled batch (#544).
+
+    The rules are the command line's (`vouchers import`): codes are normalised as at
+    entry, invalid lines are listed, duplicates and weak codes are counted and never
+    listed (they may be live codes), and nothing is saved when no line is valid. No
+    code goes into the audit row or a log line: only the count and the batch id.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        result = import_voucher_codes(batch, codes_from_lines(body['codes']))
+        if result.added:
+            db.session.commit()
+        else:
+            db.session.rollback()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    batch_id = batch.id if result.added else None
+    if batch_id is not None:
+        record_audit('access_code.import', conv_id=conv.id, target_type='voucher_batch',
+                     target_id=batch_id, count=len(result.added))
+    return {
+        'batchId': batch_id,
+        'outcome': {
+            'added': len(result.added),
+            'duplicates': len(result.duplicates),
+            'weak': len(weak_codes(result.added)),
+            # Not stored, so not codes that work: listed so the list can be corrected.
+            'rejected': result.rejected,
+        },
+        'batches': batch_summaries(conv.id),
     }
 
 
@@ -6518,7 +6565,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @vouchers_cli.command('generate')
     @click.argument('slug')
-    @click.argument('count', type=click.IntRange(1, 20000))
+    @click.argument('count', type=click.IntRange(1, BATCH_MAX_CODES))
     @click.option('--label', default=None, help='Batch label, e.g. "Workshop Utrecht 12 Oct".')
     @click.option('--link-resume-until', type=click.DateTime(formats=['%Y-%m-%d']),
                   default=None, help=_LINK_RESUME_HELP)
@@ -7098,6 +7145,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         add_admin_invites=_add_admin_invitations_api_payload,
         remove_admin_invite=_remove_admin_invitation_api_payload,
         resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
+        import_admin_access_codes=_import_admin_access_codes_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,

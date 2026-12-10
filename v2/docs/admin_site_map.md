@@ -51,7 +51,7 @@ role.
 | Settings | Basics | `…/settings` → `…/settings/basics` | edit, one Save | read-only (strict moderation as text) | edit, one Save; also the Practice Environment section |
 | | Access | `…/settings/access` | edit, one Save; the eligibility policy is chosen from canivote's list, with its rules in plain words under it | read-only (the policy, its label and its rules as text) | edit, one Save |
 | | Invitations | `…/settings/invitations` (always a tab) | the list, Remove, and adding. While access is not an invitation list the tab looks the same but its content is greyed: a "not in effect" note on top, adding disabled, the list muted; Remove still works | the list with usernames, read-only (greyed the same way when not in effect) | as organizer |
-| | Access codes | `…/settings/vouchers` (a tab only when access is by access code, next to Invitations; the address keeps the earlier word "voucher") | per batch: its label, the day it was made, and how many codes are unused, used and withdrawn; never a code | the same counts, read-only | as organizer |
+| | Access codes | `…/settings/vouchers` (a tab only when access is by access code, next to Invitations; the address keeps the earlier word "voucher") | per batch: its label, the day it was made, and how many codes are unused, used and withdrawn; never a code. While access is by code: import their own codes (pasted or from a file) under a label | the same counts, read-only; no form | as organizer |
 | | Roles | `…/settings/roles` | the list | the list | the list, and change roles |
 | Moderation | Queue | `…/moderation` → `…/moderation/queue` | approve, hide | approve, hide | as organizer |
 | | Flags | `…/moderation/flags` | mark as handled, with a note | mark as handled, with a note | as organizer |
