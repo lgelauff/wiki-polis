@@ -467,7 +467,8 @@ def register_admin_routes(
         except AccessSettingsLocked as exc:
             return error_response(
                 'access_settings_locked',
-                'Gated access settings cannot change after Explore starts.',
+                'A consultation cannot move into or out of the Practice Environment after its round '
+                'has started.',
                 409,
                 details={'field': exc.field},
             )

@@ -43,7 +43,7 @@ const settings: Settings = {
     configured: false, eventId: '', label: null, policy: null,
   },
   capabilities: {edit: true, switchDemo: false},
-  locks: {gated: false, gatingType: false, showUsernames: false},
+  accessChange: {roundStarted: false, peopleAffected: false},
   links: {self: SETTINGS_URL, lifecycle: '/admin/conversations/7'},
 };
 
@@ -199,6 +199,26 @@ test('Basics saves only its own fields: an unsaved Access answer is neither sent
   // The Access answer is still there, unsaved, for its own Save.
   fireEvent.click(within(tabs()).getByRole('link', {name: 'Access'}));
   expect(await screen.findByRole('radio', {name: /Anyone with an access code/})).toBeChecked();
+});
+
+test('a Basics save does not send the default policy that Access applied and did not save', async () => {
+  serveWorkspace();
+  serve(settings);
+  const sent = recordPuts();
+  renderTabs('access');
+
+  fireEvent.click(await screen.findByRole('radio', {name: /policy based on wiki activity/}, {timeout: 10_000}));
+  const box = await screen.findByRole('combobox', {name: 'Eligibility policy'});
+  await waitFor(() => expect(box).not.toHaveValue(''));
+  fireEvent.click(within(tabs()).getByRole('link', {name: 'Basics'}));
+  fireEvent.change(await screen.findByRole('textbox', {name: 'Title'}), {target: {value: 'A new title'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  // What the server stores, not what the picker shows on the other tab.
+  expect(sent[0]).toMatchObject({
+    title: 'A new title', gated: false, gatingType: null, eligibilityEventId: '', eligibilityLabel: '',
+  });
 });
 
 test('"Settings saved." goes as soon as something is edited again', async () => {
