@@ -525,6 +525,13 @@ def _voucher_switch_details(conv) -> dict:
     }
 
 
+def _access_code_page_limits(view):
+    """The limits on the code page's read: its own, and the site-wide ceiling for
+    unauthenticated entry points. The read's own limit is counted per browser session,
+    so a visitor who drops the cookie starts afresh; the ceiling is one shared count."""
+    return _unauthenticated_site_limit()(limiter.limit('120 per minute')(view))
+
+
 def _access_code_entry_limits(view):
     """The limits on entering a code: the site-wide ceiling for unauthenticated entry
     points, and the failed-attempt budget."""
@@ -1950,8 +1957,8 @@ def _unauthenticated_site_rate_limit_value() -> str:
 def _unauthenticated_site_limit():
     """Decorate an unauthenticated entry point with the shared site ceiling.
 
-    Use ``shared_limit`` so /login, /oauth-callback, and the access-code entry
-    API spend the same budget even though they are different Flask endpoints.
+    Use ``shared_limit`` so /login, /oauth-callback, and the access-code page
+    read and entry API spend the same budget even though they are different Flask endpoints.
     """
     return limiter.shared_limit(
         _unauthenticated_site_rate_limit_value,
@@ -7042,6 +7049,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         record_practice_consent=_practice_consent_api_payload,
         resolve_access_code_page=_access_code_page_api_payload,
         enter_access_code=_enter_access_code_api_payload,
+        access_code_page_limits=_access_code_page_limits,
         access_code_entry_limits=_access_code_entry_limits,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,

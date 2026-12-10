@@ -9,8 +9,12 @@ sent the same way by the code page, marked ``linked``; opening the link's addres
 only serves the page and spends nothing.
 """
 
+import os
+from unittest.mock import patch
+
 import pytest
 
+import app as app_module
 from app import _VOUCHER_SESSION_FAILURE_LIMIT, limiter
 from db import Conversation, VoucherBatch, VoucherCode, db
 from services.vouchers import import_voucher_codes
@@ -47,6 +51,16 @@ def _try(client, conv, code, **more):
 
 def _code(response):
     return response.get_json()['error']['code']
+
+
+@pytest.fixture
+def spa_build(tmp_path, monkeypatch):
+    """A stand-in for the built React shell, which the test app does not have."""
+    build_dir = tmp_path / 'spa'
+    build_dir.mkdir()
+    (build_dir / 'index.html').write_text(
+        '<!doctype html><html><div id="root"></div></html>', encoding='utf-8')
+    monkeypatch.setattr(app_module, '_SPA_BUILD_DIR', str(build_dir))
 
 
 @pytest.fixture
@@ -114,13 +128,35 @@ def test_repeated_valid_links_are_never_throttled(limited_app, conv):  # noqa: F
         assert _linked(client, conv, CODE).status_code == IN
 
 
-def test_opening_link_addresses_spends_nothing(limited_app, conv):  # noqa: F811
+def test_opening_link_addresses_spends_nothing(limited_app, conv, spa_build):  # noqa: F811
     """A GET of a link only serves the page, so it is no guess: any number of them
     leaves the budget whole."""
     client = limited_app.test_client()
     for i in range(SESSION_BUDGET * 3):
-        assert client.get(f'/c/{conv.slug}/v?v=WRONG{i:04d}').status_code != 429
+        assert client.get(f'/c/{conv.slug}/v?v=WRONG{i:04d}').status_code == 200
     assert _try(client, conv, 'WRONG9999').status_code == MISS
+
+
+def test_the_page_read_counts_against_the_site_ceiling(limited_app, conv):  # noqa: F811
+    """The read is public. Its own limit is per browser session, so a new session
+    cookie would reset it; the site-wide ceiling is one count for everyone."""
+    limited_app.config['UNAUTHENTICATED_SITE_RATE_LIMIT'] = '3 per minute'
+    client = limited_app.test_client()
+    with patch.dict(os.environ, {
+        'TOOL_TOOLFORGE_API_URL': 'https://toolforge.example.test',
+    }, clear=False):
+        statuses = []
+        for index in range(3):
+            client.set_cookie('session', f'rotated-session-{index}')
+            statuses.append(client.get(_url(conv)).status_code)
+        client.set_cookie('session', 'rotated-session-breach')
+        breach = client.get(_url(conv))
+        # One count with the other unauthenticated entry points.
+        login = client.get('/login')
+
+    assert statuses == [200, 200, 200]
+    assert breach.status_code == 429
+    assert login.status_code == 429
 
 
 def test_the_page_read_survives_throttling(limited_app, conv):  # noqa: F811

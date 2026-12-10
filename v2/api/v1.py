@@ -109,6 +109,7 @@ def create_api_v1_blueprint(
     record_practice_consent: Callable[[str], dict],
     resolve_access_code_page: Callable[[str], dict],
     enter_access_code: Callable[[str, dict], dict],
+    access_code_page_limits: Callable[[Callable], Callable],
     access_code_entry_limits: Callable[[Callable], Callable],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
     resolve_explore_state: Callable[[str], dict],
@@ -484,8 +485,10 @@ def create_api_v1_blueprint(
             )
         return _no_store(jsonify({'data': record_practice_consent(slug)}))
 
+    # Public and open to anyone, so it also counts against the site-wide ceiling for
+    # unauthenticated entry points: see access_code_page_limits.
     @bp.get('/conversations/<slug>/access-code')
-    @limiter.limit('120 per minute')
+    @access_code_page_limits
     def get_access_code_page(slug: str):
         return _no_store(jsonify({'data': resolve_access_code_page(slug)}))
 
