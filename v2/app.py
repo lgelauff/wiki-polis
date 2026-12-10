@@ -2900,8 +2900,11 @@ def _reminder_settings_api_payload() -> dict:
             _reminder_settings_dto(conversation, settings)
             for conversation, settings in reminder_settings.own_settings(participant)
         ],
-        # Whether the caller's own wiki-mail is paused (#580). This is the only place
-        # the pause is shown, and only to the person themself.
+        # Whether the caller's own wiki-mail is paused (#580). Not the only place the
+        # pause shows: a super admin's staff run result names each staff member with
+        # their row's reason, and a paused wiki-mail is recorded there as not_emailable
+        # (staff_run_rows). That stays visible to the super admin on purpose (owner,
+        # 2026-12-10, P56(d)).
         'mailPaused': reminder_mail_state.is_paused(participant.id),
         # The site-wide number in "more than N unanswered items" (#602), so the page can
         # say what that reminder tells. The same for everyone; nothing about the caller.
