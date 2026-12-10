@@ -24,7 +24,7 @@ const PEOPLE_URL = url('/api/v1/admin/conversations/7/participants');
 function person(id: number, name: string, eligibility?: Participant['eligibility']): Participant {
   return {
     participantId: id, username: name, pseudonym: `pseudonym-${id}`, statementProgress: null,
-    arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null,
+    arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null, canWithdrawAccess: false,
     access: {banned: false, changedAt: null, summary: null},
     ...(eligibility ? {eligibility} : {}),
   };

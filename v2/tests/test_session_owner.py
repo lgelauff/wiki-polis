@@ -454,8 +454,9 @@ def test_access_code_account_does_not_use_another_participants_stored_session(
         batch_id=batch.id, code_hmac=voucher_code_hmac(ACCESS_CODE, conversation.id),
     ))
     db.session.commit()
-    assert client.post(f'/c/{conversation.slug}/v',
-                       data={'code': ACCESS_CODE}).status_code == 302
+    # The code page's entry API (#454 part c); the old form post to /c/<slug>/v is gone.
+    assert client.post(f'/api/v1/conversations/{conversation.slug}/access-code',
+                       json={'code': ACCESS_CODE}).status_code == 200
     account = Participant.query.filter_by(account_kind=ACCOUNT_KIND_VOUCHER).one()
     db.session.add(Participation(participant_id=account.id,
                                  conversation_id=conversation.id, pseudonym='code-otter',
