@@ -507,12 +507,17 @@ TAGS:
     - participants-btn-ban
     - participants-btn-unban
     - participants-empty
+    - participants-label-eligible
+    - participants-label-invited
+    - participants-label-no-longer-eligible
     - participants-no-actions
     - participants-progress-unavailable
     - participants-th-args-submitted
     - participants-th-args-voted
+    - participants-th-last-check
     - participants-th-last-engagement
     - participants-th-remaining
+    - participants-th-rules-not-met
     - participants-th-voted
     - participants-unban-note-ph
     - phase-route-default_7

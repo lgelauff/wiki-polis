@@ -6,8 +6,10 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import joinedload
 
-from db import (Argument, ArgumentVote, Conversation, ConversationBan,
-                FeaturedStatement, Participant, Participation, db)
+from db import (Argument, ArgumentVote, Conversation, ConversationBan, ConversationInvite,
+                EligibilityVerdict, FeaturedStatement, Participant, Participation, db)
+from services.access import conversation_gating_type, is_gated_conversation
+from services.eligibility import kept_decision, stored_verdicts
 from services.text_rules import clean_note
 
 
@@ -18,6 +20,64 @@ def _utc_iso(value) -> str | None:
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
+# The participant-list labels on a wiki-based consultation (#406 part e), in display order.
+LABEL_INVITED = 'invited'
+LABEL_ELIGIBLE = 'eligible'
+LABEL_NO_LONGER_ELIGIBLE = 'no_longer_eligible'
+
+
+@dataclass(frozen=True)
+class RosterEligibility:
+    """One joined person's labels on a wiki-based consultation, and what explains them.
+
+    ``rule_refs`` are the stored ``{index, metric}`` entries of the rules not met;
+    ``checked_at`` is when the stored check was answered. Both stay empty where no label
+    rests on the check (no label, or Invited alone). Never an observed value: the stored
+    row holds none.
+    """
+    labels: tuple[str, ...]
+    rule_refs: tuple[dict, ...] = ()
+    checked_at: datetime | None = None
+
+
+def roster_eligibility(
+    *, invited: bool, verdict: EligibilityVerdict | None, closed: bool,
+    now: datetime | None = None,
+) -> RosterEligibility:
+    """The labels for one joined person (owner, 2026-12-09, B5-11), from stored facts only.
+
+    - invited and the stored check counts as eligible: Invited, Eligible;
+    - invited otherwise (check not eligible, or none): Invited;
+    - not invited, eligible: Eligible;
+    - not invited, a stored check that does not count as eligible: No longer eligible;
+    - not invited, no check answered yet: no label.
+
+    "Counts as eligible" is the access check's own answer for someone who joined, read
+    without asking canivote (``kept_decision``): the last verdict, for at most 7 days
+    after its last successful check (R13), and for good once the consultation is closed
+    (R11). So an eligible verdict older than that, and a check that could not measure a
+    rule, are "No longer eligible" here, as the person is not admitted either. Someone who
+    never met the policy gets the same label.
+    """
+    checked = verdict is not None and verdict.verdict is not None
+    eligible = checked and kept_decision(
+        verdict, now=now, cap_kept=not closed,
+    ).status == 'eligible'
+    labels = []
+    if invited:
+        labels.append(LABEL_INVITED)
+    if eligible:
+        labels.append(LABEL_ELIGIBLE)
+    elif checked and not invited:
+        labels.append(LABEL_NO_LONGER_ELIGIBLE)
+    if not eligible and LABEL_NO_LONGER_ELIGIBLE not in labels:
+        # No label rests on the check: nothing about it is told.
+        return RosterEligibility(tuple(labels))
+    # An eligible verdict that no longer counts (R13) has no rules not met to name.
+    rule_refs = () if verdict.verdict == 'eligible' else tuple(verdict.failed_rules or ())
+    return RosterEligibility(tuple(labels), rule_refs, verdict.checked_at)
+
+
 @dataclass(frozen=True)
 class AdminParticipantRow:
     participation: Participation
@@ -26,8 +86,27 @@ class AdminParticipantRow:
     arguments_submitted: int
     arguments_voted: int
     active_ban: ConversationBan | None
+    # None unless the roster was built with labels (a wiki-based consultation, for a viewer
+    # who organizes it or is a site admin).
+    eligibility: RosterEligibility | None = None
+    # The policy's rules at ``eligibility.rule_refs``; None when there are none to name or
+    # they cannot be paired with the policy (``eligibility_policies.rules_at``).
+    rules_not_met: list[dict] | None = None
 
     def to_api(self, *, include_username: bool = True) -> dict:
+        data = self._base_api(include_username=include_username)
+        # Labels go to organizers and site admins only (owner, 2026-12-09, B5-10): the same
+        # viewers who get the username. A moderator's row has no such key at all, so a
+        # pseudonym is never tied to an eligibility fact.
+        if include_username and self.eligibility is not None:
+            data['eligibility'] = {
+                'labels': list(self.eligibility.labels),
+                'rulesNotMet': self.rules_not_met,
+                'checkedAt': _utc_iso(self.eligibility.checked_at),
+            }
+        return data
+
+    def _base_api(self, *, include_username: bool) -> dict:
         progress = self.statement_progress
         return {
             'participantId': self.participant.id,
@@ -93,8 +172,17 @@ class AdminParticipantRoster:
 def build_admin_participant_roster(
     *, conversation: Conversation, polis_client, polis_pg_configured: bool,
     participant_subject: Callable[[Participant], str | None],
+    rules_at: Callable[[list[dict]], list[dict] | None] | None = None,
+    now: datetime | None = None,
 ) -> AdminParticipantRoster:
-    """Build the single roster read model used by HTML and JSON adapters."""
+    """Build the single roster read model used by HTML and JSON adapters.
+
+    ``rules_at``: given only for a viewer who may see the eligibility labels (#406 part e;
+    an organizer or a site admin). On a wiki-based consultation each row then gets its
+    labels, from the invitation list and the stored checks: this never asks canivote
+    about anyone. ``rules_at`` turns a stored check's rule positions into the policy's
+    rules, and is called only for a row that has some to name.
+    """
     participations = (
         Participation.query
         .join(Participant)
@@ -140,12 +228,41 @@ def build_admin_participant_roster(
             conversation_id=conversation.id, lifted_at=None,
         ).all()
     }
+    labelled = (
+        rules_at is not None
+        and is_gated_conversation(conversation)
+        and conversation_gating_type(conversation) == 'wiki_based'
+    )
+    invited_user_ids: set[int] = set()
+    verdicts: dict[int, EligibilityVerdict] = {}
+    if labelled:
+        invited_user_ids = {
+            user_id for (user_id,) in db.session.query(ConversationInvite.mw_user_id).filter(
+                ConversationInvite.conversation_id == conversation.id,
+                ConversationInvite.mw_user_id.isnot(None),
+            )
+        }
+        verdicts = stored_verdicts(
+            [participation.participant_id for participation in participations],
+            (conversation.eligibility_event_id or '').strip(),
+        )
     rows = []
     for participation in participations:
         progress = (
             progress_by_subject.get(progress_subjects[participation.participant_id])
             if progress_by_subject is not None else None
         )
+        eligibility = None
+        rules_not_met = None
+        if labelled:
+            eligibility = roster_eligibility(
+                invited=participation.participant.mw_user_id in invited_user_ids,
+                verdict=verdicts.get(participation.participant_id),
+                closed=conversation.closed_at is not None,
+                now=now,
+            )
+            if eligibility.rule_refs:
+                rules_not_met = rules_at(list(eligibility.rule_refs))
         rows.append(AdminParticipantRow(
             participation=participation,
             participant=participation.participant,
@@ -153,6 +270,8 @@ def build_admin_participant_roster(
             arguments_submitted=int(submitted_counts.get(participation.pseudonym, 0)),
             arguments_voted=int(voted_counts.get(participation.participant_id, 0)),
             active_ban=active_bans.get(participation.participant_id),
+            eligibility=eligibility,
+            rules_not_met=rules_not_met,
         ))
     return AdminParticipantRoster(
         conversation=conversation,

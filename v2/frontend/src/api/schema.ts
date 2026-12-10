@@ -2224,6 +2224,19 @@ export interface components {
             /** Format: date-time */
             lastEngagementAt: string | null;
             access: components["schemas"]["AdminParticipantAccess"];
+            eligibility?: components["schemas"]["AdminParticipantEligibility"];
+        };
+        /** @description On a consultation with wiki-based access, for a viewer who organizes it or is a site admin: this person's eligibility labels and what explains them, from the invitation list and the stored checks only. Absent for a viewer who moderates but does not organize (who sees pseudonyms only), and on every other consultation. Never an observed value. */
+        AdminParticipantEligibility: {
+            /** @description Zero or more of: invited (on the invitation list), eligible (the stored check counts as eligible), no_longer_eligible (not invited, and a stored check that does not count as eligible). Empty when not invited and no check has answered yet. */
+            labels: ("invited" | "eligible" | "no_longer_eligible")[];
+            /** @description The policy's rules the stored check found not met, each once, when the label is no_longer_eligible; null when there are none to name or they cannot be paired with the policy. */
+            rulesNotMet: components["schemas"]["EligibilityPolicyRule"][] | null;
+            /**
+             * Format: date-time
+             * @description When the stored check was answered, when a label rests on it (eligible or no_longer_eligible); otherwise null.
+             */
+            checkedAt: string | null;
         };
         AdminStatementProgress: {
             total: number;

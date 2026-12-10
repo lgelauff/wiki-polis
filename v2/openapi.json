@@ -1712,7 +1712,19 @@
             }
           },
           "lastEngagementAt": {"type": ["string", "null"], "format": "date-time"},
-          "access": {"$ref": "#/components/schemas/AdminParticipantAccess"}
+          "access": {"$ref": "#/components/schemas/AdminParticipantAccess"},
+          "eligibility": {"$ref": "#/components/schemas/AdminParticipantEligibility"}
+        }
+      },
+      "AdminParticipantEligibility": {
+        "type": "object",
+        "description": "On a consultation with wiki-based access, for a viewer who organizes it or is a site admin: this person's eligibility labels and what explains them, from the invitation list and the stored checks only. Absent for a viewer who moderates but does not organize (who sees pseudonyms only), and on every other consultation. Never an observed value.",
+        "required": ["labels", "rulesNotMet", "checkedAt"],
+        "additionalProperties": false,
+        "properties": {
+          "labels": {"type": "array", "items": {"type": "string", "enum": ["invited", "eligible", "no_longer_eligible"]}, "description": "Zero or more of: invited (on the invitation list), eligible (the stored check counts as eligible), no_longer_eligible (not invited, and a stored check that does not count as eligible). Empty when not invited and no check has answered yet."},
+          "rulesNotMet": {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/EligibilityPolicyRule"}, "description": "The policy's rules the stored check found not met, each once, when the label is no_longer_eligible; null when there are none to name or they cannot be paired with the policy."},
+          "checkedAt": {"type": ["string", "null"], "format": "date-time", "description": "When the stored check was answered, when a label rests on it (eligible or no_longer_eligible); otherwise null."}
         }
       },
       "AdminStatementProgress": {

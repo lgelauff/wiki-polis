@@ -58,7 +58,7 @@ role.
 | | Featured | `…/moderation/featured` | add by statement number, remove; hide, unhide or delete arguments | the same | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
 | Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open) | the same | as organizer |
-| | Participants | `…/content/participants` | usernames; block, unblock | pseudonyms only; block, unblock | as organizer |
+| | Participants | `…/content/participants` | usernames; on wiki-based access the labels Invited, Eligible and No longer eligible, with the rules not met and the day of the check; block, unblock | pseudonyms only, no labels; block, unblock | as organizer |
 | (none) | Delete | `…/termination` (no console page links to it; the Overview has its own Delete) | access page | access page | the delete page; deletes only a consultation with no valid votes |
 
 ## Old addresses (bookmarks keep working)
