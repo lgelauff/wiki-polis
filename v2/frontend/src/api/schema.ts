@@ -1229,6 +1229,8 @@ export interface components {
                 title: string;
                 /** @enum {string} */
                 accessPolicy: "public" | "invite_only" | "demo";
+                /** @enum {string|null} */
+                gatingType: "invite_only" | "voucher" | "wiki_based" | null;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived" | "closed";
                 /** Format: date-time */

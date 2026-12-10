@@ -148,7 +148,7 @@ test('shows who can take part as one plain-worded choice per row', async () => {
   // The visibility answers are gone from the page altogether, and their placeholder is a
   // gated-only line, so an ungated consultation shows neither.
   expect(screen.queryByRole('group', {name: 'What people without access can see'})).toBeNull();
-  expect(screen.queryByText(/choosing what people without access can see/)).toBeNull();
+  expect(screen.queryByText(/choosing what else people without access can see/)).toBeNull();
 });
 
 test('every tab is headed Settings, and no heading repeats the tab name', async () => {
@@ -253,7 +253,7 @@ test('the admission answer stays a choice once the round has started', async () 
   expect(screen.queryByRole('textbox', {name: 'How to ask for access'})).toBeNull();
   // What they promised is one muted line instead, beside the username-reveal one.
   const coming = screen.getByText(
-    'Also coming: choosing what people without access can see, and what to tell them'
+    'Also coming: choosing what else people without access can see, and what to tell them'
     + ' — not available yet (#405)',
   );
   expect(coming).toBeVisible();
@@ -702,7 +702,7 @@ test('what is not available yet is prose, not a control that does nothing', asyn
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
   for (const note of [
     screen.getByText(
-      'Also coming: choosing what people without access can see, and what to tell them'
+      'Also coming: choosing what else people without access can see, and what to tell them'
       + ' — not available yet (#405)',
     ),
     screen.getByText(
@@ -1320,4 +1320,119 @@ test.each([
     .filter((link) => link.getAttribute('aria-current') === 'page');
   expect(current).toHaveLength(1);
   expect(current[0]).toHaveTextContent(label);
+});
+
+// ── Announce (#406 part f; owner B5-3) ────────────────────────────────────────
+
+function announceBox() {
+  return screen.queryByRole('checkbox', {name: testMessages['admin-access-announce-label']!});
+}
+
+test('Announce is offered only under a restricted answer, and a Save sends the tick', async () => {
+  serve({...settings, accessChange: {roundStarted: false, peopleAffected: false}});
+  const sent = recordPuts();
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  // Anyone can take part: the consultation is in the overview anyway, nothing to announce.
+  expect(announceBox()).toBeNull();
+
+  for (const kind of ['invited', 'voucher', 'wiki'] as const) {
+    fireEvent.click(screen.getByRole('radio', {name: testMessages[`admin-access-admission-${kind}`]!}));
+    expect(announceBox()).not.toBeChecked();
+  }
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-anyone']!}));
+  expect(announceBox()).toBeNull();
+
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-voucher']!}));
+  const box = announceBox()!;
+  expect(box).toHaveAccessibleDescription(testMessages['admin-access-announce-hint']!);
+  fireEvent.click(box);
+  expect(box).toBeChecked();
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({gated: true, gatingType: 'voucher', announce: true});
+  // The receipt is what shows afterwards: still ticked, read from the server's answer.
+  await waitFor(() => expect(announceBox()).toBeChecked());
+});
+
+test('Announce shows the stored answer and unticking it saves without a question', async () => {
+  serve(startedSettings);
+  const sent = recordPuts();
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(announceBox()).toBeChecked();
+  fireEvent.click(announceBox()!);
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  // Announce decides the overview listing, never who gets in: no "people will lose
+  // access" question, although the round has started and people are affected.
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({gated: true, gatingType: 'invite_only', announce: false});
+});
+
+test('a tick made before the answer went back to anyone is not sent', async () => {
+  serve({...settings, accessChange: {roundStarted: false, peopleAffected: false}});
+  const sent = recordPuts();
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
+  fireEvent.click(announceBox()!);
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-anyone']!}));
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({gated: false, gatingType: null, announce: false});
+});
+
+test('an open consultation that becomes restricted is announced only by a tick on the page', async () => {
+  // A value stored while the consultation was open (an older write) is not an answer the
+  // organizer gave on this page: the box starts unticked and the Save says so.
+  serve({
+    ...settings, conversation: {...settings.conversation, announce: true},
+    accessChange: {roundStarted: false, peopleAffected: false},
+  });
+  const sent = recordPuts();
+  renderPage('access');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  fireEvent.click(screen.getByRole('radio', {name: testMessages['admin-access-admission-invited']!}));
+  expect(announceBox()).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({gated: true, gatingType: 'invite_only', announce: false});
+});
+
+test('a moderator and a practice item are shown no Announce control', async () => {
+  // A moderator cannot save; the server refuses their PUT.
+  serve({...startedSettings, capabilities: {edit: false, switchDemo: false}});
+  const first = renderPage('access');
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.getByText(testMessages['admin-access-admission-invited']!)).toBeVisible();
+  expect(announceBox()).toBeNull();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  first.unmount();
+
+  // A practice item is never gated; the server stores its fixed answers whatever is sent.
+  serve({...settings, conversation: {...settings.conversation, accessPolicy: 'demo', announce: true}});
+  renderPage('access');
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(announceBox()).toBeNull();
+});
+
+test('Basics shows no Announce control and hands the stored answer back', async () => {
+  serve(startedSettings);
+  const sent = recordPuts();
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(announceBox()).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({announce: true});
 });
