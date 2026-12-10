@@ -239,7 +239,7 @@ test('paused wiki-mail shows the warning with its link and button, marks the wik
   expect(pausedBox()!.querySelector('a')?.getAttribute('href')).toContain('Special:Preferences');
   expect(checkButton()).toBeTruthy();
   // Every wiki-mail box is marked and announced as paused; no talk-page box is.
-  expect(pausedTicks()).toHaveLength(6);
+  expect(pausedTicks()).toHaveLength(8);       // four message types, two consultations
   for (const item of [strategy, budget]) {
     for (const type of ['phase_opened', 'phase_closing', 'results'] as const) {
       const mail = box(item, type, 'email', true);
@@ -309,7 +309,7 @@ test('check again for an account that still cannot receive wiki-mail keeps the w
   expect(checkStatus()!.textContent).toBe(testMessages['reminder-settings-mail-check-still-paused']);
   expect(checks).toHaveLength(1);
   expect(pausedBox()).not.toBeNull();
-  expect(pausedTicks()).toHaveLength(3);
+  expect(pausedTicks()).toHaveLength(4);
   expect(checkButton()).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -323,7 +323,7 @@ test('a check that could not be made keeps the warning and shows the could-not-c
   expect((await screen.findByRole('alert')).textContent).toBe(testMessages['reminder-settings-mail-check-failed']);
   expect(checkStatus()!.textContent).toBe('');
   expect(pausedBox()).not.toBeNull();
-  expect(pausedTicks()).toHaveLength(3);
+  expect(pausedTicks()).toHaveLength(4);
 });
 
 test('a refused check (too many requests) shows the could-not-check line and reads the settings again', async () => {

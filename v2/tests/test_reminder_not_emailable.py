@@ -38,7 +38,7 @@ from tests.test_reminder_send_path import FakeClient
 
 DELAYED = 'delayed_not_emailable'
 NEXT_DAY = NOW + timedelta(days=1)
-SETTINGS = MessageSettings(base_url='https://proto.example/')
+SETTINGS = MessageSettings(base_url='https://proto.example/', unanswered_threshold=5)
 
 
 class Wiki:

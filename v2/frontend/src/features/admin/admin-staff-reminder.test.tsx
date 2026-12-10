@@ -219,7 +219,8 @@ test('where sending is not set up there is no send button, and the page says so'
 
 test('no send button when no staff member opted in', async () => {
   serve();
-  await renderOpen({...state, counts: {email: 0, talk: 0}}, 'qqx');
+  const none = {email: 0, talk: 0};
+  await renderOpen({...state, counts: {phase_opened: none, phase_closing: none, results: none}}, 'qqx');
   expect(await screen.findByText('(admin-staff-reminder-empty)')).toBeTruthy();
   expect(screen.queryByRole('button', {name: '(admin-staff-reminder-send-btn)'})).toBeNull();
 });

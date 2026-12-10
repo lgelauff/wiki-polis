@@ -513,7 +513,8 @@ class FakeWiki:
 
 def _live(wiki):
     return LiveSender(client_for=wiki.client_for,
-                      messages=MessageSettings(base_url='https://proto.example/'),
+                      messages=MessageSettings(base_url='https://proto.example/',
+                                               unanswered_threshold=5),
                       sleep=lambda seconds: None)
 
 

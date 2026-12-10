@@ -4519,7 +4519,9 @@ def _reminder_message_settings() -> 'MessageSettings | None':
     address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
     if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
         return None
-    return MessageSettings(base_url=f'{address.scheme}://{address.netloc}')
+    return MessageSettings(
+        base_url=f'{address.scheme}://{address.netloc}',
+        unanswered_threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'])
 
 
 def _staff_reminder_state_api_payload(conv_id: int) -> dict:
