@@ -169,6 +169,9 @@ from services.reminder_batch import (BatchBusy, ReminderNotFound,
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
 from services import reminder_mail_check, reminder_mail_state, reminder_settings
+from services.reminder_talk_check import (WINDOW_HOURS as TALK_CHECK_WINDOW_HOURS,
+                                          default_client_for as talk_check_client_for,
+                                          run_talk_check)
 from services.reminder_messages import MessageSettings
 from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
                                          run_staff_send,
@@ -4394,11 +4397,52 @@ def _run_reminder_test(*, wiki: str, channel: str, recipient: str):
     return result
 
 
+TALK_CHECK_OPERATION = 'reminder.talk_check'
+
+
+def _run_talk_check(hours: int):
+    """One check of the bot's talk-page posts (#589 part b), and its audit row: counts and
+    wiki keys only, which is what the console line reads."""
+    settings = _reminder_settings()
+    talk = settings.talk_credentials
+    result = run_talk_check(
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
+        bot_account=talk.account if talk else None,
+        client_for=talk_check_client_for(settings.user_agent),
+        window=timedelta(hours=hours),
+    )
+    record_audit(
+        TALK_CHECK_OPERATION, outcome=result.outcome, checked=result.checked,
+        missing=result.missing, not_checked=result.not_checked, unlinked=result.unlinked,
+        unknown_wiki=result.unknown_wiki, no_account=result.no_account,
+        failed_wikis=dict(result.failed_wikis), cut_off_wikis=list(result.cut_off_wikis),
+        hours=hours, actor_kind='cli',
+    )
+    return result
+
+
+def _talk_check_state() -> dict:
+    """The last check of the bot's talk-page posts, for the console: when, and counts."""
+    last = (AuditEvent.query.filter_by(operation=TALK_CHECK_OPERATION)
+            .order_by(AuditEvent.id.desc()).first())
+    if last is None:
+        return {'ranAt': None, 'checked': 0, 'missing': 0, 'incomplete': False}
+    detail = last.detail or {}
+    ran_at = last.ts if last.ts.tzinfo else last.ts.replace(tzinfo=timezone.utc)
+    return {
+        'ranAt': ran_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+        'checked': int(detail.get('checked') or 0),
+        'missing': int(detail.get('missing') or 0),
+        'incomplete': bool(detail.get('failed_wikis') or detail.get('cut_off_wikis')),
+    }
+
+
 def _reminder_test_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
     settings = _reminder_settings()
     return {
+        'talkCheck': _talk_check_state(),
         'wikis': [{'key': wiki, 'host': host} for wiki, host in WIKI_HOSTS.items()],
         'recipients': list(settings.test_recipients),
         'credentialsSet': {channel: settings.credentials_for(channel) is not None
@@ -7312,6 +7356,54 @@ def create_app(test_config: dict | None = None) -> Flask:
                                      wiki, channel)
             click.echo(f'The bot is blocked on {wiki}: {channel} stopped there.', err=True)
         if result.unknown_wiki or result.blocked_wikis:
+            raise SystemExit(1)            # the job's failure mail names the run; the log says why
+
+    @app.cli.command('check-talk-posts')
+    @click.option('--hours', type=click.IntRange(1, 24 * 30), default=TALK_CHECK_WINDOW_HOURS,
+                  show_default=True, help='How far back to check the logged talk-page posts.')
+    def check_talk_posts_cmd(hours):
+        """Check that the bot's logged talk-page posts exist on the wiki (#589 part b).
+
+        One request per wiki, for the bot's own edits; nothing is sent or changed.
+        Exit codes: 0 every post was found, there was nothing to check, or skipped because
+        maintenance mode is on (#619); 1 a post was not found, or a wiki could not be
+        checked in full; 3 the check broke off (see the log).
+        """
+        # Maintenance mode (#619): the check writes an audit row, so it waits like the
+        # other jobs. The next run reads the same posts again.
+        if maintenance.is_on():
+            msg = maintenance.skip_message()
+            app.logger.info('check-talk-posts: %s', msg)
+            click.echo(msg)
+            return
+        try:
+            result = _run_talk_check(hours)
+        except Exception:
+            current_app.logger.exception('check-talk-posts broke off')
+            click.echo('The check of talk-page posts broke off; see the log.', err=True)
+            raise SystemExit(3)
+        click.echo(f'Talk-page posts logged in the last {hours} hours: {result.checked} checked, '
+                   f'{result.missing} not found on the wiki, {result.not_checked} not checked.')
+        if result.unlinked or result.unknown_wiki:
+            click.echo(f'Left out: {result.unlinked} no longer linked to a person, '
+                       f'{result.unknown_wiki} on a wiki the bot does not know.')
+        if result.no_account:
+            click.echo('No bot account is set for talk pages (REMINDERS_BOT_TALK_USERNAME), '
+                       'so nothing was compared.')
+        for wiki, code in sorted(result.failed_wikis.items()):
+            current_app.logger.error("check-talk-posts: could not read the bot's edits on %s: %s",
+                                     wiki, code)
+            click.echo(f"Could not read the bot's edits on {wiki}: {code}.", err=True)
+        for wiki in result.cut_off_wikis:
+            current_app.logger.error('check-talk-posts: more bot edits on %s than one request '
+                                     'returns', wiki)
+            click.echo(f'On {wiki} the bot made more talk-page edits than one request returns; '
+                       'older posts were not checked. Run it more often, or with fewer --hours.',
+                       err=True)
+        if result.missing:
+            current_app.logger.error('check-talk-posts: %s logged talk-page post(s) not found '
+                                     'on the wiki', result.missing)
+        if result.alert:
             raise SystemExit(1)            # the job's failure mail names the run; the log says why
 
     @app.cli.command('send-test-reminder')

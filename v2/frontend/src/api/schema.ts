@@ -135,7 +135,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return what the reminder test can use: wikis, the test accounts, whether the bot login is set */
+        /** Return what the reminder test can use (wikis, the test accounts, whether the bot login is set) and the result of the last check of the bot's talk-page posts */
         get: operations["getReminderTest"];
         put?: never;
         post?: never;
@@ -1440,6 +1440,20 @@ export interface components {
         };
         ReminderTestResponse: {
             data: {
+                /** @description The last scheduled check of the bot's talk-page posts (#589): counts only */
+                talkCheck: {
+                    /**
+                     * Format: date-time
+                     * @description null: the check has not run yet
+                     */
+                    ranAt: string | null;
+                    /** @description Logged posts compared with the wiki */
+                    checked: number;
+                    /** @description Of those, posts not found on the wiki */
+                    missing: number;
+                    /** @description A wiki could not be read, or had more edits than one request returns */
+                    incomplete: boolean;
+                };
                 wikis: {
                     key: string;
                     host: string;

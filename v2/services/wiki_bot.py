@@ -15,6 +15,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 import requests
 
@@ -288,6 +289,32 @@ class WikiBotClient:
         })
         pages = (payload.get('query') or {}).get('pages') or [{}]
         return bool(pages[0].get('categories'))
+
+    # -- the bot's own edits -------------------------------------------------------------
+
+    def talk_edits_by(self, account: str, *, since: datetime) -> tuple[list[tuple[str, datetime]], bool]:
+        """The account's edits to user talk pages from now back to `since` (naive UTC),
+        newest first: (username the page belongs to, time of the edit).
+
+        One request, without logging in, so at most 500 edits. The second value is False
+        when the wiki has more than it returned; this never asks for the rest. A lagging
+        wiki (maxlag) is an error, not a wait.
+        """
+        payload = self._call('GET', {
+            'action': 'query', 'list': 'usercontribs', 'ucuser': account,
+            'ucnamespace': '3', 'ucprop': 'title|timestamp', 'uclimit': 'max',
+            'ucend': since.strftime('%Y-%m-%dT%H:%M:%SZ'), 'maxlag': _MAXLAG,
+        })
+        try:
+            edits = [
+                # The namespace is in the wiki's language; the name follows the first colon.
+                (row['title'].partition(':')[2],
+                 datetime.strptime(row['timestamp'], '%Y-%m-%dT%H:%M:%SZ'))
+                for row in payload['query']['usercontribs']
+            ]
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise WikiBotError(API_ERROR, 'bad_answer') from exc
+        return edits, 'continue' not in payload
 
     # -- sends -------------------------------------------------------------------------
 

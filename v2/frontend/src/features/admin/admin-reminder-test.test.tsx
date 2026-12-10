@@ -23,6 +23,7 @@ const state: State = {
   ],
   recipients: ['Tester', 'Tester two'],
   credentialsSet: {email: true, talk: true},
+  talkCheck: {ranAt: null, checked: 0, missing: 0, incomplete: false},
 };
 
 const sent = (sentVia: string): Sent => ({outcome: 'sent', reason: null, code: null, sentVia});
@@ -170,4 +171,31 @@ test('a plain account name instead of a bot-password name is explained', async (
   await renderSection();
   fireEvent.click(await screen.findByRole('button', {name: 'Send test'}));
   expect(await screen.findByText(/is not a bot-password name/)).toBeTruthy();
+});
+
+// The last scheduled check of the bot's talk-page posts (#589): which lines show, by state.
+test.each<[string, State['talkCheck'], string[]]>([
+  ['never ran', {ranAt: null, checked: 0, missing: 0, incomplete: false}, ['never']],
+  ['nothing to check', {ranAt: '2026-12-09T06:00:00Z', checked: 0, missing: 0, incomplete: false}, ['nothing']],
+  ['all found', {ranAt: '2026-12-09T06:00:00Z', checked: 4, missing: 0, incomplete: false}, ['ok']],
+  ['a post is missing', {ranAt: '2026-12-09T06:00:00Z', checked: 4, missing: 1, incomplete: false}, ['missing']],
+  ['a wiki could not be read', {ranAt: '2026-12-09T06:00:00Z', checked: 0, missing: 0, incomplete: true}, ['incomplete']],
+  ['both', {ranAt: '2026-12-09T06:00:00Z', checked: 4, missing: 2, incomplete: true}, ['missing', 'incomplete']],
+])('the talk-post check line: %s', async (_name, talkCheck, lines) => {
+  serve({...state, talkCheck});
+  await renderSection();
+  await screen.findByRole('combobox', {name: 'Wiki'});
+  const shown = [...fold().querySelectorAll<HTMLElement>('[data-talk-check]')];
+  expect(shown.map((line) => line.dataset.talkCheck)).toEqual(lines);
+  // An alert is styled as an error; a quiet result is not.
+  expect(shown.map((line) => line.classList.contains('admin-error')))
+    .toEqual(lines.map((line) => line === 'missing' || line === 'incomplete'));
+  for (const line of shown) expect(line.textContent).not.toMatch(/\$\d|admin-reminder-talk-check/);
+});
+
+test('the talk-post check line shows without any test account', async () => {
+  serve({...state, recipients: [], talkCheck: {ranAt: '2026-12-09T06:00:00Z', checked: 3, missing: 1, incomplete: false}});
+  await renderSection();
+  await waitFor(() => expect(fold().querySelector('[data-talk-check="missing"]')).toBeTruthy());
+  expect(screen.queryByRole('combobox', {name: 'Wiki'})).toBeNull();
 });
