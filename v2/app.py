@@ -4333,9 +4333,11 @@ def _reminder_message_settings() -> 'MessageSettings | None':
     """Proto's public address for the links in a reminder, or None when it is not known.
 
     Taken from the configured OAuth callback address, never from the request, so a
-    link in a real message cannot follow a Host header."""
+    link in a real message cannot follow a Host header. Only an https address with a
+    plain host counts: no http, and no "name@" part that would make a link read as
+    one site and lead to another."""
     address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
-    if address.scheme not in ('http', 'https') or not address.netloc:
+    if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
         return None
     return MessageSettings(base_url=f'{address.scheme}://{address.netloc}')
 
