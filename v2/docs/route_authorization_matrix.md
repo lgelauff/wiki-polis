@@ -174,6 +174,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/invitations` | GET | moderator or global admin; a moderator reads the roster with `capabilities.manageInvitations=false` (adding and removing invitations is organizer-only) | `_admin_invitation_roster_api_payload` (app.py:3476) |
 | `/api/v1/admin/conversations/<id>/invitations` | PUT | conversation **organizer** or global admin | `_add_admin_invitations_api_payload` (app.py:4456) |
 | `/api/v1/admin/conversations/<id>/invitations/<int:invite_id>` | DELETE | conversation **organizer** or global admin | `_remove_admin_invitation_api_payload` (app.py:4479) |
+| `/api/v1/admin/conversations/<id>/access-code-batches` | GET | moderator or global admin; counts per batch, never a code. A moderator reads them with `capabilities.manage=false` (making, importing and withdrawing codes is organizer-only) | `_admin_access_code_batches_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/statements` | GET | moderator or global admin | `_admin_statements_api_payload` (app.py:3812) |
 | `/api/v1/admin/conversations/<id>/statements` | POST | moderator or global admin | `_add_admin_seed_statement_api_payload` (app.py:3975) |
 | `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/moderation` | PUT | moderator or global admin | `_moderate_admin_statement_api_payload` (app.py:3895) |

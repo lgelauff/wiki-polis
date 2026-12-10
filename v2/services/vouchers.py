@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from flask import current_app
-from sqlalchemy import and_, or_, update
+from sqlalchemy import and_, case, func, or_, update
 
 from db import ACCOUNT_KIND_VOUCHER, Participant, VoucherBatch, VoucherCode, db
 
@@ -304,3 +304,59 @@ def revoke_voucher(voucher: VoucherCode) -> None:
     voucher.status = 'revoked'
     voucher.revoked_at = _utcnow()
     voucher.reserved_until = None
+
+
+def _utc_iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def batch_summaries(conversation_id: int) -> list[dict]:
+    """Every batch of one conversation, newest first, with its three counts.
+
+    Counts only: no code, no HMAC and no account ever leaves here. The three counts
+    add up to the batch's size:
+
+    * ``unused``: nobody has joined with the code yet, and it still can be used;
+    * ``redeemed``: somebody joined with the code, whether or not it was withdrawn
+      afterwards;
+    * ``withdrawn``: withdrawn before anybody joined with it.
+
+    A code that is withdrawn after someone joined with it stays under ``redeemed`` on
+    purpose. Withdrawing one participant's access must not move a count of one batch,
+    or the counts would show which batch that participant's code came from.
+    """
+    used = or_(
+        VoucherCode.status == 'redeemed',
+        and_(VoucherCode.status == 'revoked', VoucherCode.redeemed_at.isnot(None)),
+    )
+    withdrawn_unused = and_(
+        VoucherCode.status == 'revoked', VoucherCode.redeemed_at.is_(None),
+    )
+
+    def count_of(condition):
+        return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+    rows = (
+        db.session.query(
+            VoucherBatch.id, VoucherBatch.label, VoucherBatch.created_at,
+            count_of(VoucherCode.status.in_(('unused', 'reserved'))),
+            count_of(used),
+            count_of(withdrawn_unused),
+        )
+        .outerjoin(VoucherCode, VoucherCode.batch_id == VoucherBatch.id)
+        .filter(VoucherBatch.conversation_id == conversation_id)
+        .group_by(VoucherBatch.id, VoucherBatch.label, VoucherBatch.created_at)
+        .order_by(VoucherBatch.created_at.desc(), VoucherBatch.id.desc())
+        .all()
+    )
+    return [{
+        'id': batch_id,
+        'label': label,
+        'createdAt': _utc_iso(created_at),
+        'counts': {
+            'unused': int(unused), 'redeemed': int(redeemed), 'withdrawn': int(withdrawn),
+        },
+    } for batch_id, label, created_at, unused, redeemed, withdrawn in rows]

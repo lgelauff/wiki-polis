@@ -776,6 +776,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/access-code-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Return the batches of access codes with their counts
+         * @description Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.
+         */
+        get: operations["getAdminConversationAccessCodeBatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -2148,6 +2170,44 @@ export interface components {
             invitations: components["schemas"]["AdminInvitation"][];
             links: {
                 invitations: string;
+            };
+        };
+        AdminAccessCodeBatchesResponse: {
+            data: components["schemas"]["AdminAccessCodeBatches"];
+        };
+        AdminAccessCodeBatches: {
+            conversation: {
+                id: number;
+                slug: string;
+                title: string;
+            };
+            /** @description Newest first. */
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+            capabilities: {
+                /** @description Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only. */
+                manage: boolean;
+            };
+            links: {
+                self: string;
+                conversation: string;
+                /** @description Path of the page where a code is entered. A link to hand out is this path with ?v=<code>. */
+                entry: string;
+            };
+        };
+        AdminAccessCodeBatch: {
+            id: number;
+            /** @description Null for a batch made on the command line without a label. */
+            label: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count. */
+            counts: {
+                /** @description Nobody has joined with the code yet. */
+                unused: number;
+                /** @description Somebody joined with the code. */
+                redeemed: number;
+                /** @description Withdrawn before anybody joined with it. */
+                withdrawn: number;
             };
         };
         AdminFlagQueueResponse: {
@@ -5727,6 +5787,55 @@ export interface operations {
                 };
             };
             /** @description Conversation or invitation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminConversationAccessCodeBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batches and counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchesResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation moderation permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
             404: {
                 headers: {
                     [name: string]: unknown;

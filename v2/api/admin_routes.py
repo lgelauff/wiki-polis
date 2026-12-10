@@ -80,6 +80,7 @@ def register_admin_routes(
     resolve_admin_invites: Callable[[int], dict],
     add_admin_invites: Callable[[int, dict], dict],
     remove_admin_invite: Callable[[int, int], dict],
+    resolve_admin_access_code_batches: Callable[[int], dict],
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
@@ -369,6 +370,12 @@ def register_admin_routes(
     def delete_admin_conversation_invite(conversation_id: int, invite_id: int):
         return _no_store(jsonify({
             'data': remove_admin_invite(conversation_id, invite_id),
+        }))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/access-code-batches')
+    def get_admin_conversation_access_code_batches(conversation_id: int):
+        return _no_store(jsonify({
+            'data': resolve_admin_access_code_batches(conversation_id),
         }))
 
     @bp.get('/admin/conversations/<int:conversation_id>/roles')

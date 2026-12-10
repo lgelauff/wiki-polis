@@ -93,6 +93,11 @@ TAGS:
     - admin-btn-grant
     - admin-btn-manage
     - admin-btn-remove
+    - admin-codes-batch-unlabelled
+    - admin-codes-counts
+    - admin-codes-empty
+    - admin-codes-list-heading
+    - admin-codes-unavailable
     - admin-common-policy-invited
     - admin-common-policy-open
     - admin-common-policy-practice

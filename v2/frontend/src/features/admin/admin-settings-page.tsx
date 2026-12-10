@@ -250,30 +250,6 @@ export function AdminSettingsFrame({announcer, children, conversationId, gatingT
   );
 }
 
-/**
- * The Access codes tab (#478 item 4; the address is still `…/settings/vouchers`): the strip
- * and one line.
- *
- * Everything an organizer would do here — generate a batch, import codes, check one,
- * withdraw it — needs an endpoint the admin API does not have today; codes are managed by
- * the CLI (#368). A page of dead controls would be worse than this line, which says what
- * is coming and cites the issue it waits on. */
-export function AdminSettingsVouchersPage({conversationId}: {conversationId: number}) {
-  const msg = useMessage();
-  const {data} = useSuspenseQuery(adminSettingsQuery(conversationId));
-  const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
-  return (
-    <AdminSettingsFrame
-      conversationId={conversationId}
-      gatingType={data.conversation.gatingType}
-      lifecycle={lifecycle}
-      tab="vouchers"
-    >
-      <AdminComing what="generating, importing, checking and withdrawing access codes here" issue={368} />
-    </AdminSettingsFrame>
-  );
-}
-
 /** The Approval section, moved here from the statements page (#478, decision a).
  *
  * The moderation policy is not one of the fields the settings endpoint takes, so it is

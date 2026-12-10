@@ -98,8 +98,8 @@ from services.argument_commands import (
 )
 from services.content_flags import submit_content_flag
 from services.vouchers import (
-    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, AccessCodeRefused, classify_voucher,
-    generate_voucher_codes,
+    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, AccessCodeRefused, batch_summaries,
+    classify_voucher, generate_voucher_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
@@ -3885,6 +3885,29 @@ def _admin_invitation_roster_api_payload(conv_id: int) -> dict:
     )
 
 
+def _admin_access_code_batches_api_payload(conv_id: int) -> dict:
+    """The batches of access codes with their counts (#544). Never a code.
+
+    Moderators read it, as they read the invitation list; `capabilities.manage` tells
+    the page whether the caller may also make and withdraw codes.
+    """
+    conv = _require_mod_for_conv(conv_id)
+    return {
+        'conversation': {'id': conv.id, 'slug': conv.slug, 'title': conv.title},
+        'batches': batch_summaries(conv.id),
+        'capabilities': {'manage': _can_organize(conv)},
+        'links': {
+            'self': url_for(
+                'api_v1.get_admin_conversation_access_code_batches',
+                conversation_id=conv.id,
+            ),
+            'conversation': _admin_client_link(conv.id),
+            # Where a code is entered. A link to hand out is this address with ?v=<code>.
+            'entry': _path_conversation(conv.slug, page='v'),
+        },
+    }
+
+
 def _managed_polis_creation() -> bool:
     return all(current_app.config.get(key) for key in (
         'POLIS_SERVER_URL', 'POLIS_ADMIN_EMAIL', 'POLIS_ADMIN_PASSWORD',
@@ -7074,6 +7097,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_invites=_admin_invitation_roster_api_payload,
         add_admin_invites=_add_admin_invitations_api_payload,
         remove_admin_invite=_remove_admin_invitation_api_payload,
+        resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,

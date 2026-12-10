@@ -980,6 +980,19 @@
         }
       }
     },
+    "/admin/conversations/{conversationId}/access-code-batches": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {
+        "operationId": "getAdminConversationAccessCodeBatches", "summary": "Return the batches of access codes with their counts",
+        "description": "Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.",
+        "responses": {
+          "200": {"description": "Batches and counts", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchesResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/roles": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {
@@ -1583,6 +1596,42 @@
           "invitationId": {"type": "integer", "minimum": 1}, "removed": {"type": "boolean", "const": true},
           "invitations": {"type": "array", "items": {"$ref": "#/components/schemas/AdminInvitation"}},
           "links": {"type": "object", "required": ["invitations"], "additionalProperties": false, "properties": {"invitations": {"type": "string"}}}
+        }
+      },
+      "AdminAccessCodeBatchesResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatches"}}
+      },
+      "AdminAccessCodeBatches": {
+        "type": "object", "required": ["conversation", "batches", "capabilities", "links"], "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "type": "object", "required": ["id", "slug", "title"], "additionalProperties": false,
+            "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}}
+          },
+          "batches": {"type": "array", "description": "Newest first.", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}},
+          "capabilities": {"type": "object", "required": ["manage"], "additionalProperties": false, "properties": {"manage": {"type": "boolean", "description": "Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only."}}},
+          "links": {
+            "type": "object", "required": ["self", "conversation", "entry"], "additionalProperties": false,
+            "properties": {"self": {"type": "string"}, "conversation": {"type": "string"}, "entry": {"type": "string", "description": "Path of the page where a code is entered. A link to hand out is this path with ?v=<code>."}}
+          }
+        }
+      },
+      "AdminAccessCodeBatch": {
+        "type": "object", "required": ["id", "label", "createdAt", "counts"], "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "label": {"type": ["string", "null"], "description": "Null for a batch made on the command line without a label."},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "counts": {
+            "type": "object", "required": ["unused", "redeemed", "withdrawn"], "additionalProperties": false,
+            "description": "The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count.",
+            "properties": {
+              "unused": {"type": "integer", "minimum": 0, "description": "Nobody has joined with the code yet."},
+              "redeemed": {"type": "integer", "minimum": 0, "description": "Somebody joined with the code."},
+              "withdrawn": {"type": "integer", "minimum": 0, "description": "Withdrawn before anybody joined with it."}
+            }
+          }
         }
       },
       "AdminFlagQueueResponse": {

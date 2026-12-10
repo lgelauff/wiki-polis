@@ -97,6 +97,18 @@ export async function deleteAdminInvitation(
   ).data;
 }
 
+/** The batches of access codes with their counts (#544). Counts only: no answer of this
+ *  query holds a code, so it is safe in the query cache. */
+export const adminAccessCodeBatchesQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-access-code-batches', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/access-code-batches', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
 export const adminRoleRosterQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-role-roster', conversationId],
   queryFn: async () => (await requireApiData(api.GET('/admin/conversations/{conversationId}/roles', {params: {path: {conversationId}}}))).data,

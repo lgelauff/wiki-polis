@@ -293,6 +293,21 @@ export const handlers = [
     }}),
   ),
   http.get(
+    new URL('/api/v1/admin/conversations/7/access-code-batches', globalThis.location.origin).toString(),
+    () => HttpResponse.json({data: {
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
+      batches: [{
+        id: 61, label: 'Workshop', createdAt: '2026-08-01T10:00:00Z',
+        counts: {unused: 8, redeemed: 3, withdrawn: 1},
+      }],
+      capabilities: {manage: true},
+      links: {
+        self: '/api/v1/admin/conversations/7/access-code-batches',
+        conversation: '/admin/conversations/7', entry: '/c/community-strategy/v',
+      },
+    }}),
+  ),
+  http.get(
     new URL('/api/v1/admin/conversations/7/flags', globalThis.location.origin).toString(),
     () => HttpResponse.json({
       data: {

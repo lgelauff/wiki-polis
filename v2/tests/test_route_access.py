@@ -134,6 +134,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/participants'): MODERATOR,
     ('PUT', f'{_CONV}/participants/<int:participant_id>/access'): MODERATOR,
     ('GET', f'{_CONV}/invitations'): MODERATOR,
+    ('GET', f'{_CONV}/access-code-batches'): MODERATOR,
     ('GET', f'{_CONV}/statements'): MODERATOR,
     ('POST', f'{_CONV}/statements'): MODERATOR,
     ('PUT', f'{_CONV}/statements/<int:statement_id>/moderation'): MODERATOR,
