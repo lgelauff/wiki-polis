@@ -151,14 +151,7 @@ def run_batch(
         _hand_out(due, now=now, sender=sender, email_cap=email_cap, result=result,
                   active_phases=active_phases, is_paused=is_paused, lock=lock, who=who)
         result.due = [r.id for r in due]
-        for reminder in due:
-            for status, channel, count in (
-                db.session.query(ReminderDelivery.status, ReminderDelivery.channel,
-                                 sa.func.count())
-                .filter_by(reminder_id=reminder.id)
-                .group_by(ReminderDelivery.status, ReminderDelivery.channel)
-            ):
-                result.totals[(channel, status)] += count
+        result.totals = _totals(due)
         result.unlinked = unlink_ended(now)
     return result
 
@@ -183,16 +176,37 @@ def _due_reminders(day, approved, reminder_id, result) -> list[Reminder]:
         if not reminder_wikis.is_known_wiki(reminder.conversation.reminder_wiki):
             raise UnknownReminderWiki(reminder.conversation.reminder_wiki)
         return [reminder]
-    due = []
-    for reminder in Reminder.query.filter_by(send_day=day).order_by(Reminder.id):
-        wiki = reminder.conversation.reminder_wiki
-        if not reminder_wikis.is_known_wiki(wiki):
-            result.unknown_wiki.append(reminder.id)
-        elif reminder_wikis.is_approved(wiki, approved):
-            due.append(reminder)
-        else:
-            result.waiting_for_trigger.append(reminder.id)
-    return due
+    return [reminder
+            for reminder in Reminder.query.filter_by(send_day=day).order_by(Reminder.id)
+            if _triage(reminder, approved, result)]
+
+
+def _triage(reminder, approved, result) -> bool:
+    """True when the scheduled run handles this reminder: its wiki is approved for
+    automatic sends. Otherwise the result notes why not: an unknown wiki, or a
+    wiki where it waits for a super admin."""
+    wiki = reminder.conversation.reminder_wiki
+    if not reminder_wikis.is_known_wiki(wiki):
+        result.unknown_wiki.append(reminder.id)
+        return False
+    if not reminder_wikis.is_approved(wiki, approved):
+        result.waiting_for_trigger.append(reminder.id)
+        return False
+    return True
+
+
+def _totals(due) -> Counter:
+    """(channel, status) -> every row of these reminders so far."""
+    totals: Counter = Counter()
+    for reminder in due:
+        for status, channel, count in (
+            db.session.query(ReminderDelivery.status, ReminderDelivery.channel,
+                             sa.func.count())
+            .filter_by(reminder_id=reminder.id)
+            .group_by(ReminderDelivery.status, ReminderDelivery.channel)
+        ):
+            totals[(channel, status)] += count
+    return totals
 
 
 def record_reminder(reminder: Reminder, phases: set[str], now: datetime, *,
@@ -217,14 +231,9 @@ def _record_missed(day, approved, now, result) -> None:
     for reminder in (Reminder.query
                      .filter(Reminder.send_day < day, Reminder.recorded_at.is_(None))
                      .order_by(Reminder.id)):
-        wiki = reminder.conversation.reminder_wiki
-        if not reminder_wikis.is_known_wiki(wiki):
-            result.unknown_wiki.append(reminder.id)
-        elif reminder_wikis.is_approved(wiki, approved):
+        if _triage(reminder, approved, result):
             _record_deliveries(reminder, set(), now, expired=True)
             result.missed.append(reminder.id)
-        else:
-            result.waiting_for_trigger.append(reminder.id)
     # Rows recorded but never handed out (a pause, a crash, or a run past
     # midnight) on an approved wiki: their day has passed, so they expire too.
     # Claimed rows are left to _settle_stale_claims.
@@ -487,14 +496,18 @@ def _when():
     return sa.func.coalesce(ReminderDelivery.claimed_at, ReminderDelivery.attempted_at)
 
 
+def _on_day(day_start: datetime):
+    """Rows the run took on the UTC day that starts at ``day_start``."""
+    return sa.and_(_when() >= day_start, _when() < day_start + timedelta(days=1))
+
+
 def _delivered_mail_today(day_start: datetime) -> int:
     """Mails today, counted per person: a combined mail is one mail."""
     return (
         db.session.query(sa.func.count(sa.distinct(Participation.participant_id)))
         .select_from(ReminderDelivery)
         .join(Participation, ReminderDelivery.participation_id == Participation.id)
-        .filter(ReminderDelivery.channel == 'email', _maybe_delivered(),
-                _when() >= day_start, _when() < day_start + timedelta(days=1))
+        .filter(ReminderDelivery.channel == 'email', _maybe_delivered(), _on_day(day_start))
         .scalar()
     )
 
@@ -522,8 +535,7 @@ def _already_messaged_today(person, channel, wiki, day_start, *, exclude) -> boo
         .join(Conversation, Conversation.id == Reminder.conversation_id)
         .filter(Participation.participant_id == person,
                 ReminderDelivery.channel == channel,
-                _maybe_delivered(),
-                _when() >= day_start, _when() < day_start + timedelta(days=1),
+                _maybe_delivered(), _on_day(day_start),
                 ReminderDelivery.id.notin_([row.id for row in exclude]))
     )
     if channel == 'talk':
