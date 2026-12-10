@@ -232,6 +232,7 @@ test('on an access-code consultation the invitation list is greyed, not removed,
   // The server says adding is not possible here (addInvitations false, #406 part c); the
   // greyed form stays, with the "not in effect" line as its reason, not the closed line.
   serveInvitations([invitation(51, 'First editor'), invitation(52, 'Second editor')], true, accessCodes, false);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
   let removed = 0;
   server.use(http.delete(url('/api/v1/admin/conversations/7/invitations/:inviteId'), () => {
     removed += 1;
@@ -264,6 +265,9 @@ test('on an access-code consultation the invitation list is greyed, not removed,
   await waitFor(() => expect(screen.queryByText('First editor')).toBeNull());
   expect(removed).toBe(1);
   expect(screen.queryByText(testMessages['accept-err-closed']!)).toBeNull();
+  // A removal from a list that is not in effect changes nobody's access: not asked.
+  expect(confirmation).not.toHaveBeenCalled();
+  confirmation.mockRestore();
 });
 
 test('on an access-code consultation a moderator reads the greyed list, with no Remove', async () => {
@@ -313,6 +317,52 @@ test('on a wiki-based consultation the invitation list is in effect: not greyed,
 
   await screen.findByText('New editor');
   expect(sent).toEqual([{usernames: ['New editor']}]);
+});
+
+test('on a wiki-based consultation Remove asks first, and does nothing when the answer is no', async () => {
+  // Owner B5-8: without the invitation the person's access depends on the policy.
+  serveInvitations([invitation(51, 'First editor')], true, wikiBased);
+  let removed = 0;
+  server.use(http.delete(url('/api/v1/admin/conversations/7/invitations/:inviteId'), () => {
+    removed += 1;
+    serveInvitations([], true, wikiBased);
+    return HttpResponse.json({data: {
+      invitationId: 51, removed: true, invitations: [], links: {invitations: INVITATIONS_URL},
+    }});
+  }));
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  const remove = await screen.findByRole('button', {name: /First editor/}, {timeout: 10_000});
+  fireEvent.click(remove);
+
+  expect(confirmation).toHaveBeenCalledTimes(1);
+  expect(confirmation).toHaveBeenCalledWith(
+    testMessages['admin-invitations-remove-wiki-confirm']!.replace('$1', 'First editor'));
+  expect(removed).toBe(0);
+  expect(screen.getByText('First editor')).toBeVisible();
+
+  confirmation.mockReturnValue(true);
+  fireEvent.click(remove);
+
+  await waitFor(() => expect(screen.queryByText('First editor')).toBeNull());
+  expect(confirmation).toHaveBeenCalledTimes(2);
+  expect(removed).toBe(1);
+  confirmation.mockRestore();
+});
+
+test('on an invite-only consultation Remove acts at once, without a question', async () => {
+  serveInvitations([invitation(51, 'First editor')]);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  renderPage(<AdminInvitationsPage conversationId={7} csrfToken="t" />,
+    '/admin/conversations/7/settings/invitations');
+
+  fireEvent.click(await screen.findByRole('button', {name: /First editor/}, {timeout: 10_000}));
+
+  await waitFor(() => expect(politeRegion()).not.toBeEmptyDOMElement());
+  expect(confirmation).not.toHaveBeenCalled();
+  confirmation.mockRestore();
 });
 
 test('a Roles result goes when another person or role is chosen', async () => {

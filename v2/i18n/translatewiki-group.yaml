@@ -112,6 +112,7 @@ TAGS:
     - admin-invitations-list-heading
     - admin-invitations-not-signed-in
     - admin-invitations-remove-aria
+    - admin-invitations-remove-wiki-confirm
     - admin-invitations-removed
     - admin-invitations-signed-in
     - admin-invitations-skipped

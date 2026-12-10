@@ -136,6 +136,15 @@ export function AdminInvitationsPage({
   // stage; the "joining has closed" line is for a list that is in effect.
   const formShown = canManage && (canAdd || !invitationList);
   const closedShown = canManage && !canAdd && invitationList;
+
+  // Under wiki-based access a removed invitation leaves the person to the eligibility
+  // policy, which may then refuse them: asked first (owner B5-8). Under invite-only access
+  // Remove acts at once, as before; on a list that is not in effect it changes nothing.
+  function remove(invitation: Roster['invitations'][number]) {
+    if (invitationList && gatingType === 'wiki_based'
+      && !globalThis.confirm(msg('admin-invitations-remove-wiki-confirm', invitation.username))) return;
+    removeMutation.mutate(invitation.id);
+  }
   const unavailableId = useId();
   const headingId = useId();
   const listHeadingId = useId();
@@ -209,7 +218,7 @@ export function AdminInvitationsPage({
                       // Only the row on its way out: the others stay operable, and keep focus.
                       disabled={removeMutation.isPending && removeMutation.variables === invitation.id}
                       aria-label={msg('admin-invitations-remove-aria', invitation.username)}
-                      onClick={() => removeMutation.mutate(invitation.id)}
+                      onClick={() => remove(invitation)}
                     >
                       {msg('admin-btn-remove')}
                     </button>
