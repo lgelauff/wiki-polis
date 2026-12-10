@@ -10,6 +10,7 @@ import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {isMaintenance, maintenanceCopy} from '../../maintenance';
+import {fullPageLoad} from './external-redirect';
 import {LegacyShell} from './legacy-shell';
 import {useFocusOnArrival} from './login-prompt';
 
@@ -24,13 +25,6 @@ type Step =
   | {kind: 'sending'; attempt: Attempt}
   | {kind: 'switch'; attempt: Attempt; details: SwitchDetails}
   | {kind: 'not-found'};
-
-/** A full page load. Entering a code replaces the session, so the consultation is loaded
- *  afresh and nothing cached for the previous account survives. An object, so a test can
- *  watch it: jsdom cannot leave the document. */
-export const fullPageLoad = {
-  to(href: string) { globalThis.location.assign(href); },
-};
 
 function requiredSlug(value: string | undefined) {
   if (!value) throw new Error('Missing route parameter: slug');
@@ -114,6 +108,7 @@ export function AccessCodePage() {
         ...(attempt.linked ? {linked: true} : {}),
         ...(confirm ? {confirm: true} : {}),
       }, session.csrfToken);
+      // Entering a code replaces the session: the consultation is loaded afresh.
       fullPageLoad.to(withOtherParams(receipt.links.conversation, location.search));
     } catch (error) {
       if (error instanceof ApiContractError && error.code === 'access_code_switch_required') {

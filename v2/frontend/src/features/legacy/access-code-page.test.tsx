@@ -10,7 +10,7 @@ import {createQueryClient} from '../../query-client';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {testMessages} from '../../test/handlers';
 import {server} from '../../test/server';
-import {fullPageLoad} from './access-code-page';
+import {fullPageLoad} from './external-redirect';
 import {localeHref} from './legacy-shell';
 
 // The code page, /c/<slug>/v (#368, #454). What the entry API answers is tested on the
