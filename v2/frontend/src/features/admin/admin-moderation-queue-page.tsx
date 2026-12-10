@@ -214,7 +214,7 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
 
         {/* The waiting time on each row would need a timestamp the statements endpoint does
             not return today; the moderation log would carry it, once it exists (#473). */}
-        <AdminComing what="how long each statement has been waiting" issue={473} />
+        <AdminComing what="how long each statement has been waiting" issue={664} />
       </div>
     </AdminShell>
   );

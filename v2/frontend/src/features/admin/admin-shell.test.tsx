@@ -405,7 +405,7 @@ test('the one "also coming" line is muted text, not a control', async () => {
     // Untranslated on purpose, so it says which language it is in (WCAG 3.1.2).
     expect(line).toHaveAttribute('lang', 'en');
   }
-  expect(lines[0]).toHaveTextContent('Also coming: switching between consultations — not available yet (#473)');
+  expect(lines[0]).toHaveTextContent('Also coming: switching between consultations — not available yet (#664)');
   // Under the mark; the top bar has none any more.
   const topbar = container.querySelector('.admin-shell__topbar')!;
   expect(topbar.textContent).not.toContain('Also coming');
@@ -444,7 +444,7 @@ test('under qqx the frame is all keys but the "also coming" line', async () => {
   // autonyms in the switcher are never translated, so both count as content here.
   expect(untranslatedCopy([container.querySelector('.admin-shell')], [
     'Community strategy', 'Example editor', 'English', 'Nederlands',
-    'Also coming: switching between consultations — not available yet (#473)',
+    'Also coming: switching between consultations — not available yet (#664)',
   ])).toEqual([]);
 });
 

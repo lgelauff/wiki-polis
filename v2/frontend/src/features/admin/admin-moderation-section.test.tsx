@@ -291,7 +291,7 @@ test('the queue names the one thing it cannot show yet', async () => {
   const lines = page().getAllByText(/^Also coming:/);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
-    'Also coming: how long each statement has been waiting — not available yet (#473)',
+    'Also coming: how long each statement has been waiting — not available yet (#664)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
   expect(lines[0]?.closest('a, button')).toBeNull();
