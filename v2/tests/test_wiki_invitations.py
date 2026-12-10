@@ -6,6 +6,8 @@
 - Adding is refused where the list admits nobody (open access, access codes, practice);
   removing stays possible. The role is checked before the access setting, and the refusal
   says nothing about the list (owner B5-6).
+- The audit record of an addition holds invitation ids, never usernames; ``invited_by``
+  on the invitation itself stays the inviter's username (owner B5-7).
 - Withdrawing an invitation leaves the person to the policy: an eligible one stays in, a
   not eligible one who joined has lost access.
 
@@ -20,6 +22,7 @@ import pytest
 from db import (AdminRole, AuditEvent, Conversation, ConversationInvite, Participant,
                 Participation, db)
 from services.access import check_access
+from services.invites import add_conversation_invites
 from tests.conftest import _xid, login
 from tests.test_wiki_based_access import BASE, POLICY, UPSTREAM, FakeCanivote
 
@@ -286,3 +289,60 @@ def test_after_a_withdrawal_an_eligible_person_stays_and_a_not_eligible_one_lose
     assert lost.reason == 'access-wiki-ineligible'
     # Only now are they checked, each under their own name.
     assert sorted(canivote.calls) == ['Eligible editor', 'Other editor']
+
+
+# ── The audit record: invitation ids, no usernames ────────────────────────────
+
+
+def test_the_audit_row_of_an_addition_holds_invitation_ids_and_no_usernames(
+    client, wiki_conv, participant,
+):
+    _person(4301, 'Zebra Quagga')
+    db.session.add(ConversationInvite(conversation_id=wiki_conv.id,
+                                      mw_username='Already Listed'))
+    db.session.commit()
+    _role(wiki_conv, participant, 'organizer')
+    login(client, participant.mw_username)
+
+    added = client.put(_endpoint(wiki_conv), json={
+        'usernames': ['Zebra Quagga', 'Okapi Never Seen', 'Already Listed'],
+    })
+    assert added.status_code == 200, added.get_json()
+    new = ConversationInvite.query.filter(
+        ConversationInvite.mw_username.in_(['Zebra Quagga', 'Okapi Never Seen'])).all()
+    removed = client.delete(f'{_endpoint(wiki_conv)}/{new[0].id}')
+    assert removed.status_code == 200
+
+    rows = AuditEvent.query.order_by(AuditEvent.id).all()
+    assert [row.operation for row in rows] == ['invite.add', 'invite.remove']
+    add = rows[0]
+    assert add.target_type == 'invite'
+    assert add.detail['count'] == 2
+    # The rows this command added, by id; the one already on the list is not among them.
+    assert sorted(add.detail['invite_ids']) == sorted(row.id for row in new)
+    assert all(type(value) is int for value in add.detail['invite_ids'])
+    assert set(add.detail) == {'count', 'invite_ids'}
+    assert add.actor_participant_id == participant.id
+    for row in rows:
+        blob = f'{row.target_type} {row.target_id} {row.detail}'
+        for name in ('Zebra', 'Quagga', 'Okapi', 'Never Seen', 'Already Listed',
+                     participant.mw_username):
+            assert name not in blob
+    # The invitation itself still says who invited: staff, not a participant (B5-7).
+    assert {row.invited_by for row in new} == {participant.mw_username}
+
+
+def test_the_add_command_reports_the_ids_of_the_rows_it_added(app, wiki_conv):
+    db.session.add(ConversationInvite(conversation_id=wiki_conv.id,
+                                      mw_username='Already Listed'))
+    db.session.commit()
+
+    result = add_conversation_invites(
+        db.session, conversation_id=wiki_conv.id,
+        usernames=['Already Listed', 'Zebra Quagga', 'zebra_Quagga', 'Okapi'],
+    )
+
+    added = ConversationInvite.query.filter(
+        ConversationInvite.mw_username != 'Already Listed').all()
+    assert result.added == 2
+    assert sorted(result.added_ids) == sorted(row.id for row in added)

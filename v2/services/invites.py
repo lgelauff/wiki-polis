@@ -19,6 +19,8 @@ class InviteBatchResult:
     already_present: int
     concurrent_conflicts: int
     duplicate_inputs: int
+    # Ids of the rows this command added, for the audit record (ids, never usernames).
+    added_ids: tuple[int, ...] = ()
 
 
 class InviteBatchSaveError(RuntimeError):
@@ -188,24 +190,26 @@ def add_conversation_invites(session, *, conversation_id: int,
                 ConversationInvite.conversation_id == conversation_id)
         )}
         pending = [username for username in candidates if username not in existing]
-        added = 0
+        added_ids: list[int] = []
         concurrent_conflicts = 0
 
         for username in pending:
             try:
                 with session.begin_nested():
                     target = _exact_wikimedia_participant(username)
-                    session.add(ConversationInvite(
+                    invite = ConversationInvite(
                         conversation_id=conversation_id,
                         mw_username=username,
                         mw_user_id=target.mw_user_id if target else None,
                         invited_by=invited_by,
-                    ))
+                    )
+                    session.add(invite)
                     session.flush()
+                    invite_id = invite.id
             except IntegrityError:
                 concurrent_conflicts += 1
             else:
-                added += 1
+                added_ids.append(invite_id)
 
         session.commit()
     except SQLAlchemyError as exc:
@@ -213,8 +217,9 @@ def add_conversation_invites(session, *, conversation_id: int,
         raise InviteBatchSaveError('invite batch transaction failed') from exc
 
     return InviteBatchResult(
-        added=added,
+        added=len(added_ids),
         already_present=len(candidates) - len(pending),
         concurrent_conflicts=concurrent_conflicts,
         duplicate_inputs=duplicate_inputs,
+        added_ids=tuple(added_ids),
     )

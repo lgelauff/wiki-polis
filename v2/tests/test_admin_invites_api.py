@@ -70,7 +70,8 @@ def test_bulk_invitation_put_converges_duplicates_and_returns_roster(
     }
     assert [row['username'] for row in data['invitations']] == ['Alice', 'Bob']
     assert [event.operation for event in AuditEvent.query.all()] == ['invite.add']
-    assert AuditEvent.query.one().detail == {'count': 1}
+    bob = ConversationInvite.query.filter_by(mw_username='Bob').one()
+    assert AuditEvent.query.one().detail == {'count': 1, 'invite_ids': [bob.id]}
 
 
 def test_bulk_invitation_put_has_structured_validation_and_save_errors(

@@ -5430,7 +5430,10 @@ def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
                     or session.get('username')),
     )
     if result.added:
-        record_audit('invite.add', conv_id=conv.id, count=result.added)
+        # Which rows were added, by id (B5-7). Never the usernames: the audit record holds
+        # ids, enums and counts only.
+        record_audit('invite.add', conv_id=conv.id, target_type='invite',
+                     count=result.added, invite_ids=list(result.added_ids))
     roster = _admin_invitation_roster_api_payload(conv.id)
     return {
         'outcome': {
