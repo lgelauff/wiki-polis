@@ -9,7 +9,7 @@ import {useAnnounce} from './admin-announcer';
 type FileKind = components['schemas']['UpdatesDownloadRequest']['file'];
 
 /** Hand a file that was fetched with a POST to the browser's own download, under the
- *  server's name for it. The copy in memory is released right after. */
+ *  server's name for it. The object URL is released a second later. */
 function saveFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -36,8 +36,12 @@ export function AdminUpdatesDownload({conversationId, csrfToken}: {conversationI
   const query = useQuery({...updatesDownloadQuery(conversationId), enabled: open});
 
   const download = useMutation({
-    mutationFn: (file: FileKind) => postUpdatesDownload(conversationId, file, csrfToken),
-    onSuccess: ({blob, filename}) => saveFile(blob, filename),
+    // Saved here and nothing returned: what a mutation returns stays in its state while
+    // the section is on screen, and the file holds usernames.
+    mutationFn: async (file: FileKind): Promise<void> => {
+      const {blob, filename} = await postUpdatesDownload(conversationId, file, csrfToken);
+      saveFile(blob, filename);
+    },
     onError: () => {
       announce?.(msg('adminconv-command-failed'), 'assertive');
       // The counts may have changed since the section was opened.

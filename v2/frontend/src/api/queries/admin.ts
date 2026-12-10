@@ -201,8 +201,9 @@ export const updatesDownloadQuery = (conversationId: number) => queryOptions({
 });
 
 /** One file of who agreed to updates (#323). A POST with the CSRF token, so the file is
- *  read here and handed to the browser by the caller; it is not kept. The name comes from
- *  the server: it carries the consultation and the UTC time the file was made. */
+ *  read into memory here. The caller hands it to the browser at once and must not put it
+ *  in query or mutation state, where it would stay. The name comes from the server: it
+ *  carries the consultation and the UTC time the file was made. */
 export async function postUpdatesDownload(
   conversationId: number,
   file: components['schemas']['UpdatesDownloadRequest']['file'],

@@ -46,9 +46,9 @@ function serve(counts: {email: number; talk: number}, reply?: () => Response) {
   return seen;
 }
 
-async function renderOpen() {
+async function renderOpen(client = createQueryClient()) {
   const view = render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <Suspense fallback={null}>
         <MessageProvider locale="en"><AdminUpdatesDownload conversationId={7} csrfToken="test-csrf-token" /></MessageProvider>
       </Suspense>
@@ -113,6 +113,21 @@ test.each(['csv', 'talk_list'])('the %s button posts with the CSRF token and sav
   // The link is gone and the copy in memory is released.
   expect(container.ownerDocument.querySelector('a[download]')).toBeNull();
   await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:made-here'), {timeout: 3000});
+});
+
+test('after a download the file is in no query or mutation state', async () => {
+  serve({email: 4, talk: 5});
+  const client = createQueryClient();
+  const container = await renderOpen(client);
+  await waitFor(() => expect(fileButton(container, 'csv')).not.toBeNull());
+  fireEvent.click(fileButton(container, 'csv')!);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  const mutations = client.getMutationCache().getAll();
+  await waitFor(() => expect(mutations.map((mutation) => mutation.state.status)).toEqual(['success']));
+  expect(mutations.map((mutation) => mutation.state.data)).toEqual([undefined]);
+  const held = JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data));
+  expect(client.getQueryCache().getAll().some((query) => query.state.data instanceof Blob)).toBe(false);
+  expect(held).not.toContain('file-content');
 });
 
 test('a channel nobody agreed to has no file to offer', async () => {
