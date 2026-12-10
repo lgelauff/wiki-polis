@@ -23,7 +23,9 @@ from db import (
 )
 from services import reminder_settings
 from services.reminder_batch import DryRunSender, run_batch
-from services.reminders import PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS, recipients
+from services.reminders import (
+    JOIN_TICK_TYPES, PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS, recipients,
+)
 from tests.conftest import _xid, login
 
 LIST = '/api/v1/reminder-settings'
@@ -155,13 +157,13 @@ def _joined(participant):
     return Participation.query.filter_by(participant_id=participant.id).one()
 
 
-def test_the_join_ticks_switch_a_channel_on_for_every_message_type(
+def test_the_join_ticks_switch_a_channel_on_for_the_message_types_of_the_join_screen(
         auth_client, participant, conversation):
     response = auth_client.post(JOIN, json={'consent': True, 'pseudonym': 'calm-otter',
                                             'notifyTalkPage': True})
     assert response.status_code == 201
     assert response.get_json()['data']['notifications'] == {'email': False, 'talkPage': True}
-    assert _stored(_joined(participant)) == sorted(('talk', kind) for kind in REMINDER_TYPES)
+    assert _stored(_joined(participant)) == sorted(('talk', kind) for kind in JOIN_TICK_TYPES)
 
 
 def test_joining_without_ticks_stores_no_choice(auth_client, participant, conversation):
@@ -207,7 +209,7 @@ def test_the_list_holds_only_the_callers_own_consultations(client, anna, bram):
         {'slug': 'mine', 'title': 'Title of mine', 'settings': _matrix(('email', RESULTS))},
         # Bram's talk-page choice on the shared consultation is not Anna's.
         {'slug': 'shared', 'title': 'Title of shared', 'settings': _matrix()},
-    ], 'mailPaused': False}
+    ], 'mailPaused': False, 'unansweredThreshold': 5}
 
 
 def test_the_list_names_no_pseudonym_and_no_username(client, anna):
@@ -221,7 +223,7 @@ def test_a_practice_consultation_is_not_listed_and_cannot_be_set(client, anna):
     practice = _conversation('practice', access_policy='demo')
     joined = _join(practice, anna)
     login(client, 'Anna')
-    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
+    assert client.get(LIST).get_json()['data']['consultations'] == []
     response = client.put(ONE.format('practice'), json={'settings': _matrix(('email', RESULTS))})
     assert response.status_code == 404 and _stored(joined) == []
 
@@ -305,7 +307,7 @@ def test_not_joined_and_no_such_consultation_answer_alike(client, anna, bram):
     assert not_joined.status_code == missing.status_code == 404
     assert not_joined.get_json() == missing.get_json()
     # Nor does the read say that anyone joined it.
-    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
+    assert client.get(LIST).get_json()['data']['consultations'] == []
 
 
 def test_a_person_who_also_joined_changes_only_their_own_row(client, anna, bram):
@@ -327,7 +329,7 @@ def test_staff_get_no_way_to_another_persons_settings(client, anna, role):
         db.session.add(AdminRole(participant_id=staff.id, conversation_id=conv.id, role=role))
         db.session.commit()
     login(client, 'Staff')
-    assert client.get(LIST).get_json()['data'] == {'consultations': [], 'mailPaused': False}
+    assert client.get(LIST).get_json()['data']['consultations'] == []
     assert client.put(ONE.format('annas'),
                       json={'settings': _matrix()}).status_code == 404
     assert _stored(hers) == [('email', RESULTS)]
@@ -472,7 +474,7 @@ def test_the_migration_sits_on_the_previous_head():
 
 
 def test_the_migration_names_the_message_types_that_exist_today():
-    assert _migration()._TYPES == REMINDER_TYPES
+    assert _migration()._TYPES == JOIN_TICK_TYPES
 
 
 def test_upgrade_keeps_every_join_tick_as_a_choice_for_every_message_type():
@@ -482,7 +484,7 @@ def test_upgrade_keeps_every_join_tick_as_a_choice_for_every_message_type():
         _old_schema(conn)
         migration.op = Operations(MigrationContext.configure(conn))
         migration.upgrade()
-        kinds = sorted(REMINDER_TYPES)
+        kinds = sorted(JOIN_TICK_TYPES)
         assert _optins(conn) == (
             [(1, 'email', kind) for kind in kinds] + [(1, 'talk', kind) for kind in kinds]
             + [(2, 'email', kind) for kind in kinds] + [(3, 'talk', kind) for kind in kinds])
@@ -525,7 +527,7 @@ def test_downgrade_writes_back_choices_made_after_the_upgrade():
         conn.execute(sa.text("DELETE FROM reminder_optins WHERE participation_id = 1 "
                              "AND channel = 'email' AND reminder_type = 'phase_closing'"))
         conn.execute(sa.text('DELETE FROM reminder_optins WHERE participation_id = 2'))
-        for kind in REMINDER_TYPES:
+        for kind in JOIN_TICK_TYPES:
             conn.execute(sa.text('INSERT INTO reminder_optins (participation_id, channel, '
                                  "reminder_type) VALUES (4, 'talk', :kind)"), {'kind': kind})
         conn.execute(sa.text('INSERT INTO reminder_optins (participation_id, channel, '

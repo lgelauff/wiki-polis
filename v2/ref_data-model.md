@@ -341,7 +341,7 @@ name/version, e.g. `char`, `semantic-v1`) · `value` float (similarity in `[0, 1
 
 ### `reminders` — one row per send action (#577)
 `id` PK · `conversation_id` FK→conversations (CASCADE) · `reminder_type` str(32)
-(`phase_opened`|`phase_closing`|`results`; a string so a new type needs no migration) ·
+(`phase_opened`|`phase_closing`|`results`|`unanswered`; a string so a new type needs no migration) ·
 `phase_key` str(32)='' (the phase it is about; '' for the final message) ·
 `send_day` date (UTC, no time) · `created_by_id` FK→participants (**SET NULL**, nullable) ·
 `created_at` · `triggered_by_id` FK→participants (**SET NULL**, nullable) / `triggered_at`
@@ -365,6 +365,18 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   `attempted_at` cleared) and kept, so the totals stay. Removing a participation clears
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
+- `unanswered` reminders (#602): a row exists only for a person who had more statements
+  left to answer than the site-wide number when the reminder was recorded. How many they
+  had left is never stored, here or anywhere. These rows are unlinked from the person
+  earlier than the others: by the next reminder run on a later day than the one they were
+  handled on (they stay linked that one day for the daily cap and the one-message-a-day
+  rule). A row still waiting unclaimed from an earlier day is first settled as
+  `skipped_expired`; a claimed row with no outcome is settled by the stale-claim rule and
+  unlinked by the run after that. A paused run unlinks too. The limit: it is a run that
+  unlinks, at its end (or at its start when paused), so with no run nothing is unlinked,
+  and a run that loses its lock or breaks off leaves it to the next one.
+- A staff dry run does not count an `unanswered` row as the person's message of the day:
+  its result is shown by username, and "held back" would give the row away.
 
 - `delayed_not_emailable` (#579): a wiki-mail the account could not receive, held back one
   day. It has no `reason`. The next day's run tries it once more (it becomes `pending`
@@ -391,10 +403,12 @@ day: wiki-mail is paused for the person, for every consultation).
 
 ### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
 `id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·
-`reminder_type` str(32) (`phase_opened`|`phase_closing`|`results`; a string, so a new type
-needs no migration). Unique `(participation_id, channel, reminder_type)`.
-- A row means yes, no row means no. The join ticks create rows for every message type of a
-  ticked channel; the person changes them on their reminder settings page (`/reminders`).
+`reminder_type` str(32) (`phase_opened`|`phase_closing`|`results`|`unanswered`; a string, so
+a new type needs no migration). Unique `(participation_id, channel, reminder_type)`.
+- A row means yes, no row means no. The join ticks create rows for `phase_opened`,
+  `phase_closing` and `results` of a ticked channel, never for `unanswered` (#602: only the
+  person's own tick on the settings page switches that on, per channel); the person changes
+  them on their reminder settings page (`/reminders`).
   The send path reads them when a reminder is recorded and again just before it is sent.
 - Replaces `participations.notify_email` / `notify_talk_page`, which the application no
   longer reads or writes (kept until this table is proven in production). They still hold

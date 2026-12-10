@@ -166,7 +166,8 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     login_settings, missing_login_parts, send_test_message)
 from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
                                      UnknownReminderWiki, email_cap_from)
-from services.reminders import can_send_reminders
+from services.reminders import (can_send_reminders, over_unanswered_threshold,
+                                unanswered_threshold_from)
 from services import reminder_mail_check, reminder_mail_state, reminder_settings
 from services.reminder_staff_run import run_staff_dry_run, staff_state as staff_reminder_state
 from services.reminder_batch import run_batch as run_reminder_batch
@@ -3083,6 +3084,9 @@ def _reminder_settings_api_payload() -> dict:
         # Whether the caller's own wiki-mail is paused (#580). This is the only place
         # the pause is shown, and only to the person themself.
         'mailPaused': reminder_mail_state.is_paused(participant.id),
+        # The site-wide number in "more than N unanswered items" (#602), so the page can
+        # say what that reminder tells. The same for everyone; nothing about the caller.
+        'unansweredThreshold': current_app.config['REMINDERS_UNANSWERED_THRESHOLD'],
     }
 
 
@@ -4417,6 +4421,18 @@ def _reminders_paused() -> bool:
     """Reminders are paused, by the environment or by the app's configuration."""
     return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
             or bool(current_app.config['REMINDERS_PAUSED']))
+
+
+def _over_unanswered_threshold(conv, participations) -> set:
+    """Who of these participations has more statements left to answer than the site-wide
+    number (#602). One query on Polis's database for all of them; only the ids of the
+    people over the number come back, never a count."""
+    return over_unanswered_threshold(
+        conv, participations,
+        threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'],
+        subject=_progress_subject,
+        progress=_polis_server_client().get_statement_progress_for_participants,
+    )
 
 
 def _staff_reminder_actor() -> 'Participant':
@@ -6656,6 +6672,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config['REMINDERS_PAUSED'] = _truthy(os.environ.get('REMINDERS_PAUSED', ''))
     app.config['REMINDERS_EMAIL_DAILY_CAP'] = email_cap_from(
         os.environ.get('REMINDERS_EMAIL_DAILY_CAP', ''))
+    # "Unanswered items" (#602): the reminder goes to people with more than this many
+    # statements left to answer, and says "more than <this number>". 5 for now (Q69).
+    app.config['REMINDERS_UNANSWERED_THRESHOLD'] = unanswered_threshold_from(
+        os.environ.get('REMINDERS_UNANSWERED_THRESHOLD', ''))
 
     # Maintenance mode (#619): the flag file whose presence pauses participation.
     app.config['MAINTENANCE_FLAG_PATH'] = maintenance.configured_flag_path()
@@ -7123,6 +7143,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 paused=_reminders_paused,
                 reminder_id=reminder_id,
                 triggered_by_id=triggered_by.id if triggered_by else None,
+                over_threshold=_over_unanswered_threshold,
             )
         except ReminderNotFound:
             refuse(f'No reminder {reminder_id}.')

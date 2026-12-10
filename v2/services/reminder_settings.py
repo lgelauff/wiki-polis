@@ -20,7 +20,7 @@ from db import (
     ACCOUNT_KIND_WIKIMEDIA, Conversation, Participant, Participation, REMINDER_CHANNELS,
     ReminderOptIn, db,
 )
-from services.reminders import REMINDER_TYPES
+from services.reminders import JOIN_TICK_TYPES, REMINDER_TYPES
 
 Settings = dict[str, dict[str, bool]]     # channel -> message type -> on
 PRACTICE = 'demo'                         # Conversation.access_policy of a practice consultation
@@ -34,12 +34,14 @@ def can_get_reminders(participant: Participant) -> bool:
 
 
 def opt_in(participation: Participation, channels: Iterable[str]) -> None:
-    """The join ticks: a ticked channel is on for every message type. Adds to the
-    session; the caller commits it with the participation."""
+    """The join ticks: a ticked channel is on for the message types the join screen
+    covers (``JOIN_TICK_TYPES``). "Unanswered items" is not one of them: a person
+    switches it on themselves, per channel, on their reminder settings page (#602).
+    Adds to the session; the caller commits it with the participation."""
     for channel in channels:
         if channel not in REMINDER_CHANNELS:
             raise ValueError(f'unknown channel: {channel}')
-        for reminder_type in REMINDER_TYPES:
+        for reminder_type in JOIN_TICK_TYPES:
             db.session.add(ReminderOptIn(participation_id=participation.id, channel=channel,
                                          reminder_type=reminder_type))
 

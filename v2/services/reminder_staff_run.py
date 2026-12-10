@@ -14,6 +14,10 @@ takes the day's one-per-moment slot for its type and phase, and its ``dry_run``
 rows count toward the daily wiki-mail cap and the one-message-per-day rule, as
 every dry run of the batch does. So it can show "held back" because of another
 consultation's run the same day.
+
+The "unanswered items" type (#602) has no staff run (``STAFF_RUN_TYPES``): the
+result is shown per username, and for that type "would send" means "has many
+statements left to answer", which staff never learn about a named person.
 """
 
 from dataclasses import dataclass
@@ -26,7 +30,7 @@ from db import Participant, Participation, Reminder, ReminderDelivery, REMINDER_
 from services import reminder_wikis
 from services.reminder_batch import BatchBusy, DryRunSender, record_reminder, run_batch
 from services.reminders import (
-    RESULTS, REMINDER_TYPES, is_expired, recipients, staff_participant_ids,
+    RESULTS, STAFF_RUN_TYPES, is_expired, recipients, staff_participant_ids,
 )
 from services.wiki_bot import WIKI_HOSTS
 
@@ -65,7 +69,7 @@ def staff_state(conversation, *, admin_usernames: Iterable[str], phase_key: str,
     phases = active_phases(conversation)
     staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
     wiki = conversation.reminder_wiki
-    due = [kind for kind in REMINDER_TYPES
+    due = [kind for kind in STAFF_RUN_TYPES
            if not is_expired(kind, _phase_for(kind, phase_key), phases)]
     return {
         'wiki': wiki,
@@ -106,7 +110,7 @@ def run_staff_dry_run(
     The reminder and its staff deliveries are recorded in one commit, so no other
     run ever sees the reminder unrecorded; the batch then only hands them out.
     """
-    if reminder_type not in REMINDER_TYPES:
+    if reminder_type not in STAFF_RUN_TYPES:
         raise ValueError(reminder_type)
     if paused:
         raise RemindersPaused()

@@ -128,6 +128,21 @@ def conversation_gating_type(conversation) -> str | None:
     return None
 
 
+def lost_access(conversation, participation) -> bool:
+    """Whether someone who joined is now refused by the consultation's access rule: the
+    "joined, access lost" state, in which they can only read (#405 part c).
+
+    For the reminder batch (Q70): answered from what Proto has stored, so nobody's
+    username is sent to canivote for a reminder. Only a known refusal counts, as
+    everywhere: "could not confirm" is never lost access.
+    """
+    if not is_gated_conversation(conversation):
+        return False
+    decision = check_access(conversation, participation.participant,
+                            participation=participation, stored_only=True)
+    return decision.viewer == 'access_lost' and decision.certainty == 'known'
+
+
 def _is_invited(conversation, participant) -> bool:
     if participant.mw_user_id is None:
         return False
@@ -185,7 +200,8 @@ def _holds_role(conversation, participant) -> bool:
 
 def answer_wiki_based(conversation, participant, *, participation=None,
                       live_check: bool = False,
-                      participation_ended: bool = False) -> AccessAnswer:
+                      participation_ended: bool = False,
+                      stored_only: bool = False) -> AccessAnswer:
     """Wiki-based provider (#406 part b): an invitation, or the canivote verdict.
 
     In order:
@@ -221,7 +237,8 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     (unknown, temporary), so the refusal page can point to the entry page. A server with
     no canivote address answers from the stored verdicts the same way (joined people keep
     their last one) and logs the missing address once. A closed consultation never
-    asks (R11): it answers from the stored verdicts the same way.
+    asks (R11): it answers from the stored verdicts the same way. So does a caller that
+    sets ``stored_only`` (the reminder batch): it never asks, for anyone.
 
     When no call to canivote can happen for this account at all (no canivote address, a
     closed consultation, or participation has ended and the account never joined) and the
@@ -263,7 +280,9 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     # results or About are answered from their last stored verdict.
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
-        keep_last=joined, ask=may_ask and bool(base_url) and not closed and not shut_out,
+        keep_last=joined,
+        ask=(may_ask and bool(base_url) and not closed and not shut_out
+             and not stored_only),
         # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
         cap_kept=not closed,
         # Q131/Q141 (owner, 2026-12-09): once participation has ended only the people who
@@ -358,6 +377,7 @@ def check_access(
     providers: Mapping[str, AccessProvider] | None = None,
     live_check: bool = False,
     participation_ended: bool | None = None,
+    stored_only: bool = False,
 ) -> AccessDecision:
     """Return one shared access decision for every read and action endpoint.
 
@@ -370,6 +390,8 @@ def check_access(
     ``participation_ended``: whether the consultation is past its last participation
     phase (Q135; app's ``_joining_open`` answers it from the route). Left out, it is taken
     as "closed", so a caller that does not know the route still ends invitations at close.
+    ``stored_only``: answer from what Proto has stored and never send anyone to canivote,
+    whoever they are (``lost_access``, for the reminder batch).
     """
     if demo_session:
         if (is_demo_conversation(conversation)
@@ -426,10 +448,12 @@ def check_access(
         participation_ended = getattr(conversation, 'closed_at', None) is not None
     provider_map = providers or DEFAULT_PROVIDERS
     provider = provider_map.get(gating_type)
+    # Passed only when set, so a provider that does not know the keyword is never handed it.
+    extra = {'stored_only': True} if stored_only else {}
     answer = (
         provider(conversation, participant,
                  participation=participation, live_check=live_check,
-                 participation_ended=participation_ended)
+                 participation_ended=participation_ended, **extra)
         if provider is not None
         else AccessAnswer(
             'unknown', reason='access-policy-not-configured',

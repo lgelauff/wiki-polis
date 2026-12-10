@@ -1404,6 +1404,8 @@ export interface components {
             phase_opened: boolean;
             phase_closing: boolean;
             results: boolean;
+            /** @description The unanswered-items reminder; never switched on by the join ticks */
+            unanswered: boolean;
         };
         /** @description Per channel (wiki-mail, talk page), per message type */
         ReminderSettings: {
@@ -1421,6 +1423,8 @@ export interface components {
                 consultations: components["schemas"]["ReminderSettingsConsultation"][];
                 /** @description Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only */
                 mailPaused: boolean;
+                /** @description The site-wide number in the unanswered-items reminder (more than this many); the same for everyone */
+                unansweredThreshold: number;
             };
         };
         ReminderSettingsRequest: {

@@ -18,6 +18,10 @@ wiki-mail (#579, ``build_not_emailable_note``). It is posted on a public talk
 page, so it is the same for everyone: it is built from the settings link alone,
 with no consultation, no person and no reminder to take anything from.
 
+An "unanswered items" line (#602) says "more than" the site-wide number, never
+how many statements the person has left: the builder is handed that one number
+(``MessageSettings.unanswered_threshold``) and nothing about the person.
+
 Every message is in English for now. A message in the consultation's language
 would tell anyone reading a public talk page, or the wiki-mail log, which
 language community's consultation the person joined, so the language choice
@@ -28,7 +32,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 import i18n
-from services.reminders import REMINDER_TYPES, RESULTS
+from services.reminders import REMINDER_TYPES, RESULTS, UNANSWERED
 
 BOT_ACCOUNT = 'Protowikibot'
 # Where a person writes with a question or request: the one contact link, used in the
@@ -50,6 +54,11 @@ class ReminderMessage:
 @dataclass(frozen=True)
 class MessageSettings:
     base_url: str          # Proto's public address, e.g. https://wiki-polis.toolforge.org
+    # "Unanswered items": the site-wide number the message names ("more than 5").
+    # Required, with no default: whoever builds the settings passes the number the
+    # batch selects by (the app's REMINDERS_UNANSWERED_THRESHOLD), so the text and
+    # the selection cannot differ unnoticed.
+    unanswered_threshold: int
 
 
 def _one_line(text) -> str:
@@ -97,17 +106,25 @@ def _named_item(reminder, settings, locale, *, wikitext: bool = False) -> str:
     title = _plain_wikitext(conv.title) if wikitext else _one_line(conv.title)
     if kind == RESULTS:
         return i18n.resolve('reminder-item-results', locale, (title, _link(settings, conv)))
+    if kind == UNANSWERED:
+        return i18n.resolve('reminder-item-unanswered', locale, (
+            title, _phase(reminder, locale), _link(settings, conv),
+            settings.unanswered_threshold))
     return i18n.resolve(f'reminder-item-{kind}', locale,
                         (title, _phase(reminder, locale), _link(settings, conv)))
 
 
-def _unnamed_item(reminder, locale) -> str:
+def _unnamed_item(reminder, settings, locale) -> str:
     """One line that says "a Proto consultation": no title, no phase name, no link.
 
     The phase name is left out too: with the date and the wiki it could point to one
-    consultation.
+    consultation. An "unanswered items" line carries the site-wide number only.
     """
-    return i18n.resolve(f'reminder-item-unnamed-{_kind(reminder)}', locale)
+    kind = _kind(reminder)
+    if kind == UNANSWERED:
+        return i18n.resolve('reminder-item-unnamed-unanswered', locale,
+                            (settings.unanswered_threshold,))
+    return i18n.resolve(f'reminder-item-unnamed-{kind}', locale)
 
 
 def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
@@ -135,7 +152,7 @@ def build_talk(reminders, settings: MessageSettings) -> ReminderMessage:
         raise ValueError('no reminders')
     locale = _LOCALE
     named = [r.conversation.reminder_talk_names_consultation for r in reminders]
-    items = [_named_item(r, settings, locale, wikitext=True) if n else _unnamed_item(r, locale)
+    items = [_named_item(r, settings, locale, wikitext=True) if n else _unnamed_item(r, settings, locale)
              for r, n in zip(reminders, named)]
     if not all(named):
         items.append(i18n.resolve('reminder-talk-see-proto', locale,

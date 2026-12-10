@@ -16,8 +16,8 @@ type Settings = components['schemas']['ReminderSettings'];
 type CheckOutcome = components['schemas']['ReminderMailCheckResponse']['data']['outcome'];
 
 const url = (path: string) => new URL(path, globalThis.location.origin).toString();
-const off = {phase_opened: false, phase_closing: false, results: false};
-const on = {phase_opened: true, phase_closing: true, results: true};
+const off = {phase_opened: false, phase_closing: false, results: false, unanswered: false};
+const on = {phase_opened: true, phase_closing: true, results: true, unanswered: false};
 
 const strategy: Consultation = {slug: 'community-strategy', title: 'Community strategy', settings: {email: on, talk: off}};
 const budget: Consultation = {slug: 'budget', title: 'Budget round', settings: {email: off, talk: {...off, results: true}}};
@@ -48,7 +48,7 @@ function serve(consultations: Consultation[], reply?: () => Response, mailPaused
   server.use(
     http.get(url('/api/v1/reminder-settings'), () => {
       reads += 1;
-      return HttpResponse.json({data: {consultations: [...stored.values()], mailPaused: pause.on}});
+      return HttpResponse.json({data: {consultations: [...stored.values()], mailPaused: pause.on, unansweredThreshold: 5}});
     }),
     http.put(url('/api/v1/reminder-settings/:slug'), async ({request, params}) => {
       const slug = String(params.slug);
@@ -90,6 +90,7 @@ const TYPE_KEYS = {
   phase_opened: 'reminder-settings-type-phase-opened',
   phase_closing: 'reminder-settings-type-phase-closing',
   results: 'reminder-settings-type-results',
+  unanswered: 'reminder-settings-type-unanswered',
 } as const;
 const CHANNEL_KEYS = {email: 'reminder-settings-col-email', talk: 'reminder-settings-col-talk'} as const;
 
@@ -114,9 +115,9 @@ test('each consultation shows one box per message type and channel, ticked as st
   serve([strategy, budget]);
   renderPage();
   await screen.findAllByRole('checkbox');
-  expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+  expect(screen.getAllByRole('checkbox')).toHaveLength(16);
   for (const item of [strategy, budget]) {
-    for (const type of ['phase_opened', 'phase_closing', 'results'] as const) {
+    for (const type of ['phase_opened', 'phase_closing', 'results', 'unanswered'] as const) {
       for (const channel of ['email', 'talk'] as const) {
         expect(box(item, type, channel).checked).toBe(item.settings[channel][type]);
       }
@@ -132,11 +133,30 @@ test('a tick saves that consultation only, with every choice and the CSRF token,
   await waitFor(() => expect(box(budget, 'phase_opened', 'talk').checked).toBe(true));
   expect(puts).toEqual([{
     slug: 'budget', csrf: 'test-csrf-token',
-    body: {settings: {email: off, talk: {phase_opened: true, phase_closing: false, results: true}}},
+    body: {settings: {email: off, talk: {phase_opened: true, phase_closing: false, results: true, unanswered: false}}},
   }]);
   expect(await screen.findByText(testMessages['reminder-settings-saved']!)).toBeTruthy();
   // The other consultation is untouched.
   expect(box(strategy, 'phase_opened', 'email').checked).toBe(true);
+});
+
+test('the unanswered-items reminder has its own box per channel, saved on its own, and a line that explains it', async () => {
+  const {puts} = serve([strategy]);
+  renderPage();
+  await screen.findAllByRole('checkbox');
+  // Off on both channels although wiki-mail is on for every other type: it is never
+  // switched on with the others.
+  expect(box(strategy, 'unanswered', 'email').checked).toBe(false);
+  expect(box(strategy, 'unanswered', 'talk').checked).toBe(false);
+  expect(document.querySelector('[data-unanswered-help]')).not.toBeNull();
+  fireEvent.click(box(strategy, 'unanswered', 'talk'));
+  await waitFor(() => expect(box(strategy, 'unanswered', 'talk').checked).toBe(true));
+  expect(puts).toEqual([{
+    slug: 'community-strategy', csrf: 'test-csrf-token',
+    body: {settings: {email: on, talk: {...off, unanswered: true}}},
+  }]);
+  // The wiki-mail box of the same reminder did not move with it.
+  expect(box(strategy, 'unanswered', 'email').checked).toBe(false);
 });
 
 test('a refused save says so, keeps the stored tick and reads the settings again', async () => {
