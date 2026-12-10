@@ -17,7 +17,8 @@ import {AdminModerationQueuePage} from './admin-moderation-queue-page';
 import {AdminParticipantsPage} from './admin-participants-page';
 import {AdminReportPreviewPage} from './admin-report-preview-page';
 import {AdminRolesPage} from './admin-roles-page';
-import {AdminSettingsPage, AdminSettingsVouchersPage} from './admin-settings-page';
+import {AdminSettingsPage} from './admin-settings-page';
+import {AdminAccessCodesPage} from './admin-access-codes-page';
 import {AdminStatementsPage} from './admin-statements-page';
 import {AdminTerminationPage} from './admin-termination-page';
 import {useLoginHref} from '../../login-href';
@@ -122,7 +123,7 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
     case 'settings-invitations':
       return <AdminInvitationsPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-vouchers':
-      return <AdminSettingsVouchersPage conversationId={conversationId} />;
+      return <AdminAccessCodesPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-roles':
       return <AdminRolesPage conversationId={conversationId} csrfToken={session.csrfToken} />;
   }

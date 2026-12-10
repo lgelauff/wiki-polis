@@ -293,6 +293,22 @@ export const handlers = [
     }}),
   ),
   http.get(
+    new URL('/api/v1/admin/conversations/7/access-code-batches', globalThis.location.origin).toString(),
+    () => HttpResponse.json({data: {
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
+      batches: [{
+        id: 61, label: 'Workshop', createdAt: '2026-08-01T10:00:00Z',
+        counts: {unused: 8, redeemed: 3, withdrawn: 1},
+      }],
+      capabilities: {manage: true},
+      limits: {codesPerRequest: 20000, codeMinLength: 5, codeMaxLength: 64, weakCodeLength: 8},
+      links: {
+        self: '/api/v1/admin/conversations/7/access-code-batches',
+        conversation: '/admin/conversations/7', entry: '/c/community-strategy/v',
+      },
+    }}),
+  ),
+  http.get(
     new URL('/api/v1/admin/conversations/7/flags', globalThis.location.origin).toString(),
     () => HttpResponse.json({
       data: {
@@ -342,7 +358,7 @@ export const handlers = [
           pseudonym: 'quiet-otter',
           statementProgress: {total: 12, voted: 8, remaining: 4},
           arguments: {submitted: 2, prioritized: 5},
-          lastEngagementAt: '2026-08-13T09:30:00Z',
+          lastEngagementAt: '2026-08-13T09:30:00Z', canWithdrawAccess: false,
           access: {banned: false, changedAt: null, summary: null},
         }],
         dataAvailability: {statementProgress: true},

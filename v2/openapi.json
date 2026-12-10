@@ -980,6 +980,101 @@
         }
       }
     },
+    "/admin/conversations/{conversationId}/access-code-batches": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {
+        "operationId": "getAdminConversationAccessCodeBatches", "summary": "Return the batches of access codes with their counts",
+        "description": "Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.",
+        "responses": {
+          "200": {"description": "Batches and counts", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchesResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "operationId": "postAdminConversationAccessCodeBatch", "summary": "Make a labelled batch of access codes and return them once",
+        "description": "The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchRequest"}}}},
+        "responses": {
+          "201": {"description": "The new codes, once, and the refreshed batches", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchCreatedResponse"}}}},
+          "400": {"description": "No label, or a count outside 1 to 20000", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "The batch could not be saved; no code was made", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal": {
+      "parameters": [
+        {"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+        {"name": "batchId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+      ],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeBatchWithdrawal", "summary": "Withdraw the codes of one batch that nobody has joined with",
+        "description": "A code somebody joined with is not touched. Repeating the request withdraws nothing more. The batch must belong to the consultation in the path. At most 10 requests per minute.",
+        "responses": {
+          "200": {"description": "How many codes were withdrawn, and the refreshed batches", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchWithdrawalResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found, or no such batch in it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-withdrawals": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeWithdrawal", "summary": "Withdraw one access code by typing it, in use or not",
+        "description": "The code travels in the request body only and no answer repeats it. The answer is the same for a code this consultation never had, a code withdrawn before, and a code withdrawn now: afterwards nobody gets in with it. It adds only whether somebody had joined with the code, in which case that account is logged out on its next request; it never says which account. A code that cannot be one (empty, or shorter than any code) is refused with 400. At most 10 requests per minute.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeWithdrawalRequest"}}}},
+        "responses": {
+          "200": {"description": "The one answer", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeWithdrawalResponse"}}}},
+          "400": {"description": "Nothing that can be a code; the refusal does not repeat the body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal": {
+      "parameters": [
+        {"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+        {"name": "participantId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+      ],
+      "post": {
+        "operationId": "postAdminConversationParticipantAccessWithdrawal", "summary": "Withdraw the access code one participant joined with",
+        "description": "For an account that joined with an access code. The account is refused and logged out on its next request; what it contributed stays. The answer is the same whether the code was valid until now or withdrawn before, and holds nothing about the code: not the code, not its batch, no time. At most 30 requests per minute.",
+        "responses": {
+          "200": {"description": "Access withdrawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminParticipantAccessWithdrawalResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found, or the participant has not joined it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "The participant did not join with an access code (not_a_code_account)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-imports": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeImport", "summary": "Import the organizers' own access codes as one labelled batch",
+        "description": "The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeImportRequest"}}}},
+        "responses": {
+          "200": {"description": "What was imported, and the refreshed batches", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeImportResponse"}}}},
+          "400": {"description": "No label, or no list of lines; the refusal does not repeat the body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "The batch could not be saved; nothing was imported", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/roles": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {
@@ -1585,6 +1680,126 @@
           "links": {"type": "object", "required": ["invitations"], "additionalProperties": false, "properties": {"invitations": {"type": "string"}}}
         }
       },
+      "AdminAccessCodeBatchesResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatches"}}
+      },
+      "AdminAccessCodeBatches": {
+        "type": "object", "required": ["conversation", "batches", "capabilities", "limits", "links"], "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "type": "object", "required": ["id", "slug", "title"], "additionalProperties": false,
+            "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}}
+          },
+          "batches": {"type": "array", "description": "Newest first.", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}},
+          "capabilities": {"type": "object", "required": ["manage"], "additionalProperties": false, "properties": {"manage": {"type": "boolean", "description": "Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only."}}},
+          "limits": {"$ref": "#/components/schemas/AdminAccessCodeLimits"},
+          "links": {
+            "type": "object", "required": ["self", "conversation", "entry"], "additionalProperties": false,
+            "properties": {"self": {"type": "string"}, "conversation": {"type": "string"}, "entry": {"type": "string", "description": "Path of the page where a code is entered. A link to hand out is this path with ?v=<code>."}}
+          }
+        }
+      },
+      "AdminAccessCodeBatch": {
+        "type": "object", "required": ["id", "label", "createdAt", "counts"], "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "label": {"type": ["string", "null"], "description": "Null for a batch made on the command line without a label."},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "counts": {
+            "type": "object", "required": ["unused", "redeemed", "withdrawn"], "additionalProperties": false,
+            "description": "The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count.",
+            "properties": {
+              "unused": {"type": "integer", "minimum": 0, "description": "Nobody has joined with the code yet."},
+              "redeemed": {"type": "integer", "minimum": 0, "description": "Somebody joined with the code."},
+              "withdrawn": {"type": "integer", "minimum": 0, "description": "Withdrawn before anybody joined with it."}
+            }
+          }
+        }
+      },
+      "AdminAccessCodeLimits": {
+        "type": "object", "required": ["codesPerRequest", "codeMinLength", "codeMaxLength", "weakCodeLength"], "additionalProperties": false,
+        "properties": {
+          "codesPerRequest": {"type": "integer", "minimum": 1, "description": "The most codes one request may make or import."},
+          "codeMinLength": {"type": "integer", "minimum": 1}, "codeMaxLength": {"type": "integer", "minimum": 1},
+          "weakCodeLength": {"type": "integer", "minimum": 1, "description": "An imported code shorter than this, or of digits only, is counted as easy to guess."}
+        }
+      },
+      "AdminAccessCodeBatchRequest": {
+        "type": "object", "required": ["label", "count"], "additionalProperties": false,
+        "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner."}, "count": {"type": "integer", "minimum": 1, "maximum": 20000}}
+      },
+      "AdminAccessCodeBatchCreatedResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatchCreated"}}
+      },
+      "AdminAccessCodeBatchCreated": {
+        "type": "object", "required": ["batchId", "codes", "batches"], "additionalProperties": false,
+        "properties": {
+          "batchId": {"type": "integer", "minimum": 1},
+          "codes": {"type": "array", "description": "The new codes. Returned by this answer only.", "items": {"type": "string"}},
+          "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
+        }
+      },
+      "AdminAccessCodeBatchWithdrawalResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["batchId", "withdrawn", "batches"], "additionalProperties": false,
+          "properties": {
+            "batchId": {"type": "integer", "minimum": 1},
+            "withdrawn": {"type": "integer", "minimum": 0, "description": "How many codes this request withdrew."},
+            "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
+          }
+        }}
+      },
+      "AdminAccessCodeWithdrawalRequest": {
+        "type": "object", "required": ["code"], "additionalProperties": false,
+        "properties": {"code": {"type": "string", "minLength": 5, "maxLength": 2048, "description": "As typed: capitals, spaces and hyphens do not matter."}}
+      },
+      "AdminAccessCodeWithdrawalResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["withdrawn", "accountLoggedOut"], "additionalProperties": false,
+          "properties": {
+            "withdrawn": {"type": "boolean", "const": true, "description": "Nobody gets in with this code. Also true for a code that never existed here or was withdrawn before."},
+            "accountLoggedOut": {"type": "boolean", "description": "Somebody had joined with this code; that account is logged out on its next request. Never says which account."}
+          }
+        }}
+      },
+      "AdminParticipantAccessWithdrawalResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["participantId", "withdrawn"], "additionalProperties": false,
+          "properties": {"participantId": {"type": "integer", "minimum": 1}, "withdrawn": {"type": "boolean", "const": true}}
+        }}
+      },
+      "AdminAccessCodeImportRequest": {
+        "type": "object", "required": ["label", "codes"], "additionalProperties": false,
+        "properties": {
+          "label": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner."},
+          "codes": {"type": "array", "minItems": 1, "maxItems": 20000, "description": "One line of the organizer's list per item.", "items": {"type": "string", "maxLength": 2048}}
+        }
+      },
+      "AdminAccessCodeImportResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeImportReceipt"}}
+      },
+      "AdminAccessCodeImportReceipt": {
+        "type": "object", "required": ["batchId", "outcome", "batches"], "additionalProperties": false,
+        "properties": {
+          "batchId": {"type": ["integer", "null"], "description": "The new batch, or null when no line was a valid new code and nothing was saved."},
+          "outcome": {
+            "type": "object", "required": ["added", "duplicates", "weak", "rejected"], "additionalProperties": false,
+            "properties": {
+              "added": {"type": "integer", "minimum": 0},
+              "duplicates": {"type": "integer", "minimum": 0, "description": "Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed."},
+              "weak": {"type": "integer", "minimum": 0, "description": "Imported codes that are easy to guess. Counted, never listed."},
+              "rejected": {"type": "array", "description": "Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved.", "items": {"type": "string"}}
+            }
+          },
+          "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
+        }
+      },
       "AdminFlagQueueResponse": {
         "type": "object",
         "required": ["data"],
@@ -1719,10 +1934,11 @@
       },
       "AdminParticipant": {
         "type": "object",
-        "required": ["participantId", "username", "pseudonym", "statementProgress", "arguments", "lastEngagementAt", "access"],
+        "required": ["participantId", "username", "pseudonym", "statementProgress", "arguments", "lastEngagementAt", "canWithdrawAccess", "access"],
         "additionalProperties": false,
         "properties": {
           "participantId": {"type": "integer", "minimum": 1},
+          "canWithdrawAccess": {"type": "boolean", "description": "Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch."},
           "username": {"type": ["string", "null"], "description": "The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only."},
           "pseudonym": {"type": "string"},
           "statementProgress": {

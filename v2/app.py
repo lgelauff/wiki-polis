@@ -98,14 +98,16 @@ from services.argument_commands import (
 )
 from services.content_flags import submit_content_flag
 from services.vouchers import (
-    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, AccessCodeRefused, classify_voucher,
-    generate_voucher_codes,
+    BATCH_MAX_CODES, CODE_MAX_LENGTH, CODE_MIN_LENGTH, WEAK_CODE_LENGTH,
+    AccessCodeRefused, AccessCodeSaveFailed, batch_summaries, classify_voucher,
+    codes_from_lines,
+    generate_voucher_codes, withdraw_code, withdraw_unused_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
 from services.admin_participants import (
     ParticipantNotInConversation, build_admin_participant_roster,
-    set_participant_access,
+    set_participant_access, withdraw_participant_access,
 )
 from services.admin_moderation import (
     FlagNotInConversation, build_admin_flag_queue, resolve_content_flag,
@@ -3826,7 +3828,26 @@ def _admin_participant_roster_api_payload(conv_id: int) -> dict:
         conversation_link=_admin_client_link(conv.id),
         # A moderator who does not also organize sees pseudonyms only.
         include_usernames=_can_organize(conv),
+        # Withdrawing access is the organizers', as everything about access codes.
+        can_withdraw_access=_can_organize(conv),
     )
+
+
+def _withdraw_admin_participant_access_api_payload(conv_id: int, participant_id: int) -> dict:
+    """Withdraw the access code one participant joined with, by pseudonym (#544).
+
+    The other half of withdrawing a code by typing it. This one knows the participant
+    and never says anything about the code: not the code, not its batch, not when it
+    was made or used, and not whether it had been withdrawn already. Together the two
+    answers give nobody a way to tell which code belongs to which pseudonym.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    try:
+        withdraw_participant_access(
+            conversation=conv, participant_id=participant_id, audit=record_audit)
+    except ParticipantNotInConversation:
+        abort(404, description='Participant not found in this conversation.')
+    return {'participantId': participant_id, 'withdrawn': True}
 
 
 def _set_admin_participant_access_api_payload(
@@ -3883,6 +3904,158 @@ def _admin_invitation_roster_api_payload(conv_id: int) -> dict:
         can_manage=_can_organize(conv),
         joining_open=_joining_open(conv),
     )
+
+
+def _admin_access_code_batches_api_payload(conv_id: int) -> dict:
+    """The batches of access codes with their counts (#544). Never a code.
+
+    Moderators read it, as they read the invitation list; `capabilities.manage` tells
+    the page whether the caller may also make and withdraw codes.
+    """
+    conv = _require_mod_for_conv(conv_id)
+    return {
+        'conversation': {'id': conv.id, 'slug': conv.slug, 'title': conv.title},
+        'batches': batch_summaries(conv.id),
+        'capabilities': {'manage': _can_organize(conv)},
+        # What the forms of the page need to say about a code and a batch.
+        'limits': {
+            'codesPerRequest': BATCH_MAX_CODES,
+            'codeMinLength': CODE_MIN_LENGTH,
+            'codeMaxLength': CODE_MAX_LENGTH,
+            'weakCodeLength': WEAK_CODE_LENGTH,
+        },
+        'links': {
+            'self': url_for(
+                'api_v1.get_admin_conversation_access_code_batches',
+                conversation_id=conv.id,
+            ),
+            'conversation': _admin_client_link(conv.id),
+            # Where a code is entered. A link to hand out is this address with ?v=<code>.
+            'entry': _path_conversation(conv.slug, page='v'),
+        },
+    }
+
+
+def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Import the organizers' own codes as one labelled batch (#544).
+
+    The rules are the command line's (`vouchers import`): codes are normalised as at
+    entry, invalid lines are listed, duplicates and weak codes are counted and never
+    listed (they may be live codes), and nothing is saved when no line is valid. No
+    code goes into the audit row or a log line: only the count and the batch id.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        result = import_voucher_codes(batch, codes_from_lines(body['codes']))
+        if result.added:
+            db.session.commit()
+        else:
+            db.session.rollback()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    batch_id = batch.id if result.added else None
+    if batch_id is not None:
+        record_audit('access_code.import', conv_id=conv.id, target_type='voucher_batch',
+                     target_id=batch_id, count=len(result.added))
+    return {
+        'batchId': batch_id,
+        'outcome': {
+            'added': len(result.added),
+            'duplicates': len(result.duplicates),
+            'weak': len(weak_codes(result.added)),
+            # Not stored, so not codes that work: listed so the list can be corrected.
+            'rejected': result.rejected,
+        },
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _generate_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Make a labelled batch of codes and return them, this once (#544).
+
+    Only their HMACs are stored, so no later request can return them. They go into
+    the answer and nowhere else: not into the audit row (count and batch id only), not
+    into a log line, and not through an idempotency receipt, which would keep a copy
+    of the answer in a table.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        codes = generate_voucher_codes(batch, body['count'])
+        # Everything the answer needs is read before the commit. A read that fails
+        # after it would leave codes that work and that nobody was ever shown.
+        db.session.flush()
+        answer = {
+            'batchId': batch.id,
+            'codes': codes,
+            'batches': batch_summaries(conv.id),
+        }
+        conversation_id = conv.id
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    except Exception:
+        db.session.rollback()
+        raise
+    # The codes are saved: from here nothing may stop the answer.
+    try:
+        record_audit('access_code.generate', conv_id=conversation_id,
+                     target_type='voucher_batch', target_id=answer['batchId'],
+                     count=len(codes))
+    except Exception:
+        current_app.logger.exception('audit failed: access_code.generate')
+    return answer
+
+
+def _withdraw_admin_access_code_batch_api_payload(conv_id: int, batch_id: int) -> dict:
+    """Withdraw the codes of one batch that nobody has joined with (#544). A code in
+    use is not touched: that is done per code, or per participant."""
+    conv = _require_organizer_for_conv(conv_id)
+    # The batch must be this consultation's: a role here gives nothing elsewhere.
+    batch = VoucherBatch.query.filter_by(id=batch_id, conversation_id=conv.id).first()
+    if batch is None:
+        abort(404, description='Batch not found in this conversation.')
+    withdrawn = withdraw_unused_codes(batch)
+    db.session.commit()
+    if withdrawn:
+        record_audit('access_code.withdraw_batch', conv_id=conv.id,
+                     target_type='voucher_batch', target_id=batch_id, count=withdrawn)
+    return {
+        'batchId': batch_id,
+        'withdrawn': withdrawn,
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _withdraw_admin_access_code_api_payload(conv_id: int, body: dict) -> dict:
+    """Withdraw one code by typing it, whether or not it is in use (#544).
+
+    The answer has two facts and no more. `withdrawn` is always true: afterwards nobody
+    gets in with what was typed, and that holds just as well for a code this
+    consultation never had and for one withdrawn before, so the three are answered
+    alike. `accountLoggedOut` says whether somebody had joined with the code (owner,
+    2026-12-10); it is true for such a code every time, also when it was withdrawn
+    before, so the answer does not depend on what was done on the Participants page.
+    It never says which account: no pseudonym, no id, no batch.
+
+    The code is in the request body only. The audit row has no code, no batch and no
+    participant, and is written only when a code was withdrawn by this request.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    voucher = withdraw_code(body['code'], conv.id)
+    changed = voucher is not None and voucher in db.session.dirty
+    db.session.commit()
+    in_use = voucher is not None and voucher.redeemed_at is not None
+    if changed:
+        record_audit('access_code.withdraw_code', conv_id=conv.id, in_use=in_use)
+    return {'withdrawn': True, 'accountLoggedOut': in_use}
 
 
 def _managed_polis_creation() -> bool:
@@ -6495,7 +6668,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @vouchers_cli.command('generate')
     @click.argument('slug')
-    @click.argument('count', type=click.IntRange(1, 20000))
+    @click.argument('count', type=click.IntRange(1, BATCH_MAX_CODES))
     @click.option('--label', default=None, help='Batch label, e.g. "Workshop Utrecht 12 Oct".')
     @click.option('--link-resume-until', type=click.DateTime(formats=['%Y-%m-%d']),
                   default=None, help=_LINK_RESUME_HELP)
@@ -7074,6 +7247,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_invites=_admin_invitation_roster_api_payload,
         add_admin_invites=_add_admin_invitations_api_payload,
         remove_admin_invite=_remove_admin_invitation_api_payload,
+        resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
+        generate_admin_access_codes=_generate_admin_access_codes_api_payload,
+        import_admin_access_codes=_import_admin_access_codes_api_payload,
+        withdraw_admin_access_code_batch=_withdraw_admin_access_code_batch_api_payload,
+        withdraw_admin_access_code=_withdraw_admin_access_code_api_payload,
+        withdraw_admin_participant_access=_withdraw_admin_participant_access_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,

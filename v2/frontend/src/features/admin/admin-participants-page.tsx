@@ -10,7 +10,7 @@ import {
 import {useMessage} from '../../i18n/messages';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
-import {PersonAccessControl} from './admin-person-access';
+import {PersonAccessControl, PersonWithdrawAccess} from './admin-person-access';
 import {AdminComing} from './admin-coming';
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
@@ -108,6 +108,15 @@ export function AdminParticipantsPage({
                       conversationId={conversationId}
                       participant={participant}
                       name={personName(participant)}
+                      csrfToken={csrfToken}
+                      onFeedback={setToast}
+                    />
+                    {/* By pseudonym, never by username: a code account has none, and
+                        this action must name the person only as they take part. */}
+                    <PersonWithdrawAccess
+                      conversationId={conversationId}
+                      participant={participant}
+                      name={participant.pseudonym}
                       csrfToken={csrfToken}
                       onFeedback={setToast}
                     />

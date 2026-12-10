@@ -11,6 +11,11 @@ stored session.
 The rule holds for every route that takes a code, not for one page. To cover a
 new route, add one line to CODE_ROUTES.
 
+The admin console has routes of its own that take or return codes (#544). They need
+an organizer, so they have their own list, ADMIN_CODE_ROUTES, and their own
+scenarios, further down. A new console route that takes or returns a code gets a
+line there.
+
 The last tests read v2/ops/uwsgi.ini: uWSGI writes its own request log, outside
 the app, and that log must not hold the query string either.
 """
@@ -22,11 +27,13 @@ import traceback
 from pathlib import Path
 
 import pytest
+from flask import g
 
 from app import _VOUCHER_SESSION_FAILURE_LIMIT, limiter
-from db import Conversation, VoucherBatch, VoucherCode, db
+from db import AdminRole, Conversation, Participant, VoucherBatch, VoucherCode, db
 from logging_setup import RedactingJsonFormatter, RedactingTextFormatter
 from services.vouchers import import_voucher_codes
+from tests.conftest import _xid, login
 from tests.test_api_rate_limits import limited_app  # noqa: F401  (fixture)
 
 # Synthetic codes. CODE is imported into the test consultation; WRONG is not.
@@ -241,6 +248,286 @@ def test_a_server_error_does_not_record_the_code(
     assert response.status_code == 500
     assert any(r.exc_info for r in recorded.records)  # the traceback was logged
     recorded.assert_not_recorded(CODE)
+
+
+# ── The admin console's code routes (#544) ────────────────────────────────────
+# Each entry: (client, conversation id, code) -> the response. `limit` is the route's
+# own rate limit per minute, for the throttled scenario.
+
+NEW = 'P4R8S2T6VWXY'  # a synthetic code that is not in the consultation yet
+
+
+def _admin_url(conversation_id, tail):
+    return f'/api/v1/admin/conversations/{conversation_id}/{tail}'
+
+
+def _import_codes(c, conversation_id, code):
+    return c.post(_admin_url(conversation_id, 'access-code-imports'),
+                  json={'label': 'Own codes', 'codes': [code]})
+
+
+def _withdraw_typed_code(c, conversation_id, code):
+    return c.post(_admin_url(conversation_id, 'access-code-withdrawals'), json={'code': code})
+
+
+ADMIN_CODE_ROUTES = [
+    pytest.param(_import_codes, 5, id='import'),
+    pytest.param(_withdraw_typed_code, 10, id='withdraw-typed-code'),
+]
+
+
+@pytest.fixture
+def room(slug):
+    return Conversation.query.filter_by(slug=slug).one()
+
+
+def _staff_client(app, room, role):
+    """A browser logged in with *role* on the consultation (None: no role)."""
+    uid = 7000 + Participant.query.count()
+    person = Participant(mw_user_id=uid, mw_username=f'staff-{uid}', xid=_xid(uid))
+    db.session.add(person)
+    db.session.commit()
+    if role:
+        db.session.add(AdminRole(participant_id=person.id, conversation_id=room.id, role=role))
+        db.session.commit()
+    client = app.test_client()
+    login(client, person.mw_username)
+    return client
+
+
+@pytest.mark.parametrize('send, limit', ADMIN_CODE_ROUTES)
+def test_a_code_an_organizer_sends_is_not_recorded(limited_app, room, recorded, send, limit):  # noqa: F811
+    response = send(_staff_client(limited_app, room, 'organizer'), room.id, NEW)
+
+    assert response.status_code == 200
+    recorded.assert_not_recorded(NEW)
+
+
+@pytest.mark.parametrize('send, limit', ADMIN_CODE_ROUTES)
+@pytest.mark.parametrize('role, status', [
+    pytest.param(False, 401, id='signed-out'),
+    pytest.param(None, 403, id='no-role'),
+    pytest.param('moderator', 403, id='moderator'),
+])
+def test_a_code_sent_by_someone_who_may_not_is_not_recorded(
+        limited_app, room, recorded, send, limit, role, status):  # noqa: F811
+    client = (limited_app.test_client() if role is False
+              else _staff_client(limited_app, room, role))
+
+    response = send(client, room.id, CODE)
+
+    assert response.status_code == status
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('send, limit', ADMIN_CODE_ROUTES)
+def test_a_code_sent_to_an_unknown_consultation_is_not_recorded(
+        limited_app, room, recorded, send, limit):  # noqa: F811
+    response = send(_staff_client(limited_app, room, 'organizer'), 999, CODE)
+
+    assert response.status_code == 404
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('send, limit', ADMIN_CODE_ROUTES)
+def test_a_throttled_admin_request_does_not_record_the_code(
+        limited_app, room, recorded, send, limit):  # noqa: F811
+    client = _staff_client(limited_app, room, 'organizer')
+    for _ in range(limit):
+        send(client, room.id, WRONG)
+
+    throttled = send(client, room.id, CODE)
+
+    assert throttled.status_code == 429
+    recorded.assert_not_recorded(CODE)
+    recorded.assert_not_recorded(WRONG)
+
+
+@pytest.mark.parametrize('send, limit', ADMIN_CODE_ROUTES)
+def test_a_server_error_on_an_admin_route_does_not_record_the_code(
+        limited_app, room, recorded, monkeypatch, send, limit):  # noqa: F811
+    def boom(**_view_args):
+        raise RuntimeError('induced failure')
+
+    client = _staff_client(limited_app, room, 'organizer')
+    limited_app.config['PROPAGATE_EXCEPTIONS'] = False
+    for endpoint in list(limited_app.view_functions):
+        monkeypatch.setitem(limited_app.view_functions, endpoint, boom)
+
+    response = send(client, room.id, CODE)
+
+    assert response.status_code == 500
+    assert any(r.exc_info for r in recorded.records)
+    recorded.assert_not_recorded(CODE)
+
+
+def test_a_failed_save_of_an_import_does_not_record_the_codes(
+        limited_app, room, recorded, monkeypatch):  # noqa: F811
+    """Two imports of one code at the same moment: the database refuses the second
+    with an error that names the statement and its parameters. The parameters are
+    HMACs, and neither the answer nor a log line may hold the code."""
+    monkeypatch.setattr('services.vouchers._existing_hmacs', lambda hmacs, conversation_id: set())
+
+    response = _import_codes(_staff_client(limited_app, room, 'organizer'), room.id, CODE)
+
+    assert response.status_code == 503
+    assert CODE.lower() not in response.get_data(as_text=True).lower()
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('in_use', [False, True], ids=['unused', 'in-use'])
+def test_a_withdrawn_code_is_not_recorded(limited_app, room, recorded, in_use):  # noqa: F811
+    """CODE exists. Withdrawn by typing it, unused or after somebody joined with it,
+    it is in no log record, no table row (the audit row included) and no session."""
+    if in_use:
+        assert _enter(limited_app.test_client(), room.slug, CODE).status_code == 200
+        g.pop('participant', None)  # the test's app context outlives that request
+
+    response = _withdraw_typed_code(_staff_client(limited_app, room, 'organizer'), room.id, CODE)
+
+    assert response.get_json() == {'data': {'withdrawn': True, 'accountLoggedOut': in_use}}
+    assert VoucherCode.query.one().status == 'revoked'
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('body', [
+    pytest.param({'code': CODE, CODE: True}, id='extra-field'),
+    pytest.param({'code': [CODE]}, id='not-text'),
+    pytest.param({'kode': CODE}, id='wrong-name'),
+])
+def test_a_malformed_withdrawal_is_refused_without_recording_or_repeating_it(
+        limited_app, room, recorded, body):  # noqa: F811
+    response = _staff_client(limited_app, room, 'organizer').post(
+        _admin_url(room.id, 'access-code-withdrawals'), json=body)
+
+    assert response.status_code == 400
+    assert CODE.lower() not in response.get_data(as_text=True).lower()
+    assert VoucherCode.query.one().status == 'unused'
+    recorded.assert_not_recorded(CODE)
+
+
+# Generating returns codes instead of taking one, so it has its own scenarios. The
+# codes are fixed here, so that a request that fails after making them can be checked.
+
+MADE = ['G4H8J2K6MNPQ', 'R3S7T9V5WXYZ']
+
+
+@pytest.fixture
+def made(monkeypatch):
+    """The codes the next generate request makes."""
+    fresh = iter(MADE)
+    monkeypatch.setattr('services.vouchers.generate_voucher_code', lambda: next(fresh))
+    return MADE
+
+
+def _generate_codes(c, conversation_id, count=len(MADE)):
+    return c.post(_admin_url(conversation_id, 'access-code-batches'),
+                  json={'label': 'Workshop', 'count': count})
+
+
+def test_generated_codes_are_in_the_answer_and_recorded_nowhere(
+        limited_app, room, recorded, made):  # noqa: F811
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    assert response.status_code == 201
+    assert response.get_json()['data']['codes'] == made
+    assert VoucherCode.query.count() == 1 + len(made)  # saved, as HMACs
+    for code in made:
+        recorded.assert_not_recorded(code)
+
+
+def test_a_generated_code_that_is_then_used_is_not_recorded(
+        limited_app, room, recorded, made):  # noqa: F811
+    _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    g.pop('participant', None)  # the test's app context outlives the organizer's request
+    entered = _enter(limited_app.test_client(), room.slug, made[0])
+
+    assert entered.status_code == 200
+    for code in made:
+        recorded.assert_not_recorded(code)
+
+
+def _boom(*_args, **_kwargs):
+    raise RuntimeError('induced failure')
+
+
+def test_a_failure_before_the_codes_are_saved_does_not_record_them(
+        limited_app, room, recorded, made, monkeypatch):  # noqa: F811
+    """The answer is put together before the commit. When that fails the codes were
+    made in memory and none is saved: the traceback and the 500 hold none."""
+    limited_app.config['PROPAGATE_EXCEPTIONS'] = False
+    monkeypatch.setattr('app.batch_summaries', _boom)
+
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    assert response.status_code == 500
+    db.session.rollback()
+    assert VoucherCode.query.count() == 1
+    assert any(r.exc_info for r in recorded.records)
+    for code in made:
+        assert code.lower() not in response.get_data(as_text=True).lower()
+        recorded.assert_not_recorded(code)
+
+
+def test_a_failed_audit_row_does_not_record_the_saved_codes(
+        limited_app, room, recorded, made, monkeypatch):  # noqa: F811
+    """The codes are saved and the audit row fails: the answer still has the codes,
+    and the logged traceback holds none."""
+    monkeypatch.setattr('app.record_audit', _boom)
+
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id)
+
+    assert response.status_code == 201
+    assert response.get_json()['data']['codes'] == made
+    assert VoucherCode.query.count() == 1 + len(made)
+    assert any(r.exc_info for r in recorded.records)
+    for code in made:
+        recorded.assert_not_recorded(code)
+
+
+def test_a_failed_save_of_generated_codes_does_not_record_them(
+        limited_app, room, recorded, monkeypatch):  # noqa: F811
+    """A made code that exists already (CODE) is refused by the unique HMAC."""
+    monkeypatch.setattr('services.vouchers.generate_voucher_code', lambda: CODE)
+
+    response = _generate_codes(_staff_client(limited_app, room, 'organizer'), room.id, 1)
+
+    assert response.status_code == 503
+    assert VoucherCode.query.count() == 1
+    recorded.assert_not_recorded(CODE)
+
+
+@pytest.mark.parametrize('body', [
+    pytest.param({'label': 'Own codes', 'codes': NEW}, id='codes-not-a-list'),
+    pytest.param({'label': '', 'codes': [NEW]}, id='no-label'),
+    pytest.param({'label': 'Own codes', 'codes': [NEW], NEW: NEW}, id='extra-field'),
+])
+def test_a_malformed_import_is_refused_without_recording_or_repeating_it(
+        limited_app, room, recorded, body):  # noqa: F811
+    response = _staff_client(limited_app, room, 'organizer').post(
+        _admin_url(room.id, 'access-code-imports'), json=body)
+
+    assert response.status_code == 400
+    assert NEW.lower() not in response.get_data(as_text=True).lower()
+    recorded.assert_not_recorded(NEW)
+
+
+def test_what_an_import_leaves_out_is_not_recorded(limited_app, room, recorded):  # noqa: F811
+    """A duplicate may be a live code: it is counted, never listed. A line that is
+    not a code is listed in the answer, and still reaches no log or table."""
+    not_a_code = 'QX-77.ZK/91'
+
+    response = _staff_client(limited_app, room, 'organizer').post(
+        _admin_url(room.id, 'access-code-imports'),
+        json={'label': 'Own codes', 'codes': [CODE, not_a_code, NEW]})
+
+    outcome = response.get_json()['data']['outcome']
+    assert (outcome['added'], outcome['duplicates'], len(outcome['rejected'])) == (1, 1, 1)
+    assert CODE.lower() not in response.get_data(as_text=True).lower()
+    recorded.assert_not_recorded(CODE)
+    recorded.assert_not_recorded(NEW)
+    recorded.assert_not_recorded(outcome['rejected'][0])
 
 
 # ── A code inside ?next= of the login link ────────────────────────────────────

@@ -6,10 +6,10 @@ import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
+import {AdminAccessCodesPage} from './admin-access-codes-page';
 import {AdminInvitationsPage} from './admin-invitations-page';
 import {
   AdminSettingsPage,
-  AdminSettingsVouchersPage,
 } from './admin-settings-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
@@ -1057,42 +1057,6 @@ test('on an access-code consultation, Invitations is a tab of its own and marks 
     .not.toHaveAttribute('aria-current');
 });
 
-test('the Access codes tab is the strip and one line about what is not built yet', async () => {
-  serve({...settings, conversation: {
-    ...settings.conversation, gated: true, gatingType: 'voucher', accessPolicy: 'invite_only',
-  }});
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/admin/conversations/7/settings/vouchers']}>
-        <Suspense fallback={null}>
-          <MessageProvider locale="en">
-            <AdminSettingsVouchersPage conversationId={7} />
-          </MessageProvider>
-        </Suspense>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-
-  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  expect(screen.queryByRole('heading', {name: 'Access codes'})).toBeNull();
-  expect(within(tabs()).getByRole('link', {name: 'Access codes'}))
-    .toHaveAttribute('aria-current', 'page');
-  // Every access-code action is parked (#368): the page says so once instead of offering a
-  // control that saves nothing.
-  const lines = within(screen.getByRole('main')).getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toHaveTextContent(
-    'Also coming: generating, importing, checking and withdrawing access codes here'
-    + ' — not available yet (#368)',
-  );
-  expect(lines[0]).toHaveAttribute('lang', 'en');
-  expect(lines[0]).toHaveClass('admin-shell__coming');
-  expect(lines[0]?.closest('a, button')).toBeNull();
-  // No dead controls standing in for the missing feature.
-  expect(screen.queryByRole('button', {name: /Generate|Import|Check|Withdraw/})).toBeNull();
-  expect(screen.queryByRole('table')).toBeNull();
-});
-
 test.each([
   ['voucher', 'invitations', 'Invitations'],
   ['voucher', 'vouchers', 'Access codes'],
@@ -1113,7 +1077,7 @@ test.each([
           <MessageProvider locale="en">
             {page === 'invitations'
               ? <AdminInvitationsPage conversationId={7} csrfToken="test-csrf-token" />
-              : <AdminSettingsVouchersPage conversationId={7} />}
+              : <AdminAccessCodesPage conversationId={7} csrfToken="test-csrf-token" />}
           </MessageProvider>
         </Suspense>
       </MemoryRouter>

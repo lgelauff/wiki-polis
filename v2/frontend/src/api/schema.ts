@@ -776,6 +776,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/access-code-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Return the batches of access codes with their counts
+         * @description Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.
+         */
+        get: operations["getAdminConversationAccessCodeBatches"];
+        put?: never;
+        /**
+         * Make a labelled batch of access codes and return them once
+         * @description The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.
+         */
+        post: operations["postAdminConversationAccessCodeBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                batchId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the codes of one batch that nobody has joined with
+         * @description A code somebody joined with is not touched. Repeating the request withdraws nothing more. The batch must belong to the consultation in the path. At most 10 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeBatchWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw one access code by typing it, in use or not
+         * @description The code travels in the request body only and no answer repeats it. The answer is the same for a code this consultation never had, a code withdrawn before, and a code withdrawn now: afterwards nobody gets in with it. It adds only whether somebody had joined with the code, in which case that account is logged out on its next request; it never says which account. A code that cannot be one (empty, or shorter than any code) is refused with 400. At most 10 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                participantId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the access code one participant joined with
+         * @description For an account that joined with an access code. The account is refused and logged out on its next request; what it contributed stays. The answer is the same whether the code was valid until now or withdrawn before, and holds nothing about the code: not the code, not its batch, no time. At most 30 requests per minute.
+         */
+        post: operations["postAdminConversationParticipantAccessWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the organizers' own access codes as one labelled batch
+         * @description The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -2150,6 +2266,120 @@ export interface components {
                 invitations: string;
             };
         };
+        AdminAccessCodeBatchesResponse: {
+            data: components["schemas"]["AdminAccessCodeBatches"];
+        };
+        AdminAccessCodeBatches: {
+            conversation: {
+                id: number;
+                slug: string;
+                title: string;
+            };
+            /** @description Newest first. */
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+            capabilities: {
+                /** @description Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only. */
+                manage: boolean;
+            };
+            limits: components["schemas"]["AdminAccessCodeLimits"];
+            links: {
+                self: string;
+                conversation: string;
+                /** @description Path of the page where a code is entered. A link to hand out is this path with ?v=<code>. */
+                entry: string;
+            };
+        };
+        AdminAccessCodeBatch: {
+            id: number;
+            /** @description Null for a batch made on the command line without a label. */
+            label: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count. */
+            counts: {
+                /** @description Nobody has joined with the code yet. */
+                unused: number;
+                /** @description Somebody joined with the code. */
+                redeemed: number;
+                /** @description Withdrawn before anybody joined with it. */
+                withdrawn: number;
+            };
+        };
+        AdminAccessCodeLimits: {
+            /** @description The most codes one request may make or import. */
+            codesPerRequest: number;
+            codeMinLength: number;
+            codeMaxLength: number;
+            /** @description An imported code shorter than this, or of digits only, is counted as easy to guess. */
+            weakCodeLength: number;
+        };
+        AdminAccessCodeBatchRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
+            label: string;
+            count: number;
+        };
+        AdminAccessCodeBatchCreatedResponse: {
+            data: components["schemas"]["AdminAccessCodeBatchCreated"];
+        };
+        AdminAccessCodeBatchCreated: {
+            batchId: number;
+            /** @description The new codes. Returned by this answer only. */
+            codes: string[];
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+        };
+        AdminAccessCodeBatchWithdrawalResponse: {
+            data: {
+                batchId: number;
+                /** @description How many codes this request withdrew. */
+                withdrawn: number;
+                batches: components["schemas"]["AdminAccessCodeBatch"][];
+            };
+        };
+        AdminAccessCodeWithdrawalRequest: {
+            /** @description As typed: capitals, spaces and hyphens do not matter. */
+            code: string;
+        };
+        AdminAccessCodeWithdrawalResponse: {
+            data: {
+                /**
+                 * @description Nobody gets in with this code. Also true for a code that never existed here or was withdrawn before.
+                 * @constant
+                 */
+                withdrawn: true;
+                /** @description Somebody had joined with this code; that account is logged out on its next request. Never says which account. */
+                accountLoggedOut: boolean;
+            };
+        };
+        AdminParticipantAccessWithdrawalResponse: {
+            data: {
+                participantId: number;
+                /** @constant */
+                withdrawn: true;
+            };
+        };
+        AdminAccessCodeImportRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
+            label: string;
+            /** @description One line of the organizer's list per item. */
+            codes: string[];
+        };
+        AdminAccessCodeImportResponse: {
+            data: components["schemas"]["AdminAccessCodeImportReceipt"];
+        };
+        AdminAccessCodeImportReceipt: {
+            /** @description The new batch, or null when no line was a valid new code and nothing was saved. */
+            batchId: number | null;
+            outcome: {
+                added: number;
+                /** @description Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed. */
+                duplicates: number;
+                /** @description Imported codes that are easy to guess. Counted, never listed. */
+                weak: number;
+                /** @description Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved. */
+                rejected: string[];
+            };
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+        };
         AdminFlagQueueResponse: {
             data: components["schemas"]["AdminFlagQueue"];
         };
@@ -2239,6 +2469,8 @@ export interface components {
         };
         AdminParticipant: {
             participantId: number;
+            /** @description Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch. */
+            canWithdrawAccess: boolean;
             /** @description The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only. */
             username: string | null;
             pseudonym: string;
@@ -5728,6 +5960,416 @@ export interface operations {
             };
             /** @description Conversation or invitation not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminConversationAccessCodeBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batches and counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchesResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation moderation permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The new codes, once, and the refreshed batches */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchCreatedResponse"];
+                };
+            };
+            /** @description No label, or a count outside 1 to 20000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; no code was made */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatchWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                batchId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many codes were withdrawn, and the refreshed batches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchWithdrawalResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or no such batch in it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeWithdrawalRequest"];
+            };
+        };
+        responses: {
+            /** @description The one answer */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeWithdrawalResponse"];
+                };
+            };
+            /** @description Nothing that can be a code; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationParticipantAccessWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                participantId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Access withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminParticipantAccessWithdrawalResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or the participant has not joined it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The participant did not join with an access code (not_a_code_account) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeImportRequest"];
+            };
+        };
+        responses: {
+            /** @description What was imported, and the refreshed batches */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeImportResponse"];
+                };
+            };
+            /** @description No label, or no list of lines; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; nothing was imported */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

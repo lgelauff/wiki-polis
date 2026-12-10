@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import joinedload
 
-from db import (Argument, ArgumentVote, Conversation, ConversationBan,
-                FeaturedStatement, Participant, Participation, db)
+from db import (ACCOUNT_KIND_VOUCHER, Argument, ArgumentVote, Conversation,
+                ConversationBan, FeaturedStatement, Participant, Participation, db)
 from services.text_rules import clean_note
+from services.vouchers import withdraw_participant_code
 
 
 def _utc_iso(value) -> str | None:
@@ -16,6 +17,13 @@ def _utc_iso(value) -> str | None:
         return None
     aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def is_code_account(participant: Participant, conversation_id: int) -> bool:
+    """Whether *participant* is the single-consultation account of an access code of
+    this conversation."""
+    return (participant.account_kind == ACCOUNT_KIND_VOUCHER
+            and participant.conversation_id == conversation_id)
 
 
 @dataclass(frozen=True)
@@ -27,7 +35,8 @@ class AdminParticipantRow:
     arguments_voted: int
     active_ban: ConversationBan | None
 
-    def to_api(self, *, include_username: bool = True) -> dict:
+    def to_api(self, *, include_username: bool = True,
+               can_withdraw_access: bool = False) -> dict:
         progress = self.statement_progress
         return {
             'participantId': self.participant.id,
@@ -46,6 +55,13 @@ class AdminParticipantRow:
                 'prioritized': self.arguments_voted,
             },
             'lastEngagementAt': _utc_iso(self.participation.last_engagement),
+            # Whether this viewer may withdraw the access code the account joined with
+            # (#544): an organizer or site admin, for an access-code account. It says what
+            # kind of account this is and nothing about the code: not whether it is still
+            # valid, not its batch. A withdrawn code must not be told apart here, or the
+            # code screen and this one together would link a code to a pseudonym.
+            'canWithdrawAccess': can_withdraw_access and is_code_account(
+                self.participant, self.participation.conversation_id),
             'access': {
                 'banned': self.active_ban is not None,
                 'changedAt': _utc_iso(
@@ -64,6 +80,7 @@ class AdminParticipantRoster:
 
     def to_api(
         self, *, self_link: str, conversation_link: str, include_usernames: bool = True,
+        can_withdraw_access: bool = False,
     ) -> dict:
         # Read in username order; without usernames the order would still betray them, so
         # it follows the pseudonym instead.
@@ -77,7 +94,8 @@ class AdminParticipantRoster:
                 'title': self.conversation.title,
             },
             'participants': [
-                row.to_api(include_username=include_usernames) for row in rows
+                row.to_api(include_username=include_usernames,
+                           can_withdraw_access=can_withdraw_access) for row in rows
             ],
             'dataAvailability': {
                 'statementProgress': not self.statement_progress_unavailable,
@@ -163,6 +181,37 @@ def build_admin_participant_roster(
 
 class ParticipantNotInConversation(LookupError):
     pass
+
+
+class NotACodeAccount(Exception):
+    """Access can be withdrawn here only from an account that joined with a code."""
+
+
+def withdraw_participant_access(
+    *, conversation: Conversation, participant_id: int, audit,
+) -> None:
+    """Withdraw the access code one participant joined with (#544).
+
+    Returns nothing on purpose: the answer is the same whether the code was valid until
+    now or had been withdrawn before, so it cannot be matched to a code that was
+    withdrawn by typing it. The audit row names the participant and never the code or
+    its batch.
+    """
+    participation = (
+        Participation.query
+        .filter_by(conversation_id=conversation.id, participant_id=participant_id)
+        .options(joinedload(Participation.participant))
+        .first()
+    )
+    if participation is None:
+        raise ParticipantNotInConversation()
+    if not is_code_account(participation.participant, conversation.id):
+        raise NotACodeAccount()
+    changed = withdraw_participant_code(participant_id, conversation.id)
+    db.session.commit()
+    if changed:
+        audit('access_code.withdraw_participant', conv_id=conversation.id,
+              target_type='participant', target_id=participant_id)
 
 
 @dataclass(frozen=True)

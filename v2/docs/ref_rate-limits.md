@@ -55,7 +55,8 @@ this file does not restate it beyond the few words a reason needs.
 Counted on `3a2348d6` (a snapshot, 2026-12-09; the counts drift when a route changes):
 **70** method + path pairs under `/api/v1` (4 bootstrap and public, 22 participant, 44
 admin). **25** carry a limit; **45** do not. Added since that count: the two access-code
-routes of the code page (#454), both with a limit. HEAD and OPTIONS are left
+routes of the code page (#454), both with a limit. Added after those: the access-code
+routes of the admin console (#544), listed in the Admin table. HEAD and OPTIONS are left
 out: Flask answers HEAD with the GET view.
 
 How to read the **Limit** column: `limit: <value>` is the decorator's value, written
@@ -142,6 +143,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (organizer), and it adds invitations to the local list | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/invitations/<int:invite_id>` | no limit, because staff only (organizer), and it removes one row | local write |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | no limit, because staff only (moderator), and it is a local read of counts | local |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | limit: 5 per minute | local write: one row per new code, at most 20000 a request (the command line's cap). The answer holds the new codes, once, with `no-store` |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-imports` | limit: 5 per minute | local write: one row per imported code (at most 20000 lines a request), after one lookup per 500 lines. The body holds codes: no refusal repeats it. The answer counts duplicates, so an organizer can learn from it whether a code exists here (each code not yet there is added by the try); the limit bounds requests, not codes tried |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches/<int:batch_id>/withdrawal` | limit: 10 per minute | local write: one update over the batch's unused codes |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-withdrawals` | limit: 10 per minute | local lookup and at most one row written. The body holds a code. Every code gets the same answer, apart from whether somebody had joined with it, and a try that hits a code withdraws it. This limit does not bound finding out whether a code exists: the import route above answers that for many codes a request |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access-withdrawal` | limit: 30 per minute | local write: at most one row |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 5 per minute | Polis writes, one per imported row |

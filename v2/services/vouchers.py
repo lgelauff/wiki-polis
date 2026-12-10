@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from flask import current_app
-from sqlalchemy import and_, or_, update
+from sqlalchemy import and_, case, func, insert, or_, update
 
 from db import ACCOUNT_KIND_VOUCHER, Participant, VoucherBatch, VoucherCode, db
 
@@ -46,6 +46,11 @@ _IMPORTED_CODE_RE = re.compile(rf'^[0-9A-Z]{{{CODE_MIN_LENGTH},{CODE_MAX_LENGTH}
 # Below this, or digits only, an imported code is easy to guess within the
 # failed-attempt budget: 200 five-digit PINs give about 170 hits a day.
 WEAK_CODE_LENGTH = 8
+# The most codes one request may make or import: the command line's limit for
+# `vouchers generate`, and the admin console's for a batch (#544).
+BATCH_MAX_CODES = 20000
+# A label is required in the admin console; the column takes 255 characters.
+LABEL_MAX_LENGTH = 255
 
 
 def _voucher_hmac_secret() -> str:
@@ -157,7 +162,9 @@ def import_voucher_codes(batch: VoucherBatch, lines: Iterable[str]) -> VoucherIm
     """
     conversation_id = _batch_conversation_id(batch)
     result = VoucherImport()
+    # First pass, no database: sort out blank, malformed and repeated lines, in order.
     seen: set[str] = set()
+    valid: list[tuple[str, bool]] = []  # (code, it repeats an earlier line)
     for line in lines:
         code = normalize_code(line)
         if not code:
@@ -165,15 +172,62 @@ def import_voucher_codes(batch: VoucherBatch, lines: Iterable[str]) -> VoucherIm
         if _IMPORTED_CODE_RE.fullmatch(code) is None:
             result.rejected.append(code)
             continue
-        if code in seen or lookup_voucher(code, conversation_id) is not None:
-            result.duplicates.append(code)
-            continue
+        valid.append((code, code in seen))
         seen.add(code)
-        result.added.append(code)
-        db.session.add(VoucherCode(
-            batch=batch, code_hmac=voucher_code_hmac(code, conversation_id),
-        ))
+    # One lookup per few hundred codes instead of one per line (20000 lines are
+    # allowed). Nothing is flushed meanwhile; the new rows are written in one go below.
+    hmacs = {code: voucher_code_hmac(code, conversation_id) for code in seen}
+    existing = _existing_hmacs(list(hmacs.values()), conversation_id)
+    for code, repeated in valid:
+        if repeated or hmacs[code] in existing:
+            result.duplicates.append(code)
+        else:
+            result.added.append(code)
+    if result.added:
+        # One statement for all rows, not one per row.
+        db.session.add(batch)
+        db.session.flush([batch])
+        db.session.execute(insert(VoucherCode), [
+            {'batch_id': batch.id, 'code_hmac': hmacs[code]} for code in result.added
+        ])
     return result
+
+
+_LOOKUP_CHUNK = 500
+
+
+def _existing_hmacs(hmacs: list[str], conversation_id: int) -> set[str]:
+    """Which of *hmacs* this conversation already has, asked in chunks."""
+    found: set[str] = set()
+    with db.session.no_autoflush:
+        for start in range(0, len(hmacs), _LOOKUP_CHUNK):
+            rows = (
+                db.session.query(VoucherCode.code_hmac)
+                .join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id)
+                .filter(
+                    VoucherCode.code_hmac.in_(hmacs[start:start + _LOOKUP_CHUNK]),
+                    VoucherBatch.conversation_id == conversation_id,
+                )
+                .all()
+            )
+            found.update(row[0] for row in rows)
+    return found
+
+
+def codes_from_lines(lines: Iterable[str]) -> list[str]:
+    """The code on each line of an organizer's list, for import_voucher_codes().
+
+    The admin console's own download is a CSV with a `code,url` header (#473: it
+    re-imports as is), so a line is read up to its first comma and that header line is
+    left out. A plain list of codes, one per line, has no comma and is passed through.
+    """
+    codes = []
+    for index, line in enumerate(lines):
+        first, comma, _rest = line.partition(',')
+        if index == 0 and comma and first.strip().lower() == 'code':
+            continue
+        codes.append(first)
+    return codes
 
 
 def lookup_voucher(code: str, conversation_id: int) -> VoucherCode | None:
@@ -187,6 +241,11 @@ def lookup_voucher(code: str, conversation_id: int) -> VoucherCode | None:
         )
         .first()
     )
+
+
+class AccessCodeSaveFailed(Exception):
+    """A batch could not be saved, for example because the same code was imported
+    twice at the same moment. Nothing of the batch is kept."""
 
 
 class AccessCodeRefused(Exception):
@@ -304,3 +363,110 @@ def revoke_voucher(voucher: VoucherCode) -> None:
     voucher.status = 'revoked'
     voucher.revoked_at = _utcnow()
     voucher.reserved_until = None
+
+
+def withdraw_unused_codes(batch: VoucherBatch) -> int:
+    """Withdraw every code of *batch* that nobody has joined with; return how many.
+
+    One conditional UPDATE, so a code that is being redeemed at the same moment is
+    either withdrawn before it is claimed or left alone: a code somebody joined with
+    is never touched here. The caller commits.
+    """
+    result = db.session.execute(
+        update(VoucherCode)
+        .where(
+            VoucherCode.batch_id == batch.id,
+            VoucherCode.status.in_(('unused', 'reserved')),
+            VoucherCode.participant_id.is_(None),
+        )
+        .values(status='revoked', revoked_at=_utcnow(), reserved_until=None)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount
+
+
+def withdraw_code(code: str, conversation_id: int) -> VoucherCode | None:
+    """Withdraw the code as typed, in use or not; return its row, or None when this
+    conversation has no such code. A code that is withdrawn already is left as it is.
+    The caller commits.
+    """
+    voucher = lookup_voucher(code, conversation_id)
+    if voucher is not None and voucher.status != 'revoked':
+        revoke_voucher(voucher)
+    return voucher
+
+
+def withdraw_participant_code(participant_id: int, conversation_id: int) -> bool:
+    """Withdraw the code *participant_id* joined this conversation with; return whether
+    that changed anything. The account is then refused and logged out on its next
+    request (services/access.py). The caller commits.
+    """
+    voucher = (
+        VoucherCode.query
+        .join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id)
+        .filter(
+            VoucherCode.participant_id == participant_id,
+            VoucherBatch.conversation_id == conversation_id,
+        )
+        .first()
+    )
+    if voucher is None or voucher.status == 'revoked':
+        return False
+    revoke_voucher(voucher)
+    return True
+
+
+def _utc_iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def batch_summaries(conversation_id: int) -> list[dict]:
+    """Every batch of one conversation, newest first, with its three counts.
+
+    Counts only: no code, no HMAC and no account ever leaves here. The three counts
+    add up to the batch's size:
+
+    * ``unused``: nobody has joined with the code yet, and it still can be used;
+    * ``redeemed``: somebody joined with the code, whether or not it was withdrawn
+      afterwards;
+    * ``withdrawn``: withdrawn before anybody joined with it.
+
+    A code that is withdrawn after someone joined with it stays under ``redeemed`` on
+    purpose. Withdrawing one participant's access must not move a count of one batch,
+    or the counts would show which batch that participant's code came from.
+    """
+    used = or_(
+        VoucherCode.status == 'redeemed',
+        and_(VoucherCode.status == 'revoked', VoucherCode.redeemed_at.isnot(None)),
+    )
+    withdrawn_unused = and_(
+        VoucherCode.status == 'revoked', VoucherCode.redeemed_at.is_(None),
+    )
+
+    def count_of(condition):
+        return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+    rows = (
+        db.session.query(
+            VoucherBatch.id, VoucherBatch.label, VoucherBatch.created_at,
+            count_of(VoucherCode.status.in_(('unused', 'reserved'))),
+            count_of(used),
+            count_of(withdrawn_unused),
+        )
+        .outerjoin(VoucherCode, VoucherCode.batch_id == VoucherBatch.id)
+        .filter(VoucherBatch.conversation_id == conversation_id)
+        .group_by(VoucherBatch.id, VoucherBatch.label, VoucherBatch.created_at)
+        .order_by(VoucherBatch.created_at.desc(), VoucherBatch.id.desc())
+        .all()
+    )
+    return [{
+        'id': batch_id,
+        'label': label,
+        'createdAt': _utc_iso(created_at),
+        'counts': {
+            'unused': int(unused), 'redeemed': int(redeemed), 'withdrawn': int(withdrawn),
+        },
+    } for batch_id, label, created_at, unused, redeemed, withdrawn in rows]
