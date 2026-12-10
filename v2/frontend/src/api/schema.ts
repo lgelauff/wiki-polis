@@ -2707,6 +2707,11 @@ export interface components {
             statement: string;
             canVote: boolean;
             voted: boolean;
+            /**
+             * @description The participant's own answer to this card, read from the voting service's database for this request and not stored. Null when the card is not answered, or when the answer cannot be read.
+             * @enum {string|null}
+             */
+            choice: "agree" | "pass" | "disagree" | null;
             arguments: {
                 for: components["schemas"]["InformedVotingArgument"][];
                 against: components["schemas"]["InformedVotingArgument"][];

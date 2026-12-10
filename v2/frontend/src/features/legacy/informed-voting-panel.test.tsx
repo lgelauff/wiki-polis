@@ -48,11 +48,11 @@ function deckResponse(cards: Card[]) {
 }
 
 const unanswered: Card = {
-  featuredStatementId: 31, statement: STATEMENT, canVote: true, voted: false,
+  featuredStatementId: 31, statement: STATEMENT, canVote: true, voted: false, choice: null,
   // Four for, none against: reaches the "N more" disclosure and the empty side.
   arguments: {for: ARGUMENTS.map((body, index) => ({id: 80 + index, body, helpfulVotes: 1})), against: []},
 };
-const answered: Card = {featuredStatementId: 32, statement: EARLIER, canVote: true, voted: true, arguments: {for: [], against: []}};
+const answered: Card = {featuredStatementId: 32, statement: EARLIER, canVote: true, voted: true, choice: null, arguments: {for: [], against: []}};
 
 const reveal = (state: 'open' | 'pending') => ({
   state, pseudonym: 'quiet-otter', closedAt: '2026-09-01T00:00:00Z', opensAt: '2026-10-01T00:00:00Z',
@@ -235,8 +235,8 @@ test('the card navigation is named for the statements it moves between', async (
 
 // #319: a card whose phase-6 statement does not exist yet renders without vote controls and
 // can never be answered. No seek may stop on it, and it must not keep the deck from finishing.
-const unvotable: Card = {featuredStatementId: 33, statement: 'Awaiting its phase-6 statement.', canVote: false, voted: false, arguments: {for: [], against: []}};
-const later: Card = {featuredStatementId: 34, statement: 'Wikis should publish their budgets.', canVote: true, voted: false, arguments: {for: [], against: []}};
+const unvotable: Card = {featuredStatementId: 33, statement: 'Awaiting its phase-6 statement.', canVote: false, voted: false, choice: null, arguments: {for: [], against: []}};
+const later: Card = {featuredStatementId: 34, statement: 'Wikis should publish their budgets.', canVote: true, voted: false, choice: null, arguments: {for: [], against: []}};
 const cardButton = (id: number, name: string) => within(panel()!.querySelector<HTMLElement>(`.p6-card[data-fs-id="${id}"]`)!).getByRole('button', {name});
 const shown = () => [...panel()!.querySelectorAll('.p6-card:not(.p6-card--hidden)')].map((card) => Number(card.getAttribute('data-fs-id')));
 
@@ -467,4 +467,54 @@ test('a deck that shrinks under the current card still shows a card and its navi
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(shown()).toEqual([34]);
   expect(cardButton(34, 'Previous statement')).toBeEnabled();
+});
+
+// The participant's own answer from an earlier visit (#327 part a). Under qqx, so these
+// check which message a card carries and never its wording.
+const cardShell = (id: number) => panel()!.querySelector<HTMLElement>(`.p6-card[data-fs-id="${id}"]`)!;
+const pressed = (id: number) => Object.fromEntries(
+  (['agree', 'pass', 'disagree'] as const).map((choice) => [
+    choice, within(cardShell(id)).getByRole('button', {name: `(conv-vote-${choice})`, hidden: true}).getAttribute('aria-pressed'),
+  ]),
+);
+
+test.each(['agree', 'disagree', 'pass'] as const)('a card answered on an earlier visit shows that answer: %s', async (choice) => {
+  renderAsQqx();
+  renderPanel(workspace(), [unanswered, {...answered, choice}]);
+  await screen.findByText(STATEMENT);
+
+  const badge = cardShell(32).querySelector('.p6-voted-badge')!;
+  expect(badge).not.toHaveAttribute('hidden');
+  expect(badge).toHaveTextContent(`(conv-p6-voted-${choice})`);
+  expect(pressed(32)).toEqual({agree: 'false', pass: 'false', disagree: 'false', [choice]: 'true'});
+  // The answer is known, so the "answered, choice unknown" note and hint stay away.
+  expect(cardShell(32).querySelector('.p6-answered-note')).toHaveAttribute('hidden');
+  expect(cardShell(32).querySelector('.p6-answered-hint')).toBeNull();
+  // The card not answered shows nothing.
+  expect(cardShell(31).querySelector('.p6-voted-badge')).toHaveAttribute('hidden');
+  expect(pressed(31)).toEqual({agree: null, pass: null, disagree: null});
+});
+
+test('a card answered earlier whose answer could not be read shows no choice', async () => {
+  renderAsQqx();
+  renderPanel(workspace(), [unanswered, answered]);
+  await screen.findByText(STATEMENT);
+
+  expect(cardShell(32).querySelector('.p6-voted-badge')).toHaveAttribute('hidden');
+  expect(pressed(32)).toEqual({agree: null, pass: null, disagree: null});
+  expect(cardShell(32).querySelector('.p6-answered-note')).not.toHaveAttribute('hidden');
+  expect(within(cardShell(32)).getByText('(conv-p6-already-voted-hint)')).toBeInTheDocument();
+});
+
+test('choosing again on a card answered earlier replaces the answer shown', async () => {
+  server.use(acceptVote(32));
+  renderAsQqx();
+  renderPanel(workspace(), [unanswered, {...answered, choice: 'disagree'}]);
+  await screen.findByText(STATEMENT);
+
+  // acceptVote answers every vote with "agree".
+  fireEvent.click(within(cardShell(32)).getByRole('button', {name: '(conv-vote-agree)', hidden: true}));
+
+  await waitFor(() => expect(cardShell(32).querySelector('.p6-voted-badge')).toHaveTextContent('(conv-p6-voted-agree)'));
+  expect(pressed(32)).toEqual({agree: 'true', pass: 'false', disagree: 'false'});
 });

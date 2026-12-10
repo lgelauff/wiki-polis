@@ -23,12 +23,14 @@ function answeredDeck(pending = false) {
           statement: 'Regional communities should share infrastructure funding.',
           canVote: true,
           voted: true,
+          choice: null,
           arguments: {for: [], against: []},
         }, ...(pending ? [{
           featuredStatementId: 34,
           statement: 'Small wikis should get translation support first.',
           canVote: true,
           voted: false,
+          choice: null,
           arguments: {for: [], against: []},
         }] : [])],
         progress: pending
@@ -56,7 +58,7 @@ function unansweredDeck() {
         cards: [{
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
-          canVote: true, voted: false, arguments: {for: [], against: []},
+          canVote: true, voted: false, choice: null, arguments: {for: [], against: []},
         }],
         progress: {completed: 0, total: 1, remaining: 1, allDone: false},
         capabilities: {vote: true},

@@ -1,17 +1,30 @@
 """Participant informed-voting read model."""
 
 import random
+from collections.abc import Callable
 
 from sqlalchemy.orm import joinedload
 
 from db import Argument, FeaturedStatement, Participation, db
 
 
+# Polis stores an agree as -1 and a disagree as 1 (a pass is 0). Any other value is
+# shown as nothing, never guessed.
+_POLIS_CHOICES = {-1: 'agree', 1: 'disagree', 0: 'pass'}
+
+
 def build_informed_voting_state(
     *, conversation_id: int, participation: Participation,
     participant_payload: dict,
+    read_own_votes: Callable[[list[int]], dict[int, int] | None] | None = None,
 ) -> dict:
-    """Build a stable, privacy-safe queue from local content and upstream progress."""
+    """Build a stable, privacy-safe queue from local content and upstream progress.
+
+    ``read_own_votes`` takes the phase-6 statement ids this participant has answered
+    and returns their own Polis vote per id, or None when it cannot be read. It is asked
+    at most once, and only when there is an answered card. Its result goes into the
+    returned cards (``choice``) and nowhere else: it is not stored.
+    """
     featured = (
         FeaturedStatement.query
         .filter_by(conversation_id=conversation_id, confirmed_by_admin=True)
@@ -34,9 +47,21 @@ def build_informed_voting_state(
         int(value) for value in participant_payload.get('votes', [])
         if isinstance(value, int) or (isinstance(value, str) and value.isdigit())
     }
+    answered_tids = sorted(
+        item.phase6_polis_statement_id for item in eligible
+        if item.phase6_polis_statement_id is not None
+        and item.phase6_polis_statement_id in voted_tids
+    )
+    own_votes = (
+        read_own_votes(answered_tids) if read_own_votes is not None and answered_tids else None
+    ) or {}
     cards = []
     for featured_id in effective_order:
         item = by_id[featured_id]
+        voted = (
+            item.phase6_polis_statement_id is not None
+            and item.phase6_polis_statement_id in voted_tids
+        )
         visible_arguments = [argument for argument in item.arguments if not argument.hidden]
 
         def arguments(side: str) -> list[dict]:
@@ -53,9 +78,11 @@ def build_informed_voting_state(
             'featuredStatementId': item.id,
             'statement': item.statement_text,
             'canVote': item.phase6_polis_statement_id is not None,
-            'voted': (
-                item.phase6_polis_statement_id is not None
-                and item.phase6_polis_statement_id in voted_tids
+            'voted': voted,
+            # The participant's own earlier answer, for an answered card only (#327).
+            'choice': (
+                _POLIS_CHOICES.get(own_votes.get(item.phase6_polis_statement_id))
+                if voted else None
             ),
             'arguments': {'for': arguments('pro'), 'against': arguments('con')},
         })

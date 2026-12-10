@@ -2572,13 +2572,14 @@
       },
       "InformedVotingCard": {
         "type": "object",
-        "required": ["featuredStatementId", "statement", "canVote", "voted", "arguments"],
+        "required": ["featuredStatementId", "statement", "canVote", "voted", "choice", "arguments"],
         "additionalProperties": false,
         "properties": {
           "featuredStatementId": {"type": "integer", "minimum": 1},
           "statement": {"type": "string", "minLength": 1},
           "canVote": {"type": "boolean"},
           "voted": {"type": "boolean"},
+          "choice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The participant's own answer to this card, read from the voting service's database for this request and not stored. Null when the card is not answered, or when the answer cannot be read."},
           "arguments": {
             "type": "object",
             "required": ["for", "against"],

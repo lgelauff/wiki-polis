@@ -154,6 +154,11 @@ wiki-polis result queries (`get_phase6_vote_counts`, `get_phase6_participant_cou
 consistent with what Polis math uses. Filtering to confirmed featured statement tids and
 optionally excluding banned pids happens in the SQL `WHERE` clause — never post-hoc in Python.
 
+The informed-voting deck reads the participant's own answers the same way
+(`get_own_votes`, #327): by the participant's own subject for that consultation
+(`particiapi_users` → `participants` → `votes_latest_unique`), for one request, with a
+2 second limit. The answers go into that response and are not stored or logged.
+
 ### `participants` (keyed by `(zid, pid)`)
 
 One row per (user, conversation). Tracks `vote_count`, `last_interaction`.

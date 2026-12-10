@@ -401,6 +401,25 @@ _PERSONAL_VOTES_SQL = """
     WHERE v.zid = z.zid AND v.pid = %s
 """
 
+# One participant's own votes in one conversation, found by their conversation-scoped
+# subject (the same subject -> uid -> pid path as the progress counts above), limited to
+# the statements asked for. Params: zinvite, subject, issuer, int[] of tids. No row when
+# the subject has no binding or no participant record in this conversation.
+_OWN_VOTES_BY_SUBJECT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
+    SELECT v.tid, v.vote
+    FROM z
+    JOIN particiapi_users pu ON pu.subject = %s
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+    WHERE v.tid = ANY(%s)
+"""
+
+# The own-votes read runs inside a participant's page load, so it gives up early: a slow
+# Polis database must cost the participant a detail, not the page.
+_OWN_VOTES_TIMEOUT_MS = 2000
+
 _POLIS_STATS_SQL = """
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     vd AS (
@@ -874,11 +893,14 @@ class PolisServerClient:
 
     # ── Direct Postgres reads ─────────────────────────────────────────────────
 
-    def _pg_query(self, sql: str, params: tuple, label: str) -> list[tuple] | None:
+    def _pg_query(self, sql: str, params: tuple, label: str, *,
+                  timeout_ms: int | None = None) -> list[tuple] | None:
         """Run a parameterised Postgres query and return all rows, or None on failure.
 
         Returns None when db_url is absent, psycopg2 is unavailable, or the
         query raises. Callers are responsible for their own zinvite guard.
+        With ``timeout_ms`` the query is cancelled by Postgres after that long and the
+        result is None; a cancelled query is not retried.
         """
         try:
             import psycopg2  # importability check; used in _pg_connection
@@ -895,10 +917,17 @@ class PolisServerClient:
             try:
                 with _pg_connection(self._db_url) as conn:
                     with conn.cursor() as cur:
+                        if timeout_ms:
+                            # SET LOCAL lasts until the rollback below, so the limit
+                            # never follows the connection back into the pool.
+                            cur.execute('SET LOCAL statement_timeout = %s', (int(timeout_ms),))
                         cur.execute(sql, params)
                         rows = cur.fetchall()
                     conn.rollback()  # end the implicit read-only txn before reuse
                 return rows
+            except psycopg2.extensions.QueryCanceledError:
+                logger.warning('Postgres %s timed out', label)
+                return None
             except (psycopg2.OperationalError, psycopg2.InterfaceError):
                 if attempt == 1:
                     logger.warning('Postgres %s hit a stale/broken connection; retrying once', label)
@@ -1211,6 +1240,35 @@ class PolisServerClient:
             _PERSONAL_VOTES_SQL,
             (zinvite, polis_pid),
             'get_personal_votes',
+        )
+        if rows is None:
+            return None
+        return {int(r[0]): int(r[1]) for r in rows}
+
+    def get_own_votes(
+        self,
+        zinvite: str,
+        subject: str | None,
+        tids: list[int],
+    ) -> dict[int, int] | None:
+        """Return one participant's own votes on the given statements, keyed by tid.
+
+        The participant is named by their conversation-scoped Particiapi subject, never
+        by a pid. Values are Polis's: -1 (agree), 1 (disagree), 0 (pass). A statement
+        without a vote has no key. Returns None when there is no subject, Postgres is
+        unavailable, or the read fails or times out; it never raises. Nothing is stored
+        or logged here beyond the label of a failed query.
+        """
+        if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        tids = sorted({int(tid) for tid in tids})
+        if not tids:
+            return {}
+        rows = self._pg_query(
+            _OWN_VOTES_BY_SUBJECT_SQL,
+            (zinvite, subject, PARTICIAPI_ISSUER, tids),
+            'get_own_votes',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS,
         )
         if rows is None:
             return None
