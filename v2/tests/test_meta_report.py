@@ -339,6 +339,16 @@ def test_a_failed_read_leaves_the_meta_statements_out(app, conversation):
     assert 'metaStatements' not in data and 'metaStatementsByGroup' not in data
 
 
+def test_a_failed_group_read_keeps_the_overall_answers(app, conversation):
+    _viewers(conversation)
+    _close(conversation)
+    server = _server()
+    server.get_round_opinion_math.side_effect = RuntimeError('math read failed')
+    data = _get(_as(app, 'organizer'), server)
+    assert data['metaStatements'][0]['tally']['counts']['voters'] == 55
+    assert data['metaStatementsByGroup'] == WITHHELD
+
+
 def test_openapi_documents_the_meta_statements(client):
     schemas = client.get('/api/v1/openapi.json').get_json()['components']['schemas']
     report = schemas['ResultsReport']

@@ -316,12 +316,18 @@ def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
     assert conversation.closed_at is not None
     server.get_statements.assert_any_call(conversation.polis_id)
 
+    with patch('app._polis_server_client', return_value=server):
+        published = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+    # Moderation changes after publication: tid 1 is hidden now, tid 3 is not.
     changed = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={1})
     with patch('app._polis_server_client', return_value=changed):
         data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
-    # The rows below follow the saved filter (tid 3), not today's moderation (tid 1). The
-    # statement list is still read, for the texts of the meta statements (#322).
+    # The featured rows, their counts and the exclusion count are those of publication.
+    assert data['statements'] == published['statements']
+    assert data['moderation'] == published['moderation']
+    # The statement list is still read, for the texts of the meta statements (#322), but
+    # the rows follow the saved filter (tid 3), not today's moderation (tid 1).
     assert data['dataAvailability']['informedRound'] == 'skipped'
     assert data['moderation']['excludedStatements'] == 1
     rows = {row['featuredStatementId']: row for row in data['statements']}

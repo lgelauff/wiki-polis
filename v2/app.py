@@ -3559,15 +3559,21 @@ def _report_meta_statements(conv, *, excluded_pids, by_group: bool,
         if counts is None:
             return None, None
         overall = meta_report.overall(statements, counts)
-        if not by_group:
-            return overall, None
-        return overall, meta_report.by_group(
-            statements, client.get_round_opinion_math(zinvite),
-            participants_excluded=bool(excluded_pids),
-        )
     except Exception:
         current_app.logger.exception('Could not read the meta statements for %s', conv.slug)
         return None, None
+    if not by_group:
+        return overall, None
+    # The overall answers do not depend on the group read: if it fails, the table per group
+    # is withheld and the overall answers stay.
+    try:
+        math = client.get_round_opinion_math(zinvite)
+    except Exception:
+        current_app.logger.exception('Could not read the opinion groups for %s', conv.slug)
+        math = None
+    return overall, meta_report.by_group(
+        statements, math, participants_excluded=bool(excluded_pids),
+    )
 
 
 def _results_report_api_payload(slug: str) -> dict:
