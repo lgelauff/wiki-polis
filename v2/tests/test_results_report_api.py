@@ -8,7 +8,7 @@ import pytest
 from flask import g
 
 from app import Phase6ResultsFilter
-from db import FeaturedStatement, Participation, db
+from db import Argument, ArgumentVote, FeaturedStatement, Participant, Participation, db
 
 
 def _results(*, pg_available=True):
@@ -605,3 +605,131 @@ def test_an_archived_consultation_keeps_its_results(admin_client, conversation, 
     assert archived.status_code == 200
     assert response.status_code == 200
     assert response.get_json()['data']['resultsAvailable'] is True
+
+
+def _seed_ranked_arguments(conversation):
+    """Five visible arguments in favour and two against statement 8, plus a hidden one.
+
+    Support, in favour: 'second' 3, 'fourth' 2, 'first' and 'third' 1 each, 'fifth' 0.
+    """
+    db.session.add(FeaturedStatement(
+        id=8, conversation_id=conversation.id, polis_statement_id=73,
+        statement_text='Communities should share infrastructure.', confirmed_by_admin=True,
+    ))
+    voters = [
+        Participant(mw_user_id=70000 + index, mw_username=f'voter-{index}',
+                    xid=f'{index:064x}')
+        for index in range(4)
+    ]
+    db.session.add_all(voters)
+    db.session.flush()
+    favour = {
+        name: Argument(featured_statement_id=8, side='pro', body=f'In favour, {name}.',
+                       proposer_pseudonym=f'quiet-{name}')
+        for name in ('first', 'second', 'third', 'fourth', 'fifth')
+    }
+    against = [
+        Argument(featured_statement_id=8, side='con', body='Against, first.'),
+        Argument(featured_statement_id=8, side='con', body='Against, second.'),
+    ]
+    hidden = Argument(featured_statement_id=8, side='pro', body='Hidden by a moderator.',
+                      hidden=True)
+    for argument in [*favour.values(), *against, hidden]:
+        db.session.add(argument)
+        db.session.flush()   # ids in this order: the tie-break is by age
+    support = {'second': 3, 'fourth': 2, 'first': 1, 'third': 1}
+    for name, count in support.items():
+        db.session.add_all(
+            ArgumentVote(argument_id=favour[name].id, participant_id=voter.id)
+            for voter in voters[:count]
+        )
+    db.session.add_all(
+        ArgumentVote(argument_id=hidden.id, participant_id=voter.id) for voter in voters
+    )
+    db.session.add(ArgumentVote(argument_id=against[1].id, participant_id=voters[0].id))
+    db.session.commit()
+
+
+_RANKED_FOR = [
+    'In favour, second.', 'In favour, fourth.', 'In favour, first.', 'In favour, third.',
+    'In favour, fifth.',
+]
+_RANKED_AGAINST = ['Against, second.', 'Against, first.']
+
+
+def _close(conversation):
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    conversation.report_filter_snapshot = {'excluded_tids': [], 'excluded_pids': []}
+
+
+def test_published_report_lists_every_argument_ranked_for_a_logged_out_reader(
+    client, conversation,
+):
+    """#232: all visible arguments, most supported first, ties by age; text only."""
+    _close(conversation)
+    _seed_ranked_arguments(conversation)
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['publication'] == 'final'
+    assert data['viewer']['participating'] is False
+    assert data['statements'][0]['arguments'] == {
+        'for': _RANKED_FOR, 'against': _RANKED_AGAINST,
+    }
+
+
+def test_report_arguments_are_text_only_and_leave_hidden_ones_out(client, conversation):
+    """No count, no author, no identifier: each argument is a bare string."""
+    _close(conversation)
+    _seed_ranked_arguments(conversation)
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        response = client.get('/api/v1/conversations/test-conv/results')
+
+    arguments = response.get_json()['data']['statements'][0]['arguments']
+    assert set(arguments) == {'for', 'against'}
+    assert all(isinstance(item, str) for side in arguments.values() for item in side)
+    body = response.get_data(as_text=True)
+    assert 'Hidden by a moderator.' not in body
+    assert 'quiet-' not in body
+    assert 'voter-' not in body
+
+
+def test_preliminary_results_carry_the_ranked_arguments(auth_client, conversation, participant):
+    conversation.phase_public_results = True
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
+    _seed_ranked_arguments(conversation)
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['publication'] == 'preliminary'
+    assert data['statements'][0]['arguments'] == {
+        'for': _RANKED_FOR, 'against': _RANKED_AGAINST,
+    }
+
+
+def test_no_ranked_arguments_while_the_arguments_phase_is_open_again(
+    auth_client, conversation, participant,
+):
+    """Ranked order would steer the ratings: a re-opened Arguments phase sends none."""
+    conversation.phase_public_results = True
+    conversation.phase_argument_mapping = True
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
+    _seed_ranked_arguments(conversation)
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        response = auth_client.get('/api/v1/conversations/test-conv/results')
+
+    assert response.status_code == 200
+    assert response.get_json()['data']['statements'][0]['arguments'] == {
+        'for': [], 'against': [],
+    }

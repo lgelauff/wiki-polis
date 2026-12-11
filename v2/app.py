@@ -1264,14 +1264,12 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     }
 
 
-_REPORT_ARGUMENTS_PER_SIDE = 3
-
-
 def _attach_report_arguments(results: dict | None) -> None:
-    """Add each report row's arguments: the visible ones with the most support per side.
+    """Add each report row's arguments: every visible one per side, most supported first.
 
     Ranked as the informed opinion cards rank them (support, then age). Only the text
-    leaves here: no author, and no support counts.
+    leaves here: no author, and no support counts. The report page shows the first few
+    and keeps the rest behind a disclosure (#232).
     """
     if not results or not results.get('statements'):
         return
@@ -1287,8 +1285,7 @@ def _attach_report_arguments(results: dict | None) -> None:
         sides = {'pro': [], 'con': []}
         for argument in ranked:
             side = sides.get(argument.side)
-            if (argument.featured_statement_id == row['fs_id'] and side is not None
-                    and len(side) < _REPORT_ARGUMENTS_PER_SIDE):
+            if argument.featured_statement_id == row['fs_id'] and side is not None:
                 side.append(argument.body)
         row['arguments'] = sides
 
@@ -3559,6 +3556,10 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+    # Arguments in ranked order (#232), for everyone who can read this report. While the
+    # Arguments phase is open (again), ranking would steer the ratings: none are sent.
+    if conv.closed_at or _round_finished(conv, phases, 'argument_mapping'):
+        _attach_report_arguments(results)
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key

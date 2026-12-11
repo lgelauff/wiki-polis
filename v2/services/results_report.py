@@ -89,8 +89,8 @@ def build_results_report(
     ``phase6_results`` may hold the Explore round's results (``'informed_round': False``,
     #598) in a preview before the informed opinion round has results, or in a published
     report for a route that skips informed voting; ``dataAvailability.informedRound`` then
-    says so. Previews also identify the rounds used (``context.sources``) and carry each
-    statement's arguments. ``informed_in_route`` says whether the route includes informed
+    says so. Previews also identify the rounds used (``context.sources``). Every report
+    carries each statement's arguments (#232), text only. ``informed_in_route`` says whether the route includes informed
     voting.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
@@ -137,13 +137,13 @@ def build_results_report(
                 if viewer_choice is not None and group_choice is not None else None
             ),
             'personalDelta': _personal_delta(row) if personal_lens else None,
-        })
-        if preview:
-            # Preview only (#598): the public route has no audience gate for these (#568).
-            statements[-1]['arguments'] = {
+            # Every visible argument, most supported first (#232): text only, for every
+            # reader of the report. Empty until the Arguments phase is over.
+            'arguments': {
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
-            }
+            },
+        })
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:

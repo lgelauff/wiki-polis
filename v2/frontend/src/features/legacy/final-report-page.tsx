@@ -165,8 +165,10 @@ function InformedRoundPending({heading, sub}: {heading: string; sub?: string}) {
   </div>;
 }
 
+const ARGUMENTS_SHOWN = 3;
+
 /** The arguments in favour and against each featured statement, most supported first.
- *  Only a site admin's preview carries them so far (#598). */
+ *  The first three per side show; the rest sit behind a disclosure (#232). */
 function ArgumentMap({statements}: {statements: Statement[]}) {
   const msg = useMessage();
   const argued = statements.flatMap((statement) => {
@@ -184,7 +186,11 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
             .filter(([, items]) => items.length > 0)
             .map(([side, items]) => <div className={`p6-args-side p6-args-side--${side}`} key={side}>
               <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
-              {items.map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+              {items.slice(0, ARGUMENTS_SHOWN).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+              {items.length > ARGUMENTS_SHOWN && <details className="p6-args-more">
+                <summary>{msg('conv-p6-more', items.length - ARGUMENTS_SHOWN)}</summary>
+                {items.slice(ARGUMENTS_SHOWN).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+              </details>}
             </div>)}
         </div>
       </div>)}
