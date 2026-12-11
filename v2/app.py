@@ -3556,9 +3556,10 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
-    # Arguments in ranked order (#232), for everyone who can read this report. While the
-    # Arguments phase is open (again), ranking would steer the ratings: none are sent.
-    if conv.closed_at or _round_finished(conv, phases, 'argument_mapping'):
+    # Arguments in ranked order (#232), for everyone who can read the published report.
+    # Not before close: the Arguments phase can be opened again until then, and a ranked
+    # list would steer its ratings. A route without that phase publishes none.
+    if conv.closed_at and _route_has_phase(conv, 'argument_mapping'):
         _attach_report_arguments(results)
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(

@@ -138,7 +138,7 @@ def build_results_report(
             ),
             'personalDelta': _personal_delta(row) if personal_lens else None,
             # Every visible argument, most supported first (#232): text only, for every
-            # reader of the report. Empty until the Arguments phase is over.
+            # reader of the published report and to the preview. Empty elsewhere.
             'arguments': {
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),

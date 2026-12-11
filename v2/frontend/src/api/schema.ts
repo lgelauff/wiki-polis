@@ -2863,7 +2863,7 @@ export interface components {
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
             viewerMatchesGroup: boolean | null;
             personalDelta: components["schemas"]["PersonalDelta"] | null;
-            /** @description Every visible argument on each side, most supported first, then oldest first; empty while the Arguments phase has not ended. In every view of the report, the public one included. Text only: no author and no counts. */
+            /** @description Every visible argument on each side, most supported first, then oldest first. In the published report (the public view included) and in the site-admin preview once the Arguments phase is over; empty in preliminary results. Text only: no author and no counts. */
             arguments?: {
                 for: string[];
                 against: string[];

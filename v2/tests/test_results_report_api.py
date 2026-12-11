@@ -699,7 +699,8 @@ def test_report_arguments_are_text_only_and_leave_hidden_ones_out(client, conver
     assert 'voter-' not in body
 
 
-def test_preliminary_results_carry_the_ranked_arguments(auth_client, conversation, participant):
+def test_preliminary_results_carry_no_arguments(auth_client, conversation, participant):
+    """Before close the Arguments phase can be opened again: no ranked list yet."""
     conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
@@ -710,26 +711,29 @@ def test_preliminary_results_carry_the_ranked_arguments(auth_client, conversatio
         data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
     assert data['publication'] == 'preliminary'
-    assert data['statements'][0]['arguments'] == {
-        'for': _RANKED_FOR, 'against': _RANKED_AGAINST,
-    }
+    assert data['statements'][0]['arguments'] == {'for': [], 'against': []}
 
 
-def test_no_ranked_arguments_while_the_arguments_phase_is_open_again(
-    auth_client, conversation, participant,
-):
-    """Ranked order would steer the ratings: a re-opened Arguments phase sends none."""
-    conversation.phase_public_results = True
-    conversation.phase_argument_mapping = True
-    conversation.phase6_polis_conversation_id = 'private-phase6-id'
-    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
-                                 pseudonym='steady-otter'))
+def test_published_report_of_a_route_without_arguments_carries_none(client, conversation):
+    """Leftover or seeded rows on a route that never had an Arguments phase stay out."""
+    _close(conversation)
+    conversation.phase_route = 'short_results'
     _seed_ranked_arguments(conversation)
 
-    with patch('app._build_phase6_results', return_value=_results()):
-        response = auth_client.get('/api/v1/conversations/test-conv/results')
+    with patch('app._build_phase6_results', return_value=_results()), \
+            patch('app._published_explore_results', return_value=_results()):
+        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
-    assert response.status_code == 200
-    assert response.get_json()['data']['statements'][0]['arguments'] == {
-        'for': [], 'against': [],
-    }
+    assert data['statements'][0]['arguments'] == {'for': [], 'against': []}
+
+
+def test_an_argument_hidden_after_publication_leaves_the_report(client, conversation):
+    _close(conversation)
+    _seed_ranked_arguments(conversation)
+    Argument.query.filter_by(body='In favour, second.').one().hidden = True
+    db.session.commit()
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['statements'][0]['arguments']['for'] == _RANKED_FOR[1:]

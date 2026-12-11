@@ -215,6 +215,7 @@ _PUBLIC_AVAILABILITY = {'detailedCounts', 'opinionGroups', 'personalLens', 'resp
 _PUBLIC_STATEMENT = {
     'featuredStatementId', 'statement', 'initial', 'informed', 'agreementShift',
     'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
+    'arguments',   # text only, most supported first (#232)
 }
 
 
@@ -258,7 +259,9 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     }
     assert row['informed'] is None
     assert row['agreementShift'] is None
-    assert 'Strong reason for' not in json.dumps(data)
+    # The published report carries the arguments, as bare text (#232).
+    assert row['arguments'] == {'for': ['Strong reason for'], 'against': []}
+    assert 'calm-heron' not in json.dumps(data)
     server.get_statements.assert_called_once_with(conversation.polis_id)
     server.get_phase6_vote_counts.assert_called_once_with(conversation.polis_id, [1], [])
     db.session.refresh(conversation)
@@ -362,7 +365,7 @@ def test_preliminary_results_wait_for_an_informed_round(auth_client, participant
     assert response.status_code == 409
 
 
-def test_public_report_with_the_informed_round_carries_no_arguments(client, conversation):
+def test_public_report_with_the_informed_round_carries_the_arguments_as_text(client, conversation):
     conversation.active = False
     conversation.phase_public_results = True
     conversation.closed_at = datetime.now(timezone.utc)
@@ -378,7 +381,8 @@ def test_public_report_with_the_informed_round_carries_no_arguments(client, conv
 
     assert data['resultsAvailable'] is True
     _assert_public_shape(data)
-    assert 'Strong reason for' not in json.dumps(data)
+    assert data['statements'][0]['arguments'] == {'for': ['Strong reason for'], 'against': []}
+    assert 'calm-heron' not in json.dumps(data)
 
 
 def test_public_report_filter_is_still_the_informed_round_alone(app, conversation):
