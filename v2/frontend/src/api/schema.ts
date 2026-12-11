@@ -2826,6 +2826,9 @@ export interface components {
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
             /** @description Finished Explore groups in the site-admin preview. */
             initialOpinionGroups?: components["schemas"]["ResultsOpinionGroup"][];
+            /** @description Overall answers to the Explore round's meta statements (statements about the participant, not the topic). Present only in the full report after close and in the site-admin preview once Explore has ended; absent from every other view, and when the answers cannot be read. */
+            metaStatements?: components["schemas"]["ResultsMetaStatement"][];
+            metaStatementsByGroup?: components["schemas"]["ResultsMetaStatementsByGroup"];
             viewer: {
                 participating: boolean;
                 pseudonym: string | null;
@@ -2833,6 +2836,45 @@ export interface components {
                 revealState: "pending" | "open" | "revealed" | "expired" | null;
             };
             links: components["schemas"]["ResultsLinks"];
+        };
+        ResultsMetaStatement: {
+            statement: string;
+            tally: components["schemas"]["VoteTally"];
+        };
+        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
+        ResultsMetaStatementsByGroup: {
+            /**
+             * @description Withheld, with no statements, when any Explore opinion group has fewer than 10 members, when moderation excluded a participant, or when the groups cannot be read.
+             * @enum {string}
+             */
+            status: "shown" | "withheld";
+            /** @description A cell with display small holds a count from 1 to one less than this (5). */
+            smallCountLimit: number;
+            statements: {
+                statement: string;
+                /**
+                 * @description Withheld, with no groups, when a group has fewer than 10 responses to this statement or when no safe choice of hidden cells exists.
+                 * @enum {string}
+                 */
+                status: "shown" | "withheld";
+                /** @description One entry per Explore opinion group, in group order. */
+                groups: {
+                    agree: components["schemas"]["ResultsGroupCell"];
+                    disagree: components["schemas"]["ResultsGroupCell"];
+                    pass: components["schemas"]["ResultsGroupCell"];
+                }[];
+            }[];
+        };
+        /** @description One cell of a table that crosses answers with opinion groups. The server hides small counts, and further cells so that no hidden count can be worked out from the totals. */
+        ResultsGroupCell: {
+            /**
+             * @description exact: count and percentage are given. small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
+             * @enum {string}
+             */
+            display: "exact" | "small" | "withheld";
+            count: number | null;
+            /** @description Whole percent of the group's responses to the statement; null unless display is exact. */
+            percentage: number | null;
         };
         ResultsReportPhase: {
             /** @enum {string} */

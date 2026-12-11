@@ -31,6 +31,11 @@ export function formatPercent(locale: string, value: number, {digits = 1, signed
   }).format(value / 100);
 }
 
+/** A whole count in the reader's interface language. */
+export function formatCount(locale: string, value: number): string {
+  return formatter(locale, {maximumFractionDigits: 0}).format(value);
+}
+
 export function usePercentFormat() {
   const locale = useLocale();
   return useMemo(() => (value: number, options?: {digits?: number; signed?: boolean}) =>

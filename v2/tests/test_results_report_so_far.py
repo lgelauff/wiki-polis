@@ -320,7 +320,8 @@ def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
     with patch('app._polis_server_client', return_value=changed):
         data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
-    changed.get_statements.assert_not_called()
+    # The rows below follow the saved filter (tid 3), not today's moderation (tid 1). The
+    # statement list is still read, for the texts of the meta statements (#322).
     assert data['dataAvailability']['informedRound'] == 'skipped'
     assert data['moderation']['excludedStatements'] == 1
     rows = {row['featuredStatementId']: row for row in data['statements']}

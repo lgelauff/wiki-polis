@@ -1,0 +1,348 @@
+"""The report's meta statements (#322): overall answers, and answers per opinion group.
+
+The per-group table is for organizers and site admins only. These tests check who receives
+it, when, and what it holds. The "<5" rule itself is in test_cell_suppression.py.
+"""
+
+import json
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
+
+import pytest
+from flask import g
+
+import app as app_module
+from db import ACCOUNT_KIND_VOUCHER, AdminRole, Participant, Participation, db
+from services import meta_report
+from services.polis_math import OpinionGroup, RoundOpinionMath
+from tests.conftest import login
+from tests.test_results_report_api import _results
+
+META_TEXT = 'I would stand as a candidate.'
+OPINION_TEXT = 'The committee should have nine seats.'
+RESULTS_URL = '/api/v1/conversations/test-conv/results'
+
+
+def _tally(agree, disagree, pass_):
+    return {'n_agree': agree, 'n_disagree': disagree, 'n_pass': pass_,
+            'n_voters': agree + disagree + pass_}
+
+
+def _math(*groups, members=None):
+    """Explore opinion groups: one {tid: tally} per group."""
+    members = members or [max(sum(t['n_voters'] for t in votes.values()), 12) for votes in groups]
+    return RoundOpinionMath(
+        sum(members),
+        tuple(OpinionGroup(count, votes, ()) for count, votes in zip(members, groups)),
+        (),
+    )
+
+
+STATEMENTS = [{'tid': 7, 'text': META_TEXT}]
+# Group 1 has two passes: a small cell. Group 2 has none.
+MATH = _math({7: _tally(8, 10, 2)}, {7: _tally(9, 20, 6)})
+
+
+def _server(math=MATH):
+    """A Polis client with one meta statement (tid 7) and one opinion statement (tid 3)."""
+    server = MagicMock()
+    server.get_statements.return_value = ([], [
+        {'tid': 3, 'txt': OPINION_TEXT, 'is_meta': False},
+        {'tid': 7, 'txt': META_TEXT, 'is_meta': True},
+    ], [{'tid': 9, 'txt': 'A hidden meta statement.', 'is_meta': True}])
+    server.get_phase6_vote_counts.side_effect = (
+        lambda _zinvite, tids, _pids: {tid: _tally(17, 30, 8) for tid in tids}
+    )
+    server.get_round_opinion_math.return_value = math
+    server.get_matched_round_participant_count.return_value = None
+    return server
+
+
+def _close(conversation, snapshot=None):
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.report_filter_snapshot = snapshot
+    db.session.commit()
+
+
+def _person(name, *, role=None, joined=None, conversation, **fields):
+    person = Participant(mw_username=name, xid=f'xid-{name}', **fields)
+    db.session.add(person)
+    db.session.flush()
+    if role:
+        db.session.add(AdminRole(
+            participant_id=person.id, conversation_id=conversation.id, role=role))
+    if joined:
+        db.session.add(Participation(
+            participant_id=person.id, conversation_id=conversation.id, pseudonym=joined))
+    db.session.commit()
+    return person
+
+
+def _as(app, name):
+    """A client signed in as ``name`` (None: signed out).
+
+    The test's app context outlives a request, so the participant kept on ``g`` is dropped.
+    """
+    g.pop('participant', None)
+    client = app.test_client()
+    if name:
+        login(client, name)
+    return client
+
+
+def _get(client, server, url=RESULTS_URL):
+    with patch('app._polis_server_client', return_value=server):
+        response = client.get(url)
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()['data']
+
+
+# ── Who receives what, after close ────────────────────────────────────────────
+
+def _viewers(conversation):
+    """name -> (reads the overall answers, reads the per-group table)."""
+    _person('joined', joined='calm-heron', conversation=conversation)
+    _person('moderator', role='moderator', conversation=conversation)
+    _person('joined-moderator', role='moderator', joined='brave-lynx', conversation=conversation)
+    _person('code-account', joined='odd-newt', conversation=conversation,
+            account_kind=ACCOUNT_KIND_VOUCHER, conversation_id=conversation.id)
+    _person('practice', joined='shy-wren', conversation=conversation, is_demo=True)
+    _person('stranger', conversation=conversation)
+    _person('organizer', role='organizer', conversation=conversation)
+    _person('joined-organizer', role='organizer', joined='keen-ibis', conversation=conversation)
+    _person('site-admin', conversation=conversation, is_global_admin=True)
+    return {
+        None: (False, False),  # signed out
+        'stranger': (False, False),
+        'moderator': (False, False),
+        'joined': (True, False),
+        'joined-moderator': (True, False),
+        'code-account': (True, False),
+        'practice': (True, False),
+        'organizer': (True, True),
+        'joined-organizer': (True, True),
+        'site-admin': (True, True),
+    }
+
+
+def test_only_organizers_and_site_admins_receive_the_table_per_group(app, conversation):
+    _close(conversation)
+    for name, (overall, by_group) in _viewers(conversation).items():
+        client = _as(app, name)
+        server = _server()
+        data = _get(client, server)
+        assert ('metaStatements' in data) == overall, name
+        assert ('metaStatementsByGroup' in data) == by_group, name
+        assert (META_TEXT in json.dumps(data)) == overall, name
+        # Nobody else's request reads the group data at all.
+        assert server.get_round_opinion_math.called == by_group, name
+        if by_group:
+            assert data['metaStatementsByGroup']['status'] == 'shown'
+
+
+def test_a_report_built_for_an_organizer_is_not_served_to_someone_else(
+    app, conversation, monkeypatch,
+):
+    """With the results cache on, each request still gets its own audience's payload."""
+    _close(conversation)
+    _viewers(conversation)
+    monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 300.0)
+    app_module._invalidate_phase6_results_cache()
+    server = _server()
+    organizer = _as(app, 'organizer')
+    first = _get(organizer, server)
+    assert first['metaStatementsByGroup']['status'] == 'shown'
+
+    for name in ('joined', 'moderator', None):
+        client = _as(app, name)
+        with patch('app._polis_server_client', return_value=server):
+            response = client.get(RESULTS_URL)
+        assert response.headers['Cache-Control'].startswith('no-store')
+        assert 'metaStatementsByGroup' not in response.get_json()['data'], name
+    # No stored copy either: nothing on the conversation row holds report content.
+    db.session.refresh(conversation)
+    assert conversation.report_filter_snapshot is None
+    assert not any('meta' in str(key).lower() for key in app_module._phase6_agg_cache)
+
+
+# ── Before close ──────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('name', ['joined-organizer', 'joined'])
+def test_no_meta_statements_in_the_results_before_close(app, conversation, name):
+    """Preliminary results cover the informed round alone, for organizers too."""
+    _viewers(conversation)
+    conversation.phase_public_results = True
+    conversation.phase_informed_voting = False
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.commit()
+    client = _as(app, name)
+    server = _server()
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = _get(client, server)
+    assert data['publication'] == 'preliminary'
+    assert 'metaStatements' not in data
+    assert 'metaStatementsByGroup' not in data
+    assert not server.get_round_opinion_math.called
+
+
+def _preview_url(conversation):
+    return f'/api/v1/admin/conversations/{conversation.id}/report-preview'
+
+
+def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversation):
+    _viewers(conversation)
+    conversation.phase_submission = False
+    conversation.phase_argument_mapping = True
+    db.session.commit()
+    admin = _as(app, 'site-admin')
+    data = _get(admin, _server(), _preview_url(conversation))
+    assert data['publication'] == 'preview'
+    assert data['metaStatements'][0]['statement'] == META_TEXT
+    assert data['metaStatementsByGroup']['status'] == 'shown'
+
+    organizer = _as(app, 'organizer')
+    with patch('app._polis_server_client', return_value=_server()):
+        assert organizer.get(_preview_url(conversation)).status_code == 403
+        assert organizer.get(RESULTS_URL).status_code == 403
+
+
+def test_the_preview_has_no_meta_statements_while_explore_runs(app, conversation):
+    _viewers(conversation)
+    conversation.phase_submission = True
+    db.session.commit()
+    admin = _as(app, 'site-admin')
+    server = _server()
+    data = _get(admin, server, _preview_url(conversation))
+    assert 'metaStatements' not in data
+    assert 'metaStatementsByGroup' not in data
+    assert not server.get_round_opinion_math.called
+
+
+# ── When the table is withheld ────────────────────────────────────────────────
+
+WITHHELD = {'status': 'withheld', 'smallCountLimit': 5, 'statements': []}
+
+
+def test_a_group_under_ten_withholds_the_whole_table(app, conversation):
+    _close(conversation)
+    _viewers(conversation)
+    client = _as(app, 'organizer')
+    small = _math({7: _tally(8, 10, 2)}, {7: _tally(3, 4, 2)}, members=[20, 9])
+    data = _get(client, _server(small))
+    # One fixed form: no number, no group, no statement.
+    assert data['metaStatementsByGroup'] == WITHHELD
+    assert data['metaStatements'][0]['tally']['counts']['voters'] == 55
+
+
+def test_an_excluded_participant_withholds_the_whole_table(app, conversation):
+    _close(conversation, {'excluded_tids': [], 'excluded_pids': [4]})
+    _viewers(conversation)
+    client = _as(app, 'site-admin')
+    server = _server()
+    data = _get(client, server)
+    assert data['metaStatementsByGroup'] == WITHHELD
+    # The overall answers leave the excluded participant out, as the other tallies do.
+    assert server.get_phase6_vote_counts.call_args.args == ('abc1234567', [7], [4])
+
+
+def test_the_table_is_withheld_when_the_groups_cannot_be_read():
+    assert meta_report.by_group(STATEMENTS, None, participants_excluded=False) == WITHHELD
+    assert meta_report.by_group(STATEMENTS, _math(), participants_excluded=False) == WITHHELD
+
+
+# ── What a shown table holds ──────────────────────────────────────────────────
+
+def test_small_counts_and_the_cells_that_would_reveal_them_carry_no_number():
+    block = meta_report.by_group(STATEMENTS, MATH, participants_excluded=False)
+    assert block['status'] == 'shown' and block['smallCountLimit'] == 5
+    statement, = block['statements']
+    first, second = statement['groups']
+    assert first['pass'] == {'display': 'small', 'count': None, 'percentage': None}
+    hidden = [cell for group in (first, second) for cell in group.values()
+              if cell['display'] == 'withheld']
+    assert len(hidden) == 3
+    assert all(cell['count'] is None and cell['percentage'] is None for cell in hidden)
+    # A shown cell has its count and a whole percentage of the group's responses.
+    assert first['disagree'] == {'display': 'exact', 'count': 10, 'percentage': 50}
+    assert second['disagree'] == {'display': 'exact', 'count': 20, 'percentage': 57}
+    # The two passes appear nowhere in what is sent.
+    assert '"count": 2,' not in json.dumps(block)
+
+
+def test_a_table_without_small_counts_is_sent_in_full():
+    math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
+    statement, = meta_report.by_group(STATEMENTS, math, participants_excluded=False)['statements']
+    assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
+        8, 10, 0, 9, 20, 6,
+    ]
+
+
+@pytest.mark.parametrize('math', [
+    # Group 2 gave fewer than 10 responses to the statement: no percentage base.
+    _math({7: _tally(8, 10, 0)}, {7: _tally(0, 9, 0)}, members=[20, 12]),
+    # Group 2 has no tally for the statement.
+    _math({7: _tally(8, 10, 2)}, {3: _tally(9, 20, 6)}),
+    # One agree in all: any "<5" in that column would be exactly 1.
+    _math({7: _tally(1, 10, 0)}, {7: _tally(0, 20, 0)}),
+])
+def test_one_statement_is_withheld_when_it_cannot_be_shown_safely(math):
+    block = meta_report.by_group(STATEMENTS, math, participants_excluded=False)
+    assert block['status'] == 'shown'
+    assert block['statements'] == [{'statement': META_TEXT, 'status': 'withheld', 'groups': []}]
+
+
+def test_overall_answers_follow_the_response_floor():
+    few, enough = meta_report.overall(
+        [{'tid': 1, 'text': 'a'}, {'tid': 2, 'text': 'b'}],
+        {1: _tally(4, 3, 2), 2: _tally(6, 3, 1)},
+    )
+    assert few['tally'] == {'counts': None, 'percentages': None, 'belowFloor': True}
+    assert enough['tally']['counts'] == {'agree': 6, 'pass': 1, 'disagree': 3, 'voters': 10}
+
+
+def test_only_approved_meta_statements_are_reported():
+    rows = _server().get_statements.return_value
+    assert meta_report.meta_statements(rows) == STATEMENTS
+
+
+def test_a_filter_saved_at_publication_decides_which_meta_statements_are_reported():
+    rows = _server().get_statements.return_value
+    hidden_text = 'A hidden meta statement.'
+    # Hidden after publication (tid 9): still reported. Hidden at publication (tid 7): not.
+    assert meta_report.meta_statements(rows, frozen_excluded_tids=frozenset({7})) == [
+        {'tid': 9, 'text': hidden_text},
+    ]
+    assert meta_report.meta_statements(rows, frozen_excluded_tids=frozenset()) == [
+        *STATEMENTS, {'tid': 9, 'text': hidden_text},
+    ]
+
+
+def test_an_explore_only_report_uses_its_saved_filter_for_meta_statements(app, conversation):
+    _close(conversation, {'round': 'submission', 'excluded_tids': [7], 'excluded_pids': []})
+    conversation.phase_route = 'no_informed_vote'
+    db.session.commit()
+    _viewers(conversation)
+    data = _get(_as(app, 'joined'), _server())
+    assert [item['statement'] for item in data['metaStatements']] == ['A hidden meta statement.']
+
+
+def test_a_failed_read_leaves_the_meta_statements_out(app, conversation):
+    _close(conversation)
+    _viewers(conversation)
+    client = _as(app, 'organizer')
+    server = _server()
+    server.get_phase6_vote_counts.side_effect = None
+    server.get_phase6_vote_counts.return_value = None
+    data = _get(client, server)
+    assert 'metaStatements' not in data and 'metaStatementsByGroup' not in data
+
+
+def test_openapi_documents_the_meta_statements(client):
+    schemas = client.get('/api/v1/openapi.json').get_json()['components']['schemas']
+    report = schemas['ResultsReport']
+    assert 'metaStatements' not in report['required']
+    assert 'metaStatementsByGroup' not in report['required']
+    cell = schemas['ResultsGroupCell']['properties']
+    assert cell['display']['enum'] == ['exact', 'small', 'withheld']

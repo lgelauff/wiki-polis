@@ -71,7 +71,7 @@ from services.identity_reveal import (
     reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
-from services import opinion_results, reporting_rules
+from services import meta_report, opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
@@ -3528,6 +3528,48 @@ def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     return opinion_results.opinion_groups(math, texts, preview=preview)
 
 
+def _report_meta_statements(conv, *, excluded_pids, by_group: bool,
+                            frozen_excluded_tids=None) -> tuple:
+    """The Explore round's meta statements for the report (#322): (overall, per group).
+
+    The app stores no list of meta statements, so their texts and marks are read from
+    Polis. ``frozen_excluded_tids`` is the Explore moderation filter saved at publication,
+    when there is one; it then decides which statements are left out, not today's
+    moderation. Both are None when the statements or their counts cannot be read.
+
+    The per-group table is read and built only when ``by_group`` is set. The callers set it
+    for organizers and site admins only, so no other request touches it. Nothing here is
+    cached: the result differs by audience.
+    """
+    zinvite = conv.polis_id
+    if not zinvite:
+        return None, None
+    client = _polis_server_client()
+    try:
+        rows = client.get_statements(zinvite)
+        statements = (
+            meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
+            if rows is not None else None
+        )
+        if not statements:
+            return statements, None
+        counts = client.get_phase6_vote_counts(
+            zinvite, [item['tid'] for item in statements], sorted(excluded_pids),
+        )
+        if counts is None:
+            return None, None
+        overall = meta_report.overall(statements, counts)
+        if not by_group:
+            return overall, None
+        return overall, meta_report.by_group(
+            statements, client.get_round_opinion_math(zinvite),
+            participants_excluded=bool(excluded_pids),
+        )
+    except Exception:
+        current_app.logger.exception('Could not read the meta statements for %s', conv.slug)
+        return None, None
+
+
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
@@ -3559,6 +3601,23 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+    meta_statements = meta_by_group = None
+    if conv.closed_at and full_view:
+        # Overall answers: the full view. Per opinion group: organizers and site admins
+        # only, and only after close (#322, owner 2026-12-10).
+        snapshot = conv.report_filter_snapshot
+        published_filter = Phase6ResultsFilter.from_snapshot(snapshot)
+        meta_statements, meta_by_group = _report_meta_statements(
+            conv,
+            excluded_pids=published_filter.excluded_pids,
+            by_group=_can_organize(conv, participant),
+            # Only an Explore-round snapshot holds Explore statement ids.
+            frozen_excluded_tids=(
+                published_filter.excluded_tids
+                if isinstance(snapshot, dict) and snapshot.get('round') == 'submission'
+                else None
+            ),
+        )
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
@@ -3582,6 +3641,8 @@ def _results_report_api_payload(slug: str) -> dict:
         matched_rounds=matched_rounds,
         phases=phases,
         informed_in_route=informed_in_route,
+        meta_statements=meta_statements,
+        meta_statements_by_group=meta_by_group,
     )
 
 
@@ -5340,10 +5401,16 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     # The groups go through the same live moderation filter as the rows. With excluded
     # participants the groups are withheld, as in the published report.
     initial_groups = []
+    meta_statements = meta_by_group = None
     if _round_finished(conv, phases, 'submission'):
         initial_filter = _hidden_statements_filter(conv, conv.polis_id)
         initial_groups = _report_opinion_groups(
             conv.polis_id, preview=True, filt=initial_filter,
+        )
+        # This route is for site admins only (checked above), so the per-group table of
+        # the meta statements is part of the preview (#322).
+        meta_statements, meta_by_group = _report_meta_statements(
+            conv, excluded_pids=initial_filter.excluded_pids, by_group=True,
         )
     informed_groups = []
     if _round_finished(conv, phases, 'informed_voting'):
@@ -5370,6 +5437,8 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         phases=phases,
         preview=True,
         informed_in_route=_route_has_phase(conv, 'informed_voting'),
+        meta_statements=meta_statements,
+        meta_statements_by_group=meta_by_group,
     )
     # Ids and enums only (record_audit's privacy contract).
     record_audit(

@@ -83,6 +83,8 @@ def build_results_report(
     initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
+    meta_statements: list[dict] | None = None,
+    meta_statements_by_group: dict | None = None,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
@@ -97,6 +99,11 @@ def build_results_report(
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
     percentages only, no groups. Neither view carries numbers below the floor.
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
+
+    ``meta_statements`` holds the overall answers to the Explore round's meta statements
+    (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
+    the per-group table: the caller passes it for organizers and site admins only, and
+    leaves it None for everyone else. Both keys are left out of every other payload.
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -211,6 +218,10 @@ def build_results_report(
     # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
     if conversation.closed_at and full_view and not preview:
         payload['participation']['matchedRounds'] = matched_rounds
+    if report_shape and full_view and meta_statements is not None:
+        payload['metaStatements'] = meta_statements
+        if meta_statements and meta_statements_by_group is not None:
+            payload['metaStatementsByGroup'] = meta_statements_by_group
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:
