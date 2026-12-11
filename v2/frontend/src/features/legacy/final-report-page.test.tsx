@@ -247,10 +247,36 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
   // Middles 75, 15 and 25 add up to 115 and are scaled to fill the bar.
   const informedBar = within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`);
   expect(Number.parseFloat(informedBar.querySelector<HTMLElement>('.p6-bar-agree')!.style.width)).toBeCloseTo(7500 / 115, 3);
-  // The shift between rounds is withheld before the final report.
+  // The shift between rounds is withheld before the final report: no shift column, and
+  // no line saying the rows are sorted by it or how it is worked out.
   expect(table.querySelector('.p6-shift')).toBeNull();
+  expect(table.querySelectorAll('thead th')).toHaveLength(3);
+  expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(3);
+  for (const key of ['report-col-shift', 'report-shift-sorted', 'report-shift-intro', 'report-methodology-shift-heading', 'report-methodology-shift-body']) {
+    expect(container.textContent).not.toContain(`(${key}`);
+  }
+  // The methodology states the rule for bands, not for whole percentages.
+  const methodology = container.querySelector('#methodology')!;
+  expect(methodology.textContent).toContain('(conv-preliminary-methodology)');
+  expect(methodology.textContent).not.toContain('(report-methodology-disclosure)');
   // The opinion group's position is a band too.
   expect([...container.querySelectorAll('.results-pct')].map((node) => node.textContent)).toEqual([band(80)]);
+});
+
+test('under qqx, the published report keeps its shift column, its lines about the shift and the whole-percent rule', async () => {
+  renderAsQqx();
+  const {container} = renderReport(reportFixture, 'qqx');
+
+  const table = await screen.findByRole('table', {}, {timeout: 5000});
+  expect(table.querySelectorAll('thead th')).toHaveLength(4);
+  expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
+  expect(table.querySelector('.p6-shift')).not.toBeNull();
+  for (const key of ['report-col-shift', 'report-shift-sorted', 'report-shift-intro', 'report-methodology-shift-heading', 'report-methodology-shift-body']) {
+    expect(container.textContent).toContain(`(${key}`);
+  }
+  const methodology = container.querySelector('#methodology')!;
+  expect(methodology.textContent).toContain('(report-methodology-disclosure)');
+  expect(methodology.textContent).not.toContain('(conv-preliminary-methodology)');
 });
 
 test('a preview with no informed opinion results yet shows the empty state under the banner', async () => {
