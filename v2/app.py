@@ -3412,7 +3412,8 @@ def _own_informed_votes(
             conv.phase6_polis_conversation_id, subject, tids,
         )
     except Exception as exc:
-        # The class name only: an exception text is not ours to vouch for.
+        # The class name only, as get_own_votes itself logs a failed query: an error
+        # text can quote the subject, or anything else a driver puts in it.
         current_app.logger.warning(
             'own informed answers unavailable: conversation_id=%s error=%s',
             conv.id, type(exc).__name__,

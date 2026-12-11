@@ -518,3 +518,37 @@ test('choosing again on a card answered earlier replaces the answer shown', asyn
   await waitFor(() => expect(cardShell(32).querySelector('.p6-voted-badge')).toHaveTextContent('(conv-p6-voted-agree)'));
   expect(pressed(32)).toEqual({agree: 'true', pass: 'false', disagree: 'false'});
 });
+
+test('an answer sent with the deck is not announced as an alert; one given in this visit is', async () => {
+  server.use(acceptVote(31));
+  renderAsQqx();
+  renderPanel(workspace(), [unanswered, {...answered, choice: 'disagree'}, later]);
+  await screen.findByText(STATEMENT);
+
+  // From the server, on load: a status, which does not interrupt.
+  expect(cardShell(32).querySelector('.p6-voted-badge')).toHaveAttribute('role', 'status');
+  // Given now: an alert, as before.
+  fireEvent.click(within(cardShell(31)).getByRole('button', {name: '(conv-vote-agree)'}));
+  await waitFor(() => expect(cardShell(31).querySelector('.p6-voted-badge')).toHaveTextContent('(conv-p6-voted-agree)'));
+  expect(cardShell(31).querySelector('.p6-voted-badge')).toHaveAttribute('role', 'alert');
+  expect(cardShell(32).querySelector('.p6-voted-badge')).toHaveAttribute('role', 'status');
+});
+
+test('a failed new vote on a card answered earlier shows the error and keeps the earlier answer pressed', async () => {
+  server.use(http.put(url('/api/v1/conversations/community-strategy/featured-statements/32/informed-vote'),
+    () => HttpResponse.json({error: {code: 'conflict', message: 'The round is paused.'}}, {status: 409})));
+  renderAsQqx();
+  renderPanel(workspace(), [unanswered, {...answered, choice: 'disagree'}]);
+  await screen.findByText(STATEMENT);
+
+  fireEvent.click(within(cardShell(32)).getByRole('button', {name: '(conv-vote-agree)', hidden: true}));
+
+  const badge = cardShell(32).querySelector('.p6-voted-badge')!;
+  await waitFor(() => expect(badge).toHaveTextContent('(conv-p6-vote-failed)'));
+  // The error is an alert, and it replaces the badge text: no claim that "agree" was saved.
+  expect(badge).toHaveAttribute('role', 'alert');
+  expect(badge).not.toHaveAttribute('hidden');
+  expect(badge).not.toHaveTextContent('(conv-p6-voted-');
+  // The answer on record is still the earlier one.
+  expect(pressed(32)).toEqual({agree: 'false', pass: 'false', disagree: 'true'});
+});
