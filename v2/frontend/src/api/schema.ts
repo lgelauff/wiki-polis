@@ -2839,6 +2839,7 @@ export interface components {
                 revealState: "pending" | "open" | "revealed" | "expired" | null;
             };
             links: components["schemas"]["ResultsLinks"];
+            answerPairs?: components["schemas"]["AnswerPairs"];
         };
         ResultsReportPhase: {
             /** @enum {string} */
@@ -2881,6 +2882,35 @@ export interface components {
                 for: string[];
                 against: string[];
             };
+        };
+        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole (belowFloor) when fewer people than the reporting floor are in it; no single cell is suppressed beyond that. */
+        AnswerTable: {
+            /** @description Fewer people in the table than the reporting floor (10): base, percentages and counts are null. */
+            belowFloor: boolean;
+            /** @description How many people the table counts: exact after close, a range of five before. */
+            base: components["schemas"]["ReportedParticipantCount"];
+            /** @description Each cell as a whole percent of the base, rounded once by the server. */
+            percentages: number[][] | null;
+            /** @description Each cell as an exact number of people; null before close, where the results show no exact counts. */
+            counts: number[][] | null;
+        };
+        /** @description How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report. Aggregate only: the reader's own cell follows from viewerChoice on the two statements. */
+        AnswerPairs: {
+            pairs: {
+                /** @description Featured statement id of the rows. */
+                a: number;
+                /** @description Featured statement id of the columns. */
+                b: number;
+                /** @description Three by three, in the order agree, pass, disagree, over everyone who answered both statements. */
+                grid: components["schemas"]["AnswerTable"];
+                /** @description Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements. */
+                quadrants: components["schemas"]["AnswerTable"];
+            }[];
+            /** @description The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Null when no pair has enough people. */
+            default: {
+                a: number;
+                b: number;
+            } | null;
         };
         PersonalDelta: {
             /** @enum {string} */

@@ -4886,3 +4886,25 @@ body[data-demo] {
 .lens-table-details { margin-top: .5rem; font-size: 13px; }
 .lens-table th, .lens-table td { text-align: start; padding: .3rem .5rem; vertical-align: top; }
 .lens-table-statement { font-weight: 400; }
+
+/* Results: cross tables of answers (#229). */
+.lens-controls {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .4rem .6rem;
+  align-items: center;
+  font-size: 13px;
+  margin: .5rem 0 .75rem;
+}
+.lens-controls select { max-width: 100%; min-width: 0; font: inherit; padding: .25rem; }
+.lens-check { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: .35rem; }
+.lens-grid-scroll { overflow-x: auto; }
+.lens-grid { border-collapse: collapse; font-size: 13px; margin: .25rem 0 .5rem; }
+.lens-grid th, .lens-grid td { border: 1px solid var(--hairline); padding: .4rem .6rem; text-align: center; vertical-align: middle; }
+.lens-grid thead td { border: 0; }
+.lens-grid-title { font-weight: 600; max-width: 16rem; text-align: start; }
+.lens-cell-share { display: block; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.lens-cell-count { display: block; color: var(--muted); }
+/* The viewer's own cell: a thick border and a text label, never colour alone. */
+.lens-grid td.lens-cell--own { border: 3px solid var(--ink); background: var(--surface2); }
+.lens-cell-own { display: block; font-weight: 600; margin-top: .15rem; }

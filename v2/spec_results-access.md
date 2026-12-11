@@ -26,6 +26,15 @@ Results are aggregate. They contain no voter pseudonyms, individual votes or mem
 
 Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10. From the Report phase on, the results mark a joined participant's own answers on the figures that participant may already see. The answers are read from the Polis database for that one request, by the participant's own subject for the consultation, and go into that response only: not into a cache shared between readers, the server-side session, a log, an audit entry or a stored report. A role alone gives no marks: an organizer or moderator who did not join, the site-admin preview and signed-out readers see the same figures without them. When the answers cannot be read, the results show without marks. Opinion groups are not part of this view.
 
+## Tables that cross two answers
+
+Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10.
+
+- **Two statements.** From the Report phase on, the full view can show, for two featured statements, which share of participants gave each combination of answers in the informed opinion round. It is offered only when at least 25 people took part in that round; in a smaller consultation the server does not read or send it. The public report and the site-admin preview do not have it.
+- **Counts.** Before close the table shows whole percentages and its base as a range of five, like the other figures before close. The full report after close adds exact counts.
+- **Floor.** A table with fewer than 10 people in it is withheld as a whole. Beyond that no cell is suppressed (owner, 2026-12-10): a cell can show one person. The cell rule for subgroup tables above does not apply to these tables.
+- **Own cell.** A joined participant's own cell is marked on their own page, from their own answers. The table itself is the same for every reader.
+
 ## What figures can be shown
 
 - **Minimum base.** An opinion figure and anything derived from it are withheld if its own base is below 10. For a percentage of responses, the base is all responses. For an agreement share or label, use agree plus disagree. For a group, use its member count. For a shift, apply the floor to each round separately.

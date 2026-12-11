@@ -548,3 +548,248 @@ def test_without_a_polis_database_the_results_still_answer(
     assert data['dataAvailability']['detailedCounts'] is False
     assert _choices(response) == NO_CHOICES
     assert polis.calls == []
+
+
+# ── View B: how the answers to two statements combine ─────────────────────────
+
+# The viewer's answers for the pair view, and a crowd of 24 around them.
+MINE_B = {T2: DISAGREE, T3: PASS, T4: AGREE}
+CROWD_B = (
+    (10, {T1: AGREE, T2: AGREE, T3: AGREE, T4: AGREE}),
+    (8, {T1: AGREE, T2: DISAGREE, T3: DISAGREE, T4: AGREE}),
+    (5, {T1: DISAGREE, T2: AGREE, T3: AGREE, T4: DISAGREE}),
+    (1, {T1: DISAGREE, T2: DISAGREE, T3: PASS, T4: DISAGREE}),
+)
+
+
+def _crowd_of_25(polis, subject, crowd=CROWD_B):
+    """24 synthetic people plus ``subject``, who answered MINE_B: N is exactly 25."""
+    for count, votes in crowd:
+        polis.crowd(INFORMED, votes, count)
+    polis.give(subject, INFORMED, MINE_B)
+
+
+def _fs(tid):
+    return FeaturedStatement.query.filter_by(phase6_polis_statement_id=tid).one().id
+
+
+def _pair(data, tid_rows, tid_columns):
+    """The pair's tables with ``tid_rows`` in the rows, whichever way the server stored it."""
+    rows, columns = _fs(tid_rows), _fs(tid_columns)
+    for pair in data['answerPairs']['pairs']:
+        if (pair['a'], pair['b']) == (rows, columns):
+            return pair
+        if (pair['a'], pair['b']) == (columns, rows):
+            def turn(table):
+                return {**table, **{
+                    key: [list(column) for column in zip(*table[key])] if table[key] else None
+                    for key in ('percentages', 'counts')
+                }}
+            return {'a': rows, 'b': columns,
+                    'grid': turn(pair['grid']), 'quadrants': turn(pair['quadrants'])}
+    raise AssertionError('pair not in the response')
+
+
+def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
+    auth_client, conversation, participant, polis,
+):
+    _report_phase(conversation)
+    _join(participant, conversation)
+    _crowd_of_25(polis, _subject(participant, conversation))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert len(data['answerPairs']['pairs']) == 6     # every two of four statements
+    pair = _pair(data, T2, T4)
+    # Rows: agree, disagree on the first statement; raw -1 is agree (#328).
+    assert pair['quadrants'] == {
+        'belowFloor': False, 'base': {'lower': 25, 'upper': 29},
+        'percentages': [[40, 20], [36, 4]], 'counts': None,
+    }
+    # With pass, in the order agree, pass, disagree; the viewer passed on T3.
+    assert _pair(data, T3, T4)['grid']['percentages'] == [[40, 0, 20], [4, 0, 4], [32, 0, 0]]
+    # Their own cell follows from their own answers on the two statements.
+    assert _choices_of(data) == {T1: None, T2: 'disagree', T3: 'pass', T4: 'agree'}
+
+
+def _choices_of(data):
+    by_featured = {
+        item.id: item.phase6_polis_statement_id for item in FeaturedStatement.query.all()
+    }
+    return {by_featured[row['featuredStatementId']]: row['viewerChoice']
+            for row in data['statements']}
+
+
+def test_after_close_the_full_view_has_exact_counts_and_the_smallest_cell_is_shown(
+    auth_client, conversation, participant, polis,
+):
+    """N = 25, and a quadrant holding one person who is not the viewer: shown as 1.
+
+    The owner accepted no per-cell suppression for this view (2026-12-10). This test
+    records that disclosure: the viewer learns exactly one other person disagreed with both.
+    """
+    _closed(conversation)
+    _join(participant, conversation)
+    _crowd_of_25(polis, _subject(participant, conversation))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    pair = _pair(data, T2, T4)
+    assert pair['quadrants'] == {
+        'belowFloor': False, 'base': 25,
+        'percentages': [[40, 20], [36, 4]], 'counts': [[10, 5], [9, 1]],
+    }
+    assert pair['grid']['counts'] == [[10, 0, 5], [0, 0, 0], [9, 0, 1]]
+
+
+def test_the_view_opens_on_the_most_even_pair_among_the_statements_the_viewer_answered(
+    app, auth_client, conversation, participant, admin_participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    _crowd_of_25(polis, _subject(participant, conversation))
+
+    mine = auth_client.get(URL).get_json()['data']
+    g.pop('participant', None)
+    admin = app.test_client()
+    login(admin, admin_participant.mw_username)
+    theirs = admin.get(URL).get_json()['data']
+
+    # T1 and T2 are the most even pair of all, but the viewer did not answer T1.
+    assert mine['answerPairs']['default'] == {'a': _fs(T2), 'b': _fs(T4)}
+    # A reader without own answers (a site admin who did not join) gets the most even pair.
+    assert theirs['answerPairs']['default'] == {'a': _fs(T1), 'b': _fs(T2)}
+    assert _choices_of(theirs) == NO_CHOICES
+    # The tables themselves are the same for both: aggregate only.
+    assert mine['answerPairs']['pairs'] == theirs['answerPairs']['pairs']
+
+
+def test_below_25_participants_the_pairs_are_absent_and_not_read(
+    auth_client, conversation, participant, polis,
+):
+    _report_phase(conversation)
+    _join(participant, conversation)
+    _crowd_of_25(polis, _subject(participant, conversation),
+                 crowd=((9, CROWD_B[0][1]), *CROWD_B[1:]))     # 23 others: N = 24
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}
+    assert 'answerPairs' not in data
+    assert '_ANSWER_PAIR_COUNTS_SQL' not in polis.names()
+    # The support line's figures and the own answers are still there.
+    assert _choices_of(data)[T2] == 'disagree'
+
+
+@pytest.mark.parametrize('viewer', ['signed_out', 'signed_in_not_joined', 'moderator'])
+def test_the_public_report_has_no_pairs(app, conversation, participant, polis, viewer):
+    _closed(conversation)
+    _crowd_of_25(polis, 'someone-else')
+    if viewer == 'moderator':
+        db.session.add(AdminRole(participant_id=participant.id,
+                                 conversation_id=conversation.id, role='moderator'))
+        db.session.commit()
+    browser = app.test_client()
+    if viewer != 'signed_out':
+        login(browser, participant.mw_username)
+
+    response = browser.get(URL)
+
+    assert response.status_code == 200
+    assert 'answerPairs' not in response.get_json()['data']
+    assert '_ANSWER_PAIR_COUNTS_SQL' not in polis.names()
+
+
+def test_an_organizer_who_did_not_join_gets_the_pairs_without_own_answers(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    db.session.add(AdminRole(participant_id=participant.id,
+                             conversation_id=conversation.id, role='organizer'))
+    db.session.commit()
+    _crowd_of_25(polis, _subject(participant, conversation))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert _pair(data, T2, T4)['quadrants']['counts'] == [[10, 5], [9, 1]]
+    assert _choices_of(data) == NO_CHOICES
+    assert data['dataAvailability']['personalLens'] is False
+    assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
+
+
+def test_the_site_admin_preview_has_no_pairs(admin_client, conversation, polis):
+    _report_phase(conversation)
+    _crowd_of_25(polis, 'someone-else')
+
+    response = admin_client.get(
+        f'/api/v1/admin/conversations/{conversation.id}/report-preview')
+
+    assert response.status_code == 200
+    assert 'answerPairs' not in response.get_json()['data']
+    assert '_ANSWER_PAIR_COUNTS_SQL' not in polis.names()
+
+
+@pytest.mark.parametrize('failure', [
+    psycopg2.extensions.QueryCanceledError('canceling statement due to statement timeout'),
+    psycopg2.OperationalError('connection lost'),
+])
+def test_a_failed_or_slow_pair_read_costs_that_view_only_and_is_not_cached(
+    auth_client, conversation, participant, polis, failure, monkeypatch,
+):
+    monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 30.0)
+    monkeypatch.setattr(app_module, '_phase6_agg_cache', {})
+    _report_phase(conversation)
+    _join(participant, conversation)
+    _crowd_of_25(polis, _subject(participant, conversation))
+    polis.fail['_ANSWER_PAIR_COUNTS_SQL'] = failure
+
+    response = auth_client.get(URL)
+
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert 'answerPairs' not in data
+    assert _choices_of(data)[T2] == 'disagree'
+    assert data['statements'][0]['informed']['percentages'] is not None
+    # The next request reads again instead of serving the failure from the cache.
+    del polis.fail['_ANSWER_PAIR_COUNTS_SQL']
+    assert 'answerPairs' in auth_client.get(URL).get_json()['data']
+
+
+def test_a_pair_few_people_answered_is_withheld_as_a_whole(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    # 25 people answered T1 and T2; only 9 of them also answered T3.
+    polis.crowd(INFORMED, {T1: AGREE, T2: DISAGREE}, 16)
+    polis.crowd(INFORMED, {T1: AGREE, T2: AGREE, T3: AGREE}, 9)
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert _pair(data, T1, T2)['grid']['base'] == 25
+    withheld = {'belowFloor': True, 'base': None, 'percentages': None, 'counts': None}
+    assert _pair(data, T1, T3) == {
+        'a': _fs(T1), 'b': _fs(T3), 'grid': withheld, 'quadrants': withheld,
+    }
+
+
+def test_the_pair_tables_keep_their_direction_whatever_the_statement_ids():
+    from services.answer_views import build_answer_pairs
+
+    # The first featured statement has the higher Polis id; 7 people agreed with it and
+    # disagreed with the other, 5 the other way round.
+    counts = {(50, 60): {(DISAGREE, AGREE): 7, (AGREE, DISAGREE): 5}}
+    view = build_answer_pairs(counts, [(1, 60), (2, 50)], answered=set(), exact=True, floor=10)
+
+    assert view['pairs'][0]['a'] == 1
+    assert view['pairs'][0]['quadrants']['counts'] == [[0, 7], [5, 0]]
+    assert view['default'] == {'a': 1, 'b': 2}
+
+
+def test_the_pair_query_counts_people_and_returns_no_participant_column():
+    sql = ' '.join(polis_admin._ANSWER_PAIR_COUNTS_SQL.split())
+    select = sql[sql.rindex('SELECT'):sql.rindex('FROM v a')]
+    assert select == 'SELECT a.tid, b.tid, a.vote, b.vote, COUNT(*) '
+    assert 'GROUP BY a.tid, b.tid, a.vote, b.vote' in sql
+    assert 'b.pid = a.pid AND b.tid > a.tid' in sql
+    assert 'votes_latest_unique' in sql and 'NOT (v.pid = ANY(%s))' in sql

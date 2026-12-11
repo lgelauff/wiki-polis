@@ -83,6 +83,7 @@ def build_results_report(
     initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
+    answer_pairs: dict | None = None,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
@@ -97,6 +98,8 @@ def build_results_report(
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
     percentages only, no groups. Neither view carries numbers below the floor.
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
+    ``answer_pairs`` is the built cross table of two statements (services.answer_views),
+    or None where it is not offered; it goes to the full view only, never to a preview.
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -214,6 +217,9 @@ def build_results_report(
     # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
     if conversation.closed_at and full_view and not preview:
         payload['participation']['matchedRounds'] = matched_rounds
+    # Absent, not null, wherever the view is not offered (#229).
+    if answer_pairs is not None and full_view and not preview:
+        payload['answerPairs'] = answer_pairs
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:

@@ -420,6 +420,29 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
 # Polis database must cost the participant a detail, not the page.
 _OWN_VOTES_TIMEOUT_MS = 2000
 
+# How the answers to two statements combine, for every two of the given statements in
+# one conversation: one row per (statement, statement, vote, vote) with the number of
+# participants who gave that combination. Params: zinvite, int[] of tids, int[] of
+# excluded pids. Only counts leave Postgres; no participant row does.
+# Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
+_ANSWER_PAIR_COUNTS_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    v AS (
+        SELECT v.pid, v.tid, v.vote
+        FROM votes_latest_unique v, z
+        WHERE v.zid = z.zid
+          AND v.tid = ANY(%s)
+          AND NOT (v.pid = ANY(%s))
+    )
+    SELECT a.tid, b.tid, a.vote, b.vote, COUNT(*)
+    FROM v a
+    JOIN v b ON b.pid = a.pid AND b.tid > a.tid
+    GROUP BY a.tid, b.tid, a.vote, b.vote
+"""
+
+# The cross tables are an extra on the results page: a slow one is left out, not waited for.
+_ANSWER_TABLES_TIMEOUT_MS = 5000
+
 _POLIS_STATS_SQL = """
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     vd AS (
@@ -1123,6 +1146,37 @@ class PolisServerClient:
             'get_matched_round_participant_count',
         )
         return int(rows[0][0]) if rows else None
+
+    def get_answer_pair_counts(
+        self,
+        zinvite: str,
+        tids: list[int],
+        excluded_pids: list[int] | None = None,
+    ) -> dict[tuple[int, int], dict[tuple[int, int], int]] | None:
+        """Count, for every two of the given statements, each combination of answers.
+
+        Returns {(tid_a, tid_b): {(vote_a, vote_b): participants}} with tid_a < tid_b;
+        a participant counts for a pair when they answered both statements. Votes are
+        Polis's: -1 (agree), 1 (disagree), 0 (pass). Only these counts leave Postgres.
+        Returns None when Postgres is unavailable or the read fails or times out.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        tids = sorted({int(tid) for tid in tids})
+        if len(tids) < 2:
+            return {}
+        rows = self._pg_query(
+            _ANSWER_PAIR_COUNTS_SQL,
+            (zinvite, tids, list(excluded_pids or [])),
+            'get_answer_pair_counts',
+            timeout_ms=_ANSWER_TABLES_TIMEOUT_MS,
+        )
+        if rows is None:
+            return None
+        counts: dict[tuple[int, int], dict[tuple[int, int], int]] = {}
+        for tid_a, tid_b, vote_a, vote_b, people in rows:
+            counts.setdefault((int(tid_a), int(tid_b)), {})[(int(vote_a), int(vote_b))] = int(people)
+        return counts
 
     def get_statements_remaining_bulk(
         self,

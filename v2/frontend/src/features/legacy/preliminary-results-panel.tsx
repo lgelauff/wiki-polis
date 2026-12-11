@@ -4,6 +4,7 @@ import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
+import {ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankOpinionStatements} from './statement-rankings';
 
@@ -74,6 +75,7 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
           </section>}
           <ResultsSupportLine statements={data.statements} personal={data.dataAvailability.personalLens}
             floor={data.dataAvailability.responseFloor} headingLevel={3} />
+          <ResultsAnswerPairs report={data} headingLevel={3} />
         </>
       )}
     </div>

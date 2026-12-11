@@ -160,6 +160,10 @@ The informed-voting deck reads the participant's own answers the same way
 2 second limit. The answers go into that response and are not stored or logged.
 The results do the same for the marks of a participant's own answers (#229).
 
+The results' table of two statements (`get_answer_pair_counts`, #229) joins
+`votes_latest_unique` with itself on the pid within one conversation and returns only the
+number of participants per combination of answers. No participant row leaves Postgres.
+
 ### `participants` (keyed by `(zid, pid)`)
 
 One row per (user, conversation). Tracks `vote_count`, `last_interaction`.

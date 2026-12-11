@@ -2777,7 +2777,8 @@
               "revealState": {"type": ["string", "null"], "enum": ["pending", "open", "revealed", "expired", null]}
             }
           },
-          "links": {"$ref": "#/components/schemas/ResultsLinks"}
+          "links": {"$ref": "#/components/schemas/ResultsLinks"},
+          "answerPairs": {"$ref": "#/components/schemas/AnswerPairs"}
         }
       },
       "ResultsReportPhase": {
@@ -2814,6 +2815,55 @@
               "for": {"type": "array", "items": {"type": "string"}},
               "against": {"type": "array", "items": {"type": "string"}}
             }
+          }
+        }
+      },
+      "AnswerTable": {
+        "type": "object",
+        "description": "A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole (belowFloor) when fewer people than the reporting floor are in it; no single cell is suppressed beyond that.",
+        "required": ["belowFloor", "base", "percentages", "counts"],
+        "additionalProperties": false,
+        "properties": {
+          "belowFloor": {"type": "boolean", "description": "Fewer people in the table than the reporting floor (10): base, percentages and counts are null."},
+          "base": {"$ref": "#/components/schemas/ReportedParticipantCount", "description": "How many people the table counts: exact after close, a range of five before."},
+          "percentages": {
+            "type": ["array", "null"],
+            "description": "Each cell as a whole percent of the base, rounded once by the server.",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 100}}
+          },
+          "counts": {
+            "type": ["array", "null"],
+            "description": "Each cell as an exact number of people; null before close, where the results show no exact counts.",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+          }
+        }
+      },
+      "AnswerPairs": {
+        "type": "object",
+        "description": "How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report. Aggregate only: the reader's own cell follows from viewerChoice on the two statements.",
+        "required": ["pairs", "default"],
+        "additionalProperties": false,
+        "properties": {
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["a", "b", "grid", "quadrants"],
+              "additionalProperties": false,
+              "properties": {
+                "a": {"type": "integer", "minimum": 1, "description": "Featured statement id of the rows."},
+                "b": {"type": "integer", "minimum": 1, "description": "Featured statement id of the columns."},
+                "grid": {"$ref": "#/components/schemas/AnswerTable", "description": "Three by three, in the order agree, pass, disagree, over everyone who answered both statements."},
+                "quadrants": {"$ref": "#/components/schemas/AnswerTable", "description": "Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements."}
+              }
+            }
+          },
+          "default": {
+            "type": ["object", "null"],
+            "description": "The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Null when no pair has enough people.",
+            "required": ["a", "b"],
+            "additionalProperties": false,
+            "properties": {"a": {"type": "integer", "minimum": 1}, "b": {"type": "integer", "minimum": 1}}
           }
         }
       },
