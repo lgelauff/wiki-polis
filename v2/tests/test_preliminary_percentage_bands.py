@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from db import Participation, db
+from db import AdminRole, Participation, db
 from services import reporting_rules
 from services.polis_math import ConsensusPosition, OpinionGroup, OpinionPosition, RoundOpinionMath
 from tests.test_results_report_api import _results
@@ -39,6 +39,41 @@ def _assert_only_bands(data):
         assert 0 <= item['lower'] and item['upper'] <= 100
 
 
+COUNT_KEYS = {
+    'counts', 'agree', 'pass', 'disagree', 'voters', 'count', 'base',
+    'n_agree', 'n_pass', 'n_disagree', 'n_voters',
+}
+
+
+def _exact_counts(value, *, under_percent=False):
+    """Every exact response count in a payload: a non-null value under a count key, at any
+    depth. The agree/pass/disagree keys inside ``percentages`` hold bands, not counts."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            percent = under_percent or key in PERCENT_KEYS
+            if key in COUNT_KEYS and not percent and item is not None:
+                yield key, item
+            yield from _exact_counts(item, under_percent=percent)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _exact_counts(item, under_percent=under_percent)
+
+
+def _assert_no_exact_counts(data):
+    """A participant's or organizer's response before the final report carries nothing an
+    exact share could be worked back from."""
+    assert list(_exact_counts(data)) == []
+
+
+def test_count_walker_finds_counts_but_not_the_bands_named_after_them():
+    banded = {'percentages': {'agree': {'lower': 50, 'upper': 60}}, 'counts': None}
+    assert list(_exact_counts({'statements': [{'informed': banded}]})) == []
+    exact = {'percentages': banded['percentages'], 'counts': {'agree': 5, 'voters': 10}}
+    assert [key for key, _ in _exact_counts({'statements': [{'informed': exact}]})] == [
+        'counts', 'agree', 'voters',
+    ]
+
+
 def _join(conversation, participant):
     db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
                                  pseudonym='steady-otter'))
@@ -64,11 +99,33 @@ def test_a_joined_participant_gets_preliminary_results_in_bands(auth_client, con
 
     assert data['publication'] == 'preliminary'
     _assert_only_bands(data)
+    _assert_no_exact_counts(data)
     statement = data['statements'][0]
     # Nothing a whole percent could be worked back from: no counts, no shift.
     assert statement['informed']['counts'] is None
     assert statement['initial'] is None
     assert statement['agreementShift'] is None
+
+
+def test_a_joined_organizer_gets_preliminary_results_in_bands_without_counts(
+    auth_client, conversation, participant,
+):
+    """An organizer has the full view after close; before it, the same bands as everyone."""
+    conversation.phase_public_results = True
+    conversation.phase_informed_voting = False
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    _join(conversation, participant)
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                             role='organizer'))
+    db.session.commit()
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['publication'] == 'preliminary'
+    _assert_only_bands(data)
+    _assert_no_exact_counts(data)
+    assert data['statements'][0]['agreementShift'] is None
 
 
 def test_a_joined_participant_gets_intermediate_results_in_bands(auth_client, conversation, participant):
@@ -93,6 +150,7 @@ def test_a_joined_participant_gets_intermediate_results_in_bands(auth_client, co
     assert data['state'] == 'ready'
     assert len(data['consensus']) == 1 and len(data['groups']) == 2
     _assert_only_bands(data)
+    _assert_no_exact_counts(data)
     assert data['consensus'][0]['percentage'] == {'lower': 80, 'upper': 90}      # 23 of 27
     assert set(data['consensus'][0]) == {'choice', 'statement', 'percentage'}   # no counts
 
@@ -113,6 +171,25 @@ def test_a_site_admin_preview_is_in_bands_and_gives_no_shift(admin_client, conve
     assert statement['initial']['percentages']['agree'] == {'lower': 60, 'upper': 70}
     assert statement['informed']['percentages']['pass'] == {'lower': 20, 'upper': 30}
     assert statement['agreementShift'] is None
+
+
+def test_a_site_admin_preview_still_carries_exact_counts_before_close(admin_client, conversation):
+    """Pins the CURRENT behaviour, on purpose: before close the preview sends a site admin
+    the exact agree/pass/disagree counts beside the bands, so the exact share can be worked
+    back from them. Whether it should is the owner's decision, which is pending. Change
+    this test only together with that decision, never as a side effect."""
+    conversation.phase_public_results = True
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.commit()
+
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = admin_client.get(
+            f'/api/v1/admin/conversations/{conversation.id}/report-preview',
+        ).get_json()['data']
+
+    statement = data['statements'][0]
+    assert statement['initial']['counts'] == {'agree': 12, 'pass': 3, 'disagree': 5, 'voters': 20}
+    assert statement['informed']['counts'] == {'agree': 14, 'pass': 4, 'disagree': 2, 'voters': 20}
 
 
 @pytest.mark.parametrize('joined', [False, True])
