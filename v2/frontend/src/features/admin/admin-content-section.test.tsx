@@ -400,7 +400,7 @@ test('the statement page names the one thing it cannot show yet', async () => {
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
     'Also coming: the arguments of this consultation as a list of their own'
-    + ' — not available yet (#473)',
+    + ' — not available yet (#664)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
 });
@@ -446,7 +446,7 @@ test('participants says once what the roster cannot answer yet', async () => {
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
     'Also coming: the moderator and organizer roles per person, their batch,'
-    + ' and the day they joined — not available yet (#473)',
+    + ' and the day they joined — not available yet (#664)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
 });
@@ -466,6 +466,6 @@ test('under a key-id catalogue Statements is all keys, but for its data and comi
   await screen.findByRole('heading', {name: '(admin-shell-content)', level: 1}, {timeout: 10_000});
   expect(untranslatedCopy([document.querySelector('.admin-page')], [
     'Statement number 5.',
-    'Also coming: the arguments of this consultation as a list of their own — not available yet (#473)',
+    'Also coming: the arguments of this consultation as a list of their own — not available yet (#664)',
   ])).toEqual([]);
 });
