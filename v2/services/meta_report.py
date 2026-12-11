@@ -44,7 +44,7 @@ def overall(statements: list[dict], counts: dict) -> list[dict]:
     } for item in statements]
 
 
-def _statement_by_group(text: str, tallies: list) -> dict:
+def _statement_by_group(text: str, tallies: list, overall_counts: dict) -> dict:
     withheld = {'statement': text, 'status': 'withheld', 'groups': []}
     floor = reporting_rules.min_total()
     # Percentages need a base of at least the floor in every group. A group without a
@@ -52,9 +52,19 @@ def _statement_by_group(text: str, tallies: list) -> dict:
     if any(tally is None or tally['n_voters'] < floor for tally in tallies):
         return withheld
     table = [[tally['n_' + choice] for choice in _CHOICES] for tally in tallies]
-    marks = reporting_rules.suppress_cells(table)
+    # The overall answers count every voter; the groups only the voters Polis clustered.
+    # A reader can subtract one from the other, so the voters in no group form one more
+    # row of the table. It is checked with the others and never shown. A negative count
+    # means the two reads are out of step, and nothing can be said safely.
+    residual = [overall_counts['n_' + choice] - sum(row[i] for row in table)
+                for i, choice in enumerate(_CHOICES)]
+    if any(count < 0 for count in residual):
+        return withheld
+    checked = [*table, residual] if any(residual) else table
+    marks = reporting_rules.suppress_cells(checked)
     if marks is None:
         return withheld
+    marks = marks[:len(table)]
     return {
         'statement': text,
         'status': 'shown',
@@ -71,8 +81,11 @@ def _statement_by_group(text: str, tallies: list) -> dict:
     }
 
 
-def by_group(statements: list[dict], math, *, participants_excluded: bool) -> dict:
+def by_group(statements: list[dict], math, counts: dict, *, participants_excluded: bool) -> dict:
     """Answers to each meta statement per Explore opinion group.
+
+    ``counts`` are the overall counts that ``overall`` was given: the voters in no group
+    are checked as a hidden row of each table.
 
     The whole table is withheld when moderation excluded a participant (the groups are not
     recomputed without them), when the groups cannot be read, or when any group has fewer
@@ -87,7 +100,10 @@ def by_group(statements: list[dict], math, *, participants_excluded: bool) -> di
         return block
     block['status'] = 'shown'
     block['statements'] = [
-        _statement_by_group(item['text'], [group.votes.get(item['tid']) for group in groups])
+        _statement_by_group(
+            item['text'], [group.votes.get(item['tid']) for group in groups],
+            counts.get(item['tid'], _NO_ANSWERS),
+        )
         for item in statements
     ]
     return block

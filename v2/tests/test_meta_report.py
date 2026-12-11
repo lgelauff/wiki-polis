@@ -43,6 +43,18 @@ STATEMENTS = [{'tid': 7, 'text': META_TEXT}]
 MATH = _math({7: _tally(8, 10, 2)}, {7: _tally(9, 20, 6)})
 
 
+def _counts(math, tid=7, extra=(0, 0, 0)):
+    """Overall counts: the groups' answers plus ``extra`` from voters in no group."""
+    tallies = [group.votes[tid] for group in math.groups if tid in group.votes]
+    sums = [sum(t['n_' + c] for t in tallies) + more
+            for c, more in zip(('agree', 'disagree', 'pass'), extra)]
+    return {tid: _tally(*sums)}
+
+
+# Every voter of the endpoint tests' server (17 / 30 / 8) is in a group of MATH.
+COUNTS = _counts(MATH)
+
+
 def _server(math=MATH):
     """A Polis client with one meta statement (tid 7) and one opinion statement (tid 3)."""
     server = MagicMock()
@@ -248,14 +260,14 @@ def test_an_excluded_participant_withholds_the_whole_table(app, conversation):
 
 
 def test_the_table_is_withheld_when_the_groups_cannot_be_read():
-    assert meta_report.by_group(STATEMENTS, None, participants_excluded=False) == WITHHELD
-    assert meta_report.by_group(STATEMENTS, _math(), participants_excluded=False) == WITHHELD
+    assert meta_report.by_group(STATEMENTS, None, COUNTS, participants_excluded=False) == WITHHELD
+    assert meta_report.by_group(STATEMENTS, _math(), COUNTS, participants_excluded=False) == WITHHELD
 
 
 # ── What a shown table holds ──────────────────────────────────────────────────
 
 def test_small_counts_and_the_cells_that_would_reveal_them_carry_no_number():
-    block = meta_report.by_group(STATEMENTS, MATH, participants_excluded=False)
+    block = meta_report.by_group(STATEMENTS, MATH, COUNTS, participants_excluded=False)
     assert block['status'] == 'shown' and block['smallCountLimit'] == 5
     statement, = block['statements']
     first, second = statement['groups']
@@ -273,7 +285,9 @@ def test_small_counts_and_the_cells_that_would_reveal_them_carry_no_number():
 
 def test_a_table_without_small_counts_is_sent_in_full():
     math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
-    statement, = meta_report.by_group(STATEMENTS, math, participants_excluded=False)['statements']
+    statement, = meta_report.by_group(
+        STATEMENTS, math, _counts(math), participants_excluded=False,
+    )['statements']
     assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
         8, 10, 0, 9, 20, 6,
     ]
@@ -288,9 +302,77 @@ def test_a_table_without_small_counts_is_sent_in_full():
     _math({7: _tally(1, 10, 0)}, {7: _tally(0, 20, 0)}),
 ])
 def test_one_statement_is_withheld_when_it_cannot_be_shown_safely(math):
-    block = meta_report.by_group(STATEMENTS, math, participants_excluded=False)
+    block = meta_report.by_group(STATEMENTS, math, _counts(math), participants_excluded=False)
     assert block['status'] == 'shown'
     assert block['statements'] == [{'statement': META_TEXT, 'status': 'withheld', 'groups': []}]
+
+
+# ── Voters in no opinion group ────────────────────────────────────────────────
+
+def _derivable_small_cell(statement, overall):
+    """A choice whose answers from voters in no group a reader can work out as 1 to 4."""
+    for choice in ('agree', 'disagree', 'pass'):
+        cells = [group[choice] for group in statement['groups']]
+        if all(cell['display'] == 'exact' for cell in cells):
+            left = overall['n_' + choice] - sum(cell['count'] for cell in cells)
+            if 0 < left < 5:
+                return choice
+    return None
+
+
+def test_overall_minus_the_groups_does_not_give_away_voters_in_no_group():
+    """Groups 6/6/0 and 7/0/7, overall 14/6/7: one voter in no group agreed."""
+    math = _math({7: _tally(6, 6, 0)}, {7: _tally(7, 0, 7)})
+    counts = {7: _tally(14, 6, 7)}
+    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
+        'statements']
+    # No choice of hidden cells covers that one answer, so the statement is withheld.
+    assert statement == {'statement': META_TEXT, 'status': 'withheld', 'groups': []}
+
+
+def test_voters_in_no_group_are_checked_but_never_shown_as_a_row():
+    math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
+    counts = _counts(math, extra=(2, 2, 0))
+    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
+        'statements']
+    assert statement['status'] == 'shown'
+    assert len(statement['groups']) == 2
+    # Group 1's agree and disagree are hidden: with them shown, the two agrees and two
+    # disagrees from voters in no group would follow from the overall answers.
+    assert [cell['display'] for cell in statement['groups'][0].values()] == [
+        'withheld', 'withheld', 'exact',
+    ]
+    assert _derivable_small_cell(statement, counts[7]) is None
+
+
+@pytest.mark.parametrize('extra', [(1, 0, 0), (0, 3, 0), (0, 0, 4), (2, 2, 0)])
+def test_no_answer_of_voters_in_no_group_can_be_worked_out_below_five(extra):
+    math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
+    counts = _counts(math, extra=extra)
+    block = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)
+    statement, = block['statements']
+    if statement['status'] == 'shown':
+        assert len(statement['groups']) == 2
+        assert _derivable_small_cell(statement, counts[7]) is None
+
+
+def test_five_or_more_voters_in_no_group_leave_the_table_as_it_was():
+    math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
+    statement, = meta_report.by_group(
+        STATEMENTS, math, _counts(math, extra=(5, 0, 6)), participants_excluded=False,
+    )['statements']
+    assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
+        8, 10, 0, 9, 20, 6,
+    ]
+
+
+def test_groups_with_more_answers_than_the_overall_withhold_the_statement():
+    """The two reads are out of step: nothing can be said safely."""
+    math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
+    counts = {7: _tally(17, 29, 6)}
+    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
+        'statements']
+    assert statement == {'statement': META_TEXT, 'status': 'withheld', 'groups': []}
 
 
 def test_overall_answers_follow_the_response_floor():
