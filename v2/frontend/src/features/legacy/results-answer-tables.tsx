@@ -100,8 +100,10 @@ export function ResultsAnswerPairs({report, headingLevel}: {report: Report; head
       <label className="lens-check"><input type="checkbox" checked={withPass} onChange={(event) => setWithPass(event.target.checked)} /> {msg('results-lens-pairs-with-pass')}</label>
     </div>
     <div aria-live="polite">
-      {table.belowFloor || table.base === null
-        ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
+      {table.base === null
+        ? <p className="muted lens-note">{table.fewPerAnswer
+          ? msg('results-lens-table-withheld')
+          : msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
           <AnswerTable table={table} order={order} label={heading} own={own}
             rowTitle={byId.get(rows)?.statement ?? ''} columnTitle={byId.get(columns)?.statement ?? ''} />
@@ -122,7 +124,7 @@ export function ResultsAnswerChanges({report}: {report: Report}) {
   const selectId = useId();
   const view = report.answerChanges ?? null;
   const [selected, setSelected] = useState<number | null>(
-    view?.find((item) => !item.table.belowFloor)?.featuredStatementId ?? view?.[0]?.featuredStatementId ?? null,
+    view?.find((item) => item.table.base !== null)?.featuredStatementId ?? view?.[0]?.featuredStatementId ?? null,
   );
   if (!view || selected === null) return null;
   const table = view.find((item) => item.featuredStatementId === selected)?.table;
@@ -143,8 +145,10 @@ export function ResultsAnswerChanges({report}: {report: Report}) {
       </select>
     </div>
     <div aria-live="polite">
-      {table.belowFloor || table.base === null
-        ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
+      {table.base === null
+        ? <p className="muted lens-note">{table.fewPerAnswer
+          ? msg('results-lens-table-withheld')
+          : msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
           <AnswerTable table={table} order={GRID} label={heading} own={delta ? [delta.initial, delta.informed] : null}
             rowTitle={msg('report-col-initial')} columnTitle={msg('report-col-informed')} />

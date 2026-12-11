@@ -41,17 +41,6 @@ def _choice(vote: int | None) -> str | None:
     return {-1: 'agree', 1: 'disagree', 0: 'pass'}.get(vote) if vote is not None else None
 
 
-def _group_choice(votes: dict | None) -> str | None:
-    """Return the group's clear agree/disagree position; ties and all-pass are neutral."""
-    if not votes:
-        return None
-    agree = int(votes.get('n_agree') or 0)
-    disagree = int(votes.get('n_disagree') or 0)
-    if agree == disagree:
-        return None
-    return 'agree' if agree > disagree else 'disagree'
-
-
 def _personal_delta(row: dict) -> dict | None:
     initial = _choice(row.get('my_p2_vote'))
     informed = _choice(row.get('my_p6_vote'))
@@ -127,7 +116,6 @@ def build_results_report(
     statements = []
     for row in results.get('statements', []):
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None
-        group_choice = _group_choice(row.get('my_group_votes')) if personal_lens else None
         statements.append({
             'featuredStatementId': row['fs_id'],
             'statement': row['text'],
@@ -140,11 +128,10 @@ def build_results_report(
             'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
             # The viewer's own informed-round answer, for the support line.
             'viewerChoice': viewer_choice,
-            'viewerGroupChoice': group_choice,
-            'viewerMatchesGroup': (
-                viewer_choice == group_choice
-                if viewer_choice is not None and group_choice is not None else None
-            ),
+            # Opinion groups are not part of the personal view (#229): always None,
+            # whatever a row holds. The fields stay in the schema for now.
+            'viewerGroupChoice': None,
+            'viewerMatchesGroup': None,
             # The viewer's own Explore and informed answers, for their own cell in the
             # change table: only where that table is shown.
             'personalDelta': _personal_delta(row) if personal_lens and changes_shown else None,

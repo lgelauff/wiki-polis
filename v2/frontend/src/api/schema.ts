@@ -2889,10 +2889,12 @@ export interface components {
                 against: string[];
             };
         };
-        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole (belowFloor) when fewer people than the reporting floor are in it; no single cell is suppressed beyond that. */
+        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor) or when one of its answers was given by only a few people (fewPerAnswer). No single cell is suppressed: a table is shown whole or not at all. */
         AnswerTable: {
             /** @description Fewer people in the table than the reporting floor (10): base, percentages and counts are null. */
             belowFloor: boolean;
+            /** @description A row or a column of the table's three by three form (agree, pass, disagree) holds at least one person but fewer than 5: base, percentages and counts are null. For a pair of statements both forms are withheld together. */
+            fewPerAnswer: boolean;
             /** @description How many people the table counts: exact after close, a range of five before. */
             base: components["schemas"]["ReportedParticipantCount"];
             /** @description Each cell as a whole percent of the base, rounded once by the server. */
@@ -2912,7 +2914,7 @@ export interface components {
                 /** @description Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements. */
                 quadrants: components["schemas"]["AnswerTable"];
             }[];
-            /** @description The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Null when no pair has enough people. */
+            /** @description The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Always a pair whose tables are shown; null when no pair is shown. */
             default: {
                 a: number;
                 b: number;

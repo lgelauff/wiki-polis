@@ -355,7 +355,7 @@ def test_no_results_while_the_informed_round_is_open(
     build.assert_not_called()
 
 
-def test_preliminary_results_projects_a_private_group_view_and_personal_delta(
+def test_preliminary_results_mark_the_own_answer_and_never_a_group_comparison(
     auth_client, conversation, participant,
 ):
     conversation.phase_public_results = True
@@ -387,8 +387,10 @@ def test_preliminary_results_projects_a_private_group_view_and_personal_delta(
     statement = data['statements'][0]
     assert data['dataAvailability']['personalLens'] is True
     assert statement['viewerChoice'] == 'agree'
-    assert statement['viewerGroupChoice'] == 'disagree'
-    assert statement['viewerMatchesGroup'] is False
+    # Opinion groups are out of the personal view: a row that carries group votes
+    # still yields no group comparison.
+    assert statement['viewerGroupChoice'] is None
+    assert statement['viewerMatchesGroup'] is None
     # The own Explore answer is part of the final report's change table only (#229).
     assert statement['personalDelta'] is None
 
@@ -426,6 +428,8 @@ def test_final_report_returns_own_answers_to_the_participant(
     assert data['dataAvailability']['personalLens'] is True
     statement = data['statements'][0]
     assert statement['viewerChoice'] == 'agree'
+    assert statement['viewerGroupChoice'] is None
+    assert statement['viewerMatchesGroup'] is None
     # The own Explore answer goes out only with the change table (#229), absent here.
     assert statement['personalDelta'] is None
     assert 'answerChanges' not in data

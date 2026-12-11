@@ -21,8 +21,9 @@ function statement(id: number, viewerChoice: Statement['viewerChoice'] = null): 
 }
 
 const table = (percentages: number[][], counts: number[][] | null, base: Table['base']): Table =>
-  ({belowFloor: false, base, percentages, counts});
-const withheld: Table = {belowFloor: true, base: null, percentages: null, counts: null};
+  ({belowFloor: false, fewPerAnswer: false, base, percentages, counts});
+const withheld: Table = {belowFloor: true, fewPerAnswer: false, base: null, percentages: null, counts: null};
+const fewPerAnswer: Table = {belowFloor: false, fewPerAnswer: true, base: null, percentages: null, counts: null};
 
 function report(overrides: Partial<Report>, personalLens = false): Report {
   return {
@@ -209,4 +210,37 @@ test('the own cell needs the personal flag and both answers', async () => {
 
   renderView(<ResultsAnswerChanges report={report({answerChanges: CHANGES, statements: [statement(1), statement(2, 'disagree')]}, true)} />);
   expect((await screen.findByRole('table')).querySelector('.lens-cell--own')).toBeNull();
+});
+
+// ── A table withheld because one of its answers has few people ───────────────
+
+test('a pair withheld for a small row or column says so, in both forms, and shows no number', async () => {
+  const pairs: NonNullable<Report['answerPairs']> = {
+    default: {a: 2, b: 3},
+    pairs: [PAIRS.pairs[2], {a: 1, b: 2, grid: fewPerAnswer, quadrants: fewPerAnswer}, {a: 1, b: 3, grid: withheld, quadrants: withheld}],
+  };
+  renderView(<ResultsAnswerPairs report={report({answerPairs: pairs, statements: [statement(1, 'agree'), statement(2, 'agree'), statement(3)]}, true)} headingLevel={2} />);
+  await screen.findByRole('table');
+
+  fireEvent.change(screen.getByRole('combobox', {name: '(results-lens-pairs-columns)'}), {target: {value: '1'}});
+
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByText('(results-lens-table-withheld)')).toBeInTheDocument();
+  expect(screen.queryByText(/results-tally-few|results-lens-you|results-lens-pair-base/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByText('(results-lens-table-withheld)')).toBeInTheDocument();
+});
+
+test('the change view opens on a statement whose table is shown and says when another is withheld', async () => {
+  const changes: NonNullable<Report['answerChanges']> = [{featuredStatementId: 1, table: fewPerAnswer}, CHANGES[1]];
+  renderView(<ResultsAnswerChanges report={report({answerChanges: changes, statements: [statement(1), statement(2)]})} />);
+  await screen.findByRole('table');
+  expect(screen.getByRole('combobox')).toHaveValue('2');
+
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: '1'}});
+
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByText('(results-lens-table-withheld)')).toBeInTheDocument();
+  expect(screen.queryByText(/results-lens-changes-summary|results-lens-change-base/)).not.toBeInTheDocument();
 });

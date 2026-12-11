@@ -465,6 +465,7 @@
     "results-lens-changes-intro": "For one statement: the answer in Explore against the answer in the informed opinion round. Only people who answered the statement in both rounds are counted.",
     "results-lens-change-base": "Counted here: everyone who answered this statement in both rounds ($1).",
     "results-lens-changes-summary": "{{PLURAL:$1|One participant|$1 participants}} kept their answer; {{PLURAL:$2|one|$2}} changed it.",
+    "results-lens-table-withheld": "This table is not shown, because one of the answers in it was given by only a few participants.",
     "conv-results-quoted": "\"$1\"",
     "conv-consensus-label": "Areas of broad consensus",
     "conv-badge-agree": "agree",

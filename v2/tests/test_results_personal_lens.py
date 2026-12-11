@@ -151,6 +151,7 @@ def polis(app):
     app.config['PARTICIAPI_SUB_SECRET'] = SECRET
     app.config['POLIS_DATABASE_URL'] = 'postgresql://fake.invalid/polis'
     fake = FakePolis()
+    app_module._answer_read_failures.clear()
     with patch('psycopg2.connect', side_effect=fake.connect), \
             patch('app._hidden_statements_filter',
                   return_value=app_module.Phase6ResultsFilter.empty()), \
@@ -603,13 +604,23 @@ def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
     pair = _pair(data, T2, T4)
     # Rows: agree, disagree on the first statement; raw -1 is agree (#328).
     assert pair['quadrants'] == {
-        'belowFloor': False, 'base': {'lower': 25, 'upper': 29},
+        'belowFloor': False, 'fewPerAnswer': False, 'base': {'lower': 25, 'upper': 29},
         'percentages': [[40, 20], [36, 4]], 'counts': None,
     }
-    # With pass, in the order agree, pass, disagree; the viewer passed on T3.
-    assert _pair(data, T3, T4)['grid']['percentages'] == [[40, 0, 20], [4, 0, 4], [32, 0, 0]]
+    # With pass, in the order agree, pass, disagree.
+    assert _pair(data, T2, T4)['grid']['percentages'] == [[40, 0, 20], [0, 0, 0], [36, 0, 4]]
+    # Only two people passed on T3: every table with T3 is withheld, in both forms.
+    assert _pair(data, T3, T4) == {
+        'a': _fs(T3), 'b': _fs(T4), 'grid': FEW_PER_ANSWER, 'quadrants': FEW_PER_ANSWER,
+    }
     # Their own cell follows from their own answers on the two statements.
     assert _choices_of(data) == {T1: None, T2: 'disagree', T3: 'pass', T4: 'agree'}
+
+
+FEW_PER_ANSWER = {'belowFloor': False, 'fewPerAnswer': True,
+                  'base': None, 'percentages': None, 'counts': None}
+BELOW_FLOOR = {'belowFloor': True, 'fewPerAnswer': False,
+               'base': None, 'percentages': None, 'counts': None}
 
 
 def _choices_of(data):
@@ -627,6 +638,7 @@ def test_after_close_the_full_view_has_exact_counts_and_the_smallest_cell_is_sho
 
     The owner accepted no per-cell suppression for this view (2026-12-10). This test
     records that disclosure: the viewer learns exactly one other person disagreed with both.
+    The table is shown because each of its answers was given by at least five people.
     """
     _closed(conversation)
     _join(participant, conversation)
@@ -636,7 +648,7 @@ def test_after_close_the_full_view_has_exact_counts_and_the_smallest_cell_is_sho
 
     pair = _pair(data, T2, T4)
     assert pair['quadrants'] == {
-        'belowFloor': False, 'base': 25,
+        'belowFloor': False, 'fewPerAnswer': False, 'base': 25,
         'percentages': [[40, 20], [36, 4]], 'counts': [[10, 5], [9, 1]],
     }
     assert pair['grid']['counts'] == [[10, 0, 5], [0, 0, 0], [9, 0, 1]]
@@ -733,13 +745,15 @@ def test_the_site_admin_preview_has_no_pairs(admin_client, conversation, polis):
     psycopg2.extensions.QueryCanceledError('canceling statement due to statement timeout'),
     psycopg2.OperationalError('connection lost'),
 ])
-def test_a_failed_or_slow_pair_read_costs_that_view_only_and_is_not_cached(
-    auth_client, conversation, participant, polis, failure, monkeypatch,
+def test_a_failed_or_slow_pair_read_costs_that_view_only_and_is_retried_after_a_pause(
+    app, auth_client, conversation, participant, polis, failure, monkeypatch,
 ):
     monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 30.0)
-    monkeypatch.setattr(app_module, '_phase6_agg_cache', {})
+    cache = {}
+    monkeypatch.setattr(app_module, '_phase6_agg_cache', cache)
     _report_phase(conversation)
     _join(participant, conversation)
+    other, other_client = _other_participant(app, conversation)
     _crowd_of_25(polis, _subject(participant, conversation))
     polis.fail['_ANSWER_PAIR_COUNTS_SQL'] = failure
 
@@ -750,9 +764,62 @@ def test_a_failed_or_slow_pair_read_costs_that_view_only_and_is_not_cached(
     assert 'answerPairs' not in data
     assert _choices_of(data)[T2] == 'disagree'
     assert data['statements'][0]['informed']['percentages'] is not None
-    # The next request reads again instead of serving the failure from the cache.
+    # The failure is not served as a result from the aggregate cache ...
+    assert not [key for key in cache if 'answer-pairs' in key]
+    # ... but for a short time nobody waits for the same read again, whoever asks.
     del polis.fail['_ANSWER_PAIR_COUNTS_SQL']
+    g.pop('participant', None)
+    assert 'answerPairs' not in other_client.get(URL).get_json()['data']
+    g.pop('participant', None)
+    assert 'answerPairs' not in auth_client.get(URL).get_json()['data']
+    assert polis.names().count('_ANSWER_PAIR_COUNTS_SQL') == 1
+    # What is remembered names the consultation's round and statements, no viewer.
+    remembered = repr(app_module._answer_read_failures)
+    assert remembered != '{}'
+    for account in (participant, other):
+        assert _subject(account, conversation) not in remembered
+    # After the pause the next request reads again.
+    for key in app_module._answer_read_failures:
+        app_module._answer_read_failures[key] = 0.0
+    g.pop('participant', None)
     assert 'answerPairs' in auth_client.get(URL).get_json()['data']
+    assert polis.names().count('_ANSWER_PAIR_COUNTS_SQL') == 2
+
+
+def test_a_failed_own_read_is_not_remembered_anywhere_shared(
+    auth_client, conversation, participant, polis, monkeypatch,
+):
+    monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 30.0)
+    cache = {}
+    monkeypatch.setattr(app_module, '_phase6_agg_cache', cache)
+    _report_phase(conversation)
+    _join(participant, conversation)
+    _crowd_of_25(polis, _subject(participant, conversation))
+    polis.fail['_OWN_VOTES_BY_SUBJECT_SQL'] = psycopg2.OperationalError('connection lost')
+
+    assert _choices_of(auth_client.get(URL).get_json()['data']) == NO_CHOICES
+    assert app_module._answer_read_failures == {}
+    assert _subject(participant, conversation) not in repr(cache)
+    # The next request simply reads the own answers again.
+    del polis.fail['_OWN_VOTES_BY_SUBJECT_SQL']
+    assert _choices_of(auth_client.get(URL).get_json()['data'])[T2] == 'disagree'
+
+
+def test_a_failed_change_read_is_remembered_for_a_short_time_too(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation))
+    polis.fail['_ANSWER_CHANGE_COUNTS_SQL'] = psycopg2.extensions.QueryCanceledError('timeout')
+
+    assert 'answerChanges' not in auth_client.get(URL).get_json()['data']
+    del polis.fail['_ANSWER_CHANGE_COUNTS_SQL']
+    assert 'answerChanges' not in auth_client.get(URL).get_json()['data']
+    assert polis.names().count('_ANSWER_CHANGE_COUNTS_SQL') == 1
+    # A phase change or close drops what is remembered with the cached aggregates.
+    app_module._invalidate_phase6_results_cache(conversation)
+    assert 'answerChanges' in auth_client.get(URL).get_json()['data']
 
 
 def test_a_pair_few_people_answered_is_withheld_as_a_whole(
@@ -767,9 +834,8 @@ def test_a_pair_few_people_answered_is_withheld_as_a_whole(
     data = auth_client.get(URL).get_json()['data']
 
     assert _pair(data, T1, T2)['grid']['base'] == 25
-    withheld = {'belowFloor': True, 'base': None, 'percentages': None, 'counts': None}
     assert _pair(data, T1, T3) == {
-        'a': _fs(T1), 'b': _fs(T3), 'grid': withheld, 'quadrants': withheld,
+        'a': _fs(T1), 'b': _fs(T3), 'grid': BELOW_FLOOR, 'quadrants': BELOW_FLOOR,
     }
 
 
@@ -804,13 +870,14 @@ MINE_EXPLORE = {E2: AGREE, E3: PASS, E4: AGREE}
 def _both_rounds(polis, subject, returning=24):
     """25 people in the informed round (CROWD_B and the viewer); ``returning`` of the
     crowd, and the viewer, also answered in Explore. In Explore everyone in the crowd
-    agreed with every statement, except that the last one disagreed with the second."""
+    agreed with every statement, except that the last five disagreed with the second."""
     _crowd_of_25(polis, subject)
     crowd = [name for name in polis.people if name != subject][:returning]
     for name in crowd:
         polis.give(name, EXPLORE, {E1: AGREE, E2: AGREE, E3: AGREE, E4: AGREE})
     if returning == 24:
-        polis.give(crowd[-1], EXPLORE, {E2: DISAGREE})
+        for name in crowd[-5:]:
+            polis.give(name, EXPLORE, {E2: DISAGREE})
     polis.give(subject, EXPLORE, MINE_EXPLORE)
 
 
@@ -835,13 +902,15 @@ def test_the_final_report_shows_who_kept_and_who_changed_with_the_own_cell(
 
     assert data['participation']['matchedRounds'] == 25
     # Rows: the Explore answer (agree, pass, disagree); columns: the informed answer.
-    # T2: of 23 who agreed in Explore, 15 still agree and 8 now disagree; the viewer
-    # went from agree to disagree; the one who disagreed in Explore still does.
+    # T2: of 20 who agreed in Explore (the viewer among them), 11 still agree and 9 now
+    # disagree; of 5 who disagreed in Explore, 4 now agree and 1 still disagrees.
     assert _change(data, T2) == {
-        'belowFloor': False, 'base': 25,
-        'percentages': [[60, 0, 36], [0, 0, 0], [0, 0, 4]],
-        'counts': [[15, 0, 9], [0, 0, 0], [0, 0, 1]],
+        'belowFloor': False, 'fewPerAnswer': False, 'base': 25,
+        'percentages': [[44, 0, 36], [0, 0, 0], [16, 0, 4]],
+        'counts': [[11, 0, 9], [0, 0, 0], [4, 0, 1]],
     }
+    # T3: two people passed in Explore, so its table is withheld as a whole.
+    assert _change(data, T3) == FEW_PER_ANSWER
     # Only people who answered the statement in both rounds: the viewer skipped T1.
     assert _change(data, T1)['base'] == 24
     # The viewer's own cell, from their own two answers; none where one is missing.
@@ -920,7 +989,7 @@ def test_an_organizer_who_did_not_join_gets_the_change_table_without_an_own_cell
 
     data = auth_client.get(URL).get_json()['data']
 
-    assert _change(data, T2)['counts'] == [[15, 0, 9], [0, 0, 0], [0, 0, 1]]
+    assert _change(data, T2)['counts'] == [[11, 0, 9], [0, 0, 0], [4, 0, 1]]
     assert all(row['personalDelta'] is None for row in data['statements'])
     assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
 
@@ -1010,11 +1079,10 @@ def test_a_statement_few_people_answered_in_both_rounds_is_withheld_as_a_whole()
         [(1, 60), (2, 61), (3, 62)], floor=10,
     )
 
-    withheld = {'belowFloor': True, 'base': None, 'percentages': None, 'counts': None}
-    assert view[0] == {'featuredStatementId': 1, 'table': withheld}
+    assert view[0] == {'featuredStatementId': 1, 'table': BELOW_FLOOR}
     # Rows are the Explore answer: ten people went from disagree to agree.
     assert view[1]['table']['counts'] == [[0, 0, 0], [0, 0, 0], [10, 0, 0]]
-    assert view[2] == {'featuredStatementId': 3, 'table': withheld}
+    assert view[2] == {'featuredStatementId': 3, 'table': BELOW_FLOOR}
 
 
 def test_the_change_query_matches_people_by_uid_and_returns_only_counts():
@@ -1070,3 +1138,123 @@ def test_the_report_drops_the_tables_its_reader_may_not_have(
     # The own Explore answer travels only with the change table.
     assert (data['statements'][0]['personalDelta'] is not None) is changes
     assert (data['statements'][0]['viewerChoice'] is not None) is (full_view and not preview)
+
+
+# ── A table with a small row or column is withheld as a whole ────────────────
+
+def _expected_tables(grid, floor=10, k=5):
+    """What may be shown of a three by three table of counts, worked out independently."""
+    totals = [sum(row) for row in grid] + [sum(row[i] for row in grid) for i in range(3)]
+    base = sum(totals) // 2
+    few = any(1 <= total <= k - 1 for total in totals)
+    quadrant_base = grid[0][0] + grid[0][2] + grid[2][0] + grid[2][2]
+    return {
+        'grid': 'floor' if base < floor else 'few' if few else 'shown',
+        'quadrants': 'floor' if quadrant_base < floor else 'few' if few else 'shown',
+    }
+
+
+def _state(table):
+    if table['belowFloor']:
+        assert table['fewPerAnswer'] is False
+        assert (table['base'], table['percentages'], table['counts']) == (None, None, None)
+        return 'floor'
+    if table['fewPerAnswer']:
+        assert (table['base'], table['percentages'], table['counts']) == (None, None, None)
+        return 'few'
+    assert table['base'] is not None and table['percentages'] is not None
+    return 'shown'
+
+
+def test_every_small_table_is_shown_whole_or_withheld_whole():
+    """Three by three tables with cells of 0, 1, 4, 5 or 12, in both views."""
+    from itertools import product
+
+    from services.answer_views import (MIN_ANSWER_TOTAL, build_answer_changes,
+                                       build_answer_pairs)
+
+    assert MIN_ANSWER_TOTAL == 5
+    raw = (AGREE, PASS, DISAGREE)       # the tables' order: agree, pass, disagree
+    seen = set()
+    for cells in product((0, 1, 4, 5, 12), repeat=9):
+        if cells[1] > 1 or cells[3] > 1 or cells[5] > 4 or cells[7] > 4:
+            continue                    # a slice of the 5^9 tables; every state still occurs
+        grid = [list(cells[0:3]), list(cells[3:6]), list(cells[6:9])]
+        counts = {(raw[r], raw[c]): grid[r][c] for r in range(3) for c in range(3)}
+        expected = _expected_tables(grid)
+
+        pairs = build_answer_pairs({(50, 60): counts}, [(1, 50), (2, 60)],
+                                   answered=set(), exact=True, floor=10)
+        pair = pairs['pairs'][0]
+        assert {'grid': _state(pair['grid']), 'quadrants': _state(pair['quadrants'])} == expected
+        if expected['grid'] == 'shown':
+            assert pair['grid']['counts'] == grid
+        # The view opens only on a pair whose two by two table is shown.
+        assert (pairs['default'] is not None) is (expected['quadrants'] == 'shown')
+
+        change = build_answer_changes({60: counts}, [(1, 60)], floor=10)[0]['table']
+        assert _state(change) == expected['grid']
+        seen.add((expected['grid'], expected['quadrants']))
+
+    assert seen == {('floor', 'floor'), ('few', 'floor'), ('few', 'few'),
+                    ('shown', 'floor'), ('shown', 'shown')}
+
+
+def test_an_empty_row_or_column_withholds_nothing_and_a_total_of_four_does():
+    from services.answer_views import build_answer_changes
+
+    def table(passed):
+        cells = {(AGREE, AGREE): 12, (DISAGREE, DISAGREE): 9, (PASS, AGREE): passed}
+        return build_answer_changes({60: cells}, [(1, 60)], floor=10)[0]['table']
+
+    assert _state(table(0)) == 'shown'
+    assert [_state(table(passed)) for passed in (1, 2, 3, 4)] == ['few'] * 4
+    assert _state(table(5)) == 'shown'
+
+
+def test_the_view_never_opens_on_a_withheld_pair():
+    from services.answer_views import build_answer_pairs
+
+    even = {(AGREE, AGREE): 8, (AGREE, DISAGREE): 8, (DISAGREE, AGREE): 8,
+            (DISAGREE, DISAGREE): 8, (PASS, AGREE): 2}       # two people passed
+    uneven = {(AGREE, AGREE): 20, (AGREE, DISAGREE): 5, (DISAGREE, AGREE): 5,
+              (DISAGREE, DISAGREE): 5}
+    view = build_answer_pairs(
+        {(50, 60): even, (50, 70): uneven, (60, 70): even},
+        [(1, 50), (2, 60), (3, 70)], answered={1, 2}, exact=True, floor=10,
+    )
+
+    # The viewer answered 1 and 2, and that pair is the most even, but it is withheld.
+    assert _state(view['pairs'][0]['quadrants']) == 'few'
+    assert view['default'] == {'a': 1, 'b': 3}
+
+    nothing = build_answer_pairs({(50, 60): even}, [(1, 50), (2, 60)],
+                                 answered=set(), exact=True, floor=10)
+    assert nothing['default'] is None
+
+
+# ── A viewer the report leaves out gets no marks ─────────────────────────────
+
+def test_while_the_report_leaves_a_participant_out_nobody_gets_own_marks(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    subject = _subject(participant, conversation)
+    _both_rounds(polis, subject)
+    polis.crowd(INFORMED, EVERYONE, 3)      # so that 25 remain without the viewer
+    # The report was published without this viewer: their informed-round pid is excluded.
+    conversation.report_filter_snapshot = {
+        'excluded_tids': [], 'excluded_pids': [polis._pid(subject)],
+    }
+    db.session.commit()
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert data['moderation']['excludedParticipants'] == 1
+    assert 'answerPairs' in data
+    # No mark on the line, no own cell in either table, no own read at all.
+    assert _choices_of(data) == NO_CHOICES
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert data['dataAvailability']['personalLens'] is False
+    assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()

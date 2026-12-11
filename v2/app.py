@@ -1006,11 +1006,13 @@ def _invalidate_phase6_results_cache(conv=None) -> None:
     with _phase6_agg_lock:
         if conv is None:
             _phase6_agg_cache.clear()
+            _answer_read_failures.clear()
             return
         z = conv.phase6_polis_conversation_id
         if z:
-            for k in [k for k in _phase6_agg_cache if k and k[0] == z]:
-                _phase6_agg_cache.pop(k, None)
+            for cache in (_phase6_agg_cache, _answer_read_failures):
+                for k in [k for k in cache if k and k[0] == z]:
+                    cache.pop(k, None)
 
 
 def _sort_by_shift(statements: list[dict]) -> None:
@@ -3559,6 +3561,33 @@ def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     return opinion_results.opinion_groups(math, texts, preview=preview)
 
 
+# A failed or slow read of an answer table is remembered for a short time, so that with
+# a slow Polis database not every results request waits for the same timeout again.
+# Keyed like the aggregate cache, without the viewer. In-process only.
+_ANSWER_READ_RETRY_SECONDS = 10.0
+_answer_read_failures: dict = {}
+
+
+def _answer_counts_cached(key, producer):
+    """An answer table's counts through the shared aggregate cache, or None.
+
+    After a failed read (None) the same key is not read again for
+    ``_ANSWER_READ_RETRY_SECONDS``; requests in that time get None at once. Only these
+    viewer-independent aggregate reads go through here, never a viewer's own answers.
+    """
+    now = time.monotonic()
+    with _phase6_agg_lock:
+        retry_at = _answer_read_failures.get(key)
+        if retry_at is not None and retry_at > now:
+            return None
+        _answer_read_failures.pop(key, None)
+    counts = _phase6_agg_cached(key, producer, cacheable=lambda value: value is not None)
+    if counts is None:
+        with _phase6_agg_lock:
+            _answer_read_failures[key] = now + _ANSWER_READ_RETRY_SECONDS
+    return counts
+
+
 def _informed_tids_by_featured(conv, results: dict) -> dict[int, int]:
     """Featured statement id -> informed-round statement id, for the rows of a result."""
     return dict(
@@ -3587,10 +3616,9 @@ def _answer_pairs(conv, results: dict, results_filter: Phase6ResultsFilter) -> d
     ]
     tids = sorted(tid for _fs_id, tid in featured)
     excluded = sorted(results_filter.excluded_pids)
-    counts = _phase6_agg_cached(
+    counts = _answer_counts_cached(
         (zinvite, 'answer-pairs', tuple(tids), tuple(excluded)),
         lambda: _polis_server_client().get_answer_pair_counts(zinvite, tids, excluded),
-        cacheable=lambda value: value is not None,
     )
     answered = {
         row['fs_id'] for row in results['statements'] if row.get('my_p6_vote') is not None
@@ -3631,14 +3659,13 @@ def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) ->
     ]
     tid_pairs = sorted(tids.values())
     excluded = sorted(results_filter.excluded_pids)
-    counts = _phase6_agg_cached(
+    counts = _answer_counts_cached(
         (conv.phase6_polis_conversation_id, 'answer-changes', conv.polis_id,
          tuple(tid_pairs), tuple(excluded)),
         lambda: _polis_server_client().get_answer_change_counts(
             conv.polis_id, conv.phase6_polis_conversation_id, tid_pairs,
             p6_excluded_pids=excluded,
         ),
-        cacheable=lambda value: value is not None,
     )
     return answer_views.build_answer_changes(counts, featured)
 
@@ -3735,8 +3762,12 @@ def _results_report_api_payload(slug: str) -> dict:
                 and answer_views.breakdown_offered(matched_rounds)):
             answer_changes = _answer_changes(conv, results, result_filter)
         # Own answers are for someone who joined, whatever other role they hold (#229).
+        # While the report leaves any participant out, nobody gets marks: the app cannot
+        # tell whether this viewer is one of them without reading their Polis pid, and a
+        # mark would sit on figures and tables that do not count them.
         if (results and participation is not None and results.get('pg_available')
-                and results.get('informed_round', True)):
+                and results.get('informed_round', True)
+                and not result_filter.excluded_pids):
             results = _with_own_answers(
                 conv, participant, results, with_explore=answer_changes is not None,
             )
