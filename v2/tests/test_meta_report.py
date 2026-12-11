@@ -248,15 +248,31 @@ def test_a_group_under_ten_withholds_the_whole_table(app, conversation):
     assert data['metaStatements'][0]['tally']['counts']['voters'] == 55
 
 
-def test_an_excluded_participant_withholds_the_whole_table(app, conversation):
-    _close(conversation, {'excluded_tids': [], 'excluded_pids': [4]})
+def _explore_count_calls(server):
+    return [call.args for call in server.get_phase6_vote_counts.call_args_list
+            if call.args[0] == 'abc1234567']
+
+
+def test_an_excluded_explore_participant_withholds_the_whole_table(app, conversation):
+    _close(conversation, {'round': 'submission', 'excluded_tids': [9], 'excluded_pids': [4]})
+    conversation.phase_route = 'no_informed_vote'
+    db.session.commit()
     _viewers(conversation)
-    client = _as(app, 'site-admin')
     server = _server()
-    data = _get(client, server)
+    data = _get(_as(app, 'site-admin'), server)
     assert data['metaStatementsByGroup'] == WITHHELD
     # The overall answers leave the excluded participant out, as the other tallies do.
-    assert server.get_phase6_vote_counts.call_args.args == ('abc1234567', [7], [4])
+    assert _explore_count_calls(server) == [('abc1234567', [7], [4])]
+
+
+def test_informed_round_exclusions_do_not_reach_the_explore_counts(app, conversation):
+    """The informed round's pids number another Polis conversation (#322)."""
+    _close(conversation, {'excluded_tids': [], 'excluded_pids': [4]})
+    _viewers(conversation)
+    server = _server()
+    data = _get(_as(app, 'site-admin'), server)
+    assert _explore_count_calls(server) == [('abc1234567', [7], [])]
+    assert data['metaStatementsByGroup']['status'] == 'shown'
 
 
 def test_the_table_is_withheld_when_the_groups_cannot_be_read():

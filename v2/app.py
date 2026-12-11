@@ -3612,17 +3612,21 @@ def _results_report_api_payload(slug: str) -> dict:
         # Overall answers: the full view. Per opinion group: organizers and site admins
         # only, and only after close (#322, owner 2026-12-10).
         snapshot = conv.report_filter_snapshot
-        published_filter = Phase6ResultsFilter.from_snapshot(snapshot)
+        # Only an Explore-round snapshot holds Explore statement ids and Explore pids. On a
+        # route with informed voting the snapshot is the informed round's filter, whose pids
+        # number a different Polis conversation, so none of it applies to the Explore
+        # counts. No Explore participant exclusion is saved there (nothing excludes Explore
+        # participants until bans, #60), so those counts leave no one out.
+        explore_filter = (
+            Phase6ResultsFilter.from_snapshot(snapshot)
+            if isinstance(snapshot, dict) and snapshot.get('round') == 'submission'
+            else None
+        )
         meta_statements, meta_by_group = _report_meta_statements(
             conv,
-            excluded_pids=published_filter.excluded_pids,
+            excluded_pids=explore_filter.excluded_pids if explore_filter else frozenset(),
             by_group=_can_organize(conv, participant),
-            # Only an Explore-round snapshot holds Explore statement ids.
-            frozen_excluded_tids=(
-                published_filter.excluded_tids
-                if isinstance(snapshot, dict) and snapshot.get('round') == 'submission'
-                else None
-            ),
+            frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
         )
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
