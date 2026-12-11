@@ -157,7 +157,8 @@ optionally excluding banned pids happens in the SQL `WHERE` clause — never pos
 The informed-voting deck reads the participant's own answers the same way
 (`get_own_votes`, #327): by the participant's own subject for that consultation
 (`particiapi_users` → `participants` → `votes_latest_unique`), for one request, with a
-2 second limit. The answers go into that response and are not stored or logged.
+2 second limit on the statement and no retry. The answers go into that response and are
+not stored or logged; a failed read logs the exception class only, never the error text.
 
 ### `participants` (keyed by `(zid, pid)`)
 

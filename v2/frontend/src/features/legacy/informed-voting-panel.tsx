@@ -267,6 +267,9 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
       // read it (#327). Both show the same way: the badge and the pressed button.
       const selected = votes[card.featuredStatementId] ?? card.choice ?? undefined;
       const error = networkErrorId === card.featuredStatementId;
+      // An answer given in this visit, or a failed vote, is news and is announced at once.
+      // An answer the server sent with the deck is not: it must not interrupt on load.
+      const badgeRole = error || votes[card.featuredStatementId] ? 'alert' : 'status';
       // Answered in an earlier visit, but the server could not say which way (the
       // voting service's database was unavailable, or the vote has no bound identity).
       const answeredEarlier = !selected && !error && terminalIds.has(card.featuredStatementId);
@@ -278,7 +281,7 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
               first makes the error unreachable once a card has been voted — and a
               rejected re-vote (a 409 on a paused round, which is the state the repair
               runbook puts the tool in) would silently keep showing the old choice. */}
-          <span className={`p6-voted-badge${!error && selected ? ` p6-voted-badge--${selected}` : ''}`} role="alert" hidden={!selected && !error}>{error ? accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-p6-vote-failed') : <><span aria-hidden="true">✓</span> {selected ? recordedLabel(msg, selected) : null}</>}</span>
+          <span className={`p6-voted-badge${!error && selected ? ` p6-voted-badge--${selected}` : ''}`} role={badgeRole} hidden={!selected && !error}>{error ? accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-p6-vote-failed') : <><span aria-hidden="true">✓</span> {selected ? recordedLabel(msg, selected) : null}</>}</span>
           {/* Answered before this visit, choice unknown. The badge above needs a known
               choice; this one only claims that a vote exists.
               Gated here rather than in CSS: the stylesheet is not loaded under test, so a

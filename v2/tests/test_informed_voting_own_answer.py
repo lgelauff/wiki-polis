@@ -16,9 +16,11 @@ through the same psycopg2 calls the real read makes. No real database is contact
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
+import sqlite3
 from unittest.mock import MagicMock, patch
 
 import psycopg2
@@ -497,21 +499,41 @@ def test_without_a_polis_database_the_deck_still_loads(
     assert response.get_json()['data']['progress']['completed'] == 3
 
 
+# A Postgres error text can quote the statement with its parameters filled in. The
+# marker stands for the subject, and the rest for answers, in such a text.
+_LEAK = "LINE 1: ...pu.subject = 'SUBJECT-MARKER-327' ... (7151, agree) (7152, disagree)"
+
+
 @pytest.mark.parametrize('failure', [
-    psycopg2.OperationalError('could not connect to server'),
-    psycopg2.extensions.QueryCanceledError('canceling statement due to statement timeout'),
-    psycopg2.ProgrammingError('relation "particiapi_users" does not exist'),
-    RuntimeError('unexpected'),
+    psycopg2.OperationalError(f'could not connect to server {_LEAK}'),
+    psycopg2.extensions.QueryCanceledError(f'canceling statement due to statement timeout {_LEAK}'),
+    psycopg2.ProgrammingError(f'relation "particiapi_users" does not exist {_LEAK}'),
+    RuntimeError(f'unexpected {_LEAK}'),
 ])
 def test_a_failed_or_slow_read_shows_no_answer_and_does_not_block_voting(
-    auth_client, participant, polis_db, failure,
+    auth_client, participant, polis_db, failure, caplog,
 ):
     conversation = _conversation()
     _join(participant, conversation)
-    polis_db.give(ROUND, _subject(participant, conversation), ALL_VOTES)
+    subject = _subject(participant, conversation)
+    polis_db.give(ROUND, subject, ALL_VOTES)
     polis_db.fail_with = failure
 
-    response = _read(auth_client)
+    with caplog.at_level(logging.DEBUG):
+        response = _read(auth_client)
+
+    # The failure happened inside the query layer, and was logged there: by its label
+    # and class, without the error text, the traceback, the subject or an answer.
+    logged = [record for record in caplog.records if 'get_own_votes' in record.getMessage()]
+    assert len(logged) == 1
+    assert logged[0].exc_info is None
+    everything = repr([(record.getMessage(), vars(record)) for record in caplog.records])
+    assert 'SUBJECT-MARKER-327' not in everything
+    assert subject not in everything
+    assert 'LINE 1' not in everything
+    assert _record_traces(caplog.records) == []
+    # One attempt: a read inside a page load is not retried.
+    assert polis_db.statements.count(polis_admin._OWN_VOTES_BY_SUBJECT_SQL) == 1
 
     assert response.status_code == 200
     assert _choices(response) == NO_CHOICES
@@ -577,10 +599,185 @@ def test_a_timed_out_read_is_not_retried():
     assert len(own_votes_attempts) == 1
 
 
-def test_the_own_votes_query_is_keyed_by_subject_issuer_and_conversation():
-    """Structure, not wording: the query takes the subject path and no pid parameter."""
+def _normalised(sql):
+    return ' '.join(sql.split())
+
+
+# Every condition that scopes the own-votes query. The fake above matches the SQL text
+# and never evaluates a join, so each condition is pinned here, and the query is run for
+# real against a small schema in the test below.
+_SCOPING_CONDITIONS = {
+    'the conversation': 'WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)',
+    'the subject': 'JOIN particiapi_users pu ON pu.subject = %s',
+    'the user to the issuer': 'pi.issid = pu.issid',
+    'the issuer': 'pi.issuer = %s',
+    'the participant to the user': 'p.uid = pu.uid',
+    'the participant to the conversation': 'p.zid = z.zid',
+    'the votes to the conversation': 'v.zid = z.zid',
+    'the votes to the participant': 'v.pid = p.pid',
+    'the statements asked for': 'WHERE v.tid = ANY(%s)',
+}
+
+
+@pytest.mark.parametrize('scope', sorted(_SCOPING_CONDITIONS))
+def test_the_own_votes_query_keeps_each_scoping_condition(scope):
+    sql = _normalised(polis_admin._OWN_VOTES_BY_SUBJECT_SQL)
+    assert _SCOPING_CONDITIONS[scope] in sql
+
+
+def test_the_own_votes_query_has_no_way_around_its_conditions():
+    sql = _normalised(polis_admin._OWN_VOTES_BY_SUBJECT_SQL).upper()
+    assert sql.count('%S') == 4
+    # Inner joins joined by AND only: no OR, no outer join, no second query.
+    for word in (' OR ', ' LEFT ', ' RIGHT ', ' FULL ', ' CROSS ', ' UNION ', ' NOT '):
+        assert word not in sql
+    assert sql.count(' JOIN ') == 4
+
+
+def _run_own_votes_query(rows, zinvite, subject, issuer, tids):
+    """Run the real query text on SQLite, over a schema with the columns it uses.
+
+    The one translation is the parameter style: ``%s`` becomes ``?``, and the array
+    parameter of ``ANY`` becomes a JSON list. Every join and condition is the query's own.
+    """
     sql = polis_admin._OWN_VOTES_BY_SUBJECT_SQL
-    assert sql.count('%s') == 4
-    for needed in ('pu.subject = %s', 'pi.issuer = %s', 'zinvite = %s',
-                   'p.uid = pu.uid AND p.zid = z.zid', 'v.pid = p.pid', 'votes_latest_unique'):
-        assert needed in sql
+    assert 'v.tid = ANY(%s)' in sql
+    sql = sql.replace('v.tid = ANY(%s)', 'v.tid IN (SELECT value FROM json_each(%s))')
+    sql = sql.replace('%s', '?')
+    database = sqlite3.connect(':memory:')
+    database.executescript("""
+        CREATE TABLE zinvites (zid INTEGER, zinvite TEXT);
+        CREATE TABLE particiapi_issuers (issid INTEGER, issuer TEXT);
+        CREATE TABLE particiapi_users (subject TEXT, issid INTEGER, uid INTEGER);
+        CREATE TABLE participants (uid INTEGER, zid INTEGER, pid INTEGER);
+        CREATE TABLE votes_latest_unique (zid INTEGER, pid INTEGER, tid INTEGER, vote INTEGER);
+    """)
+    for table, values in rows.items():
+        marks = ', '.join('?' * len(values[0]))
+        database.executemany(f'INSERT INTO {table} VALUES ({marks})', values)
+    try:
+        return sorted(database.execute(sql, (zinvite, subject, issuer, json.dumps(tids))))
+    finally:
+        database.close()
+
+
+# Two conversations, in which pids and tids both start again from 0, two people, and a
+# second issuer that happens to hold the same subject. Each wrong row below is what
+# one missing condition would let through.
+_POLIS_ROWS = {
+    'zinvites': [(1, 'roundA'), (2, 'roundB')],
+    'particiapi_issuers': [(1, 'wiki-polis'), (2, 'another-issuer')],
+    'particiapi_users': [
+        ('me', 1, 10),
+        ('them', 1, 30),
+        ('me', 2, 20),       # the same subject text, filed under another issuer
+    ],
+    'participants': [
+        (10, 1, 0), (30, 1, 1), (20, 1, 2),   # conversation A: me, them, the other issuer's
+        (30, 2, 0), (10, 2, 1),               # conversation B: the pids are the other way round
+    ],
+    'votes_latest_unique': [
+        (1, 0, 5, -1),   # mine, in A, on statement 5: the one right answer
+        (1, 0, 6, 1),    # mine, in A, on a statement not asked for
+        (1, 1, 5, 1),    # theirs, in A
+        (1, 2, 5, 0),    # the other issuer's user, in A
+        (2, 0, 5, 1),    # theirs, in B, under my pid of A
+        (2, 1, 5, 0),    # mine, in B
+    ],
+}
+
+
+def test_the_own_votes_query_returns_only_the_requesters_votes_in_that_conversation():
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundA', 'me', 'wiki-polis', [5]) == [(5, -1)]
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundB', 'me', 'wiki-polis', [5]) == [(5, 0)]
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundA', 'them', 'wiki-polis', [5]) == [(5, 1)]
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundA', 'me', 'wiki-polis', [5, 6]) == [
+        (5, -1), (6, 1),
+    ]
+    # No binding, no such conversation, no such issuer: nothing.
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundA', 'nobody', 'wiki-polis', [5]) == []
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundC', 'me', 'wiki-polis', [5]) == []
+    assert _run_own_votes_query(_POLIS_ROWS, 'roundA', 'me', 'no-issuer', [5]) == []
+
+
+# ── Connecting: a time limit, and no second try inside a page load ────────────
+
+def test_every_polis_postgres_connection_has_a_connect_timeout(monkeypatch):
+    fake = FakePolisDb()
+    fake.give('abc123', 'subject-a', {5: -1})
+    seen = []
+
+    def connect(*args, **kwargs):
+        seen.append(kwargs)
+        return fake.connect()
+
+    # Through the pool, then through the one-off fallback.
+    with patch('psycopg2.connect', side_effect=connect):
+        assert _client().get_own_votes('abc123', 'subject-a', [5]) == {5: -1}
+        monkeypatch.setattr(polis_admin, '_get_pg_pool', lambda db_url: None)
+        assert _client().get_own_votes('abc123', 'subject-a', [5]) == {5: -1}
+
+    assert len(seen) == 2
+    for kwargs in seen:
+        assert 0 < kwargs['connect_timeout'] <= 10
+
+
+def test_a_connect_timeout_in_the_database_url_is_left_alone():
+    assert polis_admin._pg_connect_kwargs('postgresql://fake.invalid/polis') == {
+        'connect_timeout': polis_admin._PG_CONNECT_TIMEOUT,
+    }
+    assert polis_admin._pg_connect_kwargs(
+        'postgresql://fake.invalid/polis?connect_timeout=2') == {}
+
+
+@pytest.mark.parametrize('pooled', [True, False])
+def test_a_refused_or_broken_connection_is_not_retried_for_the_own_votes_read(
+    monkeypatch, pooled,
+):
+    if not pooled:
+        monkeypatch.setattr(polis_admin, '_get_pg_pool', lambda db_url: None)
+    fake = FakePolisDb()
+    fake.fail_with = psycopg2.OperationalError('server closed the connection unexpectedly')
+
+    with patch('psycopg2.connect', side_effect=fake.connect):
+        assert _client().get_own_votes('abc123', 'subject-a', [5]) is None
+
+    assert fake.statements.count(polis_admin._OWN_VOTES_BY_SUBJECT_SQL) == 1
+
+
+def test_an_unreachable_host_costs_the_own_votes_read_no_second_connect(monkeypatch):
+    monkeypatch.setattr(polis_admin, '_get_pg_pool', lambda db_url: None)
+    unreachable = psycopg2.OperationalError('timeout expired')
+
+    with patch('psycopg2.connect', side_effect=unreachable) as connect:
+        assert _client().get_own_votes('abc123', 'subject-a', [5]) is None
+
+    assert connect.call_count == 1
+
+
+def test_a_read_without_a_time_limit_still_retries_a_stale_connection(monkeypatch):
+    """The retry other reads rely on (#275 M2) is unchanged."""
+    monkeypatch.setattr(polis_admin, '_get_pg_pool', lambda db_url: None)
+    stale = MagicMock()
+    stale.cursor.return_value.__enter__.return_value.execute.side_effect = (
+        psycopg2.OperationalError('server closed the connection unexpectedly'))
+    fresh = MagicMock()
+    fresh.cursor.return_value.__enter__.return_value.fetchall.return_value = [(7,)]
+
+    with patch('psycopg2.connect', side_effect=[stale, fresh]) as connect:
+        assert _client().get_valid_vote_count('abc123') == 7
+
+    assert connect.call_count == 2
+
+
+def test_other_reads_still_log_the_full_error(caplog):
+    """Only the own-votes read drops the error text; the rest log as before."""
+    broken = MagicMock()
+    broken.cursor.return_value.__enter__.return_value.execute.side_effect = (
+        psycopg2.ProgrammingError('relation "votes_latest_unique" does not exist'))
+
+    with caplog.at_level(logging.DEBUG), patch('psycopg2.connect', return_value=broken):
+        assert _client().get_valid_vote_count('abc123') is None
+
+    failed = [record for record in caplog.records if 'get_valid_vote_count' in record.getMessage()]
+    assert failed and failed[0].exc_info is not None

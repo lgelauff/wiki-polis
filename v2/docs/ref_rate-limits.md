@@ -94,7 +94,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/contributions/<side>/skip` | no limit, because it is a local write of one state row per featured statement and side, and repeating it changes nothing | local write |
 | PUT | `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | no limit, because it is a local toggle bounded by the participant's priority budget, with no upstream call | local write |
-| GET | `/api/v1/conversations/<slug>/informed-voting` | limit: 120 per minute | local; Particiapi read; one Polis Postgres read of the participant's own answers when a card is answered (2 second limit, not stored) |
+| GET | `/api/v1/conversations/<slug>/informed-voting` | limit: 120 per minute | local; Particiapi read; one Polis Postgres read of the participant's own answers when a card is answered (2 second statement limit, 5 second connect limit, no retry, not stored) |
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | limit: 30 per minute | Phase 6 vote through Particiapi |
 | GET | `/api/v1/conversations/<slug>/results` | limit: 120 per minute | Polis and Particiapi reads; public once results are published |
 | GET | `/api/v1/conversations/<slug>/intermediate-results` | limit: 120 per minute | Polis and Particiapi reads; may queue a Polis math recompute |

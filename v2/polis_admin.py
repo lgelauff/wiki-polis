@@ -52,6 +52,20 @@ _PG_POOLS_LOCK = threading.Lock()
 _PG_FALLBACK_MAX = int(os.environ.get('POLIS_PG_FALLBACK_MAX', str(_PG_POOL_MAXCONN)))
 _pg_fallback_sem = threading.BoundedSemaphore(_PG_FALLBACK_MAX)
 
+# How long opening a connection to Polis Postgres may take, in seconds. Without a limit
+# an unreachable host holds the request for the system's TCP timeout (minutes). It
+# applies to every Polis Postgres read, so it is generous: a connect over the private
+# network takes milliseconds. Override with POLIS_PG_CONNECT_TIMEOUT. A connect_timeout
+# written in the database URL itself wins.
+_PG_CONNECT_TIMEOUT = int(os.environ.get('POLIS_PG_CONNECT_TIMEOUT', '5'))
+
+
+def _pg_connect_kwargs(db_url: str) -> dict:
+    """Extra connect arguments: the connect timeout, unless the URL sets its own."""
+    if 'connect_timeout' in (db_url or ''):
+        return {}
+    return {'connect_timeout': _PG_CONNECT_TIMEOUT}
+
 
 class PgFallbackExhausted(Exception):
     """Both the pool and the bounded one-off fallback are saturated — shed load
@@ -76,7 +90,9 @@ def _get_pg_pool(db_url: str):
         pool = _PG_POOLS.get(db_url)
         if pool is None:
             try:
-                pool = psycopg2.pool.ThreadedConnectionPool(1, _PG_POOL_MAXCONN, db_url)
+                pool = psycopg2.pool.ThreadedConnectionPool(
+                    1, _PG_POOL_MAXCONN, db_url, **_pg_connect_kwargs(db_url),
+                )
             except Exception:
                 logger.exception('Postgres connection pool init failed')
                 return None
@@ -122,7 +138,7 @@ def _pg_connection(db_url: str):
             if not _pg_fallback_sem.acquire(blocking=False):
                 raise PgFallbackExhausted(db_url)
             fallback_held = True
-            conn = psycopg2.connect(db_url)
+            conn = psycopg2.connect(db_url, **_pg_connect_kwargs(db_url))
         yield conn
     except Exception:
         if conn is not None and from_pool and pool is not None:
@@ -417,7 +433,8 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
 """
 
 # The own-votes read runs inside a participant's page load, so it gives up early: a slow
-# Polis database must cost the participant a detail, not the page.
+# Polis database must cost the participant a detail, not the page. This limits the
+# statement; _PG_CONNECT_TIMEOUT limits opening the connection.
 _OWN_VOTES_TIMEOUT_MS = 2000
 
 _POLIS_STATS_SQL = """
@@ -894,13 +911,18 @@ class PolisServerClient:
     # ── Direct Postgres reads ─────────────────────────────────────────────────
 
     def _pg_query(self, sql: str, params: tuple, label: str, *,
-                  timeout_ms: int | None = None) -> list[tuple] | None:
+                  timeout_ms: int | None = None,
+                  log_error_text: bool = True) -> list[tuple] | None:
         """Run a parameterised Postgres query and return all rows, or None on failure.
 
         Returns None when db_url is absent, psycopg2 is unavailable, or the
         query raises. Callers are responsible for their own zinvite guard.
         With ``timeout_ms`` the query is cancelled by Postgres after that long and the
-        result is None; a cancelled query is not retried.
+        result is None. Such a read is made inside a page load, so nothing is retried:
+        not a cancelled query, and not a broken or refused connection either.
+        With ``log_error_text=False`` a failure is logged as the label and the exception
+        class only. A Postgres error text can quote the statement with its parameters
+        filled in, so a read whose parameters name a participant must not log it.
         """
         try:
             import psycopg2  # importability check; used in _pg_connection
@@ -928,13 +950,19 @@ class PolisServerClient:
             except psycopg2.extensions.QueryCanceledError:
                 logger.warning('Postgres %s timed out', label)
                 return None
-            except (psycopg2.OperationalError, psycopg2.InterfaceError):
-                if attempt == 1:
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+                if attempt == 1 and not timeout_ms:
                     logger.warning('Postgres %s hit a stale/broken connection; retrying once', label)
                     continue
+                if not log_error_text:
+                    logger.warning('Postgres %s failed: %s', label, type(exc).__name__)
+                    return None
                 logger.exception('Postgres %s failed after retry', label)
                 return None
-            except Exception:
+            except Exception as exc:
+                if not log_error_text:
+                    logger.warning('Postgres %s failed: %s', label, type(exc).__name__)
+                    return None
                 logger.exception('Postgres %s failed', label)
                 return None
 
@@ -1257,7 +1285,8 @@ class PolisServerClient:
         by a pid. Values are Polis's: -1 (agree), 1 (disagree), 0 (pass). A statement
         without a vote has no key. Returns None when there is no subject, Postgres is
         unavailable, or the read fails or times out; it never raises. Nothing is stored
-        or logged here beyond the label of a failed query.
+        here. A failure is logged as the query label and the exception class, without
+        the error text, because that text can quote the subject.
         """
         if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
             return None
@@ -1269,6 +1298,7 @@ class PolisServerClient:
             (zinvite, subject, PARTICIAPI_ISSUER, tids),
             'get_own_votes',
             timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+            log_error_text=False,
         )
         if rows is None:
             return None
