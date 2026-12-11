@@ -8,6 +8,7 @@ import {
   adminLifecycleQuery,
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
+  putAdminReminderChannels,
   putAdminSettings,
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
@@ -75,6 +76,15 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
 const COMING_VISIBILITY = {what: 'choosing what else people without access can see, and what to tell them', issue: 405};
 const COMING_REVEAL = {what: 'participants choosing to show their username', issue: 405};
 
+type ReminderChannels = components['schemas']['ReminderChannels'];
+
+/** The reminder-channel choices, in the order the radio group shows them (owner Q162). */
+const REMINDER_CHANNEL_LABELS = {
+  email: 'admin-settings-reminders-email',
+  talk: 'admin-settings-reminders-talk',
+  both: 'admin-settings-reminders-both',
+} as const satisfies Record<ReminderChannels, string>;
+
 function admissionOf(conversation: Settings['conversation']): Admission {
   if (!conversation.gated) return 'anyone';
   return conversation.gatingType ?? 'unset';
@@ -110,6 +120,7 @@ type Draft = {
   accessPolicy?: Policy;
   tier?: Tier;
   strictModeration?: boolean;
+  reminderChannels?: ReminderChannels;
   admission?: Admission;
   announce?: boolean;
   eligibilityEventId?: string;
@@ -280,6 +291,35 @@ function ApprovalSection({conversationId, canEdit, strict, onChange}: {
   );
 }
 
+/** Which channels this consultation's reminders may use (owner Q161-Q163): the organizer's
+ *  choice, saved by the Basics Save through its own endpoint. A participant still ticks
+ *  channels on joining; they get a reminder only on a ticked channel this allows. */
+function RemindersSection({canEdit, value, onChange}: {
+  canEdit: boolean;
+  value: ReminderChannels;
+  onChange: (channels: ReminderChannels) => void;
+}) {
+  const msg = useMessage();
+  const ids = useId();
+  return (
+    <section aria-labelledby={`${ids}-reminders`}>
+      <h2 id={`${ids}-reminders`}>{msg('admin-settings-reminders-heading')}</h2>
+      {canEdit ? <fieldset className="access-choices" aria-describedby={`${ids}-reminders-hint`}>
+        <legend>{msg('admin-settings-reminders-legend')}</legend>
+        {(Object.keys(REMINDER_CHANNEL_LABELS) as ReminderChannels[]).map((choice) => (
+          <label className="access-choice" key={choice}>
+            <input type="radio" name="reminder_channels" value={choice}
+              checked={value === choice} onChange={() => onChange(choice)} />
+            <span>{msg(REMINDER_CHANNEL_LABELS[choice])}</span>
+          </label>
+        ))}
+      </fieldset> : <SettingValue label={msg('admin-settings-reminders-legend')}
+        value={msg(REMINDER_CHANNEL_LABELS[value])} />}
+      <p className="settings-hint" id={`${ids}-reminders-hint`}>{msg('admin-settings-reminders-hint')}</p>
+    </section>
+  );
+}
+
 /** A setting shown as its value, for a viewer who may not change it: text, not a disabled
  *  control, so nothing on the page looks as if it could be operated when it cannot. */
 /** An organizer text shown to a viewer who may not change it: rendered exactly as
@@ -349,6 +389,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // The strict-moderation answer once the checkbox has been touched; null until then, and
   // again after a save, when the checkbox shows what is stored.
   const strictModeration = draft.strictModeration ?? null;
+  const reminderChannels = draft.reminderChannels ?? data.conversation.reminderChannels;
   const workspaceOptions = adminStatementWorkspaceQuery(conversationId);
   // Who may change anything here, strict moderation included: an organizer or a site admin
   // (the server's `_can_organize`). A moderator sees every answer as text.
@@ -428,7 +469,10 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       const storedStrict = current ? current.moderationPolicy.mode === 'moderate' : null;
       const policyChanged = tab === 'basics' && strictModeration !== null
         && storedStrict !== null && strictModeration !== storedStrict;
-      const sendSettings = canEdit && (tab !== 'basics' || settingsChanged() || !policyChanged);
+      const channelsChanged = tab === 'basics' && draft.reminderChannels !== undefined
+        && draft.reminderChannels !== data.conversation.reminderChannels;
+      const sendSettings = canEdit
+        && (tab !== 'basics' || settingsChanged() || !(policyChanged || channelsChanged));
       let changed = false;
       let settingsReceiptChanged: boolean | null = null;
       if (sendSettings) {
@@ -465,6 +509,21 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         void queryClient.invalidateQueries({queryKey: adminLifecycleQuery(conversationId).queryKey});
         changed = receipt.changed;
         settingsReceiptChanged = receipt.changed;
+      }
+      if (channelsChanged && draft.reminderChannels !== undefined) {
+        // Its own endpoint, like the moderation policy: the settings request takes a fixed
+        // key set. A refusal is said beside Save.
+        const sentChannels = draft.reminderChannels;
+        const receipt = await putAdminReminderChannels(
+          conversationId, {channels: sentChannels}, csrfToken,
+        );
+        queryClient.setQueryData<Settings>(options.queryKey, receipt.settings);
+        setDraft((current) => {
+          const next = {...current};
+          if (next.reminderChannels === sentChannels) delete next.reminderChannels;
+          return next;
+        });
+        changed = changed || receipt.changed;
       }
       if (policyChanged) {
         let receipt;
@@ -684,6 +743,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
             </section>}
             <ApprovalSection conversationId={conversationId} canEdit={canEdit}
               strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})} />
+            <RemindersSection canEdit={canEdit} value={reminderChannels}
+              onChange={(channels) => edit({reminderChannels: channels})} />
           </> : <section aria-label={msg('admin-access-heading')}>
             {/* A practice item has no admission choice: the server stores one fixed answer
                 whatever is sent, and the Practice Environment section on Basics states it.

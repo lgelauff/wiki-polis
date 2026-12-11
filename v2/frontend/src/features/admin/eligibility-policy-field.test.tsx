@@ -400,7 +400,7 @@ function settingsFixture(overrides: Partial<Settings['eligibility']>, edit: bool
       // Wiki-based: the one answer under which Settings shows the policy (#406 part b).
       accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false,
       resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7',
-      phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy',
+      phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email',
     },
     recommendations: {tier: 'medium', tiers: [{key: 'medium', label: 'Medium topic', quantities: {}}]},
     eligibility: {configured: false, eventId: '', label: null, policy: null, ...overrides},

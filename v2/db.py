@@ -130,6 +130,11 @@ class Conversation(db.Model):
                               server_default='metawiki')
     reminder_talk_names_consultation = db.Column(db.Boolean, nullable=False, default=False,
                                                  server_default=sa.false())
+    # Which channels the organizer allows for this consultation's reminders (owner Q161,
+    # Q162): one of REMINDER_CHANNEL_CHOICES. A participant gets a reminder only on the
+    # channels they ticked that this allows. A string, not a check constraint.
+    reminder_channels = db.Column(db.String(8), nullable=False, default='email',
+                                  server_default='email')
 
     # Phase toggles — each controls whether that phase is available to participants.
     # Independent, default off; admin sets them via the conversation panel.

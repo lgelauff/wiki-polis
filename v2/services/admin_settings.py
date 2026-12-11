@@ -9,6 +9,7 @@ from services.access import conversation_gating_type, is_gated_conversation
 from services.eligibility_policies import (
     EligibilityPolicyRefused, find_policy, resolve_policy_choice,
 )
+from services.reminders import DEFAULT_REMINDER_CHANNELS, REMINDER_CHANNEL_CHOICES
 
 
 class AccessSettingsLocked(ValueError):
@@ -95,6 +96,10 @@ def build_admin_settings(
             'phaseRoute': conversation.phase_route,
             'phaseRouteLabel': phase_route_label,
             'polisId': conversation.polis_id,
+            # Which channels reminders may use (owner Q161, Q162).
+            'reminderChannels': (conversation.reminder_channels
+                                 if conversation.reminder_channels in REMINDER_CHANNEL_CHOICES
+                                 else DEFAULT_REMINDER_CHANNELS),
         },
         'recommendations': {
             'tier': recommendation_profile['tier'],
@@ -136,6 +141,20 @@ def build_admin_settings(
 class SettingsUpdateResult:
     changed: bool
     changed_fields: list[str]
+
+
+def update_reminder_channels(*, conversation, channels: str, session, audit) -> bool:
+    """Store which channels this consultation's reminders may use (owner Q161, Q162).
+    The caller has checked that ``channels`` is one of ``REMINDER_CHANNEL_CHOICES``."""
+    if channels not in REMINDER_CHANNEL_CHOICES:
+        raise ValueError(channels)
+    changed = conversation.reminder_channels != channels
+    if changed:
+        conversation.reminder_channels = channels
+    session.commit()
+    if changed:
+        audit('conversation.reminder_channels.set', conv_id=conversation.id, channels=channels)
+    return changed
 
 
 def update_recommendation_tier(

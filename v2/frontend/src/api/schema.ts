@@ -1160,6 +1160,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/reminder-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the channels this consultation's reminders may use
+         * @description Organizers and site admins only (owner Q161, Q162). A participant gets a reminder only on the channels they asked for that this allows.
+         */
+        put: operations["putAdminConversationReminderChannels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/recommendation-tier": {
         parameters: {
             query?: never;
@@ -2145,6 +2167,20 @@ export interface components {
                 settings: components["schemas"]["AdminSettings"];
             };
         };
+        /**
+         * @description Which channels reminders may use: wiki-mail only, talk page only, or both.
+         * @enum {string}
+         */
+        ReminderChannels: "email" | "talk" | "both";
+        AdminReminderChannelsRequest: {
+            channels: components["schemas"]["ReminderChannels"];
+        };
+        AdminReminderChannelsResponse: {
+            data: {
+                changed: boolean;
+                settings: components["schemas"]["AdminSettings"];
+            };
+        };
         AdminRecommendationTierRequest: {
             /** @enum {string} */
             tier: "simple" | "medium" | "complex";
@@ -2204,6 +2240,7 @@ export interface components {
                 phaseRoute: string;
                 phaseRouteLabel: string;
                 polisId: string;
+                reminderChannels: components["schemas"]["ReminderChannels"];
             };
             recommendations: components["schemas"]["AdminRecommendations"];
             eligibility: {
@@ -7675,6 +7712,59 @@ export interface operations {
                 };
             };
             /** @description Invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationReminderChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReminderChannelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReminderChannelsResponse"];
+                };
+            };
+            /** @description Not one of the three choices */
             400: {
                 headers: {
                     [name: string]: unknown;

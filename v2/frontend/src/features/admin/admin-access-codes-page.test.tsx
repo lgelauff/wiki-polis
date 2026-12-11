@@ -36,7 +36,7 @@ const settings: Settings = {
     introHtml: '', outroHtml: '', accessPolicy: 'invite_only',
     gated: true, gatingType: 'voucher', announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
-    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation',
+    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',
     polisId: 'polis-community-strategy',
   },
   recommendations: {tier: 'medium', tiers: [

@@ -248,7 +248,7 @@ test('edits settings and legacy eligibility through one typed command', async ()
   // The eligibility fields show only under wiki-based access (#406 part b), so the stored
   // row here is wiki-based.
   server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy'},
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
     recommendations: {tier: 'medium', tiers: [
       {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
       {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
@@ -424,7 +424,7 @@ function serveInvitationListSettings() {
   server.use(http.get(
     new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(),
     () => HttpResponse.json({data: {
-      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy'},
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
       recommendations: {tier: 'medium', tiers: [
         {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
       ]},

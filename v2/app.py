@@ -118,7 +118,7 @@ from services.admin_roles import (
 )
 from services.admin_settings import (
     apply_demo_access_settings, build_admin_settings,
-    update_conversation_settings, update_recommendation_tier,
+    update_conversation_settings, update_recommendation_tier, update_reminder_channels,
 )
 from services import MW_USER_AGENT
 from services.eligibility_policies import POLICY_CACHE, find_policy, public_policy, rules_at
@@ -5502,6 +5502,17 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
     }
 
 
+def _update_admin_reminder_channels_api_payload(conv_id: int, body: dict) -> dict:
+    """Which channels this consultation's reminders may use (owner Q161, Q162): an
+    organizer's or a site admin's choice, not a moderator's."""
+    conv = _require_organizer_for_conv(conv_id)
+    changed = update_reminder_channels(
+        conversation=conv, channels=body['channels'], session=db.session,
+        audit=record_audit,
+    )
+    return {'changed': changed, 'settings': _admin_settings_api_payload(conv.id)}
+
+
 def _update_admin_recommendation_tier_api_payload(
     conv_id: int, body: dict,
 ) -> dict:
@@ -7714,6 +7725,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,
         update_admin_recommendation_tier=_update_admin_recommendation_tier_api_payload,
+        update_admin_reminder_channels=_update_admin_reminder_channels_api_payload,
         resolve_admin_termination=_admin_termination_api_payload,
         delete_admin_conversation=_delete_admin_conversation_api_payload,
         resolve_admin_statements=_admin_statements_api_payload,

@@ -57,7 +57,9 @@ def _conversation(**fields):
     conv = Conversation(**{
         'slug': f'u{n}', 'polis_id': f'polis{n}', 'title': f'Consultation {n}',
         'reminder_wiki': 'metawiki', 'active': True, 'access_policy': 'public',
-        'phase_submission': True, **fields})
+        'phase_submission': True,
+        # Both channels: see test_reminder_channels.py.
+        'reminder_channels': 'both', **fields})
     db.session.add(conv)
     db.session.commit()
     return conv

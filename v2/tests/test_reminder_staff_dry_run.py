@@ -18,7 +18,9 @@ _ids = iter(range(20000, 30000))
 def conv(app):
     conv = Conversation(slug='staff-run', polis_id='staffrun01', title='Staff run',
                         active=True, access_policy='public', reminder_wiki='nlwiki',
-                        phase_submission=True)
+                        phase_submission=True,
+                        # Both channels: see test_reminder_channels.py.
+                        reminder_channels='both')
     db.session.add(conv)
     db.session.commit()
     return conv

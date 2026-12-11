@@ -62,7 +62,7 @@ from services.reminder_staff_run import (
     UnknownWiki,
 )
 from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
-from services.reminders import STAFF_RUN_TYPES
+from services.reminders import REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
 from services.results_report import ReportPublished
 from services.admin_participants import NotACodeAccount
 from services.vouchers import (
@@ -135,6 +135,7 @@ def register_admin_routes(
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
     update_admin_recommendation_tier: Callable[[int, dict], dict],
+    update_admin_reminder_channels: Callable[[int, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -750,6 +751,19 @@ def register_admin_routes(
             )
         return _no_store(jsonify({
             'data': update_admin_recommendation_tier(conversation_id, body),
+        }))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/reminder-channels')
+    def put_admin_conversation_reminder_channels(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'channels'}
+                or body['channels'] not in REMINDER_CHANNEL_CHOICES):
+            return error_response(
+                'validation_failed', 'Choose email, talk, or both.', 400,
+                details={'fields': {'channels': ['Choose email, talk, or both.']}},
+            )
+        return _no_store(jsonify({
+            'data': update_admin_reminder_channels(conversation_id, body),
         }))
 
     @bp.get('/admin/conversations/<int:conversation_id>/termination')

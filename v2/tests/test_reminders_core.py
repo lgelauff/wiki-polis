@@ -95,6 +95,7 @@ def _join(conversation, *, email=False, talk=False, **participant_fields):
 
 
 def test_recipients_are_those_who_ticked_the_channel(conversation):
+    conversation.reminder_channels = 'both'     # the organizer allows both (Q161-Q163)
     both = _join(conversation, email=True, talk=True)
     mail_only = _join(conversation, email=True)
     talk_only = _join(conversation, talk=True)

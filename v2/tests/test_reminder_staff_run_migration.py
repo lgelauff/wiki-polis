@@ -92,10 +92,12 @@ def _staff(conn):
     return dict(conn.execute(sa.text('SELECT id, staff_run FROM reminders ORDER BY id')).all())
 
 
-def test_the_migration_is_the_single_head_on_the_previous_head():
+def test_the_migration_is_on_the_previous_head_and_in_the_single_line():
     migration = _migration()
     assert (migration.revision, migration.down_revision) == (REVISION, 'a5b6c7d8e9f1')
-    assert ScriptDirectory(str(VERSIONS.parent)).get_heads() == [REVISION]
+    script = ScriptDirectory(str(VERSIONS.parent))
+    [head] = script.get_heads()
+    assert REVISION in {rev.revision for rev in script.walk_revisions('base', head)}
 
 
 def test_upgrade_marks_the_staff_runs_and_keys_the_moment_on_them():

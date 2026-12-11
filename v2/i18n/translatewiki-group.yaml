@@ -304,6 +304,12 @@ TAGS:
     - admin-settings-heading
     - admin-settings-policy-failed
     - admin-settings-policy-unknown
+    - admin-settings-reminders-both
+    - admin-settings-reminders-email
+    - admin-settings-reminders-heading
+    - admin-settings-reminders-hint
+    - admin-settings-reminders-legend
+    - admin-settings-reminders-talk
     - admin-settings-saved
     - admin-settings-tab-basics
     - admin-settings-tab-invitations

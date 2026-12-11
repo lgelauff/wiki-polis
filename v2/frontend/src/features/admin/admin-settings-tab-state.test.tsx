@@ -31,7 +31,7 @@ const settings: Settings = {
     introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public',
     gated: false, gatingType: null, announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
-    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation',
+    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',
     polisId: 'polis-community-strategy',
   },
   recommendations: {tier: 'medium', tiers: [

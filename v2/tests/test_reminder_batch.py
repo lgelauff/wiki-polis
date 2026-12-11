@@ -34,7 +34,9 @@ _ids = iter(range(5000, 9000))
 
 def _conversation(wiki='metawiki', **fields):
     n = next(_ids)
-    fields = {'active': True, **fields}
+    # Both channels allowed: these tests are about the batch on each channel. The
+    # organizer's channel choice (owner Q161-Q163) is tested in test_reminder_channels.py.
+    fields = {'active': True, 'reminder_channels': 'both', **fields}
     conv = Conversation(slug=f'c{n}', polis_id=f'p{n}', title=f'C{n}', reminder_wiki=wiki,
                         **fields)
     db.session.add(conv)

@@ -152,6 +152,19 @@ def eligible_participations(conversation):
     )
 
 
+# The organizer's choice per consultation (owner Q161, Q162, 2026-12-10), and the
+# channels each choice allows.
+REMINDER_CHANNEL_CHOICES = {'email': ('email',), 'talk': ('talk',), 'both': ('email', 'talk')}
+DEFAULT_REMINDER_CHANNELS = 'email'
+
+
+def allowed_channels(conversation) -> tuple[str, ...]:
+    """The channels the organizer allows for this consultation's reminders. A value the
+    code does not know allows the default, wiki-mail only."""
+    choice = getattr(conversation, 'reminder_channels', None)
+    return REMINDER_CHANNEL_CHOICES.get(choice, REMINDER_CHANNEL_CHOICES[DEFAULT_REMINDER_CHANNELS])
+
+
 def recipients(conversation, channel: str, reminder_type: str, *,
                among: Iterable[int] | None = None) -> list[Participation]:
     """Joined participants with a Wikimedia account who asked for this message type
@@ -170,6 +183,10 @@ def recipients(conversation, channel: str, reminder_type: str, *,
     consultation to practice after people opted in; the settings page does not
     list practice consultations, so nobody could see or stop those choices.
 
+    Only on a channel the organizer allows (``allowed_channels``, owner Q161-Q163): a
+    person who ticked both gets wiki-mail only when that is the choice, and someone who
+    ticked only a channel that is not allowed gets nothing. Their ticks stay as they are.
+
     ``among`` keeps the answer to these participation ids (the batch asks about the
     one person it is about to message).
     """
@@ -178,6 +195,8 @@ def recipients(conversation, channel: str, reminder_type: str, *,
     if reminder_type not in REMINDER_TYPES:
         raise ValueError(f'unknown reminder type: {reminder_type}')
     if is_demo_conversation(conversation):
+        return []
+    if channel not in allowed_channels(conversation):
         return []
     asked = db.session.query(ReminderOptIn.participation_id).filter(
         ReminderOptIn.channel == channel,

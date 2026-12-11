@@ -30,7 +30,7 @@ const settings: Settings = {
     introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public',
     gated: false, gatingType: null, announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
-    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation',
+    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',
     polisId: 'polis-community-strategy',
   },
   recommendations: {tier: 'medium', tiers: [
@@ -1399,4 +1399,49 @@ test('Basics shows no Announce control and hands the stored answer back', async 
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({announce: true});
+});
+
+const CHANNELS_URL = new URL(
+  '/api/v1/admin/conversations/7/reminder-channels', globalThis.location.origin,
+).toString();
+
+test('choosing the reminder channels on Basics sends only the reminder-channels request', async () => {
+  // Owner Q161, Q162: the organizer chooses per consultation; the default is wiki-mail only.
+  const policy = recordPolicyPuts();
+  serve(settings);
+  const settingsPuts = recordPuts();
+  const channels: Record<string, unknown>[] = [];
+  server.use(http.put(CHANNELS_URL, async ({request}) => {
+    const payload = await request.json() as {channels: 'email' | 'talk' | 'both'};
+    channels.push(payload);
+    return HttpResponse.json({data: {changed: true, settings: {
+      ...settings, conversation: {...settings.conversation, reminderChannels: payload.channels},
+    }}});
+  }));
+  renderPage('basics');
+
+  const group = await screen.findByRole('group', {name: testMessages['admin-settings-reminders-legend']!},
+    {timeout: 10_000});
+  const radios = within(group).getAllByRole('radio');
+  expect(radios.map((radio) => (radio as HTMLInputElement).value)).toEqual(['email', 'talk', 'both']);
+  expect(radios[0]).toBeChecked();
+  fireEvent.click(radios[2]!);
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  await waitFor(() => expect(channels).toEqual([{channels: 'both'}]));
+  await waitFor(() => expect(within(group).getAllByRole('radio')[2]).toBeChecked());
+  expect(settingsPuts).toHaveLength(0);
+  expect(policy).toHaveLength(0);
+});
+
+test('a moderator gets no reminder-channel radios', async () => {
+  recordPolicyPuts();
+  serve({...settings, capabilities: {edit: false, switchDemo: false},
+    conversation: {...settings.conversation, reminderChannels: 'talk'}});
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Moderation settings', level: 2}, {timeout: 10_000});
+  expect(screen.queryByRole('group', {name: testMessages['admin-settings-reminders-legend']!}))
+    .toBeNull();
+  expect(screen.queryByRole('radio')).toBeNull();
 });

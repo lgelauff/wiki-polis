@@ -450,6 +450,18 @@ export async function putAdminRecommendationTier(
   ))).data;
 }
 
+/** Which channels this consultation's reminders may use (owner Q161, Q162). */
+export async function putAdminReminderChannels(
+  conversationId: number,
+  body: components['schemas']['AdminReminderChannelsRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/reminder-channels',
+    {params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
 /** A site admin's preview of the results report, or, once the report is published, the
  *  published report's path to go to instead. */
 export type AdminReportPreview =

@@ -50,7 +50,9 @@ def _person(username=None, **fields):
 
 def _conversation(slug, **fields):
     conv = Conversation(slug=slug, polis_id=f'p{next(_ids)}', title=f'Title of {slug}',
-                        active=True, **{'access_policy': 'public', **fields})
+                        active=True, **{'access_policy': 'public',
+                                        # Both channels: see test_reminder_channels.py.
+                                        'reminder_channels': 'both', **fields})
     db.session.add(conv)
     db.session.commit()
     return conv
@@ -87,6 +89,7 @@ def bram(app):
 
 @pytest.mark.parametrize(('channel', 'kind'), EVERY)
 def test_recipients_follow_each_setting_and_no_other(conversation, anna, channel, kind):
+    conversation.reminder_channels = 'both'     # see test_reminder_channels.py
     joined = _join(conversation, anna, (channel, kind))
     for other_channel, other_kind in EVERY:
         expected = [joined] if (other_channel, other_kind) == (channel, kind) else []
@@ -95,6 +98,7 @@ def test_recipients_follow_each_setting_and_no_other(conversation, anna, channel
 
 @pytest.mark.parametrize(('channel', 'kind'), EVERY)
 def test_a_practice_consultation_has_no_recipients(conversation, anna, channel, kind):
+    conversation.reminder_channels = 'both'     # see test_reminder_channels.py
     """A consultation switched to practice after people opted in: the settings page no
     longer lists it, so its choices are never used."""
     joined = _join(conversation, anna, *EVERY)

@@ -37,6 +37,9 @@ def _today():
 
 def _conversation(wiki='nlwiki', **fields):
     n = next(_ids)
+    # Both channels allowed: these tests are about the batch on each channel. The
+    # organizer's channel choice (owner Q161-Q163) is tested in test_reminder_channels.py.
+    fields = {'reminder_channels': 'both', **fields}
     conv = Conversation(slug=f'part-run-{n}', polis_id=f'partrun{n}', title=f'Run {n}',
                         active=True, access_policy='public', reminder_wiki=wiki,
                         phase_submission=True, **fields)
