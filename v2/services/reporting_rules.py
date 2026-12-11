@@ -24,6 +24,12 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
 Percentages are whole numbers, rounded once, from integers, with halves rounded away from
 zero: 12.5 -> 13 and -12.5 -> -13, so a fall and a rise of the same size look the same.
 
+Before the final report (intermediate and preliminary results, a site admin's preview) a
+percentage of responses is served as a band of ``PERCENT_BAND_WIDTH`` points instead of a
+whole percent, and the shift between rounds is withheld: an exact figure says more than a
+small group supports (owner, 2026-12-11; provisional, the band edges will be fine-tuned).
+The final report, after close, keeps whole percentages and shifts.
+
 Named exception: the moderation Statements page shows exact agree/pass/disagree counts
 (owner, 2026-10-30, D6); see ``services.admin_statements``.
 """
@@ -36,6 +42,7 @@ MIN_TOTAL = 10
 LABEL_SHARE = 0.7
 MIN_GROUP_MEMBERS = 10
 MIN_INTERMEDIATE_PARTICIPANTS = 25
+PERCENT_BAND_WIDTH = 10
 
 
 def min_total() -> int:
@@ -71,6 +78,27 @@ def percent(n: int, base: int) -> int | None:
     return _round_half_away(Fraction(100 * int(n), int(base)))
 
 
+def percent_band(n: int, base: int) -> dict[str, int] | None:
+    """``n`` of ``base`` as a band of ``PERCENT_BAND_WIDTH`` points, for results before the
+    final report. None for an empty base.
+
+    The bands are 0-10, 10-20, ..., 90-100. A share exactly on an edge goes into the upper
+    band (10 -> 10-20), and 100 into the last one (90-100). Computed from the integers, so
+    a share just under an edge (9.99) is never rounded up into the next band.
+    """
+    if base <= 0:
+        return None
+    last = 100 - PERCENT_BAND_WIDTH
+    lower = min(100 * int(n) // (int(base) * PERCENT_BAND_WIDTH) * PERCENT_BAND_WIDTH, last)
+    return {'lower': lower, 'upper': lower + PERCENT_BAND_WIDTH}
+
+
+def reported_percent(n: int, base: int, *, banded: bool) -> int | dict[str, int] | None:
+    """A percentage of responses as the results API serves it: a band before the final
+    report (``banded``), a whole percent in it."""
+    return percent_band(n, base) if banded else percent(n, base)
+
+
 def shift(n_before: int, base_before: int, n_after: int, base_after: int,
           *, floor: int | None = None) -> int | None:
     """Change in share between two rounds, in whole points.
@@ -87,13 +115,15 @@ def shift(n_before: int, base_before: int, n_after: int, base_after: int,
     )
 
 
-def tally(counts: dict | None, *, exact_counts: bool, floor: int | None = None) -> dict | None:
+def tally(counts: dict | None, *, exact_counts: bool, banded: bool = False,
+          floor: int | None = None) -> dict | None:
     """A statement's agree/pass/disagree for the results API.
 
     ``counts`` holds n_agree, n_pass, n_disagree and n_voters. Below ``floor`` responses the
     tally is withheld: counts and percentages are null and ``belowFloor`` is true, so the
     page says "fewer than 10 responses" and nothing can be worked back. ``exact_counts``
-    is false for the public, who see percentages only (decision 4, D8).
+    is false for the public, who see percentages only (decision 4, D8). ``banded`` is true
+    before the final report: each percentage is then a band (see ``percent_band``).
     """
     if counts is None:
         return None
@@ -110,9 +140,9 @@ def tally(counts: dict | None, *, exact_counts: bool, floor: int | None = None) 
             if exact_counts else None
         ),
         'percentages': {
-            'agree': percent(agree, voters),
-            'pass': percent(pass_, voters),
-            'disagree': percent(disagree, voters),
+            'agree': reported_percent(agree, voters, banded=banded),
+            'pass': reported_percent(pass_, voters, banded=banded),
+            'disagree': reported_percent(disagree, voters, banded=banded),
         },
         'belowFloor': False,
     }
