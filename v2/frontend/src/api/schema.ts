@@ -2889,12 +2889,10 @@ export interface components {
                 against: string[];
             };
         };
-        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor) or when one of its answers was given by only a few people (fewPerAnswer). No single cell is suppressed: a table is shown whole or not at all. */
+        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor). No single cell is suppressed: a table is shown whole or not at all. */
         AnswerTable: {
             /** @description Fewer people in the table than the reporting floor (10): base, percentages and counts are null. */
             belowFloor: boolean;
-            /** @description A row or a column of the table's three by three form (agree, pass, disagree) holds at least one person but fewer than 5: base, percentages and counts are null. For a pair of statements both forms are withheld together. */
-            fewPerAnswer: boolean;
             /** @description How many people the table counts: exact after close, a range of five before. */
             base: components["schemas"]["ReportedParticipantCount"];
             /** @description Each cell as a whole percent of the base, rounded once by the server. */

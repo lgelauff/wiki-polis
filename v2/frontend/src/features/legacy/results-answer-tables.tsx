@@ -101,9 +101,7 @@ export function ResultsAnswerPairs({report, headingLevel}: {report: Report; head
     </div>
     <div aria-live="polite">
       {table.base === null
-        ? <p className="muted lens-note">{table.fewPerAnswer
-          ? msg('results-lens-table-withheld')
-          : msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
+        ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
           <AnswerTable table={table} order={order} label={heading} own={own}
             rowTitle={byId.get(rows)?.statement ?? ''} columnTitle={byId.get(columns)?.statement ?? ''} />
@@ -146,9 +144,7 @@ export function ResultsAnswerChanges({report}: {report: Report}) {
     </div>
     <div aria-live="polite">
       {table.base === null
-        ? <p className="muted lens-note">{table.fewPerAnswer
-          ? msg('results-lens-table-withheld')
-          : msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
+        ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
           <AnswerTable table={table} order={GRID} label={heading} own={delta ? [delta.initial, delta.informed] : null}
             rowTitle={msg('report-col-initial')} columnTitle={msg('report-col-informed')} />

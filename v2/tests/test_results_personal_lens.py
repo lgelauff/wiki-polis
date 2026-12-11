@@ -604,23 +604,18 @@ def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
     pair = _pair(data, T2, T4)
     # Rows: agree, disagree on the first statement; raw -1 is agree (#328).
     assert pair['quadrants'] == {
-        'belowFloor': False, 'fewPerAnswer': False, 'base': {'lower': 25, 'upper': 29},
+        'belowFloor': False, 'base': {'lower': 25, 'upper': 29},
         'percentages': [[40, 20], [36, 4]], 'counts': None,
     }
     # With pass, in the order agree, pass, disagree.
     assert _pair(data, T2, T4)['grid']['percentages'] == [[40, 0, 20], [0, 0, 0], [36, 0, 4]]
-    # Only two people passed on T3: every table with T3 is withheld, in both forms.
-    assert _pair(data, T3, T4) == {
-        'a': _fs(T3), 'b': _fs(T4), 'grid': FEW_PER_ANSWER, 'quadrants': FEW_PER_ANSWER,
-    }
+    # Only two people passed on T3, the viewer among them: that row is shown like any other.
+    assert _pair(data, T3, T4)['grid']['percentages'] == [[40, 0, 20], [4, 0, 4], [32, 0, 0]]
     # Their own cell follows from their own answers on the two statements.
     assert _choices_of(data) == {T1: None, T2: 'disagree', T3: 'pass', T4: 'agree'}
 
 
-FEW_PER_ANSWER = {'belowFloor': False, 'fewPerAnswer': True,
-                  'base': None, 'percentages': None, 'counts': None}
-BELOW_FLOOR = {'belowFloor': True, 'fewPerAnswer': False,
-               'base': None, 'percentages': None, 'counts': None}
+BELOW_FLOOR = {'belowFloor': True, 'base': None, 'percentages': None, 'counts': None}
 
 
 def _choices_of(data):
@@ -638,7 +633,6 @@ def test_after_close_the_full_view_has_exact_counts_and_the_smallest_cell_is_sho
 
     The owner accepted no per-cell suppression for this view (2026-12-10). This test
     records that disclosure: the viewer learns exactly one other person disagreed with both.
-    The table is shown because each of its answers was given by at least five people.
     """
     _closed(conversation)
     _join(participant, conversation)
@@ -648,7 +642,7 @@ def test_after_close_the_full_view_has_exact_counts_and_the_smallest_cell_is_sho
 
     pair = _pair(data, T2, T4)
     assert pair['quadrants'] == {
-        'belowFloor': False, 'fewPerAnswer': False, 'base': 25,
+        'belowFloor': False, 'base': 25,
         'percentages': [[40, 20], [36, 4]], 'counts': [[10, 5], [9, 1]],
     }
     assert pair['grid']['counts'] == [[10, 0, 5], [0, 0, 0], [9, 0, 1]]
@@ -905,12 +899,12 @@ def test_the_final_report_shows_who_kept_and_who_changed_with_the_own_cell(
     # T2: of 20 who agreed in Explore (the viewer among them), 11 still agree and 9 now
     # disagree; of 5 who disagreed in Explore, 4 now agree and 1 still disagrees.
     assert _change(data, T2) == {
-        'belowFloor': False, 'fewPerAnswer': False, 'base': 25,
+        'belowFloor': False, 'base': 25,
         'percentages': [[44, 0, 36], [0, 0, 0], [16, 0, 4]],
         'counts': [[11, 0, 9], [0, 0, 0], [4, 0, 1]],
     }
-    # T3: two people passed in Explore, so its table is withheld as a whole.
-    assert _change(data, T3) == FEW_PER_ANSWER
+    # T3: the viewer alone passed in Explore. A row holding one person is shown.
+    assert _change(data, T3)['counts'] == [[15, 1, 8], [0, 1, 0], [0, 0, 0]]
     # Only people who answered the statement in both rounds: the viewer skipped T1.
     assert _change(data, T1)['base'] == 24
     # The viewer's own cell, from their own two answers; none where one is missing.
@@ -1140,28 +1134,22 @@ def test_the_report_drops_the_tables_its_reader_may_not_have(
     assert (data['statements'][0]['viewerChoice'] is not None) is (full_view and not preview)
 
 
-# ── A table with a small row or column is withheld as a whole ────────────────
+# ── A table is shown whole or withheld whole ─────────────────────────────────
 
-def _expected_tables(grid, floor=10, k=5):
+def _expected_tables(grid, floor=10):
     """What may be shown of a three by three table of counts, worked out independently."""
-    totals = [sum(row) for row in grid] + [sum(row[i] for row in grid) for i in range(3)]
-    base = sum(totals) // 2
-    few = any(1 <= total <= k - 1 for total in totals)
+    base = sum(sum(row) for row in grid)
     quadrant_base = grid[0][0] + grid[0][2] + grid[2][0] + grid[2][2]
     return {
-        'grid': 'floor' if base < floor else 'few' if few else 'shown',
-        'quadrants': 'floor' if quadrant_base < floor else 'few' if few else 'shown',
+        'grid': 'floor' if base < floor else 'shown',
+        'quadrants': 'floor' if quadrant_base < floor else 'shown',
     }
 
 
 def _state(table):
     if table['belowFloor']:
-        assert table['fewPerAnswer'] is False
         assert (table['base'], table['percentages'], table['counts']) == (None, None, None)
         return 'floor'
-    if table['fewPerAnswer']:
-        assert (table['base'], table['percentages'], table['counts']) == (None, None, None)
-        return 'few'
     assert table['base'] is not None and table['percentages'] is not None
     return 'shown'
 
@@ -1170,10 +1158,8 @@ def test_every_small_table_is_shown_whole_or_withheld_whole():
     """Three by three tables with cells of 0, 1, 4, 5 or 12, in both views."""
     from itertools import product
 
-    from services.answer_views import (MIN_ANSWER_TOTAL, build_answer_changes,
-                                       build_answer_pairs)
+    from services.answer_views import build_answer_changes, build_answer_pairs
 
-    assert MIN_ANSWER_TOTAL == 5
     raw = (AGREE, PASS, DISAGREE)       # the tables' order: agree, pass, disagree
     seen = set()
     for cells in product((0, 1, 4, 5, 12), repeat=9):
@@ -1188,6 +1174,7 @@ def test_every_small_table_is_shown_whole_or_withheld_whole():
         pair = pairs['pairs'][0]
         assert {'grid': _state(pair['grid']), 'quadrants': _state(pair['quadrants'])} == expected
         if expected['grid'] == 'shown':
+            # Whole: every cell as counted, whatever its row and column hold.
             assert pair['grid']['counts'] == grid
         # The view opens only on a pair whose two by two table is shown.
         assert (pairs['default'] is not None) is (expected['quadrants'] == 'shown')
@@ -1196,27 +1183,14 @@ def test_every_small_table_is_shown_whole_or_withheld_whole():
         assert _state(change) == expected['grid']
         seen.add((expected['grid'], expected['quadrants']))
 
-    assert seen == {('floor', 'floor'), ('few', 'floor'), ('few', 'few'),
-                    ('shown', 'floor'), ('shown', 'shown')}
-
-
-def test_an_empty_row_or_column_withholds_nothing_and_a_total_of_four_does():
-    from services.answer_views import build_answer_changes
-
-    def table(passed):
-        cells = {(AGREE, AGREE): 12, (DISAGREE, DISAGREE): 9, (PASS, AGREE): passed}
-        return build_answer_changes({60: cells}, [(1, 60)], floor=10)[0]['table']
-
-    assert _state(table(0)) == 'shown'
-    assert [_state(table(passed)) for passed in (1, 2, 3, 4)] == ['few'] * 4
-    assert _state(table(5)) == 'shown'
+    assert seen == {('floor', 'floor'), ('shown', 'floor'), ('shown', 'shown')}
 
 
 def test_the_view_never_opens_on_a_withheld_pair():
     from services.answer_views import build_answer_pairs
 
-    even = {(AGREE, AGREE): 8, (AGREE, DISAGREE): 8, (DISAGREE, AGREE): 8,
-            (DISAGREE, DISAGREE): 8, (PASS, AGREE): 2}       # two people passed
+    even = {(AGREE, AGREE): 2, (AGREE, DISAGREE): 2, (DISAGREE, AGREE): 2,
+            (DISAGREE, DISAGREE): 2}                         # eight people: below the floor
     uneven = {(AGREE, AGREE): 20, (AGREE, DISAGREE): 5, (DISAGREE, AGREE): 5,
               (DISAGREE, DISAGREE): 5}
     view = build_answer_pairs(
@@ -1225,7 +1199,7 @@ def test_the_view_never_opens_on_a_withheld_pair():
     )
 
     # The viewer answered 1 and 2, and that pair is the most even, but it is withheld.
-    assert _state(view['pairs'][0]['quadrants']) == 'few'
+    assert _state(view['pairs'][0]['quadrants']) == 'floor'
     assert view['default'] == {'a': 1, 'b': 3}
 
     nothing = build_answer_pairs({(50, 60): even}, [(1, 50), (2, 60)],
