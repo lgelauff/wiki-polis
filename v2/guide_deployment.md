@@ -454,6 +454,8 @@ The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the
 
 Opening a connection to Polis Postgres is limited to 5 seconds (`POLIS_PG_CONNECT_TIMEOUT`, in seconds), for every Polis Postgres read. Without it an unreachable database host holds each request for the system's TCP timeout. A `connect_timeout` written in `POLIS_DATABASE_URL` itself takes precedence.
 
+An open connection whose database stops answering without closing it (host gone, network partition) is limited separately, because neither the connect limit nor Postgres's own statement limit applies there: TCP keepalives (`keepalives_idle=30`, `keepalives_interval=10`, `keepalives_count=3`) and `tcp_user_timeout=10000` (10 seconds without an acknowledgement). Such a read gives up after about 10 seconds, or up to about a minute when the database disappears after receiving the query. Requests that wait for a connection during an outage queue behind each other, so under load a request can wait longer. Each of these settings written in `POLIS_DATABASE_URL` takes precedence.
+
 ### Set secrets
 
 **Do not pass secret values as CLI arguments** — they are logged to shell history and visible to other bastion users. Use the interactive prompt instead (input is hidden):

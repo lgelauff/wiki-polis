@@ -59,12 +59,31 @@ _pg_fallback_sem = threading.BoundedSemaphore(_PG_FALLBACK_MAX)
 # written in the database URL itself wins.
 _PG_CONNECT_TIMEOUT = int(os.environ.get('POLIS_PG_CONNECT_TIMEOUT', '5'))
 
+# Once a connection is open, connect_timeout no longer applies and statement_timeout is
+# enforced by the server, so neither helps when the server stops answering without
+# closing the connection (a host gone or a network partition). A read then waits in the
+# kernel until TCP gives up, about 15 minutes on Linux defaults. tcp_user_timeout closes
+# the connection when data sent to the server stays unacknowledged for 10 seconds: the
+# server's kernel acknowledges a query within milliseconds, however long the statement
+# runs, so this ends only dead connections; 10 s is twice the connect limit, long enough
+# for a retransmission or two on a congested link. Keepalives (first probe after 30 s idle,
+# then every 10 s) close a connection whose server vanished after it received the query.
+# A key written in the database URL itself wins.
+_PG_TCP_KWARGS = {
+    'keepalives': 1,
+    'keepalives_idle': 30,
+    'keepalives_interval': 10,
+    'keepalives_count': 3,
+    'tcp_user_timeout': 10000,
+}
+
 
 def _pg_connect_kwargs(db_url: str) -> dict:
-    """Extra connect arguments: the connect timeout, unless the URL sets its own."""
-    if 'connect_timeout' in (db_url or ''):
-        return {}
-    return {'connect_timeout': _PG_CONNECT_TIMEOUT}
+    """Extra connect arguments: the connect timeout and the TCP limits on a dead
+    connection, each unless the URL sets its own."""
+    wanted = {'connect_timeout': _PG_CONNECT_TIMEOUT, **_PG_TCP_KWARGS}
+    return {k: v for k, v in wanted.items()
+            if not re.search(rf'(^|[?&\s]){k}\s*=', db_url or '')}
 
 
 class PgFallbackExhausted(Exception):
@@ -432,9 +451,12 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
     WHERE v.tid = ANY(%s)
 """
 
-# The own-votes read runs inside a participant's page load, so it gives up early: a slow
-# Polis database must cost the participant a detail, not the page. This limits the
-# statement; _PG_CONNECT_TIMEOUT limits opening the connection.
+# The own-votes read runs inside a participant's page load, so it gives up early. This
+# limits the statement; _PG_CONNECT_TIMEOUT limits opening the connection, and
+# _PG_TCP_KWARGS a connection whose server stopped answering: about 10 s when the query
+# is never acknowledged, up to about a minute when the server vanished after receiving
+# it. Requests waiting for a connection during an outage queue behind each other, so
+# under load the wait can be longer still.
 _OWN_VOTES_TIMEOUT_MS = 2000
 
 _POLIS_STATS_SQL = """

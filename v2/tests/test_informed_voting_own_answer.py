@@ -720,14 +720,37 @@ def test_every_polis_postgres_connection_has_a_connect_timeout(monkeypatch):
     assert len(seen) == 2
     for kwargs in seen:
         assert 0 < kwargs['connect_timeout'] <= 10
+        # A server that stops answering on an open connection is given up on too.
+        assert kwargs['keepalives'] == 1
+        assert kwargs['keepalives_idle'] == 30
+        assert kwargs['keepalives_interval'] == 10
+        assert kwargs['keepalives_count'] == 3
+        assert kwargs['tcp_user_timeout'] == 10000
 
 
 def test_a_connect_timeout_in_the_database_url_is_left_alone():
+    tcp = {
+        'keepalives': 1,
+        'keepalives_idle': 30,
+        'keepalives_interval': 10,
+        'keepalives_count': 3,
+        'tcp_user_timeout': 10000,
+    }
     assert polis_admin._pg_connect_kwargs('postgresql://fake.invalid/polis') == {
-        'connect_timeout': polis_admin._PG_CONNECT_TIMEOUT,
+        'connect_timeout': polis_admin._PG_CONNECT_TIMEOUT, **tcp,
     }
     assert polis_admin._pg_connect_kwargs(
-        'postgresql://fake.invalid/polis?connect_timeout=2') == {}
+        'postgresql://fake.invalid/polis?connect_timeout=2') == tcp
+
+
+def test_a_tcp_setting_in_the_database_url_is_left_alone():
+    kwargs = polis_admin._pg_connect_kwargs(
+        'postgresql://fake.invalid/polis?keepalives_idle=5&tcp_user_timeout=3000')
+    assert 'keepalives_idle' not in kwargs
+    assert 'tcp_user_timeout' not in kwargs
+    # keepalives_idle in the URL does not count as keepalives itself.
+    assert kwargs['keepalives'] == 1
+    assert kwargs['keepalives_count'] == 3
 
 
 @pytest.mark.parametrize('pooled', [True, False])
