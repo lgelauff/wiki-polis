@@ -1,5 +1,7 @@
 """The shared reporting rules (#233): floor on the base, half-up rounding once."""
 
+import pytest
+
 from services import reporting_rules as rules
 
 
@@ -27,6 +29,18 @@ def test_percent_band_puts_every_share_in_a_ten_point_band():
     assert rules.percent_band(0, 10) == band(0)
     assert rules.percent_band(10, 10) == band(90)
     assert rules.percent_band(5, 0) is None
+
+
+@pytest.mark.parametrize('n, base', [(-1, 10), (11, 10), (101, 100), (-5, 100)])
+def test_percent_band_refuses_a_count_that_is_not_a_share_of_the_base(n, base):
+    with pytest.raises(ValueError):
+        rules.percent_band(n, base)
+
+
+def test_percent_band_of_an_empty_base_is_nothing_whatever_the_count():
+    assert rules.percent_band(0, 0) is None
+    assert rules.percent_band(3, 0) is None
+    assert rules.percent_band(0, -1) is None
 
 
 def test_percent_band_comes_from_the_integers_not_from_a_rounded_percent():

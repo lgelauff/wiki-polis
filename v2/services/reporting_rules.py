@@ -30,8 +30,13 @@ whole percent, and the shift between rounds is withheld: an exact figure says mo
 small group supports (owner, 2026-12-11; provisional, the band edges will be fine-tuned).
 The final report, after close, keeps whole percentages and shifts.
 
-Named exception: the moderation Statements page shows exact agree/pass/disagree counts
-(owner, 2026-10-30, D6); see ``services.admin_statements``.
+Named exceptions, both admin work tools and not results views, which keep exact figures
+before close and are not banded:
+
+- the moderation Statements page shows exact agree/pass/disagree counts (owner,
+  2026-10-30, D6); see ``services.admin_statements``;
+- the admin Featured selection page shows moderators each candidate's whole agreement
+  percent and its agree/disagree/pass counts; see ``services.admin_featured``.
 """
 
 from fractions import Fraction
@@ -85,9 +90,14 @@ def percent_band(n: int, base: int) -> dict[str, int] | None:
     The bands are 0-10, 10-20, ..., 90-100. A share exactly on an edge goes into the upper
     band (10 -> 10-20), and 100 into the last one (90-100). Computed from the integers, so
     a share just under an edge (9.99) is never rounded up into the next band.
+
+    Raises ValueError for a count that cannot be a share of ``base`` (negative, or more
+    than ``base``): such input would otherwise get a band that looks valid.
     """
     if base <= 0:
         return None
+    if not 0 <= n <= base:
+        raise ValueError(f'percent_band: {n!r} is not a share of {base!r}')
     last = 100 - PERCENT_BAND_WIDTH
     lower = min(100 * int(n) // (int(base) * PERCENT_BAND_WIDTH) * PERCENT_BAND_WIDTH, last)
     return {'lower': lower, 'upper': lower + PERCENT_BAND_WIDTH}
