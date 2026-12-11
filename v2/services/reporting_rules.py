@@ -16,10 +16,10 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
   all groups are withheld.
 - ``MIN_INTERMEDIATE_PARTICIPANTS`` (25): intermediate results show opinion groups only once
   the round has at least this many participants (D10).
-- ``min_cell`` (5): not used yet. A table that crosses opinion with a subgroup (opinion
-  group, role answer, a participant's own group) shows counts 1-4 as "<5", plus
-  complementary suppression. No app surface prints a count in such a cell today; the first
-  one (#228/#229) adds it here.
+- ``MIN_CELL`` (5): a table that crosses answers with a subgroup (opinion group, role
+  answer, a participant's own group) shows counts 1-4 as "<5", and withholds further cells
+  so that no hidden count can be worked back from the row and column totals; see
+  ``suppress_cells``. First used by the report's meta statements per opinion group (#322).
 
 Percentages are whole numbers, rounded once, from integers, with halves rounded away from
 zero: 12.5 -> 13 and -12.5 -> -13, so a fall and a rise of the same size look the same.
@@ -36,6 +36,7 @@ MIN_TOTAL = 10
 LABEL_SHARE = 0.7
 MIN_GROUP_MEMBERS = 10
 MIN_INTERMEDIATE_PARTICIPANTS = 25
+MIN_CELL = 5
 
 
 def min_total() -> int:
@@ -139,3 +140,79 @@ def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int]
         return count
     lower = count // 5 * 5
     return {'lower': lower, 'upper': lower + 4}
+
+
+def _other_value(old: int, new: int, min_cell: int) -> bool:
+    """Whether ``new`` fits what a reader is told about a hidden cell that holds ``old``.
+
+    A cell shown as "<5" holds 1 to ``min_cell`` - 1. A cell withheld for another reason
+    holds 0 or at least ``min_cell``; otherwise it would be shown as "<5".
+    """
+    if 0 < old < min_cell:
+        return 0 < new < min_cell
+    return new == 0 or new >= min_cell
+
+
+def _rectangle_hides(table, r1: int, r2: int, c1: int, c2: int, min_cell: int) -> bool:
+    """Whether hiding these four cells leaves each of them with a second possible value.
+
+    Moving ``d`` from one diagonal to the other keeps both row totals and both column
+    totals. If some ``d`` other than 0 keeps every cell inside what its mark says, a reader
+    cannot tell the true table from the moved one.
+    """
+    a, b, c, d = table[r1][c1], table[r1][c2], table[r2][c1], table[r2][c2]
+    return any(
+        _other_value(a, a + move, min_cell) and _other_value(b, b - move, min_cell)
+        and _other_value(c, c - move, min_cell) and _other_value(d, d + move, min_cell)
+        for move in range(-min(a, d), min(b, c) + 1) if move
+    )
+
+
+def suppress_cells(table, *, min_cell: int = MIN_CELL) -> list[list[str]] | None:
+    """Mark each cell of a crossed table: 'exact', 'small' or 'withheld'.
+
+    ``table`` is a list of rows of counts. The reader is assumed to know every row total and
+    every column total (from totals shown, from percentages, or from another section).
+
+    - A count from 1 to ``min_cell`` - 1 is 'small': shown as "<5", never as a number.
+    - Other cells are 'withheld' where needed, so that every hidden cell, small or withheld,
+      still has at least two possible values. Hidden cells are chosen as 2 x 2 blocks
+      (two rows, two columns) in which counts can move without changing any total; see
+      ``_rectangle_hides``. Among the safe choices the one hiding the fewest cells wins,
+      then the one hiding the smallest counts.
+    - None when no such choice exists; the caller then shows no cell of this table.
+
+    Pure: no configuration, no I/O.
+    """
+    cells = [(r, c) for r, row in enumerate(table) for c in range(len(row))]
+    small = {(r, c) for r, c in cells if 0 < table[r][c] < min_cell}
+    blocks = [
+        frozenset({(r1, c1), (r1, c2), (r2, c1), (r2, c2)})
+        for r1 in range(len(table)) for r2 in range(r1 + 1, len(table))
+        for c1 in range(len(table[r1])) for c2 in range(c1 + 1, len(table[r1]))
+        if _rectangle_hides(table, r1, r2, c1, c2, min_cell)
+    ]
+
+    def cost(hidden):
+        return len(hidden), sum(table[r][c] for r, c in hidden)
+
+    best = None
+    seen = set()
+    pending = [frozenset()]
+    while pending:
+        hidden = pending.pop()
+        if hidden in seen or (best is not None and cost(hidden) >= cost(best)):
+            continue
+        seen.add(hidden)
+        uncovered = sorted(small - hidden)
+        if not uncovered:
+            best = hidden
+            continue
+        pending.extend(hidden | block for block in blocks if uncovered[0] in block)
+    if best is None:
+        return None
+    return [
+        ['small' if (r, c) in small else 'withheld' if (r, c) in best else 'exact'
+         for c in range(len(row))]
+        for r, row in enumerate(table)
+    ]
