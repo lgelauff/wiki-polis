@@ -2750,7 +2750,7 @@
             "properties": {
               "detailedCounts": {"type": "boolean"},
               "opinionGroups": {"type": "boolean"},
-              "personalLens": {"type": "boolean"},
+              "personalLens": {"type": "boolean", "description": "True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement."},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
               "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."}
             }
@@ -2801,9 +2801,9 @@
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses."},
-          "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
-          "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
-          "viewerMatchesGroup": {"type": ["boolean", "null"]},
+          "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
+          "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Not used: always null. Opinion groups are not part of the personal view."},
+          "viewerMatchesGroup": {"type": ["boolean", "null"], "description": "Not used: always null."},
           "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}]},
           "arguments": {
             "type": "object",

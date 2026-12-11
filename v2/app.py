@@ -1127,9 +1127,10 @@ def _build_phase6_results(
     p2_total_participants = _agg['p2_total']
     pa_results            = _agg['pa_results']
 
-    # The personal group comparison is a privacy-gated metric. Its release criterion
-    # is still unresolved in the stability policy (#233), so do not resolve or query
-    # participant/group identities here until that gate is defined.
+    # No own answers here: this builder serves every viewer and the site-admin preview.
+    # The participant results route adds the requesting participant's own answers to
+    # its own copy of the rows (_with_own_answers, #229). Opinion groups stay out of the
+    # personal view: nothing here reads group membership.
     my_p2_votes: dict[int, int] = {}
     my_p6_votes: dict[int, int] = {}
     personal_lens_available = False
@@ -3556,6 +3557,33 @@ def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     return opinion_results.opinion_groups(math, texts, preview=preview)
 
 
+def _with_own_answers(conv, participant: Participant, results: dict) -> dict:
+    """This request's results with the requesting participant's own answers marked (#229).
+
+    Returns a copy for this one response: the marks never go into the rows a builder or
+    a cache may hold, the session, a log line or an audit row. The participant comes from
+    the session and the consultation from the checked URL. Without a bound subject, or
+    when the Polis database fails or is slow, the results come back unmarked.
+    """
+    rows = [dict(row) for row in results.get('statements', [])]
+    tid_by_featured = dict(
+        db.session.query(FeaturedStatement.id, FeaturedStatement.phase6_polis_statement_id)
+        .filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.id.in_([row['fs_id'] for row in rows]),
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ).all()
+    )
+    if not tid_by_featured:
+        return results
+    own = _own_informed_votes(conv, participant, sorted(tid_by_featured.values()))
+    if own is None:
+        return results
+    for row in rows:
+        row['my_p6_vote'] = own.get(tid_by_featured.get(row['fs_id']))
+    return {**results, 'statements': rows, 'personal_lens_available': True}
+
+
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
@@ -3587,6 +3615,10 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+        # Own answers are for someone who joined, whatever other role they hold (#229).
+        if (results and participation is not None and results.get('pg_available')
+                and results.get('informed_round', True)):
+            results = _with_own_answers(conv, participant, results)
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key

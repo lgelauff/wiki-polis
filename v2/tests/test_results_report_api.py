@@ -389,12 +389,11 @@ def test_preliminary_results_projects_a_private_group_view_and_personal_delta(
     assert statement['viewerChoice'] == 'agree'
     assert statement['viewerGroupChoice'] == 'disagree'
     assert statement['viewerMatchesGroup'] is False
-    assert statement['personalDelta'] == {
-        'initial': 'disagree', 'informed': 'agree', 'changed': True,
-    }
+    # The own Explore answer is part of the final report's change table only (#229).
+    assert statement['personalDelta'] is None
 
 
-def test_final_report_never_returns_the_private_personal_lens(
+def test_final_report_returns_own_answers_to_the_participant(
     auth_client, conversation, participant,
 ):
     conversation.active = False
@@ -424,12 +423,12 @@ def test_final_report_never_returns_the_private_personal_lens(
         ).get_json()['data']
 
     assert data['publication'] == 'final'
-    assert data['dataAvailability']['personalLens'] is False
+    assert data['dataAvailability']['personalLens'] is True
     statement = data['statements'][0]
-    assert statement['viewerChoice'] is None
-    assert statement['viewerGroupChoice'] is None
-    assert statement['viewerMatchesGroup'] is None
-    assert statement['personalDelta'] is None
+    assert statement['viewerChoice'] == 'agree'
+    assert statement['personalDelta'] == {
+        'initial': 'disagree', 'informed': 'agree', 'changed': True,
+    }
 
 
 def test_preliminary_personal_view_omits_tied_group_choice(
@@ -462,12 +461,10 @@ def test_preliminary_personal_view_omits_tied_group_choice(
     statement = data['statements'][0]
     assert statement['viewerGroupChoice'] is None
     assert statement['viewerMatchesGroup'] is None
-    assert statement['personalDelta'] == {
-        'initial': 'agree', 'informed': 'agree', 'changed': False,
-    }
+    assert statement['personalDelta'] is None
 
 
-def test_phase6_results_withhold_personal_lens_until_privacy_gate_is_defined(
+def test_the_shared_results_builder_reads_no_own_answers_and_no_groups(
     conversation, participant,
 ):
     from app import _build_phase6_results
@@ -506,6 +503,7 @@ def test_phase6_results_withhold_personal_lens_until_privacy_gate_is_defined(
     assert result['personal_lens_available'] is False
     assert result['statements'][0]['my_group_votes'] is None
     polis.get_personal_votes.assert_not_called()
+    polis.get_own_votes.assert_not_called()
 
 
 def test_preliminary_results_order_does_not_depend_on_cross_round_shift(

@@ -110,13 +110,13 @@ def build_results_report(
     # The published report's full shape (cross-round comparison, opinion groups). A site
     # admin's preview shows that shape too, so it looks as the report would if published now.
     report_shape = bool(conversation.closed_at) or preview
+    # The viewer's own answers (#229, scope of 2026-12-10): only for someone who joined,
+    # and only when this request read them. Never in a preview, which has no viewer.
     personal_lens = bool(
-        not report_shape and participation and results.get('personal_lens_available')
+        not preview and participation and results.get('personal_lens_available')
     )
     statements = []
     for row in results.get('statements', []):
-        # A participant's own choice in a results table is part of the personal lens
-        # (owner, 2026-10-17), which stays off until its privacy gate (#233) is defined.
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None
         group_choice = _group_choice(row.get('my_group_votes')) if personal_lens else None
         statements.append({
@@ -129,14 +129,17 @@ def build_results_report(
             ),
             'informed': _tally(row.get('p6'), exact_counts=full_view and report_shape) if detailed else None,
             'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
-            # A participant's own round delta and group comparison stay private and live.
+            # The viewer's own informed-round answer, for the support line.
             'viewerChoice': viewer_choice,
             'viewerGroupChoice': group_choice,
             'viewerMatchesGroup': (
                 viewer_choice == group_choice
                 if viewer_choice is not None and group_choice is not None else None
             ),
-            'personalDelta': _personal_delta(row) if personal_lens else None,
+            # The viewer's own Explore and informed answers: final report only.
+            'personalDelta': (
+                _personal_delta(row) if personal_lens and conversation.closed_at else None
+            ),
         })
         if preview:
             # Preview only (#598): the public route has no audience gate for these (#568).

@@ -158,6 +158,7 @@ The informed-voting deck reads the participant's own answers the same way
 (`get_own_votes`, #327): by the participant's own subject for that consultation
 (`particiapi_users` → `participants` → `votes_latest_unique`), for one request, with a
 2 second limit. The answers go into that response and are not stored or logged.
+The results do the same for the marks of a participant's own answers (#229).
 
 ### `participants` (keyed by `(zid, pid)`)
 

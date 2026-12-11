@@ -4,6 +4,7 @@ import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
+import {ResultsSupportLine} from './results-support-line';
 import {rankOpinionStatements} from './statement-rankings';
 
 type Statement = components['schemas']['ResultsStatement'];
@@ -26,8 +27,8 @@ function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
   </>;
 }
 
-// No "Yours" line: a participant's own choice in the results waits for the personal lens
-// (owner, 2026-10-17).
+// No "Yours" line in these rows: a participant's own answers are on the support line
+// below (#229).
 function OpinionRows({statements, msg}: {statements: Statement[]; msg: Message}) {
   return statements.map((statement) => statement.informed && <div className="report-stmt-row" key={statement.featuredStatementId}>
     <p className="report-stmt-text">{statement.statement}</p>
@@ -71,6 +72,8 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
             <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-divisive-intro')}</p>
             <OpinionRows statements={divisive} msg={msg} />
           </section>}
+          <ResultsSupportLine statements={data.statements} personal={data.dataAvailability.personalLens}
+            floor={data.dataAvailability.responseFloor} headingLevel={3} />
         </>
       )}
     </div>

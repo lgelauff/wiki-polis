@@ -4829,3 +4829,60 @@ body[data-demo] {
     line-height: 1.25;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Results: support line (#229). No animation, so nothing to reduce.
+   ───────────────────────────────────────────────────────────────────────────── */
+.lens-note { font-size: 13px; margin: 0 0 .5rem; }
+.lens-line { margin: 1rem 4% .75rem; }
+.lens-line-plot {
+  position: relative;
+  border-bottom: 2px solid var(--muted);
+}
+.lens-line-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: .25rem;
+}
+.lens-mark {
+  position: absolute;
+  width: 8%;
+  margin-inline-start: -4%;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lens-mark-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 11px;
+  border: 2px solid var(--muted);
+  background: var(--bg, #fff);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1;
+}
+/* The viewer's own answer: a colour and an outline style each, never colour alone. */
+.lens-mark--agree .lens-mark-dot, .lens-mark-dot--agree { border: 2px solid var(--agree); background: var(--agree); color: #fff; }
+.lens-mark--disagree .lens-mark-dot, .lens-mark-dot--disagree { border: 3px double var(--disagree); color: var(--disagree); }
+.lens-mark--pass .lens-mark-dot, .lens-mark-dot--pass { border: 2px dashed var(--pass); color: var(--pass); }
+.lens-mark--none .lens-mark-dot, .lens-mark-dot--none { border: 1px dotted var(--muted); }
+.lens-mark[aria-pressed="true"] .lens-mark-dot { outline: 2px solid var(--ink); outline-offset: 2px; }
+.lens-legend { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: center; }
+.lens-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
+.lens-detail { min-height: 1rem; }
+.lens-table-details { margin-top: .5rem; font-size: 13px; }
+.lens-table th, .lens-table td { text-align: start; padding: .3rem .5rem; vertical-align: top; }
+.lens-table-statement { font-weight: 400; }

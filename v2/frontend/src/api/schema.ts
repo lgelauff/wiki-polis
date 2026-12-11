@@ -2814,6 +2814,7 @@ export interface components {
             dataAvailability: {
                 detailedCounts: boolean;
                 opinionGroups: boolean;
+                /** @description True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement. */
                 personalLens: boolean;
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
@@ -2862,10 +2863,17 @@ export interface components {
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses. */
             agreementShift: number | null;
-            /** @enum {string|null} */
+            /**
+             * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
+             * @enum {string|null}
+             */
             viewerChoice: "agree" | "pass" | "disagree" | null;
-            /** @enum {string|null} */
+            /**
+             * @description Not used: always null. Opinion groups are not part of the personal view.
+             * @enum {string|null}
+             */
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
+            /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
             personalDelta: components["schemas"]["PersonalDelta"] | null;
             /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */

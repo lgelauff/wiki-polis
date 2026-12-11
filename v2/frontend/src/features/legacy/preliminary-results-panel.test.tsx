@@ -23,13 +23,13 @@ function statement(id: number, viewerChoice: Statement['viewerChoice']): Stateme
   };
 }
 
-function serveResults(statements: Statement[]) {
+function serveResults(statements: Statement[], personalLens = false) {
   server.use(http.get(new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
     slug: 'community-strategy', title: 'Community strategy', publication: 'preliminary', resultsAvailable: true,
     openedAt: '2026-05-01T12:00:00Z', closedAt: null,
     context: {phase: 'Informed vote', status: 'provisional', method: 'Live comparison.'},
     participation: {initialRound: null, informedRound: 10, matchedRounds: null},
-    dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens: false, responseFloor: 10},
+    dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens, responseFloor: 10},
     moderation: {excludedStatements: 0, excludedParticipants: 0},
     statements,
     opinionGroups: [],
@@ -111,4 +111,21 @@ test('when every statement is still below the floor, the panel says so instead o
   expect(await screen.findByText('fewer than 10 responses')).toBeVisible();
   expect(screen.queryByText('No informed-vote results are available yet.')).toBeNull();
   expect(document.querySelector('.p6-vote-bar')).toBeNull();
+});
+
+test('the support line is on the preliminary results, with own answers only when the server sent them', async () => {
+  serveResults([{...statement(1, 'agree'), informed: tally(18, 0, 2)}], true);
+  renderPanel();
+  await screen.findAllByText('Statement 1');
+
+  expect(document.querySelector('.lens-support .lens-mark--agree')).not.toBeNull();
+});
+
+test('the support line marks no own answer when the server sent none', async () => {
+  serveResults([{...statement(1, null), informed: tally(18, 0, 2)}]);
+  renderPanel();
+  await screen.findAllByText('Statement 1');
+
+  expect(document.querySelector('.lens-support .lens-mark--plain')).not.toBeNull();
+  expect(document.querySelector('.lens-legend')).toBeNull();
 });
