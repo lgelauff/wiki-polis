@@ -49,7 +49,7 @@ test('marks with the same or nearly the same support never share a level', () =>
     {id: 1, support: 40}, {id: 2, support: 40}, {id: 3, support: 40 + MARK_WIDTH - 1},
     {id: 4, support: 40 + MARK_WIDTH}, {id: 5, support: 90},
   ]);
-  const placed = [...levels].map(([id, level]) => ({id, level, support: [0, 40, 40, 40 + MARK_WIDTH - 1, 40 + MARK_WIDTH, 90][id]}));
+  const placed = [...levels].map(([id, level]) => ({id, level, support: [0, 40, 40, 40 + MARK_WIDTH - 1, 40 + MARK_WIDTH, 90][id]!}));
   for (const left of placed) for (const right of placed) {
     if (left.id < right.id && left.level === right.level) {
       expect(Math.abs(left.support - right.support)).toBeGreaterThanOrEqual(MARK_WIDTH);
@@ -66,24 +66,24 @@ test('every statement with figures is a mark at its support; a withheld one is l
   expect(buttons).toHaveLength(3);
   expect(buttons.map((button) => button.style.insetInlineStart).sort()).toEqual(['15%', '70%', '70%']);
   const [first, second] = buttons.filter((button) => button.style.insetInlineStart === '70%');
-  expect(first.style.bottom).not.toBe(second.style.bottom);
+  expect(first!.style.bottom).not.toBe(second!.style.bottom);
   expect(screen.getByText(/results-lens-withheld: 1, 10/)).toBeInTheDocument();
 });
 
 test('a mark carries its number of responses when the report gives counts, and none otherwise', async () => {
   const {unmount} = renderLine([statement(1, 70, null, 37)], false);
-  expect(within((await marks())[0]).getByText('37')).toBeInTheDocument();
+  expect(within((await marks())[0]!).getByText('37')).toBeInTheDocument();
   expect(screen.getByText(/results-lens-count-note/)).toBeInTheDocument();
   unmount();
 
   renderLine([statement(1, 70, null, null)], false);
-  expect((await marks())[0].querySelector('.lens-mark-dot')).toBeEmptyDOMElement();
+  expect((await marks())[0]!.querySelector('.lens-mark-dot')).toBeEmptyDOMElement();
   expect(screen.queryByText(/results-lens-count-note/)).not.toBeInTheDocument();
 });
 
 test('selecting a mark with the keyboard shows the statement, its three shares and its responses', async () => {
   renderLine([statement(1, 70, null, 37), statement(2, 20)], false);
-  const [mark] = (await marks()).filter((button) => button.style.insetInlineStart === '70%');
+  const mark = (await marks()).filter((button) => button.style.insetInlineStart === '70%')[0]!;
   expect(mark).toHaveAttribute('aria-pressed', 'false');
 
   // A native button: Enter and Space activate it, and it is in the tab order.

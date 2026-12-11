@@ -38,8 +38,8 @@ function AnswerTable({table, order, label, rowTitle, columnTitle, own}: {
         {order.map((columnChoice, column) => {
           const mine = own !== null && own[0] === rowChoice && own[1] === columnChoice;
           return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}`}>
-            <span className="lens-cell-share">{format(table.percentages![row][column], {digits: 0})}</span>
-            {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', table.counts[row][column])}</span>}
+            <span className="lens-cell-share">{format(table.percentages![row]![column]!, {digits: 0})}</span>
+            {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', table.counts[row]![column]!)}</span>}
             {mine && <span className="lens-cell-own">{msg('results-lens-you')}</span>}
           </td>;
         })}
@@ -78,7 +78,7 @@ export function ResultsAnswerPairs({report, headingLevel}: {report: Report; head
   // The server stores each pair once, rows for `a`; turn it when the viewer put `b` in the rows.
   const turned = stored.a !== rows;
   const source = withPass ? stored.grid : stored.quadrants;
-  const turn = (matrix: number[][] | null) => matrix && turned ? matrix[0].map((_, column) => matrix.map((row) => row[column])) : matrix;
+  const turn = (matrix: number[][] | null) => matrix && turned ? matrix[0]!.map((_, column) => matrix.map((row) => row[column]!)) : matrix;
   const table: Table = {...source, percentages: turn(source.percentages), counts: turn(source.counts)};
   const order: readonly Choice[] = withPass ? GRID : QUADRANTS;
   const personal = report.dataAvailability.personalLens;
@@ -133,7 +133,7 @@ export function ResultsAnswerChanges({report}: {report: Report}) {
   const statements = report.statements.filter((statement) => ids.has(statement.featuredStatementId));
   const delta = report.dataAvailability.personalLens
     ? statements.find((statement) => statement.featuredStatementId === selected)?.personalDelta ?? null : null;
-  const kept = table.counts ? GRID.reduce((sum, _, index) => sum + table.counts![index][index], 0) : null;
+  const kept = table.counts ? GRID.reduce((sum, _, index) => sum + table.counts![index]![index]!, 0) : null;
   const heading = msg('results-lens-changes-heading');
   return <section className="report-section lens-changes">
     <h2 className="report-section-heading">{heading}</h2>

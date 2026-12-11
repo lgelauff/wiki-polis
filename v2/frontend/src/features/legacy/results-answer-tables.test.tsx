@@ -217,7 +217,7 @@ test('the own cell needs the personal flag and both answers', async () => {
 test('a pair withheld for a small row or column says so, in both forms, and shows no number', async () => {
   const pairs: NonNullable<Report['answerPairs']> = {
     default: {a: 2, b: 3},
-    pairs: [PAIRS.pairs[2], {a: 1, b: 2, grid: fewPerAnswer, quadrants: fewPerAnswer}, {a: 1, b: 3, grid: withheld, quadrants: withheld}],
+    pairs: [PAIRS.pairs[2]!, {a: 1, b: 2, grid: fewPerAnswer, quadrants: fewPerAnswer}, {a: 1, b: 3, grid: withheld, quadrants: withheld}],
   };
   renderView(<ResultsAnswerPairs report={report({answerPairs: pairs, statements: [statement(1, 'agree'), statement(2, 'agree'), statement(3)]}, true)} headingLevel={2} />);
   await screen.findByRole('table');
@@ -233,7 +233,7 @@ test('a pair withheld for a small row or column says so, in both forms, and show
 });
 
 test('the change view opens on a statement whose table is shown and says when another is withheld', async () => {
-  const changes: NonNullable<Report['answerChanges']> = [{featuredStatementId: 1, table: fewPerAnswer}, CHANGES[1]];
+  const changes: NonNullable<Report['answerChanges']> = [{featuredStatementId: 1, table: fewPerAnswer}, CHANGES[1]!];
   renderView(<ResultsAnswerChanges report={report({answerChanges: changes, statements: [statement(1), statement(2)]})} />);
   await screen.findByRole('table');
   expect(screen.getByRole('combobox')).toHaveValue('2');
