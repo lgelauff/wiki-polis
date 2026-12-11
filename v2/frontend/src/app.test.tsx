@@ -835,7 +835,10 @@ test('renders intermediate results through the typed workspace contract', async 
   expect(screen.getByText(/Small sample:/)).toBeVisible();
   expect(screen.getByText('Areas of broad consensus')).toBeVisible();
   expect(screen.getByText('1 opinion group found')).toBeVisible();
-  expect(screen.getByText('82%')).toBeVisible();
+  // Before the final report a percentage is a band: both edges, never one whole percent.
+  const shares = [...document.querySelectorAll('.results-pct')].map((node) => node.textContent ?? '');
+  expect(shares).toHaveLength(3);
+  expect(shares[0]).toMatch(/80%.*90%/);
 });
 
 test('completes informed voting through the legacy workspace panel', async () => {
@@ -878,7 +881,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
-          informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
+          informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null,
           viewerChoice: 'agree',
           viewerGroupChoice: null,
@@ -915,7 +918,10 @@ test('opens the preliminary tab from the canonical report link', async () => {
   expect(await screen.findByRole('heading', {name: 'Highest agreement'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Most divisive'})).toBeVisible();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(screen.getAllByText('70% agree · 20% pass')).toHaveLength(2);
+  // One label per ranked row, each with the edges of the agree and the pass band.
+  const labels = [...document.querySelectorAll('.p6-bar-label')].map((node) => node.textContent ?? '');
+  expect(labels).toHaveLength(2);
+  for (const label of labels) expect(label).toMatch(/70%.*80%.*20%.*30%/);
   // No own-vote line until the personal lens (owner, 2026-10-17).
   expect(document.querySelector('.p6-my-vote')).toBeNull();
 });
@@ -955,6 +961,7 @@ test('renders preliminary results from the message catalogue, not from source li
         'report-highest-agreement': 'CATALOGUE TOP AGREEMENT',
         'report-most-divisive': 'CATALOGUE CONTENTION',
         'conv-bar-label': '$1 in favour and $2 abstaining',
+        'results-percent-band': '$1 UP TO $2',
         'conv-participant-count': '$1 {{PLURAL:$1|voter|voters}}',
       }),
     ),
@@ -972,7 +979,7 @@ test('renders preliminary results from the message catalogue, not from source li
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
-          informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
+          informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null,
           viewerChoice: 'agree',
           viewerGroupChoice: null,
@@ -1011,7 +1018,7 @@ test('renders preliminary results from the message catalogue, not from source li
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
   expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
   // $1/$2 substitution, and the original English is gone
-  expect(screen.getAllByText('70% in favour and 20% abstaining')).toHaveLength(2);
+  expect(screen.getAllByText('70% UP TO 80% in favour and 20% UP TO 30% abstaining')).toHaveLength(2);
   expect(screen.queryAllByText('70% agree · 20% pass')).toHaveLength(0);
   // {{PLURAL:}} selects the plural form for 22 participants
   expect(screen.getByText('22 voters')).toBeVisible();

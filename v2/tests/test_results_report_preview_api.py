@@ -251,6 +251,8 @@ def test_preview_has_the_full_report_shape_after_informed_voting_ends(
     assert public.status_code == 403
     assert data['publication'] == 'preview'
     assert data['statements'][0]['initial'] is not None
-    assert data['statements'][0]['agreementShift'] == 10.0
+    # Before the final report the shift is withheld and the percentages are bands.
+    assert data['statements'][0]['agreementShift'] is None
+    assert data['statements'][0]['informed']['percentages']['agree'] == {'lower': 70, 'upper': 80}
     assert data['participation']['initialRound'] == 25
     assert data['dataAvailability']['personalLens'] is False

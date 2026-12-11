@@ -780,7 +780,20 @@ def test_largest_shift_is_the_largest_whatever_the_row_order(
         conversation.phase_informed_voting = True
         db.session.commit()
         live = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}')
+
+        conversation.phase_informed_voting = False
+        conversation.active = False
+        conversation.closed_at = datetime.now(timezone.utc)
+        db.session.commit()
+        closed = admin_client.get(
+            f'/api/v1/admin/conversations/{conversation.id}',
+        ).get_json()['data']
     assert live.get_json()['data']['statistics']['informedVoting'] is None
-    assert data['statistics']['informedVoting']['largestShift'] == {
+    # The final report is out: the exact shift is shown again.
+    assert closed['statistics']['informedVoting']['largestShift'] == {
         'text': 'large down', 'shift': -20,
+    }
+    # Before the final report the statement is named without its exact shift.
+    assert data['statistics']['informedVoting']['largestShift'] == {
+        'text': 'large down', 'shift': None,
     }

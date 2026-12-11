@@ -37,6 +37,21 @@ export function usePercentFormat() {
     formatPercent(locale, value, options), [locale]);
 }
 
+type ReportedPercentage = components['schemas']['ReportedPercentage'];
+
+/** A percentage of responses as the server reports it: a whole percent in the final report,
+ *  a band before it (preliminary and intermediate results, a site admin's preview). The band
+ *  is written in words ("10% to 20%"), so a screen reader reads it as a range. */
+export function useReportedPercentFormat() {
+  const format = usePercentFormat();
+  const msg = useMessage();
+  return (value: ReportedPercentage) => {
+    const whole = (percent: number) => format(percent, {digits: 0});
+    return typeof value === 'number'
+      ? whole(value)
+      : msg('results-percent-band', whole(value.lower), whole(value.upper));
+  };
+}
 
 export function useParticipantCountFormat() {
   const locale = useLocale();

@@ -3,24 +3,25 @@ import {useSuspenseQuery} from '@tanstack/react-query';
 import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
-import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
-import {rankOpinionStatements} from './statement-rankings';
+import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
 
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
 
 // Only ranked rows reach this bar, and the ranking skips tallies the server withheld (#233).
+// Before the final report the percentages are bands; the bar is drawn from their middles.
 function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
   const {percentages} = tally;
-  const format = usePercentFormat();
+  const percentage = useReportedPercentFormat();
   if (!percentages) return null;
-  const percentage = (value: number) => format(value, {digits: 0});
+  const widths = voteBarWidths(percentages);
   const title = msg('conv-bar-title', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass));
   return <>
     <div className="p6-vote-bar" title={title}>
-      <div className="p6-bar-agree" style={{width: `${percentages.agree}%`}} />
-      <div className="p6-bar-disagree" style={{width: `${percentages.disagree}%`}} />
-      <div className="p6-bar-pass" style={{width: `${percentages.pass}%`}} />
+      <div className="p6-bar-agree" style={{width: `${widths.agree}%`}} />
+      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
+      <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
     </div>
     <span className="p6-bar-label">{msg('conv-bar-label', percentage(percentages.agree), percentage(percentages.pass))}</span>
   </>;

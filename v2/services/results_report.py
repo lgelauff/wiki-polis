@@ -12,9 +12,10 @@ def _utc_iso(value) -> str | None:
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
-def _tally(value: dict | None, *, exact_counts: bool) -> dict | None:
-    """Floor, round and (for the public) drop the counts; see services.reporting_rules."""
-    return reporting_rules.tally(value, exact_counts=exact_counts)
+def _tally(value: dict | None, *, exact_counts: bool, banded: bool) -> dict | None:
+    """Floor, round or band, and (for the public) drop the counts; see
+    services.reporting_rules."""
+    return reporting_rules.tally(value, exact_counts=exact_counts, banded=banded)
 
 
 def _agreement_shift(row: dict) -> int | None:
@@ -96,6 +97,9 @@ def build_results_report(
     ``full_view`` is for participants of the process, its organizers and site admins: exact
     counts and opinion groups. Everyone else gets the public view (decision 4, D8):
     percentages only, no groups. Neither view carries numbers below the floor.
+
+    Before the final report (preliminary results and a preview) every percentage is a band
+    and the shift between rounds is withheld; see services.reporting_rules.
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
     """
     results = phase6_results or {}
@@ -110,6 +114,7 @@ def build_results_report(
     # The published report's full shape (cross-round comparison, opinion groups). A site
     # admin's preview shows that shape too, so it looks as the report would if published now.
     report_shape = bool(conversation.closed_at) or preview
+    final = bool(conversation.closed_at) and not preview
     personal_lens = bool(
         not report_shape and participation and results.get('personal_lens_available')
     )
@@ -124,11 +129,15 @@ def build_results_report(
             'statement': row['text'],
             # Cross-round aggregate comparison belongs to the published Report only.
             'initial': (
-                _tally(row.get('p2'), exact_counts=full_view)
+                _tally(row.get('p2'), exact_counts=full_view, banded=not final)
                 if detailed and report_shape else None
             ),
-            'informed': _tally(row.get('p6'), exact_counts=full_view and report_shape) if detailed else None,
-            'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
+            'informed': (
+                _tally(row.get('p6'), exact_counts=full_view and report_shape, banded=not final)
+                if detailed else None
+            ),
+            # An exact shift would narrow the two bands it sits between.
+            'agreementShift': _agreement_shift(row) if detailed and final else None,
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
             'viewerGroupChoice': group_choice,
