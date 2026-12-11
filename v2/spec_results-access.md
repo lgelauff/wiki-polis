@@ -31,9 +31,10 @@ Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-
 Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10.
 
 - **Two statements.** From the Report phase on, the full view can show, for two featured statements, which share of participants gave each combination of answers in the informed opinion round. It is offered only when at least 25 people took part in that round; in a smaller consultation the server does not read or send it. The public report and the site-admin preview do not have it.
-- **Counts.** Before close the table shows whole percentages and its base as a range of five, like the other figures before close. The full report after close adds exact counts.
+- **Kept or changed.** The full report after close can show, for one featured statement at a time, the answer in Explore against the answer in the informed opinion round, counting only people who answered that statement in both rounds. It is offered only when at least 25 people responded in both rounds (the matched count of [#230](https://github.com/lgelauff/wiki-polis/issues/230)). It is never shown before close, in the public report or in the site-admin preview.
+- **Counts.** Before close the table of two statements shows whole percentages and its base as a range of five, like the other figures before close. The full report after close adds exact counts, in both tables.
 - **Floor.** A table with fewer than 10 people in it is withheld as a whole. Beyond that no cell is suppressed (owner, 2026-12-10): a cell can show one person. The cell rule for subgroup tables above does not apply to these tables.
-- **Own cell.** A joined participant's own cell is marked on their own page, from their own answers. The table itself is the same for every reader.
+- **Own cell.** A joined participant's own cell is marked on their own page, from their own answers. Each table itself is the same for every reader. The own Explore answer is read only where the kept-or-changed table is shown.
 
 ## What figures can be shown
 

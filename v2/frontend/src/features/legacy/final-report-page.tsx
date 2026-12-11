@@ -7,7 +7,7 @@ import {useDateFormat} from '../../i18n/dates';
 import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
-import {ResultsAnswerPairs} from './results-answer-tables';
+import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankOpinionStatements} from './statement-rankings';
 
@@ -303,6 +303,7 @@ function ResultsBody({report}: {report: Report}) {
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
       personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
     {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
+    {informed === 'included' && <ResultsAnswerChanges report={report} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}

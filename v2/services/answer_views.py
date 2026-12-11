@@ -1,11 +1,13 @@
 """Cross tables of answers for the results (#229, scope of 2026-12-10).
 
-An aggregate view of the featured statements, without opinion groups:
+Two aggregate views of the featured statements, without opinion groups:
 
 - answer pairs: for two statements, how many people gave each combination of answers
-  in the informed opinion round.
+  in the informed opinion round;
+- answer changes: for one statement, the answer in Explore against the answer in the
+  informed opinion round, for people who answered it in both rounds.
 
-These are counts over many people. This module only shapes counts that the Polis database
+Both are counts over many people. This module only shapes counts that the Polis database
 already aggregated; it never sees a participant's row. The rules applied here:
 
 - a view is offered only when at least ``MIN_BREAKDOWN_PARTICIPANTS`` (25) people took
@@ -97,3 +99,24 @@ def build_answer_pairs(
                 if best is None or rank < best[0]:
                     best = (rank, {'a': fs_a, 'b': fs_b})
     return {'pairs': pairs, 'default': best[1] if best else None}
+
+
+def build_answer_changes(
+    change_counts: dict[int, dict[tuple[int, int], int]] | None,
+    featured: list[tuple[int, int]],
+    *, floor: int | None = None,
+) -> list[dict] | None:
+    """Per featured statement, the Explore answer (rows) against the informed answer.
+
+    ``change_counts`` maps an informed-round tid to {(explore vote, informed vote):
+    people}, counting only people who answered the statement in both rounds. This view
+    belongs to the full report after close, which shows exact counts.
+    """
+    if change_counts is None:
+        return None
+    floor = reporting_rules.min_total() if floor is None else floor
+    return [
+        {'featuredStatementId': fs_id,
+         'table': _table(_matrix(change_counts.get(tid, {}), _RAW_ORDER), exact=True, floor=floor)}
+        for fs_id, tid in featured
+    ]

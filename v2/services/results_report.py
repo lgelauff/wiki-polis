@@ -84,6 +84,7 @@ def build_results_report(
     preview: bool = False,
     informed_in_route: bool = True,
     answer_pairs: dict | None = None,
+    answer_changes: list | None = None,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
@@ -100,6 +101,8 @@ def build_results_report(
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
     ``answer_pairs`` is the built cross table of two statements (services.answer_views),
     or None where it is not offered; it goes to the full view only, never to a preview.
+    ``answer_changes`` is the built table of Explore against informed answers per
+    statement, or None; it goes to the full report after close only.
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -117,6 +120,9 @@ def build_results_report(
     # and only when this request read them. Never in a preview, which has no viewer.
     personal_lens = bool(
         not preview and participation and results.get('personal_lens_available')
+    )
+    changes_shown = bool(
+        answer_changes is not None and conversation.closed_at and full_view and not preview
     )
     statements = []
     for row in results.get('statements', []):
@@ -139,10 +145,9 @@ def build_results_report(
                 viewer_choice == group_choice
                 if viewer_choice is not None and group_choice is not None else None
             ),
-            # The viewer's own Explore and informed answers: final report only.
-            'personalDelta': (
-                _personal_delta(row) if personal_lens and conversation.closed_at else None
-            ),
+            # The viewer's own Explore and informed answers, for their own cell in the
+            # change table: only where that table is shown.
+            'personalDelta': _personal_delta(row) if personal_lens and changes_shown else None,
         })
         if preview:
             # Preview only (#598): the public route has no audience gate for these (#568).
@@ -220,6 +225,8 @@ def build_results_report(
     # Absent, not null, wherever the view is not offered (#229).
     if answer_pairs is not None and full_view and not preview:
         payload['answerPairs'] = answer_pairs
+    if changes_shown:
+        payload['answerChanges'] = answer_changes
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:

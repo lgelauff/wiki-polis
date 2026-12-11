@@ -426,9 +426,9 @@ def test_final_report_returns_own_answers_to_the_participant(
     assert data['dataAvailability']['personalLens'] is True
     statement = data['statements'][0]
     assert statement['viewerChoice'] == 'agree'
-    assert statement['personalDelta'] == {
-        'initial': 'disagree', 'informed': 'agree', 'changed': True,
-    }
+    # The own Explore answer goes out only with the change table (#229), absent here.
+    assert statement['personalDelta'] is None
+    assert 'answerChanges' not in data
 
 
 def test_preliminary_personal_view_omits_tied_group_choice(

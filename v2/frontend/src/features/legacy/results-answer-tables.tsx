@@ -113,3 +113,44 @@ export function ResultsAnswerPairs({report, headingLevel}: {report: Report; head
     </div>
   </section>;
 }
+
+/** For one featured statement, the answer in Explore against the answer in the informed
+ *  opinion round (#229). Final report only; the server sends it only where it is offered. */
+export function ResultsAnswerChanges({report}: {report: Report}) {
+  const msg = useMessage();
+  const baseText = useBaseText();
+  const selectId = useId();
+  const view = report.answerChanges ?? null;
+  const [selected, setSelected] = useState<number | null>(
+    view?.find((item) => !item.table.belowFloor)?.featuredStatementId ?? view?.[0]?.featuredStatementId ?? null,
+  );
+  if (!view || selected === null) return null;
+  const table = view.find((item) => item.featuredStatementId === selected)?.table;
+  if (!table) return null;
+  const ids = new Set(view.map((item) => item.featuredStatementId));
+  const statements = report.statements.filter((statement) => ids.has(statement.featuredStatementId));
+  const delta = report.dataAvailability.personalLens
+    ? statements.find((statement) => statement.featuredStatementId === selected)?.personalDelta ?? null : null;
+  const kept = table.counts ? GRID.reduce((sum, _, index) => sum + table.counts![index][index], 0) : null;
+  const heading = msg('results-lens-changes-heading');
+  return <section className="report-section lens-changes">
+    <h2 className="report-section-heading">{heading}</h2>
+    <p className="muted lens-note">{msg('results-lens-changes-intro')}</p>
+    <div className="lens-controls">
+      <label htmlFor={selectId}>{msg('report-col-statement')}</label>
+      <select id={selectId} value={selected} onChange={(event) => setSelected(Number(event.target.value))}>
+        {statements.map((statement) => <option key={statement.featuredStatementId} value={statement.featuredStatementId}>{statement.statement}</option>)}
+      </select>
+    </div>
+    <div aria-live="polite">
+      {table.belowFloor || table.base === null
+        ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
+        : <>
+          <AnswerTable table={table} order={GRID} label={heading} own={delta ? [delta.initial, delta.informed] : null}
+            rowTitle={msg('report-col-initial')} columnTitle={msg('report-col-informed')} />
+          <p className="muted lens-note">{msg('results-lens-change-base', baseText(table.base))}</p>
+          {kept !== null && typeof table.base === 'number' && <p className="lens-note">{msg('results-lens-changes-summary', kept, table.base - kept)}</p>}
+        </>}
+    </div>
+  </section>;
+}

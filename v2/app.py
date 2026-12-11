@@ -3599,13 +3599,82 @@ def _answer_pairs(conv, results: dict, results_filter: Phase6ResultsFilter) -> d
     )
 
 
-def _with_own_answers(conv, participant: Participant, results: dict) -> dict:
+def _round_tids_by_featured(conv, results: dict) -> dict[int, tuple[int, int]]:
+    """Featured statement id -> (Explore tid, informed tid), where it has both."""
+    return {
+        fs_id: (explore_tid, informed_tid)
+        for fs_id, explore_tid, informed_tid in db.session.query(
+            FeaturedStatement.id, FeaturedStatement.polis_statement_id,
+            FeaturedStatement.phase6_polis_statement_id,
+        ).filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.id.in_([row['fs_id'] for row in results.get('statements', [])]),
+            FeaturedStatement.polis_statement_id.isnot(None),
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ).all()
+    }
+
+
+def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) -> list | None:
+    """Per featured statement, the Explore answer against the informed answer (#229).
+
+    Counts people who answered the statement in both rounds, matched in the Polis
+    database by the uid the two rounds share. Aggregate and the same for every viewer,
+    so it may sit in the shared aggregate cache. Returns None when the counts cannot
+    be read.
+    """
+    tids = _round_tids_by_featured(conv, results)
+    featured = [
+        (row['fs_id'], tids[row['fs_id']][1])
+        for row in results['statements'] if row['fs_id'] in tids
+    ]
+    tid_pairs = sorted(tids.values())
+    excluded = sorted(results_filter.excluded_pids)
+    counts = _phase6_agg_cached(
+        (conv.phase6_polis_conversation_id, 'answer-changes', conv.polis_id,
+         tuple(tid_pairs), tuple(excluded)),
+        lambda: _polis_server_client().get_answer_change_counts(
+            conv.polis_id, conv.phase6_polis_conversation_id, tid_pairs,
+            p6_excluded_pids=excluded,
+        ),
+        cacheable=lambda value: value is not None,
+    )
+    return answer_views.build_answer_changes(counts, featured)
+
+
+def _own_explore_votes(
+    conv: Conversation, participant: Participant, tids: list[int],
+) -> dict[int, int] | None:
+    """The requesting participant's own Explore votes, read for this request only.
+
+    The same read and the same rules as ``_own_informed_votes``, on the Explore round:
+    the subject is the same in both rounds of a consultation.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return None
+    try:
+        return _polis_server_client().get_own_votes(conv.polis_id, subject, tids)
+    except Exception as exc:
+        # The class name only: an exception text is not ours to vouch for.
+        current_app.logger.warning(
+            'own explore answers unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return None
+
+
+def _with_own_answers(
+    conv, participant: Participant, results: dict, *, with_explore: bool = False,
+) -> dict:
     """This request's results with the requesting participant's own answers marked (#229).
 
     Returns a copy for this one response: the marks never go into the rows a builder or
     a cache may hold, the session, a log line or an audit row. The participant comes from
     the session and the consultation from the checked URL. Without a bound subject, or
     when the Polis database fails or is slow, the results come back unmarked.
+    ``with_explore`` also reads the own Explore answers, for the change table of the
+    final report; it is asked for only where that table is shown.
     """
     rows = [dict(row) for row in results.get('statements', [])]
     tid_by_featured = _informed_tids_by_featured(conv, results)
@@ -3616,6 +3685,13 @@ def _with_own_answers(conv, participant: Participant, results: dict) -> dict:
         return results
     for row in rows:
         row['my_p6_vote'] = own.get(tid_by_featured.get(row['fs_id']))
+    if with_explore:
+        explore_tids = {
+            fs_id: pair[0] for fs_id, pair in _round_tids_by_featured(conv, results).items()
+        }
+        own_explore = _own_explore_votes(conv, participant, sorted(explore_tids.values()))
+        for row in rows:
+            row['my_p2_vote'] = (own_explore or {}).get(explore_tids.get(row['fs_id']))
     return {**results, 'statements': rows, 'personal_lens_available': True}
 
 
@@ -3635,6 +3711,7 @@ def _results_report_api_payload(slug: str) -> dict:
     matched_rounds = None
     groups = []
     answer_pairs = None
+    answer_changes = None
     if conv.closed_at and not informed_in_route:
         results = _published_explore_results(conv)
     else:
@@ -3651,10 +3728,17 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+        # Kept or changed between the rounds: the full report after close only, and only
+        # when enough people answered in both rounds for a breakdown.
+        if (results and results.get('pg_available') and results.get('informed_round', True)
+                and answer_views.breakdown_offered(matched_rounds)):
+            answer_changes = _answer_changes(conv, results, result_filter)
         # Own answers are for someone who joined, whatever other role they hold (#229).
         if (results and participation is not None and results.get('pg_available')
                 and results.get('informed_round', True)):
-            results = _with_own_answers(conv, participant, results)
+            results = _with_own_answers(
+                conv, participant, results, with_explore=answer_changes is not None,
+            )
         # The cross table of two statements: full view only, and only in a consultation
         # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
         if (results and full_view and results.get('pg_available')
@@ -3683,6 +3767,7 @@ def _results_report_api_payload(slug: str) -> dict:
         opinion_groups=groups,
         matched_rounds=matched_rounds,
         answer_pairs=answer_pairs,
+        answer_changes=answer_changes,
         phases=phases,
         informed_in_route=informed_in_route,
     )

@@ -2778,7 +2778,20 @@
             }
           },
           "links": {"$ref": "#/components/schemas/ResultsLinks"},
-          "answerPairs": {"$ref": "#/components/schemas/AnswerPairs"}
+          "answerPairs": {"$ref": "#/components/schemas/AnswerPairs"},
+          "answerChanges": {
+            "type": "array",
+            "description": "Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else. Aggregate only: the reader's own cell follows from personalDelta on the statement.",
+            "items": {
+              "type": "object",
+              "required": ["featuredStatementId", "table"],
+              "additionalProperties": false,
+              "properties": {
+                "featuredStatementId": {"type": "integer", "minimum": 1},
+                "table": {"$ref": "#/components/schemas/AnswerTable"}
+              }
+            }
+          }
         }
       },
       "ResultsReportPhase": {
@@ -2805,7 +2818,7 @@
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Not used: always null. Opinion groups are not part of the personal view."},
           "viewerMatchesGroup": {"type": ["boolean", "null"], "description": "Not used: always null."},
-          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}]},
+          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}], "description": "The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise."},
           "arguments": {
             "type": "object",
             "required": ["for", "against"],

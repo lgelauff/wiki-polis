@@ -793,3 +793,280 @@ def test_the_pair_query_counts_people_and_returns_no_participant_column():
     assert 'GROUP BY a.tid, b.tid, a.vote, b.vote' in sql
     assert 'b.pid = a.pid AND b.tid > a.tid' in sql
     assert 'votes_latest_unique' in sql and 'NOT (v.pid = ANY(%s))' in sql
+
+
+# ── View C: kept or changed between Explore and the informed round ────────────
+
+# Explore answers of the same crowd, statement for statement (E1 is T1, and so on).
+MINE_EXPLORE = {E2: AGREE, E3: PASS, E4: AGREE}
+
+
+def _both_rounds(polis, subject, returning=24):
+    """25 people in the informed round (CROWD_B and the viewer); ``returning`` of the
+    crowd, and the viewer, also answered in Explore. In Explore everyone in the crowd
+    agreed with every statement, except that the last one disagreed with the second."""
+    _crowd_of_25(polis, subject)
+    crowd = [name for name in polis.people if name != subject][:returning]
+    for name in crowd:
+        polis.give(name, EXPLORE, {E1: AGREE, E2: AGREE, E3: AGREE, E4: AGREE})
+    if returning == 24:
+        polis.give(crowd[-1], EXPLORE, {E2: DISAGREE})
+    polis.give(subject, EXPLORE, MINE_EXPLORE)
+
+
+def _change(data, tid):
+    return next(item['table'] for item in data['answerChanges']
+                if item['featuredStatementId'] == _fs(tid))
+
+
+def _delta(data, tid):
+    return next(row['personalDelta'] for row in data['statements']
+                if row['featuredStatementId'] == _fs(tid))
+
+
+def test_the_final_report_shows_who_kept_and_who_changed_with_the_own_cell(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert data['participation']['matchedRounds'] == 25
+    # Rows: the Explore answer (agree, pass, disagree); columns: the informed answer.
+    # T2: of 23 who agreed in Explore, 15 still agree and 8 now disagree; the viewer
+    # went from agree to disagree; the one who disagreed in Explore still does.
+    assert _change(data, T2) == {
+        'belowFloor': False, 'base': 25,
+        'percentages': [[60, 0, 36], [0, 0, 0], [0, 0, 4]],
+        'counts': [[15, 0, 9], [0, 0, 0], [0, 0, 1]],
+    }
+    # Only people who answered the statement in both rounds: the viewer skipped T1.
+    assert _change(data, T1)['base'] == 24
+    # The viewer's own cell, from their own two answers; none where one is missing.
+    assert _delta(data, T2) == {'initial': 'agree', 'informed': 'disagree', 'changed': True}
+    assert _delta(data, T3) == {'initial': 'pass', 'informed': 'pass', 'changed': False}
+    assert _delta(data, T1) is None
+    explore_reads = [params for name, params in polis.calls
+                     if name == '_OWN_VOTES_BY_SUBJECT_SQL' and params[0] == EXPLORE]
+    assert [params[1] for params in explore_reads] == [_subject(participant, conversation)]
+
+
+def test_before_close_there_is_no_change_table_and_no_own_explore_answer(
+    auth_client, conversation, participant, polis,
+):
+    _report_phase(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert 'answerPairs' in data
+    assert 'answerChanges' not in data
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
+    assert not [params for name, params in polis.calls
+                if name == '_OWN_VOTES_BY_SUBJECT_SQL' and params[0] == EXPLORE]
+
+
+def test_with_fewer_than_25_people_in_both_rounds_the_change_table_is_absent_and_not_read(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation), returning=23)   # 24 in both
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert data['participation']['matchedRounds'] == 24
+    assert 'answerPairs' in data        # 25 took part in the informed round
+    assert 'answerChanges' not in data
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
+    assert not [params for name, params in polis.calls
+                if name == '_OWN_VOTES_BY_SUBJECT_SQL' and params[0] == EXPLORE]
+
+
+@pytest.mark.parametrize('viewer', ['signed_out', 'signed_in_not_joined', 'moderator'])
+def test_the_public_report_has_no_change_table(app, conversation, participant, polis, viewer):
+    _closed(conversation)
+    _both_rounds(polis, 'someone-else')
+    if viewer == 'moderator':
+        db.session.add(AdminRole(participant_id=participant.id,
+                                 conversation_id=conversation.id, role='moderator'))
+        db.session.commit()
+    browser = app.test_client()
+    if viewer != 'signed_out':
+        login(browser, participant.mw_username)
+
+    response = browser.get(URL)
+
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert 'answerChanges' not in data
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
+
+
+def test_an_organizer_who_did_not_join_gets_the_change_table_without_an_own_cell(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    db.session.add(AdminRole(participant_id=participant.id,
+                             conversation_id=conversation.id, role='organizer'))
+    db.session.commit()
+    _both_rounds(polis, _subject(participant, conversation))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert _change(data, T2)['counts'] == [[15, 0, 9], [0, 0, 0], [0, 0, 1]]
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
+
+
+def test_two_participants_get_the_same_change_table_and_each_their_own_cell(
+    app, auth_client, conversation, participant, polis, monkeypatch,
+):
+    monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 30.0)
+    cache = {}
+    monkeypatch.setattr(app_module, '_phase6_agg_cache', cache)
+    _closed(conversation)
+    _join(participant, conversation)
+    other, other_client = _other_participant(app, conversation)
+    _both_rounds(polis, _subject(participant, conversation))
+    polis.give(_subject(other, conversation), INFORMED, {T2: AGREE})
+    polis.give(_subject(other, conversation), EXPLORE, {E2: DISAGREE})
+
+    mine = auth_client.get(URL).get_json()['data']
+    g.pop('participant', None)
+    theirs = other_client.get(URL).get_json()['data']
+    g.pop('participant', None)
+    again = auth_client.get(URL).get_json()['data']
+
+    assert mine['answerChanges'] == theirs['answerChanges'] == again['answerChanges']
+    assert _delta(mine, T2) == _delta(again, T2) == {
+        'initial': 'agree', 'informed': 'disagree', 'changed': True}
+    assert _delta(theirs, T2) == {'initial': 'disagree', 'informed': 'agree', 'changed': True}
+    assert _delta(theirs, T3) is None
+    # The change counts were read once and shared; no viewer's answers are in the cache.
+    assert polis.names().count('_ANSWER_CHANGE_COUNTS_SQL') == 1
+    assert _own_keys(cache) == []
+    for subject in (_subject(participant, conversation), _subject(other, conversation)):
+        assert subject not in repr(cache)
+
+
+@pytest.mark.parametrize('query', ['_ANSWER_CHANGE_COUNTS_SQL', '_OWN_VOTES_BY_SUBJECT_SQL'])
+def test_a_failed_change_read_or_own_read_never_breaks_the_report(
+    auth_client, conversation, participant, polis, query,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation))
+    polis.fail[query] = psycopg2.extensions.QueryCanceledError('statement timeout')
+
+    response = auth_client.get(URL)
+
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert all(row['informed']['percentages'] for row in data['statements'])
+    if query == '_ANSWER_CHANGE_COUNTS_SQL':
+        assert 'answerChanges' not in data
+        assert _choices_of(data)[T2] == 'disagree'
+    else:
+        # The table needs no own read: it is there, without an own cell.
+        assert _change(data, T2)['base'] == 25
+        assert _choices_of(data) == NO_CHOICES
+
+
+def test_a_failed_own_explore_read_keeps_the_table_and_the_informed_marks(
+    auth_client, conversation, participant, polis,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation))
+    real = polis._OWN_VOTES_BY_SUBJECT_SQL
+
+    def explore_fails(zinvite, subject, issuer, tids):
+        if zinvite == EXPLORE:
+            raise psycopg2.OperationalError('connection lost')
+        return real(zinvite, subject, issuer, tids)
+
+    polis._OWN_VOTES_BY_SUBJECT_SQL = explore_fails
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert _change(data, T2)['base'] == 25
+    assert _choices_of(data)[T2] == 'disagree'
+    assert all(row['personalDelta'] is None for row in data['statements'])
+
+
+def test_a_statement_few_people_answered_in_both_rounds_is_withheld_as_a_whole():
+    from services.answer_views import build_answer_changes
+
+    view = build_answer_changes(
+        {60: {(AGREE, AGREE): 6, (AGREE, DISAGREE): 3}, 61: {(DISAGREE, AGREE): 10}},
+        [(1, 60), (2, 61), (3, 62)], floor=10,
+    )
+
+    withheld = {'belowFloor': True, 'base': None, 'percentages': None, 'counts': None}
+    assert view[0] == {'featuredStatementId': 1, 'table': withheld}
+    # Rows are the Explore answer: ten people went from disagree to agree.
+    assert view[1]['table']['counts'] == [[0, 0, 0], [0, 0, 0], [10, 0, 0]]
+    assert view[2] == {'featuredStatementId': 3, 'table': withheld}
+
+
+def test_the_change_query_matches_people_by_uid_and_returns_only_counts():
+    sql = ' '.join(polis_admin._ANSWER_CHANGE_COUNTS_SQL.split())
+    assert 'SELECT statements.p6_tid, v2.vote, v6.vote, COUNT(*) FROM rounds' in sql
+    assert 'p6.uid = p2.uid' in sql
+    assert 'GROUP BY statements.p6_tid, v2.vote, v6.vote' in sql
+    assert 'v2.tid = statements.p2_tid' in sql and 'v6.tid = statements.p6_tid' in sql
+    assert 'NOT (p2.pid = ANY(%s))' in sql and 'NOT (p6.pid = ANY(%s))' in sql
+
+
+# ── The second lock: the report itself drops a table its reader may not have ──
+
+@pytest.mark.parametrize('closed, full_view, preview, pairs, changes', [
+    (True, True, False, True, True),      # the full report after close
+    (False, True, False, True, False),    # a participant before close
+    (True, False, False, False, False),   # the public report
+    (True, True, True, False, False),     # a site admin's preview
+    (False, True, True, False, False),
+])
+def test_the_report_drops_the_tables_its_reader_may_not_have(
+    conversation, closed, full_view, preview, pairs, changes,
+):
+    from services.results_report import build_results_report
+
+    if closed:
+        conversation.active = False
+        conversation.closed_at = datetime.now(timezone.utc)
+        db.session.commit()
+    marked = {
+        'statements': [{
+            'fs_id': 8, 'text': 'A statement', 'p2': None,
+            'p6': {'n_agree': 14, 'n_pass': 4, 'n_disagree': 2, 'n_voters': 20},
+            'my_p2_vote': DISAGREE, 'my_p6_vote': AGREE,
+        }],
+        'p6_participants': 30, 'pg_available': True, 'personal_lens_available': True,
+    }
+    # A preview gets a participation here on purpose: it must drop the marks regardless.
+    participation = Participation(pseudonym='otter') if full_view else None
+
+    data = build_results_report(
+        conversation=conversation, phase6_results=marked,
+        output_context={'phase': 'p', 'status': 'final', 'method': 'm'},
+        participation=participation, reveal_state=None, self_link='/s',
+        conversation_link='/c', about_link='/a', identity_reveal_link=None,
+        full_view=full_view, phases=[], preview=preview,
+        answer_pairs={'pairs': [], 'default': None},
+        answer_changes=[{'featuredStatementId': 8, 'table': {}}],
+    )
+
+    assert ('answerPairs' in data) is pairs
+    assert ('answerChanges' in data) is changes
+    # The own Explore answer travels only with the change table.
+    assert (data['statements'][0]['personalDelta'] is not None) is changes
+    assert (data['statements'][0]['viewerChoice'] is not None) is (full_view and not preview)

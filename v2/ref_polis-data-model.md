@@ -163,6 +163,10 @@ The results do the same for the marks of a participant's own answers (#229).
 The results' table of two statements (`get_answer_pair_counts`, #229) joins
 `votes_latest_unique` with itself on the pid within one conversation and returns only the
 number of participants per combination of answers. No participant row leaves Postgres.
+The table of answers kept or changed (`get_answer_change_counts`, #229) joins the two
+rounds on the Polis uid a person has in both (`participants.uid`, as the matched-round
+count does) and returns only the number of people per (Explore answer, informed answer)
+for each statement.
 
 ### `participants` (keyed by `(zid, pid)`)
 

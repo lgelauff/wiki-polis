@@ -2840,6 +2840,11 @@ export interface components {
             };
             links: components["schemas"]["ResultsLinks"];
             answerPairs?: components["schemas"]["AnswerPairs"];
+            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else. Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            answerChanges?: {
+                featuredStatementId: number;
+                table: components["schemas"]["AnswerTable"];
+            }[];
         };
         ResultsReportPhase: {
             /** @enum {string} */
@@ -2876,6 +2881,7 @@ export interface components {
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
             /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
             /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
             arguments?: {

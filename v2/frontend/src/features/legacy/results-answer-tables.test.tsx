@@ -6,7 +6,7 @@ import {expect, test} from 'vitest';
 import type {components} from '../../api/schema';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {ResultsAnswerPairs} from './results-answer-tables';
+import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -149,4 +149,64 @@ test('without the personal flag no cell is marked, whatever the rows say', async
 
   expect(grid.querySelector('.lens-cell--own')).toBeNull();
   expect(document.body.textContent).not.toMatch(/results-lens-you|results-lens-pairs-own-unmarked/);
+});
+
+// ── Kept or changed ──────────────────────────────────────────────────────────
+
+const CHANGES: NonNullable<Report['answerChanges']> = [
+  {featuredStatementId: 1, table: withheld},
+  {featuredStatementId: 2, table: table([[60, 0, 36], [0, 0, 0], [0, 0, 4]], [[15, 0, 9], [0, 0, 0], [0, 0, 1]], 25)},
+];
+
+function delta(initial: 'agree' | 'pass' | 'disagree', informed: 'agree' | 'pass' | 'disagree') {
+  return {initial, informed, changed: initial !== informed};
+}
+
+test('no change table is drawn when the server sent none', () => {
+  const {container} = renderView(<ResultsAnswerChanges report={report({statements: [statement(1), statement(2)]})} />);
+  expect(container.querySelector('.lens-changes')).toBeNull();
+});
+
+test('the change table opens on a statement with enough people and says who kept and who changed', async () => {
+  renderView(<ResultsAnswerChanges report={report({answerChanges: CHANGES, statements: [statement(1), statement(2)]})} />);
+  const grid = await screen.findByRole('table', {name: '(results-lens-changes-heading)'});
+
+  expect(screen.getByRole('combobox', {name: '(report-col-statement)'})).toHaveValue('2');
+  expect(within(grid).getByRole('rowheader', {name: '(report-col-initial)'})).toBeInTheDocument();
+  expect(within(grid).getByRole('columnheader', {name: '(report-col-informed)'})).toBeInTheDocument();
+  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-/}).map((cell) => cell.textContent))
+    .toEqual(['(conv-vote-agree)', '(conv-vote-pass)', '(conv-vote-disagree)']);
+  expect(cells(grid)[0]).toEqual(['60%(conv-participant-count: 15)', '0%(conv-participant-count: 0)', '36%(conv-participant-count: 9)']);
+  expect(screen.getByText(/results-lens-change-base: \(conv-participant-count: 25\)/)).toBeInTheDocument();
+  // 15 + 0 + 1 on the diagonal kept their answer; the other 9 changed it.
+  expect(screen.getByText(/results-lens-changes-summary: 16, 9/)).toBeInTheDocument();
+  expect(grid.querySelector('.lens-cell--own')).toBeNull();
+});
+
+test('a statement with too few people in both rounds shows a notice in place of the table', async () => {
+  renderView(<ResultsAnswerChanges report={report({answerChanges: CHANGES, statements: [statement(1), statement(2)]})} />);
+  await screen.findByRole('table');
+
+  fireEvent.change(screen.getByRole('combobox'), {target: {value: '1'}});
+
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByText(/results-tally-few: 10/)).toBeInTheDocument();
+});
+
+test('a participant sees their own cell: the Explore answer in the rows, the informed answer in the columns', async () => {
+  renderView(<ResultsAnswerChanges report={report({answerChanges: CHANGES, statements: [statement(1), {...statement(2, 'disagree'), personalDelta: delta('agree', 'disagree')}]}, true)} />);
+  const grid = await screen.findByRole('table');
+
+  const own = grid.querySelectorAll('.lens-cell--own');
+  expect(own).toHaveLength(1);
+  expect(own[0]).toHaveTextContent('36%(conv-participant-count: 9)(results-lens-you)');
+});
+
+test('the own cell needs the personal flag and both answers', async () => {
+  const {unmount} = renderView(<ResultsAnswerChanges report={report({answerChanges: CHANGES, statements: [statement(1), {...statement(2, 'disagree'), personalDelta: delta('agree', 'disagree')}]})} />);
+  expect((await screen.findByRole('table')).querySelector('.lens-cell--own')).toBeNull();
+  unmount();
+
+  renderView(<ResultsAnswerChanges report={report({answerChanges: CHANGES, statements: [statement(1), statement(2, 'disagree')]}, true)} />);
+  expect((await screen.findByRole('table')).querySelector('.lens-cell--own')).toBeNull();
 });
