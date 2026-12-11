@@ -173,11 +173,12 @@ def test_a_site_admin_preview_is_in_bands_and_gives_no_shift(admin_client, conve
     assert statement['agreementShift'] is None
 
 
-def test_a_site_admin_preview_still_carries_exact_counts_before_close(admin_client, conversation):
-    """Pins the CURRENT behaviour, on purpose: before close the preview sends a site admin
-    the exact agree/pass/disagree counts beside the bands, so the exact share can be worked
-    back from them. Whether it should is the owner's decision, which is pending. Change
-    this test only together with that decision, never as a side effect."""
+def test_a_site_admin_preview_carries_only_the_number_of_responses_before_close(
+    admin_client, conversation,
+):
+    """Owner decision 2026-12-11: before close the preview sends a site admin the number of
+    responses beside the bands and no agree/pass/disagree counts, so the exact share cannot
+    be worked back."""
     conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
@@ -188,8 +189,12 @@ def test_a_site_admin_preview_still_carries_exact_counts_before_close(admin_clie
         ).get_json()['data']
 
     statement = data['statements'][0]
-    assert statement['initial']['counts'] == {'agree': 12, 'pass': 3, 'disagree': 5, 'voters': 20}
-    assert statement['informed']['counts'] == {'agree': 14, 'pass': 4, 'disagree': 2, 'voters': 20}
+    assert statement['initial']['counts'] == {
+        'agree': None, 'pass': None, 'disagree': None, 'voters': 20,
+    }
+    assert statement['informed']['counts'] == {
+        'agree': None, 'pass': None, 'disagree': None, 'voters': 20,
+    }
 
 
 @pytest.mark.parametrize('joined', [False, True])

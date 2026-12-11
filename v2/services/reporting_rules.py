@@ -133,7 +133,8 @@ def tally(counts: dict | None, *, exact_counts: bool, banded: bool = False,
     tally is withheld: counts and percentages are null and ``belowFloor`` is true, so the
     page says "fewer than 10 responses" and nothing can be worked back. ``exact_counts``
     is false for the public, who see percentages only (decision 4, D8). ``banded`` is true
-    before the final report: each percentage is then a band (see ``percent_band``).
+    before the final report: each percentage is then a band (see ``percent_band``), and the
+    counts hold only the number of responses, so no exact share can be worked back.
     """
     if counts is None:
         return None
@@ -144,11 +145,14 @@ def tally(counts: dict | None, *, exact_counts: bool, banded: bool = False,
     voters = int(counts.get('n_voters') or 0)
     if voters < floor:
         return {'counts': None, 'percentages': None, 'belowFloor': True}
+    if not exact_counts:
+        shown_counts = None
+    elif banded:
+        shown_counts = {'agree': None, 'pass': None, 'disagree': None, 'voters': voters}
+    else:
+        shown_counts = {'agree': agree, 'pass': pass_, 'disagree': disagree, 'voters': voters}
     return {
-        'counts': (
-            {'agree': agree, 'pass': pass_, 'disagree': disagree, 'voters': voters}
-            if exact_counts else None
-        ),
+        'counts': shown_counts,
         'percentages': {
             'agree': reported_percent(agree, voters, banded=banded),
             'pass': reported_percent(pass_, voters, banded=banded),

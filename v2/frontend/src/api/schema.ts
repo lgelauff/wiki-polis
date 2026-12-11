@@ -2887,11 +2887,11 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set: agree, pass and disagree are null, so no exact share can be worked back. */
             counts: {
-                agree: number;
-                pass: number;
-                disagree: number;
+                agree: number | null;
+                pass: number | null;
+                disagree: number | null;
                 voters: number;
             } | null;
             /** @description Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band. */

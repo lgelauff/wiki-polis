@@ -2848,13 +2848,13 @@
           "belowFloor": {"type": "boolean", "description": "Fewer responses than the reporting floor (10): counts and percentages are null."},
           "counts": {
             "type": ["object", "null"],
-            "description": "Exact counts; null below the floor and in the public view.",
+            "description": "Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set: agree, pass and disagree are null, so no exact share can be worked back.",
             "required": ["agree", "pass", "disagree", "voters"],
             "additionalProperties": false,
             "properties": {
-              "agree": {"type": "integer", "minimum": 0},
-              "pass": {"type": "integer", "minimum": 0},
-              "disagree": {"type": "integer", "minimum": 0},
+              "agree": {"type": ["integer", "null"], "minimum": 0},
+              "pass": {"type": ["integer", "null"], "minimum": 0},
+              "disagree": {"type": ["integer", "null"], "minimum": 0},
               "voters": {"type": "integer", "minimum": 0}
             }
           },
