@@ -16,10 +16,10 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
   all groups are withheld.
 - ``MIN_INTERMEDIATE_PARTICIPANTS`` (25): intermediate results show opinion groups only once
   the round has at least this many participants (D10).
-- ``min_cell`` (5): not used yet. A table that crosses opinion with a subgroup (opinion
-  group, role answer, a participant's own group) shows counts 1-4 as "<5", plus
-  complementary suppression. No app surface prints a count in such a cell today; the first
-  one (#228/#229) adds it here.
+- ``MIN_CELL`` (5): a table that crosses answers with a subgroup (opinion group, role
+  answer, a participant's own group) shows counts 1-4 as "<5", and withholds further cells
+  so that no hidden count can be worked back from the row and column totals; see
+  ``suppress_cells``. First used by the report's meta statements per opinion group (#322).
 
 Percentages are whole numbers, rounded once, from integers, with halves rounded away from
 zero: 12.5 -> 13 and -12.5 -> -13, so a fall and a rise of the same size look the same.
@@ -36,6 +36,7 @@ MIN_TOTAL = 10
 LABEL_SHARE = 0.7
 MIN_GROUP_MEMBERS = 10
 MIN_INTERMEDIATE_PARTICIPANTS = 25
+MIN_CELL = 5
 
 
 def min_total() -> int:
@@ -139,3 +140,187 @@ def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int]
         return count
     lower = count // 5 * 5
     return {'lower': lower, 'upper': lower + 4}
+
+
+def _other_value(old: int, new: int, min_cell: int) -> bool:
+    """Whether ``new`` fits what a reader is told about a hidden cell that holds ``old``.
+
+    A cell shown as "<5" holds 1 to ``min_cell`` - 1. A cell withheld for another reason
+    holds 0 or at least ``min_cell``; otherwise it would be shown as "<5".
+    """
+    if 0 < old < min_cell:
+        return 0 < new < min_cell
+    return new == 0 or new >= min_cell
+
+
+def _rectangle_hides(table, r1: int, r2: int, c1: int, c2: int, min_cell: int) -> bool:
+    """Whether hiding these four cells leaves each of them with a second possible value.
+
+    Moving ``d`` from one diagonal to the other keeps both row totals and both column
+    totals. If some ``d`` other than 0 keeps every cell inside what its mark says, a reader
+    cannot tell the true table from the moved one.
+    """
+    a, b, c, d = table[r1][c1], table[r1][c2], table[r2][c1], table[r2][c2]
+    return any(
+        _other_value(a, a + move, min_cell) and _other_value(b, b - move, min_cell)
+        and _other_value(c, c - move, min_cell) and _other_value(d, d + move, min_cell)
+        for move in range(-min(a, d), min(b, c) + 1) if move
+    )
+
+
+def _choose_marks(table, min_cell: int) -> list[list[str]] | None:
+    """The first step of ``suppress_cells``: pick the cells to hide for this one table.
+
+    Hidden cells are chosen as 2 x 2 blocks (two rows, two columns) in which counts can
+    move without changing any total; see ``_rectangle_hides``. Among the safe choices the
+    one hiding the fewest cells wins, then the one hiding the smallest counts. The choice
+    depends on the hidden counts, so it is not safe on its own: ``_survives_replay`` checks
+    it against a reader who knows this rule.
+    """
+    cells = [(r, c) for r, row in enumerate(table) for c in range(len(row))]
+    small = {(r, c) for r, c in cells if 0 < table[r][c] < min_cell}
+    blocks = [
+        frozenset({(r1, c1), (r1, c2), (r2, c1), (r2, c2)})
+        for r1 in range(len(table)) for r2 in range(r1 + 1, len(table))
+        for c1 in range(len(table[r1])) for c2 in range(c1 + 1, len(table[r1]))
+        if _rectangle_hides(table, r1, r2, c1, c2, min_cell)
+    ]
+
+    def cost(hidden):
+        return len(hidden), sum(table[r][c] for r, c in hidden)
+
+    best = None
+    seen = set()
+    pending = [frozenset()]
+    while pending:
+        hidden = pending.pop()
+        if hidden in seen or (best is not None and cost(hidden) >= cost(best)):
+            continue
+        seen.add(hidden)
+        uncovered = sorted(small - hidden)
+        if not uncovered:
+            best = hidden
+            continue
+        pending.extend(hidden | block for block in blocks if uncovered[0] in block)
+    if best is None:
+        return None
+    return [
+        ['small' if (r, c) in small else 'withheld' if (r, c) in best else 'exact'
+         for c in range(len(row))]
+        for r, row in enumerate(table)
+    ]
+
+
+# Most tables the replay check may try, and most search steps it may take, per table.
+_REPLAY_TABLES = 2000
+_REPLAY_STEPS = 100000
+
+
+def _survives_replay(table, marks, min_cell: int) -> bool:
+    """Whether the marks still hide every hidden cell from a reader who knows the rule.
+
+    Such a reader lists the tables that fit what is shown (shown counts, row totals, column
+    totals, what each mark says) and drops every table for which ``_choose_marks`` would
+    have marked other cells. This does the same, and asks that each hidden cell takes at
+    least two values among the tables that remain.
+
+    The search uses only what the reader has. So every remaining table gets the same answer
+    here, and a reader who also replays this check learns nothing more. When the search
+    would take too long the answer is False.
+    """
+    hidden = [(r, c) for r, row in enumerate(marks) for c, mark in enumerate(row)
+              if mark != 'exact']
+    budget = {'tables': _REPLAY_TABLES, 'steps': _REPLAY_STEPS}
+    same_marks = {}  # one answer per tried table; the budget counts repeats too
+
+    class TooLarge(Exception):
+        pass
+
+    def allowed(cell, limit):
+        if marks[cell[0]][cell[1]] == 'small':
+            return range(1, min(min_cell - 1, limit) + 1)
+        return [0, *range(min_cell, limit + 1)]
+
+    def values_of(first):
+        """How many values ``first`` takes among the remaining tables: 0, 1 or 2 (enough)."""
+        order = [first] + [cell for cell in hidden if cell != first]
+        row_left = [sum(table[r][c] for r, c in order if r == row) for row in range(len(table))]
+        col_left = [sum(table[r][c] for r, c in order if c == col)
+                    for col in range(len(table[0]))]
+        last_in_row = {max(i for i, (r, _) in enumerate(order) if r == row)
+                       for row in {r for r, _ in order}}
+        last_in_col = {max(i for i, (_, c) in enumerate(order) if c == col)
+                       for col in {c for _, c in order}}
+        trial = [list(row) for row in table]
+
+        def fill(index):
+            """Whether some remaining table continues the counts filled in so far."""
+            if index == len(order):
+                budget['tables'] -= 1
+                if budget['tables'] < 0:
+                    raise TooLarge
+                key = tuple(trial[r][c] for r, c in hidden)
+                if key not in same_marks:
+                    same_marks[key] = _choose_marks(trial, min_cell) == marks
+                return same_marks[key]
+            r, c = order[index]
+            for value in allowed((r, c), min(row_left[r], col_left[c])):
+                budget['steps'] -= 1
+                if budget['steps'] < 0:
+                    raise TooLarge
+                if index in last_in_row and value != row_left[r]:
+                    continue
+                if index in last_in_col and value != col_left[c]:
+                    continue
+                trial[r][c] = value
+                row_left[r] -= value
+                col_left[c] -= value
+                found = fill(index + 1)
+                row_left[r] += value
+                col_left[c] += value
+                if found:
+                    return True
+            return False
+
+        r, c = first
+        found = 0
+        for value in allowed(first, min(row_left[r], col_left[c])):
+            if 0 in last_in_row and value != row_left[r]:
+                continue
+            if 0 in last_in_col and value != col_left[c]:
+                continue
+            trial[r][c] = value
+            row_left[r] -= value
+            col_left[c] -= value
+            found += fill(1)
+            row_left[r] += value
+            col_left[c] += value
+            if found == 2:
+                break
+        return found
+
+    try:
+        return all(values_of(cell) == 2 for cell in hidden)
+    except TooLarge:
+        return False
+
+
+def suppress_cells(table, *, min_cell: int = MIN_CELL) -> list[list[str]] | None:
+    """Mark each cell of a crossed table: 'exact', 'small' or 'withheld'.
+
+    ``table`` is a list of rows of counts. The reader is assumed to know every row total and
+    every column total (from totals shown, from percentages, or from another section), and
+    this rule itself.
+
+    - A count from 1 to ``min_cell`` - 1 is 'small': shown as "<5", never as a number.
+    - Other cells are 'withheld' where needed (``_choose_marks``).
+    - The marks are used only if every hidden cell, small or withheld, still has at least
+      two possible values for a reader who replays the rule (``_survives_replay``).
+    - Otherwise None; the caller then shows no cell of this table.
+
+    Pure: no configuration, no I/O.
+    """
+    marks = _choose_marks(table, min_cell)
+    if marks is None or not _survives_replay(table, marks, min_cell):
+        return None
+    return marks
