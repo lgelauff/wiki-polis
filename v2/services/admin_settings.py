@@ -9,10 +9,14 @@ from services.access import conversation_gating_type, is_gated_conversation
 from services.eligibility_policies import (
     EligibilityPolicyRefused, find_policy, resolve_policy_choice,
 )
+from services.reminders import DEFAULT_REMINDER_CHANNELS, REMINDER_CHANNEL_CHOICES
 
 
 class AccessSettingsLocked(ValueError):
-    """Raised when a preparation-only access setting changes after Explore."""
+    """Raised when a setting can no longer change because the round has started.
+
+    Today only ``access_policy``: a consultation cannot move into or out of practice.
+    """
 
     def __init__(self, field: str):
         super().__init__(field)
@@ -71,6 +75,7 @@ def build_admin_settings(
     *, conversation, recommendation_tiers: dict, recommendation_profile: dict,
     phase_route_label: str, can_edit: bool, self_link: str, lifecycle_link: str,
     can_switch_demo: bool = False, eligibility_policies: list[dict] | None = None,
+    people_affected: bool = False,
 ) -> dict:
     event_id = conversation.eligibility_event_id or ''
     return {
@@ -91,6 +96,10 @@ def build_admin_settings(
             'phaseRoute': conversation.phase_route,
             'phaseRouteLabel': phase_route_label,
             'polisId': conversation.polis_id,
+            # Which channels reminders may use (owner Q161, Q162).
+            'reminderChannels': (conversation.reminder_channels
+                                 if conversation.reminder_channels in REMINDER_CHANNEL_CHOICES
+                                 else DEFAULT_REMINDER_CHANNELS),
         },
         'recommendations': {
             'tier': recommendation_profile['tier'],
@@ -112,14 +121,17 @@ def build_admin_settings(
             # the list from GET /admin/eligibility-policies instead.
             'policy': find_policy(eligibility_policies, event_id),
         },
-        # A practice consultation whose round has started cannot leave practice (Q117), so
-        # the switch is not offered; moving into practice is unchanged.
-        'capabilities': {'edit': can_edit, 'switchDemo': can_edit and can_switch_demo and not (
-            conversation.access_policy == 'demo' and round_has_started(conversation))},
-        'locks': {
-            'gated': bool(conversation.phase_submission),
-            'gatingType': bool(conversation.phase_submission),
-            'showUsernames': bool(conversation.phase_submission),
+        # Once the round has started a consultation moves neither out of practice (Q117)
+        # nor into it (the move could not be undone), so the switch is not offered.
+        'capabilities': {'edit': can_edit, 'switchDemo': (
+            can_edit and can_switch_demo and not round_has_started(conversation))},
+        # What a change of the admission answer can touch (owner Q134: a warning, not a
+        # ban). ``peopleAffected``: someone has joined or an invitation is stored, so a
+        # narrower answer can take access away from somebody; only the yes or no leaves
+        # the server.
+        'accessChange': {
+            'roundStarted': round_has_started(conversation),
+            'peopleAffected': bool(people_affected),
         },
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
     }
@@ -129,6 +141,20 @@ def build_admin_settings(
 class SettingsUpdateResult:
     changed: bool
     changed_fields: list[str]
+
+
+def update_reminder_channels(*, conversation, channels: str, session, audit) -> bool:
+    """Store which channels this consultation's reminders may use (owner Q161, Q162).
+    The caller has checked that ``channels`` is one of ``REMINDER_CHANNEL_CHOICES``."""
+    if channels not in REMINDER_CHANNEL_CHOICES:
+        raise ValueError(channels)
+    changed = conversation.reminder_channels != channels
+    if changed:
+        conversation.reminder_channels = channels
+    session.commit()
+    if changed:
+        audit('conversation.reminder_channels.set', conv_id=conversation.id, channels=channels)
+    return changed
 
 
 def update_recommendation_tier(
@@ -170,10 +196,12 @@ def update_conversation_settings(
     if (demo != (conversation.access_policy == 'demo')) and not may_switch_demo:
         # Switching is for correcting a mistake, so it stays with site admins.
         raise DemoSwitchForbidden()
-    if conversation.access_policy == 'demo' and not demo and round_has_started(conversation):
+    if (demo != (conversation.access_policy == 'demo')) and round_has_started(conversation):
         # Once a round has started, practice contributions are in it; a real consultation
         # cannot start from them, with or without a policy or a gate (owner Q117, Q119).
         # Also later in the round and after close, when Explore's own flag is off again.
+        # The other way is refused from the same moment: a real consultation that moved
+        # into practice could never come back.
         raise AccessSettingsLocked('access_policy')
     if demo:
         if gated:
@@ -195,6 +223,11 @@ def update_conversation_settings(
         raise InvalidAccessSettings('a gated conversation needs a gating type')
     if not gated:
         gating_type = None
+        if not demo:
+            # Announce is a setting of a restricted consultation (owner B5-3): an open one
+            # is listed anyway, so nothing is stored for it, and a later gate starts
+            # unannounced instead of with an answer nobody saw being given.
+            announce = False
 
     # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b):
     # an open, invite-only, access-code or practice consultation never asks canivote, so
@@ -211,24 +244,11 @@ def update_conversation_settings(
         configured=eligibility_configured,
     )
 
-    locked_fields = {
-        'gated': gated,
-        'gating_type': gating_type,
-        'show_usernames': bool(show_usernames),
-    }
-    if conversation.phase_submission:
-        for field, desired in locked_fields.items():
-            current = getattr(conversation, field, None)
-            # A public+event migration is deliberately gated but has no
-            # provider selected. It may choose its first provider after
-            # Explore starts; subsequent provider changes remain locked.
-            if (field == 'gating_type' and current is None
-                    and getattr(conversation, 'gated', False)):
-                continue
-            if current != desired:
-                raise AccessSettingsLocked(field)
+    # ``gated``, ``gating_type`` and ``show_usernames`` may change at any stage (owner
+    # Q134, 2026-12-09): the console warns before a narrower answer, the server does not
+    # refuse it.
     # Wiki-based access with no policy would admit nobody: refused (owner, 2026-12-09,
-    # Q126), after the Explore lock, which is the more basic answer.
+    # Q126).
     if gating_type == 'wiki_based' and not choice.event_id:
         raise EligibilityPolicyRefused('eligibility_policy_unlisted')
 

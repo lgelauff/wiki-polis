@@ -76,8 +76,9 @@ TAGS:
     - admin-access-admission-practice
     - admin-access-admission-voucher
     - admin-access-admission-wiki
+    - admin-access-announce-hint
+    - admin-access-announce-label
     - admin-access-heading
-    - admin-access-locked-note
     - admin-access-narrowing-confirm
     - admin-access-narrowing-continue
     - admin-access-policy-label
@@ -89,10 +90,43 @@ TAGS:
     - admin-access-policy-unavailable
     - admin-access-policy-unlisted
     - admin-access-practice
+    - admin-access-started-confirm
     - admin-btn-create-conv
     - admin-btn-grant
     - admin-btn-manage
     - admin-btn-remove
+    - admin-codes-batch-unlabelled
+    - admin-codes-counts
+    - admin-codes-empty
+    - admin-codes-generate-count
+    - admin-codes-generate-heading
+    - admin-codes-generate-small
+    - admin-codes-generate-submit
+    - admin-codes-import-codes
+    - admin-codes-import-duplicates
+    - admin-codes-import-file
+    - admin-codes-import-heading
+    - admin-codes-import-none
+    - admin-codes-import-rejected
+    - admin-codes-import-submit
+    - admin-codes-import-weak
+    - admin-codes-imported
+    - admin-codes-label
+    - admin-codes-label-default
+    - admin-codes-list-heading
+    - admin-codes-new-download
+    - admin-codes-new-heading
+    - admin-codes-new-once
+    - admin-codes-new-print
+    - admin-codes-unavailable
+    - admin-codes-withdraw-batch
+    - admin-codes-withdraw-batch-confirm
+    - admin-codes-withdraw-batch-done
+    - admin-codes-withdraw-code-confirm
+    - admin-codes-withdraw-code-done
+    - admin-codes-withdraw-code-done-in-use
+    - admin-codes-withdraw-code-heading
+    - admin-codes-withdraw-code-submit
     - admin-common-policy-invited
     - admin-common-policy-open
     - admin-common-policy-practice
@@ -112,6 +146,7 @@ TAGS:
     - admin-invitations-list-heading
     - admin-invitations-not-signed-in
     - admin-invitations-remove-aria
+    - admin-invitations-remove-wiki-confirm
     - admin-invitations-removed
     - admin-invitations-signed-in
     - admin-invitations-skipped
@@ -171,6 +206,11 @@ TAGS:
     - admin-policy-span-years
     - admin-provenance-aria
     - admin-provenance-title
+    - admin-reminder-talk-check-incomplete
+    - admin-reminder-talk-check-missing
+    - admin-reminder-talk-check-never
+    - admin-reminder-talk-check-nothing
+    - admin-reminder-talk-check-ok
     - admin-reminder-test-btn
     - admin-reminder-test-channel-email
     - admin-reminder-test-channel-talk
@@ -221,6 +261,39 @@ TAGS:
     - admin-staff-reminder-busy
     - admin-staff-reminder-unknown-wiki
     - admin-staff-reminder-not-due
+    - admin-staff-reminder-send-btn
+    - admin-staff-reminder-send-confirm
+    - admin-staff-reminder-send-unavailable
+    - admin-staff-reminder-sending
+    - admin-staff-reminder-send-done
+    - admin-staff-reminder-counts-changed
+    - admin-staff-reminder-outcome-sent
+    - admin-participant-reminder-heading
+    - admin-participant-reminder-summary
+    - admin-participant-reminder-dry-run
+    - admin-participant-reminder-label-day
+    - admin-participant-reminder-counts
+    - admin-participant-reminder-over-cap
+    - admin-participant-reminder-not-approved
+    - admin-participant-reminder-queue-btn
+    - admin-participant-reminder-confirm
+    - admin-participant-reminder-queued
+    - admin-participant-reminder-exists
+    - admin-participant-reminder-day-not-allowed
+    - admin-participant-reminder-th-day
+    - admin-participant-reminder-waiting
+    - admin-participant-reminder-nobody
+    - admin-participant-reminder-outcome
+    - admin-participant-reminder-outcome-failed
+    - admin-participant-reminder-run-btn
+    - admin-participant-reminder-run-done
+    - admin-participant-reminder-not-yet
+    - admin-updates-download-heading
+    - admin-updates-download-summary
+    - admin-updates-download-purpose
+    - admin-updates-download-counts
+    - admin-updates-download-btn-csv
+    - admin-updates-download-btn-talk
     - admin-roles-assigned
     - admin-roles-change
     - admin-roles-empty
@@ -231,6 +304,12 @@ TAGS:
     - admin-settings-heading
     - admin-settings-policy-failed
     - admin-settings-policy-unknown
+    - admin-settings-reminders-both
+    - admin-settings-reminders-email
+    - admin-settings-reminders-heading
+    - admin-settings-reminders-hint
+    - admin-settings-reminders-legend
+    - admin-settings-reminders-talk
     - admin-settings-saved
     - admin-settings-tab-basics
     - admin-settings-tab-invitations
@@ -501,20 +580,28 @@ TAGS:
     - invites-empty
     - invites-label-usernames
     - invites-th-added
+    - participants-access-withdrawn
     - participants-ban-reason-ph
     - participants-banned
     - participants-banned-since
     - participants-btn-ban
     - participants-btn-unban
+    - participants-btn-withdraw-access
     - participants-empty
+    - participants-label-eligible
+    - participants-label-invited
+    - participants-label-no-longer-eligible
     - participants-no-actions
     - participants-progress-unavailable
     - participants-th-args-submitted
     - participants-th-args-voted
+    - participants-th-last-check
     - participants-th-last-engagement
     - participants-th-remaining
+    - participants-th-rules-not-met
     - participants-th-voted
     - participants-unban-note-ph
+    - participants-withdraw-access-confirm
     - phase-route-default_7
     - phase-route-no_informed_vote
     - phase-route-short_results

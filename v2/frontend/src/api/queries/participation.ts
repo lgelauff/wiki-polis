@@ -23,6 +23,37 @@ export async function createIdentityReveal(slug: string, csrfToken: string) {
   ).data;
 }
 
+/** The signed-in person's own reminder choices, for every consultation they joined (#576 part b). */
+export const reminderSettingsQuery = () => queryOptions({
+  queryKey: ['reminder-settings'],
+  queryFn: async () => (await requireApiData(api.GET('/reminder-settings'))).data,
+  staleTime: 0,
+});
+
+export async function putReminderSettings(
+  slug: string,
+  body: components['schemas']['ReminderSettingsRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.PUT('/reminder-settings/{slug}', {
+      params: {path: {slug}},
+      body,
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+/** "Check again" for the signed-in person's own paused wiki-mail (#580). It names nobody: the
+ *  server checks the caller's own account. */
+export async function checkReminderMail(csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/reminder-mail-check', {
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
 export const participationEntryQuery = (slug: string) => queryOptions({
   queryKey: ['participation-entry', slug],
   queryFn: async () => (
@@ -54,6 +85,34 @@ export async function createParticipation(
 ) {
   return (
     await requireApiData(api.POST('/conversations/{slug}/participation', {
+      params: {path: {slug}},
+      body,
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+/** What the code page (/c/<slug>/v) shows before a code is entered. The key names the
+ *  consultation only: an access code is never part of a query key. */
+export const accessCodePageQuery = (slug: string) => queryOptions({
+  queryKey: ['access-code-page', slug],
+  queryFn: async () => (
+    await requireApiData(api.GET('/conversations/{slug}/access-code', {
+      params: {path: {slug}},
+    }))
+  ).data,
+  staleTime: 0,
+});
+
+/** Enter an access code. The code goes in the request body only. Called directly, not
+ *  through a mutation, so no cache holds the code. */
+export async function enterAccessCode(
+  slug: string,
+  body: components['schemas']['AccessCodeEntryRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/access-code', {
       params: {path: {slug}},
       body,
       headers: {'X-CSRFToken': csrfToken},

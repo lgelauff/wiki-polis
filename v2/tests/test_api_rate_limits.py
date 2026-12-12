@@ -203,13 +203,15 @@ def test_every_api_route_has_a_row(limited_app):
     mismatches = []
     for key, cell in sorted(documented.items()):
         if cell.startswith('limit:'):
-            expected = [parse_limit(cell.removeprefix('limit:').strip())]
+            # A route with two limits lists both, separated by ';'.
+            expected = [parse_limit(part.strip())
+                        for part in cell.removeprefix('limit:').split(';')]
         elif cell.startswith('no limit, because'):
             expected = []
         else:
             mismatches.append((key, f'unreadable Limit cell: {cell!r}'))
             continue
-        if declared[key] != expected:
+        if sorted(declared[key], key=str) != sorted(expected, key=str):
             mismatches.append((key, f'doc says {expected}, code has {declared[key]}'))
     assert not mismatches, mismatches
 
@@ -232,6 +234,26 @@ def test_phase6_initialization_returns_429_after_three(limited_app):
     assert breach.status_code == 429
     assert breach.mimetype == 'application/json'
     assert breach.get_json()['error']['code'] == 'rate_limited'
+
+
+# "Check again" for paused wiki-mail (#580) can ask two wikis per call; its limit is
+# 3 per minute. The limiter runs before the sign-in check, so signed-out calls spend
+# the budget too and no wiki is ever reached here.
+MAIL_CHECK_LIMIT = 3
+
+
+def test_reminder_mail_check_returns_429_after_three(limited_app):
+    client = limited_app.test_client()
+    url = '/api/v1/reminder-mail-check'
+
+    statuses = [client.post(url).status_code for _ in range(MAIL_CHECK_LIMIT)]
+    assert statuses == [401] * MAIL_CHECK_LIMIT, f'limit fired early, or no sign-in check: {statuses}'
+
+    breach = client.post(url)
+    assert breach.status_code == 429
+    assert breach.mimetype == 'application/json'
+    assert breach.get_json()['error']['code'] == 'rate_limited'
+    assert _documented_limits()[('POST', url)] == f'limit: {MAIL_CHECK_LIMIT} per minute'
 
 
 # #411: Toolforge does not pass a client address that tells visitors apart, and

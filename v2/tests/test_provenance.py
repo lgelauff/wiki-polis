@@ -197,7 +197,8 @@ def _login_participant_for_submission(client, app):
         # Pre-seed the upstream session so a submit makes exactly one Particiapi
         # call, the way the API tests in test_explore_api.py do.
         s['particiapi_api_sessions'] = {
-            str(conv_id): particiapi_state('existing-cookie', 'existing-csrf'),
+            str(conv_id): particiapi_state('existing-cookie', 'existing-csrf',
+                                           owner='b' * 64),
         }
 
 

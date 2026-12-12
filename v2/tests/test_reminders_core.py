@@ -15,9 +15,10 @@ from db import (
     ACCOUNT_KIND_VOUCHER, Conversation, ConversationBan, Participant, Participation, Reminder,
     ReminderDelivery, db,
 )
-from services import reminder_wikis, wiki_bot
+from services import reminder_settings, reminder_wikis, wiki_bot
 from services.reminders import (
-    PHASE_CLOSING, PHASE_OPENED, RESULTS, can_send_reminders, is_expired, recipients,
+    JOIN_TICK_TYPES, PHASE_CLOSING, PHASE_OPENED, RESULTS, can_send_reminders, is_expired,
+    recipients,
 )
 from tests.conftest import _xid
 
@@ -84,34 +85,39 @@ def _join(conversation, *, email=False, talk=False, **participant_fields):
     db.session.add(person)
     db.session.flush()
     joined = Participation(participant_id=person.id, conversation_id=conversation.id,
-                           pseudonym=f'p{uid}', notify_email=email, notify_talk_page=talk)
+                           pseudonym=f'p{uid}')
     db.session.add(joined)
+    db.session.flush()
+    # The join ticks: a ticked channel is on for every message type (#576 part b).
+    reminder_settings.opt_in(joined, [c for c, on in (('email', email), ('talk', talk)) if on])
     db.session.commit()
     return joined
 
 
 def test_recipients_are_those_who_ticked_the_channel(conversation):
+    conversation.reminder_channels = 'both'     # the organizer allows both (Q161-Q163)
     both = _join(conversation, email=True, talk=True)
     mail_only = _join(conversation, email=True)
     talk_only = _join(conversation, talk=True)
     _join(conversation)
-    assert recipients(conversation, 'email') == [both, mail_only]
-    assert recipients(conversation, 'talk') == [both, talk_only]
+    for kind in JOIN_TICK_TYPES:
+        assert recipients(conversation, 'email', kind) == [both, mail_only]
+        assert recipients(conversation, 'talk', kind) == [both, talk_only]
 
 
 def test_access_code_and_demo_accounts_are_never_recipients(conversation):
     _join(conversation, email=True, talk=True, mw_user_id=None, mw_username=None,
           account_kind=ACCOUNT_KIND_VOUCHER, conversation_id=conversation.id)
     _join(conversation, email=True, talk=True, is_demo=True)
-    assert recipients(conversation, 'email') == []
-    assert recipients(conversation, 'talk') == []
+    assert recipients(conversation, 'email', PHASE_OPENED) == []
+    assert recipients(conversation, 'talk', PHASE_OPENED) == []
 
 
 def test_an_access_code_account_with_a_wikimedia_username_is_not_a_recipient(conversation):
     _join(conversation, email=True, talk=True, account_kind=ACCOUNT_KIND_VOUCHER,
           conversation_id=conversation.id)
-    assert recipients(conversation, 'email') == []
-    assert recipients(conversation, 'talk') == []
+    assert recipients(conversation, 'email', PHASE_OPENED) == []
+    assert recipients(conversation, 'talk', PHASE_OPENED) == []
 
 
 def test_a_banned_participant_is_not_a_recipient_until_the_ban_is_lifted(conversation):
@@ -119,10 +125,10 @@ def test_a_banned_participant_is_not_a_recipient_until_the_ban_is_lifted(convers
     ban = ConversationBan(conversation_id=conversation.id, participant_id=joined.participant_id)
     db.session.add(ban)
     db.session.commit()
-    assert recipients(conversation, 'email') == []
+    assert recipients(conversation, 'email', PHASE_OPENED) == []
     ban.lifted_at = datetime.now(timezone.utc)
     db.session.commit()
-    assert recipients(conversation, 'email') == [joined]
+    assert recipients(conversation, 'email', PHASE_OPENED) == [joined]
 
 
 def test_recipients_are_per_consultation(conversation):
@@ -130,12 +136,12 @@ def test_recipients_are_per_consultation(conversation):
     db.session.add(other)
     db.session.commit()
     _join(other, email=True)
-    assert recipients(conversation, 'email') == []
+    assert recipients(conversation, 'email', PHASE_OPENED) == []
 
 
 def test_an_unknown_channel_is_refused(conversation):
     with pytest.raises(ValueError):
-        recipients(conversation, 'sms')
+        recipients(conversation, 'sms', PHASE_OPENED)
 
 
 # ── Expiry ────────────────────────────────────────────────────────────────────
@@ -164,7 +170,7 @@ def test_a_phase_reminder_without_a_phase_or_an_unknown_type_is_refused():
     with pytest.raises(ValueError):
         is_expired(PHASE_OPENED, None, {'submission'})
     with pytest.raises(ValueError):
-        is_expired('unanswered', None, {'submission'})
+        is_expired('newsletter', 'submission', {'submission'})
 
 
 # ── Tables ────────────────────────────────────────────────────────────────────
@@ -397,5 +403,9 @@ def test_the_migration_upgrades_and_downgrades_cleanly():
 
 def test_the_migration_keeps_the_same_closed_lists_as_the_models():
     migration = _migration()
-    assert migration._STATUSES == db_module.REMINDER_DELIVERY_STATUSES
+    # The statuses of that revision; a5b6c7d8e9f1 adds delayed_not_emailable (#579) and
+    # test_reminder_not_emailable.py checks that one against the model.
+    assert migration._STATUSES == tuple(
+        s for s in db_module.REMINDER_DELIVERY_STATUSES
+        if s != db_module.REMINDER_DELAYED_NOT_EMAILABLE)
     assert migration._REASONS == db_module.REMINDER_FAILURE_REASONS

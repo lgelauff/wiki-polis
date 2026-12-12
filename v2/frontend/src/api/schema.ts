@@ -135,7 +135,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return what the reminder test can use: wikis, the test accounts, whether the bot login is set */
+        /** Return what the reminder test can use (wikis, the test accounts, whether the bot login is set) and the result of the last check of the bot's talk-page posts */
         get: operations["getReminderTest"];
         put?: never;
         post?: never;
@@ -192,8 +192,105 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and ticked a channel; nothing is sent */
+        /** Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and asked for this message on a channel; nothing is sent */
         post: operations["postStaffReminderDryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/reminder-staff-sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576): record one reminder for today and send it for real, through the Proto bot, to the consultation's organizers, moderators and super admins who joined and ticked a channel, and to nobody else. Needs both bot logins on the server */
+        post: operations["postStaffReminderSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participant-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Super admins only (#576 part c): how many participants asked for each message type that is due, per channel, the room under the daily wiki-mail cap, whether the bot is approved for automatic sends on the consultation's wiki, and the consultation's queued reminders with counts per outcome; never a name */
+        get: operations["getParticipantReminders"];
+        put?: never;
+        /** Super admins only (#576 part c): queue one reminder to participants for a day (UTC); nothing is recorded per person and nothing is handed out until a run does that, in dry run */
+        post: operations["postParticipantReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                reminderId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576 part c): hand out one of this consultation's queued reminders now, on any wiki the bot knows, in dry run; nothing is sent */
+        post: operations["postParticipantReminderRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/updates-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Site admins only (#323): how many accounts agreed to updates for this consultation, per channel; counts only, no names */
+        get: operations["getUpdatesDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/updates-downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Site admins only (#323): one file of the usernames that agreed to updates for this consultation, built for this request and never stored; every download writes an audit row without usernames */
+        post: operations["postUpdatesDownload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -298,6 +395,59 @@ export interface paths {
         get: operations["getConversationOutput"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own reminder choices (#576 part b): every consultation they joined, with each channel and message type on or off. Only the caller's own participations are read */
+        get: operations["getReminderSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-settings/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the caller's own reminder choices for one consultation they joined (#576 part b). Works on the caller's own participation only */
+        put: operations["putReminderSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-mail-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Check again" for the caller's own paused wiki-mail (#580). Takes no id, no name and no body: the account asked about is the signed-in caller's. A wiki is asked only while the caller is paused, and the pause ends only when a wiki answers that the account can receive wiki-mail */
+        post: operations["postReminderMailCheck"];
         delete?: never;
         options?: never;
         head?: never;
@@ -572,6 +722,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/access-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * What the code page shows before a code is entered
+         * @description Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.
+         */
+        get: operations["getAccessCodePage"];
+        put?: never;
+        /**
+         * Enter an access code: join with it, or log back in to its account
+         * @description Public. The code travels in the request body only, never in the address, and no answer repeats it. A first use creates the code's single-consultation account; a later use logs its holder back in. On success the session is replaced, so the client loads the next page afresh. Refusals by error code: `access_code_required` (400, nothing was sent), `access_code_too_short` (400, details AccessCodeTooShortDetails), `access_code_invalid` (403, details AccessCodeInvalidDetails; one answer for a wrong, withdrawn, expired or in-use code), `access_code_link_ended` (403, the code came from a link that no longer logs in: it has to be typed), `access_code_already_joined` (409, this browser already takes part here with another code), `access_code_switch_required` (409, details AccessCodeSwitchDetails: another account is logged in; send the code again with confirm true to log it out) and `access_code_throttled` (429 with Retry-After, details AccessCodeThrottledDetails: too many refused codes from this browser session). Only refused codes count towards that limit.
+         */
+        post: operations["enterAccessCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/flags": {
         parameters: {
             query?: never;
@@ -750,6 +926,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/access-code-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Return the batches of access codes with their counts
+         * @description Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.
+         */
+        get: operations["getAdminConversationAccessCodeBatches"];
+        put?: never;
+        /**
+         * Make a labelled batch of access codes and return them once
+         * @description The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.
+         */
+        post: operations["postAdminConversationAccessCodeBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                batchId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the codes of one batch that nobody has joined with
+         * @description A code somebody joined with is not touched. Repeating the request withdraws nothing more. The batch must belong to the consultation in the path. At most 10 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeBatchWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw one access code by typing it, in use or not
+         * @description The code travels in the request body only and no answer repeats it. The answer is the same for a code this consultation never had, a code withdrawn before, and a code withdrawn now: afterwards nobody gets in with it. It adds only whether somebody had joined with the code, in which case that account is logged out on its next request; it never says which account. A code that cannot be one (empty, or shorter than any code) is refused with 400. At most 10 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                participantId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the access code one participant joined with
+         * @description For an account that joined with an access code. The account is refused and logged out on its next request; what it contributed stays. The answer is the same whether the code was valid until now or withdrawn before, and holds nothing about the code: not the code, not its batch, no time. At most 30 requests per minute.
+         */
+        post: operations["postAdminConversationParticipantAccessWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the organizers' own access codes as one labelled batch
+         * @description The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -861,6 +1153,28 @@ export interface paths {
         get: operations["getAdminConversationSettings"];
         /** Replace editable conversation settings */
         put: operations["putAdminConversationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/reminder-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the channels this consultation's reminders may use
+         * @description Organizers and site admins only (owner Q161, Q162). A participant gets a reminder only on the channels they asked for that this allows.
+         */
+        put: operations["putAdminConversationReminderChannels"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1229,6 +1543,8 @@ export interface components {
                 title: string;
                 /** @enum {string} */
                 accessPolicy: "public" | "invite_only" | "demo";
+                /** @enum {string|null} */
+                gatingType: "invite_only" | "voucher" | "wiki_based" | null;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived" | "closed";
                 /** Format: date-time */
@@ -1326,6 +1642,20 @@ export interface components {
         };
         ReminderTestResponse: {
             data: {
+                /** @description The last scheduled check of the bot's talk-page posts (#589): counts only */
+                talkCheck: {
+                    /**
+                     * Format: date-time
+                     * @description null: the check has not run yet
+                     */
+                    ranAt: string | null;
+                    /** @description Logged posts compared with the wiki */
+                    checked: number;
+                    /** @description Of those, posts not found on the wiki */
+                    missing: number;
+                    /** @description A wiki could not be read, or had more edits than one request returns */
+                    incomplete: boolean;
+                };
                 wikis: {
                     key: string;
                     host: string;
@@ -1344,24 +1674,91 @@ export interface components {
             channel: "email" | "talk";
             recipient: string;
         };
+        /** @description Per message type: whether the person asked for it */
+        ReminderTypeSettings: {
+            phase_opened: boolean;
+            phase_closing: boolean;
+            results: boolean;
+            /** @description The unanswered-items reminder; never switched on by the join ticks */
+            unanswered: boolean;
+        };
+        /** @description Per channel (wiki-mail, talk page), per message type */
+        ReminderSettings: {
+            email: components["schemas"]["ReminderTypeSettings"];
+            talk: components["schemas"]["ReminderTypeSettings"];
+        };
+        ReminderSettingsConsultation: {
+            slug: string;
+            title: string;
+            settings: components["schemas"]["ReminderSettings"];
+        };
+        ReminderSettingsResponse: {
+            data: {
+                /** @description The consultations the caller joined, by title; practice consultations are left out */
+                consultations: components["schemas"]["ReminderSettingsConsultation"][];
+                /** @description Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only */
+                mailPaused: boolean;
+                /** @description The site-wide number in the unanswered-items reminder (more than this many); the same for everyone */
+                unansweredThreshold: number;
+            };
+        };
+        ReminderSettingsRequest: {
+            settings: components["schemas"]["ReminderSettings"];
+        };
+        ReminderSettingsUpdateResponse: {
+            data: components["schemas"]["ReminderSettingsConsultation"];
+        };
+        /** @description outcome is not_paused (the caller's wiki-mail was not paused; no wiki was asked), resumed (a wiki says the account can receive wiki-mail; the pause has ended), still_paused (the account still cannot receive wiki-mail) or check_failed (no usable answer; the pause stays) */
+        ReminderMailCheckResponse: {
+            data: {
+                /** @enum {string} */
+                outcome: "not_paused" | "resumed" | "still_paused" | "check_failed";
+            };
+        };
+        UpdatesDownloadResponse: {
+            /** @description Accounts that agreed to every message type on the channel for this consultation */
+            data: {
+                email: number;
+                talk: number;
+            };
+        };
+        UpdatesDownloadRequest: {
+            /** @enum {string} */
+            file: "csv" | "talk_list";
+        };
         StaffReminderResponse: {
             data: {
                 wiki: string;
                 wikiHost: string | null;
                 /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS */
                 automatedSendApproved: boolean;
+                /** @description Whether a real send is set up on this server: both bot logins and Proto's public address */
+                sendAvailable: boolean;
                 reminderTypes: components["schemas"]["StaffReminderType"][];
-                /** @description Staff who joined and ticked each channel */
+                /** @description Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count) */
                 counts: {
-                    email: number;
-                    talk: number;
+                    phase_opened?: components["schemas"]["StaffReminderCounts"];
+                    phase_closing?: components["schemas"]["StaffReminderCounts"];
+                    results?: components["schemas"]["StaffReminderCounts"];
                 };
             };
+        };
+        StaffReminderCounts: {
+            email: number;
+            talk: number;
         };
         /** @enum {string} */
         StaffReminderType: "phase_opened" | "phase_closing" | "results";
         StaffReminderDryRunRequest: {
             reminderType: components["schemas"]["StaffReminderType"];
+        };
+        StaffReminderSendRequest: {
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description The recipients per channel the super admin saw in the confirm step; the send is refused if they changed */
+            confirmedCounts: {
+                email: number;
+                talk: number;
+            };
         };
         StaffReminderDryRunResponse: {
             data: {
@@ -1376,6 +1773,67 @@ export interface components {
                     reason: "not_emailable" | "refused" | "nobots" | "throttled" | "blocked" | "lagged" | "outcome_unknown" | "api_error" | null;
                     errorCode: string | null;
                 }[];
+            };
+        };
+        ParticipantRemindersResponse: {
+            data: {
+                wiki: string;
+                wikiHost: string | null;
+                /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not */
+                automatedSendApproved: boolean;
+                /** @description Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for */
+                today: string;
+                /** @description The last day a reminder can be queued for, as YYYY-MM-DD (UTC) */
+                lastDay: string;
+                reminderTypes: components["schemas"]["StaffReminderType"][];
+                /** @description Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only */
+                counts: {
+                    phase_opened?: components["schemas"]["StaffReminderCounts"];
+                    phase_closing?: components["schemas"]["StaffReminderCounts"];
+                    results?: components["schemas"]["StaffReminderCounts"];
+                };
+                /** @description The daily wiki-mail cap, shared by all consultations */
+                emailCap: number;
+                /** @description How many more wiki-mails fit under the cap today (UTC) */
+                emailRoomToday: number;
+                /** @description This consultation's reminders that are for today or later, or still waiting to be handed out */
+                reminders: components["schemas"]["ParticipantReminder"][];
+            };
+        };
+        ParticipantReminder: {
+            reminderId: number;
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description YYYY-MM-DD (UTC) */
+            sendDay: string;
+            /** @description Whether a run has recorded who gets it */
+            handled: boolean;
+            outcomes: components["schemas"]["ParticipantReminderOutcome"][];
+        };
+        ParticipantReminderOutcome: {
+            /** @enum {string} */
+            channel: "email" | "talk";
+            /** @enum {string} */
+            status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed";
+            count: number;
+        };
+        ParticipantReminderQueueRequest: {
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description YYYY-MM-DD (UTC): today up to 31 days ahead */
+            sendDay: string;
+        };
+        ParticipantReminderQueueResponse: {
+            data: {
+                reminderId: number;
+                reminderType: components["schemas"]["StaffReminderType"];
+                sendDay: string;
+            };
+        };
+        ParticipantReminderRunResponse: {
+            data: {
+                reminderId: number;
+                reminderType: components["schemas"]["StaffReminderType"];
+                sendDay: string;
+                outcomes: components["schemas"]["ParticipantReminderOutcome"][];
             };
         };
         ReminderTestSendResponse: {
@@ -1709,6 +2167,20 @@ export interface components {
                 settings: components["schemas"]["AdminSettings"];
             };
         };
+        /**
+         * @description Which channels reminders may use: wiki-mail only, talk page only, or both.
+         * @enum {string}
+         */
+        ReminderChannels: "email" | "talk" | "both";
+        AdminReminderChannelsRequest: {
+            channels: components["schemas"]["ReminderChannels"];
+        };
+        AdminReminderChannelsResponse: {
+            data: {
+                changed: boolean;
+                settings: components["schemas"]["AdminSettings"];
+            };
+        };
         AdminRecommendationTierRequest: {
             /** @enum {string} */
             tier: "simple" | "medium" | "complex";
@@ -1768,6 +2240,7 @@ export interface components {
                 phaseRoute: string;
                 phaseRouteLabel: string;
                 polisId: string;
+                reminderChannels: components["schemas"]["ReminderChannels"];
             };
             recommendations: components["schemas"]["AdminRecommendations"];
             eligibility: {
@@ -1779,13 +2252,14 @@ export interface components {
             };
             capabilities: {
                 edit: boolean;
-                /** @description Whether this viewer may move the consultation into or out of demo (site admins only). */
+                /** @description Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started). */
                 switchDemo: boolean;
             };
-            locks: {
-                gated: boolean;
-                gatingType: boolean;
-                showUsernames: boolean;
+            accessChange: {
+                /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
+                roundStarted: boolean;
+                /** @description Whether a narrower admission answer could take access away from anybody: someone has joined, an invitation is stored, or an access code has been redeemed. */
+                peopleAffected: boolean;
             };
             links: {
                 self: string;
@@ -2124,6 +2598,120 @@ export interface components {
                 invitations: string;
             };
         };
+        AdminAccessCodeBatchesResponse: {
+            data: components["schemas"]["AdminAccessCodeBatches"];
+        };
+        AdminAccessCodeBatches: {
+            conversation: {
+                id: number;
+                slug: string;
+                title: string;
+            };
+            /** @description Newest first. */
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+            capabilities: {
+                /** @description Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only. */
+                manage: boolean;
+            };
+            limits: components["schemas"]["AdminAccessCodeLimits"];
+            links: {
+                self: string;
+                conversation: string;
+                /** @description Path of the page where a code is entered. A link to hand out is this path with ?v=<code>. */
+                entry: string;
+            };
+        };
+        AdminAccessCodeBatch: {
+            id: number;
+            /** @description Null for a batch made on the command line without a label. */
+            label: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count. */
+            counts: {
+                /** @description Nobody has joined with the code yet. */
+                unused: number;
+                /** @description Somebody joined with the code. */
+                redeemed: number;
+                /** @description Withdrawn before anybody joined with it. */
+                withdrawn: number;
+            };
+        };
+        AdminAccessCodeLimits: {
+            /** @description The most codes one request may make or import. */
+            codesPerRequest: number;
+            codeMinLength: number;
+            codeMaxLength: number;
+            /** @description An imported code shorter than this, or of digits only, is counted as easy to guess. */
+            weakCodeLength: number;
+        };
+        AdminAccessCodeBatchRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
+            label: string;
+            count: number;
+        };
+        AdminAccessCodeBatchCreatedResponse: {
+            data: components["schemas"]["AdminAccessCodeBatchCreated"];
+        };
+        AdminAccessCodeBatchCreated: {
+            batchId: number;
+            /** @description The new codes. Returned by this answer only. */
+            codes: string[];
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+        };
+        AdminAccessCodeBatchWithdrawalResponse: {
+            data: {
+                batchId: number;
+                /** @description How many codes this request withdrew. */
+                withdrawn: number;
+                batches: components["schemas"]["AdminAccessCodeBatch"][];
+            };
+        };
+        AdminAccessCodeWithdrawalRequest: {
+            /** @description As typed: capitals, spaces and hyphens do not matter. */
+            code: string;
+        };
+        AdminAccessCodeWithdrawalResponse: {
+            data: {
+                /**
+                 * @description Nobody gets in with this code. Also true for a code that never existed here or was withdrawn before.
+                 * @constant
+                 */
+                withdrawn: true;
+                /** @description Somebody had joined with this code; that account is logged out on its next request. Never says which account. */
+                accountLoggedOut: boolean;
+            };
+        };
+        AdminParticipantAccessWithdrawalResponse: {
+            data: {
+                participantId: number;
+                /** @constant */
+                withdrawn: true;
+            };
+        };
+        AdminAccessCodeImportRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
+            label: string;
+            /** @description One line of the organizer's list per item. */
+            codes: string[];
+        };
+        AdminAccessCodeImportResponse: {
+            data: components["schemas"]["AdminAccessCodeImportReceipt"];
+        };
+        AdminAccessCodeImportReceipt: {
+            /** @description The new batch, or null when no line was a valid new code and nothing was saved. */
+            batchId: number | null;
+            outcome: {
+                added: number;
+                /** @description Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed. */
+                duplicates: number;
+                /** @description Imported codes that are easy to guess. Counted, never listed. */
+                weak: number;
+                /** @description Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved. */
+                rejected: string[];
+            };
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+        };
         AdminFlagQueueResponse: {
             data: components["schemas"]["AdminFlagQueue"];
         };
@@ -2213,6 +2801,8 @@ export interface components {
         };
         AdminParticipant: {
             participantId: number;
+            /** @description Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch. */
+            canWithdrawAccess: boolean;
             /** @description The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only. */
             username: string | null;
             pseudonym: string;
@@ -2224,6 +2814,19 @@ export interface components {
             /** Format: date-time */
             lastEngagementAt: string | null;
             access: components["schemas"]["AdminParticipantAccess"];
+            eligibility?: components["schemas"]["AdminParticipantEligibility"];
+        };
+        /** @description On a consultation with wiki-based access, for a viewer who organizes it or is a site admin: this person's eligibility labels and what explains them, from the invitation list and the stored checks only. Absent for a viewer who moderates but does not organize (who sees pseudonyms only), and on every other consultation. Never an observed value. */
+        AdminParticipantEligibility: {
+            /** @description Zero or more of: invited (on the invitation list), eligible (the stored check counts as eligible), no_longer_eligible (not invited, and a stored check that does not count as eligible). Empty when not invited and no check has answered yet. */
+            labels: ("invited" | "eligible" | "no_longer_eligible")[];
+            /** @description The policy's rules the stored check found not met, each once, when the label is no_longer_eligible; null when there are none to name or they cannot be paired with the policy. */
+            rulesNotMet: components["schemas"]["EligibilityPolicyRule"][] | null;
+            /**
+             * Format: date
+             * @description The UTC day (YYYY-MM-DD) of the stored check, when a label rests on it (eligible or no_longer_eligible); otherwise null. Only the day: a check runs on the person's own page view, so its time of day is not sent.
+             */
+            checkedOn: string | null;
         };
         AdminStatementProgress: {
             total: number;
@@ -3064,6 +3667,62 @@ export interface components {
                 conversation: string;
             };
         };
+        AccessCodePageResponse: {
+            data: components["schemas"]["AccessCodePage"];
+        };
+        AccessCodePage: {
+            /** @description The consultation's title, as its organizers wrote it. */
+            title: string;
+            links: {
+                conversation: string;
+            };
+        };
+        AccessCodeEntryRequest: {
+            /** @description The access code as typed or as it came in a link. Capitals, spaces and hyphens do not matter. */
+            code: string;
+            /** @description True after the visitor agreed that the account logged in in this browser is logged out. */
+            confirm?: boolean;
+            /** @description True when the code came from a link (?v=) and was not typed. */
+            linked?: boolean;
+        };
+        AccessCodeEntryResponse: {
+            data: components["schemas"]["AccessCodeEntryReceipt"];
+        };
+        AccessCodeEntryReceipt: {
+            links: {
+                /** @description The consultation's page, to load afresh. */
+                conversation: string;
+            };
+        };
+        AccessCodeTooShortDetails: {
+            /** @description The fewest letters and digits an access code can have. */
+            minLength: number;
+        };
+        AccessCodeInvalidDetails: {
+            /** @description True when what was sent contains I, L, O or U, which generated codes never use. It depends on what was sent only, never on whether a code exists. */
+            excludedLetters: boolean;
+        };
+        AccessCodeThrottledDetails: {
+            retryAfterSeconds: number;
+        };
+        AccessCodeSwitchDetails: {
+            /**
+             * @description The kind of account that continuing logs out of this browser.
+             * @enum {string}
+             */
+            current: "wikimedia" | "access-code";
+            /** @description For an access-code account: the consultation it belongs to. Null for a Wikimedia account. */
+            currentConsultation: {
+                title: string;
+                href: string;
+            } | null;
+            /** @description The consultation the code is for. */
+            consultation: {
+                title: string;
+                /** @description The start of its introduction as plain text; empty when it has none. */
+                excerpt: string;
+            };
+        };
         ContentFlagResponse: {
             data: components["schemas"]["ContentFlagReceipt"];
         };
@@ -3785,6 +4444,422 @@ export interface operations {
             };
         };
     };
+    postStaffReminderSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffReminderSendRequest"];
+            };
+        };
+        responses: {
+            /** @description Per person and channel: the username and the delivery row's outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReminderDryRunResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing recorded or sent: sending is not set up on this server (send_unavailable), the recipients per channel differ from confirmedCounts (counts_changed), this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getParticipantReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Participant reminder state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantRemindersResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postParticipantReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParticipantReminderQueueRequest"];
+            };
+        };
+        responses: {
+            /** @description The queued reminder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantReminderQueueResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing queued: this message is already recorded for that day (reminder_exists), it is not due now (not_due), the day is before today or more than 31 days ahead (day_not_allowed), reminders are paused (reminders_paused), or the wiki is unknown to the bot (unknown_wiki) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Maintenance mode is on */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postParticipantReminderRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                reminderId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reminder's rows per channel and outcome, as counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantReminderRunResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or no such reminder on it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing handed out: the reminder's day has not come (not_yet), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Maintenance mode is on */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUpdatesDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts per channel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdatesDownloadResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postUpdatesDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatesDownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc; a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid request: no such file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many downloads */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getAdminConversationTermination: {
         parameters: {
             query?: never;
@@ -4062,6 +5137,171 @@ export interface operations {
             };
         };
     };
+    getReminderSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's consultations and choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putReminderSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsUpdateResponse"];
+                };
+            };
+            /** @description Invalid request: every channel and message type must be given as true or false */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No consultation with this slug that the caller joined (the two cases answer alike) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postReminderMailCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the check found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderMailCheckResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getIdentityReveal: {
         parameters: {
             query?: never;
@@ -4193,6 +5433,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getPseudonymSuggestions: {
@@ -4217,6 +5466,15 @@ export interface operations {
             };
             /** @description Authentication required */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4925,6 +6183,117 @@ export interface operations {
             };
         };
     };
+    getAccessCodePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The consultation's title */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCodePageResponse"];
+                };
+            };
+            /** @description No consultation with this slug that takes access codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    enterAccessCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessCodeEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Logged in with the code's account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCodeEntryResponse"];
+                };
+            };
+            /** @description Malformed body, no code, or shorter than any code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The code cannot be used, or its link no longer logs in */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No consultation with this slug that takes access codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Another account is logged in in this browser */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many refused codes; wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     createContentFlag: {
         parameters: {
             query?: never;
@@ -5474,7 +6843,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The last participation phase has ended: no invitation can be added */
+            /** @description No invitation can be added: the last participation phase has ended (join_closed), or access is neither invite-only nor wiki-based (invitations_not_in_effect) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5535,6 +6904,416 @@ export interface operations {
             };
             /** @description Conversation or invitation not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminConversationAccessCodeBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batches and counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchesResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation moderation permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The new codes, once, and the refreshed batches */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchCreatedResponse"];
+                };
+            };
+            /** @description No label, or a count outside 1 to 20000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; no code was made */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatchWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                batchId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many codes were withdrawn, and the refreshed batches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchWithdrawalResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or no such batch in it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeWithdrawalRequest"];
+            };
+        };
+        responses: {
+            /** @description The one answer */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeWithdrawalResponse"];
+                };
+            };
+            /** @description Nothing that can be a code; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationParticipantAccessWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                participantId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Access withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminParticipantAccessWithdrawalResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or the participant has not joined it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The participant did not join with an access code (not_a_code_account) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeImportRequest"];
+            };
+        };
+        responses: {
+            /** @description What was imported, and the refreshed batches */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeImportResponse"];
+                };
+            };
+            /** @description No label, or no list of lines; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; nothing was imported */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5933,6 +7712,59 @@ export interface operations {
                 };
             };
             /** @description Invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationReminderChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReminderChannelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReminderChannelsResponse"];
+                };
+            };
+            /** @description Not one of the three choices */
             400: {
                 headers: {
                     [name: string]: unknown;

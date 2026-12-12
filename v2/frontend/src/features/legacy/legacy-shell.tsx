@@ -81,8 +81,10 @@ function useLegacyDocument({demo, title}: {demo: boolean; title: string}) {
  *
  *  Hidden until a second language exists, so it is not a dead control on every page. */
 
-function localeHref(location: {pathname: string; search: string; hash: string}, code: string) {
+/** An access code (`v`) is a credential: it never rides along when the language changes. */
+export function localeHref(location: {pathname: string; search: string; hash: string}, code: string) {
   const params = new URLSearchParams(location.search);
+  params.delete('v');
   params.set('uselang', code);
   return `${location.pathname}?${params.toString()}${location.hash}`;
 }
@@ -90,6 +92,7 @@ function localeHref(location: {pathname: string; search: string; hash: string}, 
 function preserveParams(location: {search: string}) {
   const params = new URLSearchParams(location.search);
   params.delete('uselang');
+  params.delete('v');
   return [...params.entries()].map(([k, v]) => (
     <input key={k} type="hidden" name={k} value={v} />
   ));
@@ -230,6 +233,8 @@ export function LegacyShell({
         <span dangerouslySetInnerHTML={richHtml(msg('base-footer-licence',
           `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener" style="color:inherit">`
           + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+        {/* A person's own reminder settings (#576 part b): only a Wikimedia account gets reminders. */}
+        {authenticated && <InternalLink href="/reminders" style={{color: 'inherit'}}>{msg('reminder-settings-heading')}</InternalLink>}
         <InternalLink href="/privacy" style={{color: 'inherit'}}>{msg('base-privacy-link')}</InternalLink>
         <code>{session.gitVersion}</code>
       </footer>

@@ -437,18 +437,28 @@ exit
 
 Wikimedia OAuth tokens exceed uWSGI's default 4 KB header buffer, causing silent failures. The webservice also needs **threaded workers** to handle concurrent voters — the app is I/O-bound (each request blocks on Particiapi / Polis Postgres), so threads clear far more in-flight requests than the default single-threaded workers.
 
-The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (record of truth). Toolforge reads it from `~/www/python/uwsgi.ini` — that is the required location, and `deploy.sh` does **not** copy it — so install it once per tool:
+The file also sets what uWSGI writes to `uwsgi.log` for each request: the method and the path, never the query string. A link with an access code (`/c/<slug>/v?v=<code>`) carries the code in the query string, so uWSGI's default request line would store it (#663).
+
+The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (record of truth). Toolforge reads it from `~/www/python/uwsgi.ini` — that is the required location, and `deploy.sh` does **not** copy it. So copy it by hand, on **both** tools (`wiki-polis` and `wiki-polis-dev`), once at setup and again after every change to the file:
 
 ```bash
+# on the tool account (after `become wiki-polis`, and again after `become wiki-polis-dev`)
 cp ~/wiki-polis/v2/ops/uwsgi.ini ~/www/python/uwsgi.ini
 cd ~ && toolforge webservice restart
 ```
 
-Or write it directly:
+Copy the whole file. Do not write a shorter one by hand: without the `log-format` line uWSGI logs the full address of every request, access codes included.
+
+Then check that the request log no longer holds the query string. Open `https://<tool>.toolforge.org/health?v=not-a-code` once, then run on the tool:
 
 ```bash
-printf '[uwsgi]\nbuffer-size = 65536\nenable-threads = true\nprocesses = 4\nthreads = 20\n' > ~/www/python/uwsgi.ini
+grep -ac 'not-a-code' ~/uwsgi.log          # must print 0
+grep -a 'GET /health => ' ~/uwsgi.log | tail -1   # must print one line: the new format is in use
 ```
+
+If the first command prints anything but `0`, or the second prints nothing, the tool is not using the copied file; do not hand out links with codes until that is solved.
+
+This covers the logs Proto controls. The Toolforge front proxy also sees the full address of every request; it is run by Wikimedia Cloud Services and is outside this file. Lines written to `uwsgi.log` before the change stay as they are.
 
 The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with the load test** (`synthetic_traffic.py`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (raise with `toolforge webservice --mem 2Gi --cpu 1 python3.13 start`). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
 
@@ -613,7 +623,7 @@ While it is on:
   outputs, the help pages. Logging in and out still works.
 - **Site admins** can still open every page, and see a banner that maintenance mode is
   on, so it is not left on by mistake.
-- **The `phase-scheduler` job and `process-reminders`** skip their run and log
+- **The `phase-scheduler` job, `process-reminders` and `check-talk-posts`** skip their run and log
   `Skipping: maintenance mode is on (<path of the flag file>).` The first run after the
   switch is off handles whatever came due.
 - **Open pages come back by themselves**: a screen showing the maintenance notice asks
@@ -1104,12 +1114,13 @@ export DATABASE_URL
 | `DEV_FAKE_LOGIN` | dev only | Set to `1` to show hardcoded test-user badges on the home page; never set in production |
 | `STAGING_DEV_TOKEN` | staging only | HMAC secret for `/dev/login/<username>?token=...` on `wiki-polis-dev`; never set on production |
 | `FLASK_DEBUG` | dev only | Enables debug mode; never set in production |
-| `REMINDERS_BOT_EMAIL_USERNAME` | no | Wiki-mail login of the Proto bot account for participant reminders (#577), as a bot password name (the full login name the BotPasswords page shows, e.g. `Protowikibot@protowikibot-wikimail`; a bot password works on every wiki, wherever it was made). Set as a Toolforge secret. Unset → every wiki-mail is a dry run |
+| `REMINDERS_BOT_EMAIL_USERNAME` | no | Wiki-mail login of the Proto bot account for participant reminders (#577), as a bot password name (the full login name the BotPasswords page shows, e.g. `Protowikibot@protowikibot-wikimail`; a bot password works on every wiki, wherever it was made). Set as a Toolforge secret. Unset → every test wiki-mail is a dry run, and "Send for real" to a consultation's staff (#576, super admins only, on the consultation's admin overview) is not available: it needs both logins, this one and the talk-page one, and `OAUTH_REDIRECT_URI` as an `https://` address with a plain host name, whose address is used for the links in the messages |
 | `REMINDERS_BOT_EMAIL_PASSWORD` | no | The bot password for `REMINDERS_BOT_EMAIL_USERNAME` (Special:BotPasswords) with only the grant *Send email to other users*. The bot account itself needs a confirmed email address, or the wiki refuses every wiki-mail. Set as a Toolforge secret |
 | `REMINDERS_BOT_TALK_USERNAME` | no | Talk-page login of the same bot account: a second bot password name (e.g. `Protowikibot@protowikibot-talkpages`). Set as a Toolforge secret. Unset → every talk-page post is a dry run |
 | `REMINDERS_BOT_TALK_PASSWORD` | no | The bot password for `REMINDERS_BOT_TALK_USERNAME` with only the grants *Edit existing pages* and *Create, edit, and move pages* (a talk page may not exist yet). Set as a Toolforge secret |
 | `REMINDERS_TEST_RECIPIENTS` | no | Comma-separated Wikimedia usernames that may receive test messages (`flask send-test-reminder`, the Reminder test section on `/site-admin`). Nobody else can receive anything while the bot is tested. Test sends work on every wiki the bot knows (`nlwiki`, `metawiki`), approved or not; this list is the guard. `REMINDERS_LIVE_WIKIS` is no longer read. Running `flask send-test-reminder` outside Toolforge (on a workstation, for a trial) also needs `MIGRATION_MODE=1`, or the app refuses to start without its Toolforge-only settings |
-| `REMINDERS_PAUSED` | no | Emergency stop for `flask process-reminders`: any true value (`1`, `true`) makes the next run handle nothing, on every wiki. It is read when a run starts, so no deploy is needed, but a run that is already going doesn't see the change: to stop one, stop its job (`toolforge jobs delete <job>`, or end the shell command). What it already sent stays recorded; the rest stays `pending`. Reminders on approved wikis whose day passed while paused are recorded as `skipped_expired` by the next run; on other wikis they keep waiting for a super admin |
+| `REMINDERS_PAUSED` | no | Emergency stop for `flask process-reminders` and for a super admin's staff dry run and "Send for real" (both are refused while it is set): any true value (`1`, `true`) makes the next run handle nothing, on every wiki. It is read when a run starts, so no deploy is needed, but a run that is already going doesn't see the change: to stop one, stop its job (`toolforge jobs delete <job>`, or end the shell command). What it already sent stays recorded; the rest stays `pending`. Reminders on approved wikis whose day passed while paused are recorded as `skipped_expired` by the next run; on other wikis they keep waiting for a super admin |
 | `REMINDERS_EMAIL_DAILY_CAP` | no | Wiki-mails the batch may send per UTC day (default `5`; at most `20`; a value that is not a whole number counts as `5`). Wikimedia allows an unflagged bot 20 a day, 5 until the account is autoconfirmed. Over the cap, the least recently mailed go first; the rest are recorded as `not_sent_limit` and not retried. `flask process-reminders` exits 0 when done, 1 when a wiki was unknown or the bot was blocked, 2 when it refused (another run in progress, a trigger without `--by`), 3 when it broke off, for instance when it lost its run lock (it stops before the next message; what it sent stays recorded) |
+| `REMINDERS_UNANSWERED_THRESHOLD` | no | The site-wide number for the "unanswered items" reminder (#602): it goes to people who have **more than** this many statements left to respond to, and its text says "more than" this number, never how many a person has left (default `5`; a value that is empty, not a whole number or below `5` counts as `5`, with an error in the log). Read when the app starts. How many a person has left is looked up in the Polis database when the reminder is due (`POLIS_DATABASE_URL` and `PARTICIAPI_SUB_SECRET` must be set, or nobody gets this reminder) and is not stored |
 
 The earlier single bot login, `REMINDERS_BOT_USERNAME`/`_PASSWORD`, is no longer read. If it was set anywhere, remove it, and revoke its bot password on Special:BotPasswords so only the two narrower ones remain.

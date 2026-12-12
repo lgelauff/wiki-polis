@@ -50,7 +50,7 @@ export function adminCatalogFixture(
   includeNewAdmin = false, selfId: number | null = null,
 ): components['schemas']['AdminCatalog'] {
   return {
-    conversations: [{id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: 'active', createdAt: '2026-08-01T10:00:00Z', links: {participant: '/c/community-strategy', manage: '/admin/conversations/7'}}],
+    conversations: [{id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z', links: {participant: '/c/community-strategy', manage: '/admin/conversations/7'}}],
     configuredAdmins: ['Config admin'],
     globalAdmins: [
       {participantId: 1, username: 'adminuser', self: selfId === 1},
@@ -178,21 +178,21 @@ export const handlers = [
     conversationId: 7, deleted: true, links: {admin: '/site-admin'},
   }})),
   http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy'},
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
     recommendations: {tier: 'medium', tiers: [
       {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
       {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
       {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12, featured_statements: 24}},
     ]},
     eligibility: {configured: true, eventId: 'nlwiki-stemprocedure', label: 'Stemgerechtigd op nl.wikipedia', policy: null},
-    capabilities: {edit: true, switchDemo: true}, locks: {gated: false, gatingType: false, showUsernames: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
+    capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
   }})),
   http.put(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), async ({request}) => {
     const body = await request.json() as {title: string; introHtml: string; outroHtml: string; accessPolicy: 'public' | 'invite_only' | 'demo'; gated: boolean; gatingType: 'invite_only' | 'voucher' | 'wiki_based' | null; announce: boolean; information: boolean; resultsShared: boolean; showUsernames: boolean; accessRequestText: string | null; eligibilityEventId: string; eligibilityLabel: string; recommendationTier: 'simple' | 'medium' | 'complex'};
     return HttpResponse.json({data: {changed: true, changedFields: ['title'], settings: {
-      conversation: {id: 7, slug: 'community-strategy', title: body.title.trim(), introHtml: body.introHtml, outroHtml: body.outroHtml, accessPolicy: body.accessPolicy, gated: body.gated, gatingType: body.gatingType, announce: body.announce, information: body.information, resultsShared: body.resultsShared, showUsernames: body.showUsernames, accessRequestText: body.accessRequestText, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy'},
+      conversation: {id: 7, slug: 'community-strategy', title: body.title.trim(), introHtml: body.introHtml, outroHtml: body.outroHtml, accessPolicy: body.accessPolicy, gated: body.gated, gatingType: body.gatingType, announce: body.announce, information: body.information, resultsShared: body.resultsShared, showUsernames: body.showUsernames, accessRequestText: body.accessRequestText, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
       recommendations: {tier: body.recommendationTier, tiers: [{key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5}}, {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8}}, {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12}}]},
-      eligibility: {configured: Boolean(body.eligibilityEventId), eventId: body.eligibilityEventId, label: body.eligibilityLabel || null, policy: null}, capabilities: {edit: true, switchDemo: true}, locks: {gated: false, gatingType: false, showUsernames: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
+      eligibility: {configured: Boolean(body.eligibilityEventId), eventId: body.eligibilityEventId, label: body.eligibilityLabel || null, policy: null}, capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
     }}});
   }),
   http.put(new URL('/api/v1/admin/conversations/7/recommendation-tier', globalThis.location.origin).toString(), async ({request}) => {
@@ -293,6 +293,22 @@ export const handlers = [
     }}),
   ),
   http.get(
+    new URL('/api/v1/admin/conversations/7/access-code-batches', globalThis.location.origin).toString(),
+    () => HttpResponse.json({data: {
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
+      batches: [{
+        id: 61, label: 'Workshop', createdAt: '2026-08-01T10:00:00Z',
+        counts: {unused: 8, redeemed: 3, withdrawn: 1},
+      }],
+      capabilities: {manage: true},
+      limits: {codesPerRequest: 20000, codeMinLength: 5, codeMaxLength: 64, weakCodeLength: 8},
+      links: {
+        self: '/api/v1/admin/conversations/7/access-code-batches',
+        conversation: '/admin/conversations/7', entry: '/c/community-strategy/v',
+      },
+    }}),
+  ),
+  http.get(
     new URL('/api/v1/admin/conversations/7/flags', globalThis.location.origin).toString(),
     () => HttpResponse.json({
       data: {
@@ -342,7 +358,7 @@ export const handlers = [
           pseudonym: 'quiet-otter',
           statementProgress: {total: 12, voted: 8, remaining: 4},
           arguments: {submitted: 2, prioritized: 5},
-          lastEngagementAt: '2026-08-13T09:30:00Z',
+          lastEngagementAt: '2026-08-13T09:30:00Z', canWithdrawAccess: false,
           access: {banned: false, changedAt: null, summary: null},
         }],
         dataAvailability: {statementProgress: true},

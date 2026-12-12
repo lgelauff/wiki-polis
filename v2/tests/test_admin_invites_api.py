@@ -7,6 +7,14 @@ from services.invites import InviteBatchSaveError, claim_username_invites
 from tests.conftest import login
 
 
+def _invite_only(conversation):
+    """Adding is possible only under access that reads the list (#406 part c)."""
+    conversation.access_policy = 'invite_only'
+    conversation.gated = True
+    conversation.gating_type = 'invite_only'
+    db.session.commit()
+
+
 def test_admin_invitation_roster_reports_policy_and_sorted_usernames(
     admin_client, conversation,
 ):
@@ -41,6 +49,7 @@ def test_admin_invitation_roster_requires_moderation_access(
 def test_bulk_invitation_put_converges_duplicates_and_returns_roster(
     admin_client, conversation,
 ):
+    _invite_only(conversation)
     db.session.add(ConversationInvite(
         conversation_id=conversation.id, mw_username='Alice',
     ))
@@ -61,12 +70,14 @@ def test_bulk_invitation_put_converges_duplicates_and_returns_roster(
     }
     assert [row['username'] for row in data['invitations']] == ['Alice', 'Bob']
     assert [event.operation for event in AuditEvent.query.all()] == ['invite.add']
-    assert AuditEvent.query.one().detail == {'count': 1}
+    bob = ConversationInvite.query.filter_by(mw_username='Bob').one()
+    assert AuditEvent.query.one().detail == {'count': 1, 'invite_ids': [bob.id]}
 
 
 def test_bulk_invitation_put_has_structured_validation_and_save_errors(
     admin_client, conversation,
 ):
+    _invite_only(conversation)
     endpoint = f'/api/v1/admin/conversations/{conversation.id}/invitations'
 
     invalid = admin_client.put(endpoint, json={'usernames': []})
@@ -144,6 +155,7 @@ def test_moderator_reads_invitations_with_usernames_but_cannot_change_them(
 
 
 def test_organizer_manages_invitations(client, conversation, participant):
+    _invite_only(conversation)
     _with_role(client, conversation, participant, 'organizer')
     endpoint = f'/api/v1/admin/conversations/{conversation.id}/invitations'
 
@@ -159,6 +171,7 @@ def test_organizer_manages_invitations(client, conversation, participant):
 
 
 def test_site_admin_still_manages_invitations(admin_client, conversation):
+    _invite_only(conversation)
     roster = admin_client.get(
         f'/api/v1/admin/conversations/{conversation.id}/invitations',
     )
@@ -211,6 +224,7 @@ def test_invitation_made_before_first_login_reads_linked_once_claimed(
 def test_bulk_invitation_receipt_reports_signed_in_for_a_known_account(
     admin_client, conversation,
 ):
+    _invite_only(conversation)
     db.session.add(Participant(
         mw_user_id=7654, mw_username='Known editor', xid='known-editor-xid',
     ))

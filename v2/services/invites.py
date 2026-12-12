@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from db import Conversation, ConversationInvite, Participant
+from services.access import conversation_gating_type, is_gated_conversation
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,8 @@ class InviteBatchResult:
     already_present: int
     concurrent_conflicts: int
     duplicate_inputs: int
+    # Ids of the rows this command added, for the audit record (ids, never usernames).
+    added_ids: tuple[int, ...] = ()
 
 
 class InviteBatchSaveError(RuntimeError):
@@ -30,6 +33,25 @@ class InvitationsClosed(RuntimeError):
     Invitations are possible only while at least one participation round is still
     expected; an invitee added later could never join. Removing one stays allowed.
     """
+
+
+class InvitationsNotInEffect(RuntimeError):
+    """No invitation may be added: this consultation's access does not read the list.
+
+    Invitations admit someone only under invite-only and wiki-based access (owner B5-6,
+    2026-12-09). Under open access, access codes or practice an added invitation would do
+    nothing. Removing one stays allowed.
+    """
+
+
+# The gating types under which the invitation list admits someone.
+INVITATION_GATING_TYPES = ('invite_only', 'wiki_based')
+
+
+def invitations_in_effect(conversation: Conversation) -> bool:
+    """Whether this consultation's access check reads the invitation list."""
+    return (is_gated_conversation(conversation)
+            and conversation_gating_type(conversation) in INVITATION_GATING_TYPES)
 
 
 def _utc_iso(value) -> str:
@@ -65,11 +87,13 @@ def build_invitation_roster(
             'signedIn': row.mw_user_id is not None,
         } for row in rows],
         # Organizers (and site admins) manage the list; a moderator only reads it. Adding
-        # is possible only while a participation round is still expected (Q135); removing
-        # stays possible.
+        # is possible only while a participation round is still expected (Q135) and only
+        # under access that reads the list (invite-only, wiki-based; B5-6); removing stays
+        # possible.
         'capabilities': {
             'manageInvitations': can_manage,
-            'addInvitations': can_manage and joining_open,
+            'addInvitations': (can_manage and joining_open
+                               and invitations_in_effect(conversation)),
         },
         'links': {'self': self_link, 'conversation': conversation_link},
     }
@@ -166,24 +190,26 @@ def add_conversation_invites(session, *, conversation_id: int,
                 ConversationInvite.conversation_id == conversation_id)
         )}
         pending = [username for username in candidates if username not in existing]
-        added = 0
+        added_ids: list[int] = []
         concurrent_conflicts = 0
 
         for username in pending:
             try:
                 with session.begin_nested():
                     target = _exact_wikimedia_participant(username)
-                    session.add(ConversationInvite(
+                    invite = ConversationInvite(
                         conversation_id=conversation_id,
                         mw_username=username,
                         mw_user_id=target.mw_user_id if target else None,
                         invited_by=invited_by,
-                    ))
+                    )
+                    session.add(invite)
                     session.flush()
+                    invite_id = invite.id
             except IntegrityError:
                 concurrent_conflicts += 1
             else:
-                added += 1
+                added_ids.append(invite_id)
 
         session.commit()
     except SQLAlchemyError as exc:
@@ -191,8 +217,9 @@ def add_conversation_invites(session, *, conversation_id: int,
         raise InviteBatchSaveError('invite batch transaction failed') from exc
 
     return InviteBatchResult(
-        added=added,
+        added=len(added_ids),
         already_present=len(candidates) - len(pending),
         concurrent_conflicts=concurrent_conflicts,
         duplicate_inputs=duplicate_inputs,
+        added_ids=tuple(added_ids),
     )

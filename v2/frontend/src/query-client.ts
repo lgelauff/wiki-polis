@@ -46,7 +46,7 @@ export function createQueryClient(): QueryClient {
         retry: (failureCount, error) => {
           if ('code' in error && typeof error.code === 'string') {
             return !['unauthorized', 'forbidden', 'invite_only', 'access_required', 'not_found',
-              'maintenance'].includes(error.code)
+              'maintenance', 'pseudonyms_unavailable'].includes(error.code)
               && failureCount < 2;
           }
           return failureCount < 2;

@@ -196,7 +196,10 @@ def test_adding_invitations_is_refused_after_the_end_and_removing_still_works(
     assert ConversationInvite.query.count() == 0
 
 
-def test_a_site_admin_cannot_add_after_the_end_either(admin_client, conversation):
+def test_a_site_admin_cannot_add_after_the_end_either(
+    admin_client, conversation, admin_participant,
+):
+    _invite_only(conversation, admin_participant, invited=False)
     _at(conversation, 'default_7', 'phase_public_results')
 
     roster = admin_client.get(_endpoint(conversation))
@@ -204,6 +207,7 @@ def test_a_site_admin_cannot_add_after_the_end_either(admin_client, conversation
 
     assert roster.get_json()['data']['capabilities']['addInvitations'] is False
     assert added.status_code == 409
+    assert added.get_json()['error']['code'] == 'join_closed'
     assert ConversationInvite.query.count() == 0
 
 

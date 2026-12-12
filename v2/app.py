@@ -9,7 +9,6 @@ import functools
 import hashlib
 import hmac
 import html
-import json
 import os
 import random
 import re
@@ -28,7 +27,7 @@ from urllib.parse import unquote
 
 import requests
 from dotenv import load_dotenv
-from flask import (Flask, abort, current_app, g, jsonify, make_response,
+from flask import (Flask, abort, current_app, g, jsonify,
                    has_request_context, redirect, request, send_from_directory, session, url_for)
 from flask_migrate import Migrate
 from flask_session import Session
@@ -44,8 +43,8 @@ from sqlalchemy.orm import joinedload
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, FeaturedStatement, Participant,
-                Participation, Reminder, ReminderDelivery, StatementProvenance,
-                StatementSimilarityScore, VoucherBatch, db)
+                Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
+                StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
@@ -76,16 +75,16 @@ from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
-    InvitationNotInConversation, InvitationsClosed, add_conversation_invites,
-    build_invitation_roster, claim_username_invites,
-    remove_conversation_invite,
+    InvitationNotInConversation, InvitationsClosed, InvitationsNotInEffect,
+    add_conversation_invites, build_invitation_roster, claim_username_invites,
+    invitations_in_effect, remove_conversation_invite,
 )
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
-from services.participations import (join_conversation, practice_consent_key,
-                                     practice_consent_needed, record_practice_consent,
-                                     require_practice_consent)
+from services.participations import (PseudonymSuggestionsUnavailable, join_conversation,
+                                     practice_consent_key, practice_consent_needed,
+                                     record_practice_consent, require_practice_consent)
 from services.participation_entry import build_participation_entry
 from services.explore import (ExploreGateway, ParticiapiSessionState,
                               ExploreUpstreamError, StatementAlreadyExists,
@@ -99,13 +98,16 @@ from services.argument_commands import (
 )
 from services.content_flags import submit_content_flag
 from services.vouchers import (
-    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, classify_voucher, generate_voucher_codes,
+    BATCH_MAX_CODES, CODE_MAX_LENGTH, CODE_MIN_LENGTH, WEAK_CODE_LENGTH,
+    AccessCodeRefused, AccessCodeSaveFailed, batch_summaries, classify_voucher,
+    codes_from_lines,
+    generate_voucher_codes, withdraw_code, withdraw_unused_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
 from services.admin_participants import (
     ParticipantNotInConversation, build_admin_participant_roster,
-    set_participant_access,
+    set_participant_access, withdraw_participant_access,
 )
 from services.admin_moderation import (
     FlagNotInConversation, build_admin_flag_queue, resolve_content_flag,
@@ -116,7 +118,7 @@ from services.admin_roles import (
 )
 from services.admin_settings import (
     apply_demo_access_settings, build_admin_settings,
-    update_conversation_settings, update_recommendation_tier,
+    update_conversation_settings, update_recommendation_tier, update_reminder_channels,
 )
 from services import MW_USER_AGENT
 from services.eligibility_policies import POLICY_CACHE, find_policy, public_policy, rules_at
@@ -164,11 +166,22 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     ReminderSettings, ReminderTestMessage,
                                     ReminderTestRefused, default_client_factory,
                                     login_settings, missing_login_parts, send_test_message)
-from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
+from services.reminder_batch import (BatchBusy, ReminderNotFound, StaffRunReminder,
                                      UnknownReminderWiki, email_cap_from)
-from services.reminders import can_send_reminders
-from services.reminder_staff_run import run_staff_dry_run, staff_state as staff_reminder_state
-from services.reminder_batch import run_batch as run_reminder_batch
+from services.reminders import (can_send_reminders, over_unanswered_threshold,
+                                unanswered_threshold_from)
+from services import reminder_mail_check, reminder_mail_state, reminder_settings
+from services.reminder_talk_check import (WINDOW_HOURS as TALK_CHECK_WINDOW_HOURS,
+                                          default_client_for as talk_check_client_for,
+                                          run_talk_check)
+from services.reminder_messages import MessageSettings
+from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
+                                         run_staff_send,
+                                         staff_state as staff_reminder_state)
+from services import reminder_participant_run, reminder_wikis
+# The command's run: for participants, so in dry run (#576 part c). It takes no sender.
+from services.reminder_participant_run import run as run_reminder_batch
+from services import updates_download
 from services.wiki_bot import WIKI_HOSTS
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
@@ -276,113 +289,6 @@ def _spa_shell_response():
     return response.make_conditional(request)
 
 
-# Copy for the voucher entry page, each with the English it falls back to (same
-# discipline as _spa_bootstrap_text: a missing catalogue must not put ⧼key⧽ on the page).
-_VOUCHER_MESSAGES = {
-    'doc-title': ('voucher-page-doc-title', 'Access code — $1'),
-    'intro': ('voucher-page-intro', 'You need an access code to take part in this consultation.'),
-    'label': ('voucher-page-label', 'Access code'),
-    'hint': ('voucher-page-hint', 'Capitals, spaces and hyphens do not matter.'),
-    'submit': ('voucher-page-submit', 'Continue'),
-    'empty': ('voucher-error-empty', 'Enter an access code.'),
-    'too-short': ('voucher-error-too-short', 'Access codes are at least $1 characters long.'),
-    'invalid': ('voucher-invalid', 'That code is not valid for this consultation.'),
-    'throttled': ('voucher-throttled',
-                  'That was too many wrong codes. Wait $1 seconds and try again.'),
-    'invalid-excluded': ('voucher-invalid-excluded-letters',
-                         'That code is not valid for this consultation. If it contains '
-                         'I, L, O or U, check whether those should be the numbers 1 and 0.'),
-    'link-expired': ('voucher-link-resume-ended',
-                     'This link no longer signs you in. Type your access code to continue.'),
-    'joined': ('voucher-already-joined',
-               'You already take part in this consultation with an access code in this browser. '
-               'Log out first to use a different code.'),
-    'switch-heading': ('voucher-switch-heading', 'Continue with this code?'),
-    'switch-body': ('voucher-switch-body',
-                    'This code gives you a separate account for this consultation only, '
-                    'not linked to your Wikimedia account. To use it, you are logged out of '
-                    'your Wikimedia account here, in this browser; you stay logged in at '
-                    'Wikimedia itself.'),
-    'switch-confirm': ('voucher-switch-confirm', 'Log out and continue with the code'),
-    'switch-cancel': ('voucher-switch-cancel', 'Cancel and stay logged in'),
-    'switch-voucher-body': ('voucher-switch-voucher-body',
-                            'You are logged in with a single-consultation account for '
-                            '<strong>$1</strong>. Continuing logs you out of it; this code then '
-                            'gives you a separate account for <strong>$2</strong> only.'),
-    'switch-voucher-cancel': ('voucher-switch-voucher-cancel',
-                              'Cancel and stay with your current account'),
-    # The one-time note on the page a logout lands on (#514); the SPA shows the same keys.
-    'logout-notice': ('logout-notice', 'You are logged out.'),
-    'logout-notice-voucher': ('logout-notice-voucher',
-                              'To come back to this account later, use the link or code you '
-                              "received again. Don't share it: anyone with it can take part "
-                              'as you.'),
-    'logout-notice-revoked': ('logout-notice-revoked',
-                              'Your code is no longer valid. You are logged out.'),
-    'dismiss': ('base-dismiss', 'Close'),
-}
-
-_VOUCHER_PAGE = (
-    '<!DOCTYPE html><html lang="{lang}" dir="{dir}"><head>'
-    '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    '<meta name="robots" content="noindex,nofollow">'
-    '<title>{doc_title}</title>'
-    '<style>'
-    'body{{font-family:system-ui,-apple-system,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#222}}'
-    'h1{{font-size:1.25rem;font-weight:600;margin-bottom:.5rem}}'
-    'p{{color:#555;margin-top:0}}'
-    'label{{display:block;font-weight:500;margin-bottom:.25rem}}'
-    'input{{width:100%;box-sizing:border-box;padding:.5rem;font-size:1rem;border:1px solid #767676;border-radius:4px}}'
-    'input:focus{{border-color:#36c;outline:2px solid #36c;outline-offset:1px}}'
-    '.hint{{font-size:.875rem;margin:.25rem 0 0}}'
-    '.error{{color:#b32424;font-size:.875rem;margin:.25rem 0 0}}'
-    'button{{margin-top:.75rem;padding:.5rem 1.25rem;font-size:1rem;border:none;border-radius:4px;background:#36c;color:#fff;cursor:pointer}}'
-    'button:hover{{background:#25a}}'
-    'a{{color:#36c}}'
-    '.lead{{color:#222;margin:0 0 1.5rem}}'
-    '.lead p{{margin:.25rem 0 0}}'
-    # The logout toast: the same look as the SPA's LegacyToast (static/style.css .toast).
-    '#toast-container{{position:fixed;top:1rem;right:1rem;left:1rem;z-index:9999;display:flex;flex-direction:column;align-items:flex-end;pointer-events:none}}'
-    '.toast{{pointer-events:all;display:flex;align-items:flex-start;gap:.75rem;padding:.75rem 1rem;border-radius:8px;font-size:13px;line-height:1.5;max-width:340px;box-shadow:0 2px 12px rgba(0,0,0,.12)}}'
-    '.toast--info{{background:#f0f4ff;border:1px solid #c7d3f5;color:#1e3a8a}}'
-    '.toast__msg{{flex:1}}'
-    '.toast__close{{margin:0;padding:0;background:none;border:none;cursor:pointer;color:inherit;opacity:.5;font-size:16px;line-height:1;min-width:24px;min-height:24px}}'
-    '.toast__close:hover{{background:none;opacity:1}}'
-    '</style></head><body><main>'
-    '{notice}'
-    '{lead}'
-    '<h1>{heading}</h1>'
-    '{body}'
-    '</main>{address}</body></html>'
-)
-
-
-def _voucher_text(name: str, *params) -> str:
-    """Escaped copy for the voucher page in this request's locale."""
-    key, english = _VOUCHER_MESSAGES[name]
-    text = i18n.resolve(key, g.get('locale') or i18n.SOURCE_LOCALE, params)
-    if text.startswith(i18n._MISSING_L):
-        text = english
-        for index, value in enumerate(params, start=1):
-            text = text.replace(f'${index}', str(value))
-    return html.escape(text)
-
-
-def _voucher_rich_text(name: str, *params) -> str:
-    """Like :func:`_voucher_text`, keeping the message's own <strong> tags.
-
-    Parameters go in escaped after the message is escaped, so a title can never add
-    markup of its own.
-    """
-    slots = [f'\x00{index}\x00' for index in range(1, len(params) + 1)]
-    text = _voucher_text(name, *slots)
-    for tag in ('strong', '/strong'):
-        text = text.replace(f'&lt;{tag}&gt;', f'<{tag}>')
-    for slot, value in zip(slots, params):
-        text = text.replace(slot, html.escape(str(value)))
-    return text
-
-
 class _FirstParagraph(HTMLParser):
     """Collects the text of the first paragraph of sanitised introduction HTML."""
 
@@ -417,48 +323,6 @@ def _intro_excerpt(intro_html: str | None, limit: int = 300) -> str:
     return cut.rstrip(' ,.;:') + '…'
 
 
-def _voucher_lead(conv) -> str:
-    """The consultation's title and the start of its introduction, escaped."""
-    excerpt = _intro_excerpt(conv.intro_text)
-    return (
-        f'<div class="lead"><strong>{html.escape(conv.title)}</strong>'
-        + (f'<p>{html.escape(excerpt)}</p>' if excerpt else '')
-        + '</div>'
-    )
-
-
-def _clear_code_from_address() -> str:
-    """A script that takes a linked ?v=<code> out of the address bar, or ''.
-
-    A voucher page answers a linked code in place (200, #412 decision b): a wrong or
-    ambiguous code shows the form, a code for another account asks first. The page
-    stays as it is; only the current history entry is replaced, so the address bar,
-    a reload or a bookmark made afterwards carry no code. It cannot clear what already
-    saw the address: the browser's global history and address-bar suggestions, or the
-    request log of a proxy. Other parameters such as ``uselang`` stay.
-    """
-    if 'v' not in request.args:
-        return ''
-    target = json.dumps(_keep_other_params(request.path)).replace('</', '<\\/')
-    nonce = html.escape(g.get('csp_nonce', ''))
-    return (f'<script nonce="{nonce}">'
-            f'history.replaceState(history.state,"",{target}+location.hash);</script>')
-
-
-def _voucher_response(conv, heading: str, body: str, *, lead: str = ''):
-    """Self-contained page: it carries a credential, so it is never cached."""
-    locale = g.get('locale') or i18n.SOURCE_LOCALE
-    response = make_response(_VOUCHER_PAGE.format(
-        lang=html.escape(locale), dir=i18n.text_direction(locale),
-        doc_title=_voucher_text('doc-title', conv.title),
-        heading=heading, body=body, lead=lead, notice=_take_logout_notice_html(),
-        address=_clear_code_from_address(),
-    ))
-    response.headers['Cache-Control'] = 'no-store'
-    response.headers['Vary'] = 'Cookie'
-    return response
-
-
 def _keep_other_params(path: str, **first) -> str:
     """*path* with *first*, then this request's query parameters except the code.
 
@@ -472,79 +336,16 @@ def _keep_other_params(path: str, **first) -> str:
     return f'{path}?{urlencode(pairs)}' if pairs else path
 
 
-def _voucher_form_action(conv) -> str:
-    """Post back without the code, so a ?v=<code> in the address never rides
-    along as the Referer of the form post."""
-    return _keep_other_params(_path_conversation(conv.slug, page='v'))
-
-
-def _voucher_form_page(conv, *, error: str | None = None, code_value: str = '',
-                       error_params: tuple = ()):
-    """The typed-code form. The error is tied to the field for assistive tech."""
-    described_by = 'code-hint code-error' if error else 'code-hint'
-    invalid_attr = ' aria-invalid="true"' if error else ''
-    body = (
-        f'<p>{_voucher_text("intro")}</p>'
-        f'<form method="post" action="{html.escape(_voucher_form_action(conv))}"'
-        ' autocomplete="off" novalidate>'
-        f'<input type="hidden" name="csrf_token" value="{html.escape(generate_csrf())}">'
-        f'<label for="code">{_voucher_text("label")}</label>'
-        f'<input id="code" name="code" type="text" value="{html.escape(code_value)}"'
-        ' autocapitalize="characters" spellcheck="false"'
-        f' aria-describedby="{described_by}"'
-        f'{invalid_attr} autofocus>'
-        f'<p class="hint" id="code-hint">{_voucher_text("hint")}</p>'
-        + (f'<p class="error" id="code-error">{_voucher_text(error, *error_params)}</p>'
-           if error else '')
-        + f'<button type="submit">{_voucher_text("submit")}</button>'
-        '</form>'
-    )
-    return _voucher_response(conv, html.escape(conv.title), body)
-
-
-def _voucher_switch_page(conv, code: str):
-    """Ask before a voucher replaces the identity already in this browser.
-
-    The texts depend on what would be logged out: a Wikimedia account (which stays
-    logged in at Wikimedia itself) or another single-consultation account, which is
-    named by its own consultation.
-    """
-    current_voucher = _signed_in_voucher_account()
-    own = (db.session.get(Conversation, current_voucher.conversation_id)
-           if current_voucher is not None else None)
-    if own is not None:
-        body_text = _voucher_rich_text('switch-voucher-body', own.title, conv.title)
-        # Cancel keeps the account: back to the consultation it belongs to.
-        cancel_href, cancel_key = _path_conversation(own.slug), 'switch-voucher-cancel'
-    else:
-        body_text = _voucher_text('switch-body')
-        # Cancel keeps the current account and leaves this consultation's door: the
-        # consultations list, not the consultation page that would ask again.
-        cancel_href, cancel_key = '/consultations', 'switch-cancel'
-    body = (
-        f'<p>{body_text}</p>'
-        f'<form method="post" action="{html.escape(_voucher_form_action(conv))}"'
-        ' autocomplete="off">'
-        f'<input type="hidden" name="csrf_token" value="{html.escape(generate_csrf())}">'
-        f'<input type="hidden" name="code" value="{html.escape(code)}">'
-        '<input type="hidden" name="confirm" value="1">'
-        f'<button type="submit">{_voucher_text("switch-confirm")}</button>'
-        '</form>'
-        f'<p><a href="{html.escape(_keep_other_params(cancel_href))}">'
-        f'{_voucher_text(cancel_key)}</a></p>'
-    )
-    return _voucher_response(conv, _voucher_text('switch-heading'), body,
-                             lead=_voucher_lead(conv))
-
-
 _CONVERSATION_PAGE_RE = re.compile(r'/c/([^/]+)')
+_ACCESS_CODE_PAGE_RE = re.compile(r'/c/[^/]+/v')
 
 
 def _linked_voucher_redirect():
     """Accept a voucher link on the conversation page itself: /c/<slug>?v=<code>.
 
-    The code is handed to the entry route (/c/<slug>/v), so rate limits, gating
-    and the identity checks stay in one place. On a conversation that is not
+    The code is handed to the code page (/c/<slug>/v), which takes it out of the
+    address and sends it to the entry API, so rate limits, gating and the identity
+    checks stay in one place. Nothing is redeemed here. On a conversation that is not
     voucher-gated the parameter is dropped, so a stray code never lingers in the
     address bar. Returns None when the request carries no code.
     """
@@ -565,8 +366,7 @@ def _linked_voucher_redirect():
 # that its code is no longer valid. The session keeps only which note to show, never a
 # code or a consultation: the database holds only a code's HMAC, and neither the session,
 # a log line nor a page carries the plaintext after redemption. The note is taken out of
-# the session by whichever page shows it first: the SPA through /api/v1/session, or a
-# Flask-rendered voucher page.
+# the session by the page that shows it: the SPA, through /api/v1/session.
 LOGOUT_NOTICE_KEY = 'logout_notice'
 LOGOUT_NOTICES = ('logged-out', 'voucher', 'revoked')
 
@@ -617,38 +417,6 @@ def take_logout_notice() -> str | None:
     return kind if kind in LOGOUT_NOTICES else None
 
 
-def _take_logout_notice_html() -> str:
-    """The queued logout note as a toast for a Flask-rendered voucher page, or ''.
-
-    The same toast as the SPA's: "You are logged out." closes itself after 5 seconds;
-    the code-account reminder and the withdrawn-code note stay until closed. The close
-    button needs a few lines of script, which the CSP admits through this request's nonce.
-    """
-    kind = take_logout_notice()
-    if kind is None:
-        return ''
-    if kind == 'revoked':
-        text = _voucher_text('logout-notice-revoked')
-    else:
-        text = _voucher_text('logout-notice')
-        if kind == 'voucher':
-            text += ' ' + _voucher_text('logout-notice-voucher')
-    sticky = kind != 'logged-out'
-    nonce = html.escape(g.get('csp_nonce', ''))
-    return (
-        '<div id="toast-container">'
-        f'<div class="toast toast--info" role="status"{" data-sticky" if sticky else ""}>'
-        f'<span class="toast__msg">{text}</span>'
-        f'<button class="toast__close" type="button" aria-label="{_voucher_text("dismiss")}">'
-        '×</button></div></div>'
-        f'<script nonce="{nonce}">'
-        "document.querySelectorAll('#toast-container .toast').forEach(function(t){"
-        "t.querySelector('.toast__close').addEventListener('click',function(){t.remove();});"
-        "if(!t.hasAttribute('data-sticky')){setTimeout(function(){t.remove();},5000);}"
-        '});</script>'
-    )
-
-
 def _without_voucher_code(path: str) -> str:
     """*path* without a ``v`` query parameter: a code never rides along to a next page."""
     parts = urlparse(path)
@@ -679,25 +447,22 @@ def _voucher_identity_conflict(conv, target) -> str | None:
     return 'switch'
 
 
-def _voucher_not_valid(conv, code: str):
+def _voucher_not_valid(code: str) -> AccessCodeRefused:
     """One answer for wrong, revoked, expired-unused and in-flight codes alike.
 
     Codes may be imported in any shape, so nothing is refused before the lookup.
-    The only variation depends on what was typed, never on the code's state: a
-    code with I, L, O or U gets a hint about 1 and 0 and stays in the field to
-    correct; any other miss is not echoed back.
+    The only variation depends on what was sent, never on the code's state: a
+    code with I, L, O or U gets a hint about 1 and 0.
     """
-    g.voucher_attempt_failed = True  # spends the failed-attempt budgets below
-    if has_excluded_letters(code):
-        return _voucher_form_page(conv, error='invalid-excluded', code_value=code)
-    return _voucher_form_page(conv, error='invalid')
+    g.voucher_attempt_failed = True  # spends the failed-attempt budget below
+    return AccessCodeRefused('invalid', {'excludedLetters': has_excluded_letters(code)})
 
 
 # Failed-attempt budget for voucher entry (#368): it locks out the guesser,
 # never the consultation. Only misses are counted, so people entering valid
 # codes never trip it. After 3 wrong codes in a minute a browser session (or
 # signed-in account) waits until the minute is up, per consultation; the answer
-# is voucher-throttled (429 + Retry-After), no code is locked or invalidated.
+# is access_code_throttled (429 + Retry-After), no code is locked or invalidated.
 # It does not depend on the client address, which Toolforge may not pass (#411);
 # an IP-based lockout is tracked in #458. Someone who discards their cookie can
 # keep guessing, capped only by the site-wide unauthenticated limit.
@@ -712,17 +477,17 @@ def _voucher_session_failure_limit() -> str:
     return _voucher_limit_setting('VOUCHER_SESSION_FAILURE_LIMIT', _VOUCHER_SESSION_FAILURE_LIMIT)
 
 
-def _voucher_budget_exempt() -> bool:
-    """The blank form (a GET without ?v=) is never throttled: it tests nothing."""
-    return request.method == 'GET' and not request.args.get('v', '').strip()
-
-
 def _voucher_slug() -> str:
     return (request.view_args or {}).get('slug', '')
 
 
 def _voucher_session_budget_key() -> str:
     """This browser session (or signed-in account) on this process."""
+    # The budget follows the browser session, so a browser that has none yet gets one
+    # here: a CSRF token in the session makes it last beyond this request. The code
+    # page already has one from /api/v1/session; the server-rendered form used to
+    # start it the same way.
+    generate_csrf()
     identity = _ratelimit_digest(_ratelimit_account_or_session_identity())
     return f'session:{_voucher_slug()}:{identity}'
 
@@ -732,19 +497,13 @@ def _voucher_attempt_failed(_response) -> bool:
 
 
 def _voucher_throttled(request_limit):
-    """The voucher page's own 429: the form, with how long to wait.
-
-    What was typed stays in the field, so it can be sent again once the wait is
-    over. A linked code does not: the page never shows a code that came in a link.
-    """
-    conv = Conversation.query.filter_by(slug=_voucher_slug()).first()
-    if conv is None:
-        return None  # fall back to the generic 429
+    """The entry route's own 429: how long to wait, and nothing about the code."""
     wait = max(1, int(request_limit.reset_at - time.time()))
-    typed = request.form.get('code', '') if request.method == 'POST' else ''
-    response = _voucher_form_page(conv, error='throttled', code_value=typed,
-                                  error_params=(wait,))
-    response.status_code = 429
+    response, status = error_response(
+        'access_code_throttled', 'Too many wrong access codes. Wait and try again.', 429,
+        details={'retryAfterSeconds': wait},
+    )
+    response.status_code = status
     response.headers['Retry-After'] = str(wait)
     return response
 
@@ -759,44 +518,104 @@ def _link_resume_ended(voucher) -> bool:
     return datetime.now(timezone.utc).replace(tzinfo=None) >= until
 
 
-def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False):
-    """Redeem or resume *code* on *conv*, then send the holder to the process.
+def _voucher_switch_details(conv) -> dict:
+    """What the switch question shows: which account would be logged out, and which
+    consultation the code is for.
 
-    The code leaves the address bar on success: the redirect target carries none.
-    *linked* is a code that arrived in the address (?v=); after its batch's
-    link_resume_until it no longer resumes an account, it has to be typed (#412).
+    A Wikimedia account stays logged in at Wikimedia itself. Another
+    single-consultation account is named by its own consultation, which is also where
+    Cancel goes.
+    """
+    current_voucher = _signed_in_voucher_account()
+    own = (db.session.get(Conversation, current_voucher.conversation_id)
+           if current_voucher is not None else None)
+    return {
+        'current': 'access-code' if own is not None else 'wikimedia',
+        'currentConsultation': (
+            {'title': own.title, 'href': _path_conversation(own.slug)}
+            if own is not None else None),
+        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(conv.intro_text)},
+    }
+
+
+def _access_code_page_limits(view):
+    """The limits on the code page's read: its own, and the site-wide ceiling for
+    unauthenticated entry points. The read's own limit is counted per browser session,
+    so a visitor who drops the cookie starts afresh; the ceiling is one shared count."""
+    return _unauthenticated_site_limit()(limiter.limit('120 per minute')(view))
+
+
+def _access_code_entry_limits(view):
+    """The limits on entering a code: the site-wide ceiling for unauthenticated entry
+    points, and the failed-attempt budget."""
+    budget = limiter.limit(
+        _voucher_session_failure_limit, key_func=_voucher_session_budget_key,
+        scope='voucher-failures-session', deduct_when=_voucher_attempt_failed,
+        on_breach=_voucher_throttled)
+    return _unauthenticated_site_limit()(budget(view))
+
+
+def _voucher_conversation(slug: str):
+    """The consultation behind *slug* if it takes access codes; 404 otherwise."""
+    conv = Conversation.query.filter_by(slug=slug).first()
+    if (conv is None or not is_gated_conversation(conv)
+            or conversation_gating_type(conv) != 'voucher'):
+        abort(404)
+    return conv
+
+
+def _access_code_page_api_payload(slug: str) -> dict:
+    """What the code page shows before a code is entered: the consultation's title."""
+    conv = _voucher_conversation(slug)
+    return {
+        'title': conv.title,
+        'links': {'conversation': _path_conversation(conv.slug)},
+    }
+
+
+def _enter_access_code_api_payload(slug: str, body: dict) -> dict:
+    conv = _voucher_conversation(slug)
+    return _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
+                           linked=body.get('linked') is True)
+
+
+def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -> dict:
+    """Redeem or resume *code* on *conv* and start its session.
+
+    Returns where the holder goes next. Raises :class:`AccessCodeRefused` when nobody
+    is signed in; no refusal carries the code. *linked* is a code that arrived in an
+    address (?v=); after its batch's link_resume_until it no longer resumes an
+    account, it has to be typed (#412).
     """
     if not code.strip():
-        return _voucher_form_page(conv, error='empty')
+        raise AccessCodeRefused('empty')
     # Shorter than any code can be: say so, and don't count it as a guess.
     if is_too_short(code):
-        return _voucher_form_page(conv, error='too-short', code_value=code,
-                                  error_params=(CODE_MIN_LENGTH,))
+        raise AccessCodeRefused('too-short', {'minLength': CODE_MIN_LENGTH})
 
     entry = classify_voucher(code, conv.id)
     if entry.outcome == 'invalid':
-        return _voucher_not_valid(conv, code)
+        raise _voucher_not_valid(code)
 
     # A link past its batch's resume date asks for the code to be typed, unless this
     # browser is already that account. The answer reveals that the code is valid, so
-    # it spends the failed-attempt budget like a miss; the field stays empty, so the
-    # page never shows the code.
+    # it spends the failed-attempt budget like a miss.
     if linked and entry.outcome == 'resume' and _link_resume_ended(entry.voucher):
         current = _current_participant()
         if current is None or current.id != entry.participant.id:
             g.voucher_attempt_failed = True
-            return _voucher_form_page(conv, error='link-expired')
+            raise AccessCodeRefused('link-ended')
 
     # Both answers below reveal that the code is valid without using it, so they
-    # spend the failed-attempt budgets like a miss: otherwise a signed-in browser
+    # spend the failed-attempt budget like a miss: otherwise a signed-in browser
     # could test codes unthrottled.
     conflict = _voucher_identity_conflict(conv, entry.participant)
     if conflict == 'joined':
         g.voucher_attempt_failed = True
-        return _voucher_form_page(conv, error='joined')
+        raise AccessCodeRefused('already-joined')
     if conflict == 'switch' and not confirmed:
         g.voucher_attempt_failed = True
-        return _voucher_switch_page(conv, code)
+        raise AccessCodeRefused('switch-required', _voucher_switch_details(conv))
 
     # The account this switch logs out gets the logout note on the next page (#514).
     previous = _current_participant() if conflict == 'switch' else None
@@ -811,12 +630,12 @@ def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False):
             ),
         )
         if participant is None:
-            return _voucher_not_valid(conv, code)
+            raise _voucher_not_valid(code)
 
     _start_voucher_session(participant)
     if conflict == 'switch' and (previous is None or previous.xid != participant.xid):
         _leave_logout_notice(previous_kind)
-    return redirect(_keep_other_params(_path_conversation(conv.slug)))
+    return {'links': {'conversation': _path_conversation(conv.slug)}}
 
 
 _TEXT_ALLOWED_TAGS  = {'p', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'br'}
@@ -2151,8 +1970,8 @@ def _unauthenticated_site_rate_limit_value() -> str:
 def _unauthenticated_site_limit():
     """Decorate an unauthenticated entry point with the shared site ceiling.
 
-    Use ``shared_limit`` so /login, /oauth-callback, and the voucher entry
-    route spend the same budget even though they are different Flask endpoints.
+    Use ``shared_limit`` so /login, /oauth-callback, and the access-code page
+    read and entry API spend the same budget even though they are different Flask endpoints.
     """
     return limiter.shared_limit(
         _unauthenticated_site_rate_limit_value,
@@ -2236,10 +2055,11 @@ def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem
     ``tests/test_api_rate_limits.py`` checks ``docs/ref_rate-limits.md`` against it
     rather than against the library's internals (#350 part b).
 
-    It reads only the limits a ``@limiter.limit`` decorator put on the view itself.
-    A blueprint-wide limit (``limiter.limit`` on a blueprint) or a ``shared_limit``
-    would not show here, nor would a decorator's ``key_func``, ``scope`` or
-    ``methods``; none of those is used on ``/api/v1`` today. It calls
+    It reads only the limits a ``@limiter.limit`` or ``@limiter.shared_limit``
+    decorator put on the view itself. A blueprint-wide limit (``limiter.limit`` on a
+    blueprint) would not show here, nor would a decorator's ``key_func``, ``scope``,
+    ``deduct_when`` or ``methods``. On ``/api/v1`` only the access-code entry route
+    uses those: its failed-attempt budget and the shared site-wide ceiling. It calls
     ``limit_manager.decorated_limits``, which is not a documented API: on a
     Flask-Limiter upgrade, this is the one place to check and fix.
     """
@@ -2485,18 +2305,44 @@ def _check_join_eligibility(conversation, participant) -> tuple[bool, str, dict]
     return False, status, {}
 
 
+# How many names one call may draw before it gives up, and how many it looks up at once.
+_PSEUDONYM_TRY_LIMIT = 200
+_PSEUDONYM_BATCH_FACTOR = 4
+
+
 def _generate_pseudonyms(count: int = 5) -> list[str]:
-    """Generate unique coolname pseudonyms not yet used in any Participation."""
-    candidates: list[str] = []
-    attempts = 0
-    while len(candidates) < count and attempts < 200:
-        attempts += 1
-        name = coolname.generate_slug(2)
-        if name in candidates:
+    """``count`` coolname pseudonyms that no Participation uses, or no list at all (#560).
+
+    Names are drawn in batches and each batch's used names are read in one query. When
+    the try limit is reached with fewer than ``count`` free names, this raises
+    ``PseudonymSuggestionsUnavailable`` instead of returning a short list; the log line
+    carries counts only.
+    """
+    free: list[str] = []
+    drawn: set[str] = set()
+    tries = 0
+    while len(free) < count and tries < _PSEUDONYM_TRY_LIMIT:
+        batch: list[str] = []
+        for _ in range(min(count * _PSEUDONYM_BATCH_FACTOR, _PSEUDONYM_TRY_LIMIT - tries)):
+            tries += 1
+            name = coolname.generate_slug(2)
+            if name not in drawn:
+                drawn.add(name)
+                batch.append(name)
+        if not batch:
             continue
-        if Participation.query.filter_by(pseudonym=name).first() is None:
-            candidates.append(name)
-    return candidates
+        used = {
+            pseudonym for (pseudonym,) in
+            db.session.query(Participation.pseudonym)
+            .filter(Participation.pseudonym.in_(batch))
+        }
+        free.extend(name for name in batch if name not in used)
+    if len(free) < count:
+        current_app.logger.warning(
+            'pseudonym suggestions unavailable: %d of %d free after %d tries',
+            len(free), count, tries)
+        raise PseudonymSuggestionsUnavailable(wanted=count, found=len(free), tried=tries)
+    return free[:count]
 
 
 # ── Auth helpers ──────────────────────────────────────────────────────────────
@@ -2662,9 +2508,11 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/help/statements',
     r'/help/arguments',
     r'/privacy',
+    r'/reminders',
     r'/accept/[^/]+',
     r'/c/[^/]+',
     r'/c/[^/]+/about',
+    r'/c/[^/]+/v',
     r'/c/[^/]+/moderation-log',
     r'/c/[^/]+/outputs/[^/]+',
     r'/c/[^/]+/report',
@@ -2718,6 +2566,7 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         reveal_context=_reveal_context,
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
+        joining_open=_joining_open,
     )
     return lane.to_api(
         conversation_link=_conversation_client_link,
@@ -3022,6 +2871,77 @@ def _identity_reveal_api_payload(slug: str) -> dict:
     )
 
 
+# ── A person's own reminder settings (#576 part b) ────────────────────────────
+# Both routes work on the caller's own participations only: no route takes a
+# participant or participation id, and nothing is recorded about who changed what.
+# Nobody but the person sees their choices, except that the super-admin staff dry run
+# shows staff members' own choices for the message type it is run for (as it did before,
+# per channel).
+
+def _reminder_settings_actor() -> 'Participant':
+    """The signed-in Wikimedia account behind a reminder settings call. An access-code
+    or practice account gets no reminders, so it has no settings (403)."""
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    if not reminder_settings.can_get_reminders(participant):
+        abort(403, description='This account does not get reminders.')
+    return participant
+
+
+def _reminder_settings_dto(conversation, settings: dict) -> dict:
+    return {'slug': conversation.slug, 'title': conversation.title, 'settings': settings}
+
+
+def _reminder_settings_api_payload() -> dict:
+    participant = _reminder_settings_actor()
+    return {
+        'consultations': [
+            _reminder_settings_dto(conversation, settings)
+            for conversation, settings in reminder_settings.own_settings(participant)
+        ],
+        # Whether the caller's own wiki-mail is paused (#580). Not the only place the
+        # pause shows: a super admin's staff run result names each staff member with
+        # their row's reason, and a paused wiki-mail is recorded there as not_emailable
+        # (staff_run_rows). That stays visible to the super admin on purpose (owner,
+        # 2026-12-10, P56(d)).
+        'mailPaused': reminder_mail_state.is_paused(participant.id),
+        # The site-wide number in "more than N unanswered items" (#602), so the page can
+        # say what that reminder tells. The same for everyone; nothing about the caller.
+        'unansweredThreshold': current_app.config['REMINDERS_UNANSWERED_THRESHOLD'],
+    }
+
+
+def _set_reminder_settings_api_payload(slug: str, body: dict) -> dict:
+    participant = _reminder_settings_actor()
+    # The ownership check: only the caller's own participation is ever found. A
+    # consultation that does not exist and one the caller did not join answer alike.
+    participation = reminder_settings.own_participation(participant, slug)
+    if participation is None:
+        abort(404)
+    settings = reminder_settings.replace(participation, body['settings'])
+    return _reminder_settings_dto(participation.conversation, settings)
+
+
+def _reminder_mail_check_api_payload() -> dict:
+    """ "Check again" for the caller's own paused wiki-mail (#580).
+
+    The person checked is the signed-in caller: the route takes no id, no name and no
+    body. The answer is one word: not paused, resumed, still paused, or could not check.
+    """
+    participant = _reminder_settings_actor()
+    settings = _reminder_settings()
+    outcome = reminder_mail_check.check_again(
+        participant, credentials=settings.credentials_for('email'),
+        client_factory=default_client_factory(settings),
+    )
+    if outcome == reminder_mail_check.RESUMED:
+        # A wiki just said this account can receive wiki-mail, so the caller's own
+        # session says so too: the page's other warning reads it (#576 part b).
+        session['emailable'] = True
+    return {'outcome': outcome}
+
+
 def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     conv, participant, participation = _identity_reveal_api_context(slug)
     result = reveal_identity_command(
@@ -3035,23 +2955,28 @@ def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     )
 
 
-def _participation_entry_read_model(slug: str):
+def _participation_entry_read_model(slug: str, *, with_pseudonyms: bool = True):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
     _allow_live_eligibility_check()
     access = _conversation_access_decision(conv, participant)
-    return build_participation_entry(
+    entry = build_participation_entry(
         conversation=conv,
         participant=participant,
         access=access,
         can_moderate=_can_moderate(conv, participant),
         emailable=bool(session.get('emailable')),
-        pseudonyms=_generate_pseudonyms(5),
+        pseudonyms=[],
         reveal_cooldown_days=_REVEAL_COOLDOWN_DAYS,
         reveal_window_end_days=_REVEAL_COOLDOWN_DAYS + _REVEAL_WINDOW_DAYS,
     )
+    # Only the join form shows suggestions. A redirect or a refusal draws none, so a
+    # shortage of free names (#560) never fails a page that has no use for them.
+    if with_pseudonyms and entry.state == 'join':
+        entry = dataclasses.replace(entry, pseudonyms=_generate_pseudonyms(5))
+    return entry
 
 
 def _entry_eligibility(entry) -> dict | None:
@@ -3070,10 +2995,12 @@ def _entry_eligibility(entry) -> dict | None:
     policy_id = (entry.conversation.eligibility_event_id or '').strip()
     if not policy_id:
         return None
-    # No call can happen again without a canivote address or once the consultation is
-    # closed (R11): the rules still show, but no time and no "try again" (#529).
+    # No call can happen again without a canivote address, once the consultation is closed
+    # (R11), or once participation has ended for someone who never joined (Q141, the
+    # provider's ``shut_out``): the rules still show, but no time and no "try again" (#529).
     can_call = (_eligibility_configured()
-                and getattr(entry.conversation, 'closed_at', None) is None)
+                and getattr(entry.conversation, 'closed_at', None) is None
+                and (entry.participation is not None or _joining_open(entry.conversation)))
     detail = eligibility_refusal_detail(entry.participant, policy_id,
                                         reason=access.reason, certainty=access.certainty,
                                         can_call=can_call)
@@ -3104,7 +3031,7 @@ def _participation_entry_api_payload(slug: str) -> dict:
 
 
 def _pseudonym_suggestions_api_payload(slug: str) -> list[str]:
-    entry = _participation_entry_read_model(slug)
+    entry = _participation_entry_read_model(slug, with_pseudonyms=False)
     if entry.state != 'join':
         abort(409, description='This conversation cannot be joined from this route.')
     return _generate_pseudonyms(5)
@@ -3134,11 +3061,13 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
         consent=body.get('consent') is True,
     )
     participation = result.participation
+    # A channel reads as on when any message type is on for it (#576 part b).
+    reminders_on = reminder_settings.settings_of(participation)
     return ({
         'pseudonym': participation.pseudonym,
         'notifications': {
-            'email': bool(participation.notify_email),
-            'talkPage': bool(participation.notify_talk_page),
+            'email': any(reminders_on['email'].values()),
+            'talkPage': any(reminders_on['talk'].values()),
         },
         'links': {
             'conversation': _path_conversation(slug),
@@ -3179,6 +3108,7 @@ def _explore_gateway(conv: Conversation, participant: Participant):
         state=state,
         subject=_conversation_subject(participant.xid, conv) if subject_secret else None,
         subject_secret=subject_secret,
+        owner=participant.xid,
         log_context=f'phase=explore conversation_id={conv.id}',
     )
     return gateway, states
@@ -3369,6 +3299,7 @@ def _phase6_gateway(conv: Conversation, participant: Participant):
         state=state,
         subject=_conversation_subject(participant.xid, conv) if subject_secret else None,
         subject_secret=subject_secret,
+        owner=participant.xid,
         log_context=f'phase=informed_voting conversation_id={conv.id}',
     )
     if gateway.rebind_reason() is not None:
@@ -3998,27 +3929,58 @@ def _require_organizer_for_conv(conv_id: int) -> 'Conversation':
     return conv
 
 
-def _admin_participant_roster_model(conv: Conversation):
+def _admin_participant_roster_model(conv: Conversation, *, eligibility_labels: bool = False):
+    """``eligibility_labels``: also work out the wiki-based labels (#406 part e). Only for
+    a viewer who may see them. This page makes no request to canivote at all: nobody is
+    checked, and a rule not met is put into words only when the policy list is already
+    in this process's cache (otherwise it is not named; the label and the day stay)."""
+    policy_id = (conv.eligibility_event_id or '').strip()
     return build_admin_participant_roster(
         conversation=conv,
         polis_client=_polis_server_client(),
         polis_pg_configured=bool(current_app.config.get('POLIS_DATABASE_URL')),
         participant_subject=lambda participant: _progress_subject(participant, conv),
+        rules_at=(
+            (lambda refs: rules_at(
+                find_policy(_peek_eligibility_policies(), policy_id), refs))
+            if eligibility_labels else None
+        ),
     )
 
 
 def _admin_participant_roster_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
-    roster = _admin_participant_roster_model(conv)
+    # A moderator who does not also organize sees pseudonyms only, and no eligibility
+    # labels (owner, 2026-12-09, B5-10): those are for organizers and site admins.
+    organizes = _can_organize(conv)
+    roster = _admin_participant_roster_model(conv, eligibility_labels=organizes)
     return roster.to_api(
         self_link=url_for(
             'api_v1.get_admin_conversation_participants',
             conversation_id=conv.id,
         ),
         conversation_link=_admin_client_link(conv.id),
-        # A moderator who does not also organize sees pseudonyms only.
-        include_usernames=_can_organize(conv),
+        include_usernames=organizes,
+        # Withdrawing access is the organizers', as everything about access codes.
+        can_withdraw_access=organizes,
     )
+
+
+def _withdraw_admin_participant_access_api_payload(conv_id: int, participant_id: int) -> dict:
+    """Withdraw the access code one participant joined with, by pseudonym (#544).
+
+    The other half of withdrawing a code by typing it. This one knows the participant
+    and never says anything about the code: not the code, not its batch, not when it
+    was made or used, and not whether it had been withdrawn already. Together the two
+    answers give nobody a way to tell which code belongs to which pseudonym.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    try:
+        withdraw_participant_access(
+            conversation=conv, participant_id=participant_id, audit=record_audit)
+    except ParticipantNotInConversation:
+        abort(404, description='Participant not found in this conversation.')
+    return {'participantId': participant_id, 'withdrawn': True}
 
 
 def _set_admin_participant_access_api_payload(
@@ -4075,6 +4037,158 @@ def _admin_invitation_roster_api_payload(conv_id: int) -> dict:
         can_manage=_can_organize(conv),
         joining_open=_joining_open(conv),
     )
+
+
+def _admin_access_code_batches_api_payload(conv_id: int) -> dict:
+    """The batches of access codes with their counts (#544). Never a code.
+
+    Moderators read it, as they read the invitation list; `capabilities.manage` tells
+    the page whether the caller may also make and withdraw codes.
+    """
+    conv = _require_mod_for_conv(conv_id)
+    return {
+        'conversation': {'id': conv.id, 'slug': conv.slug, 'title': conv.title},
+        'batches': batch_summaries(conv.id),
+        'capabilities': {'manage': _can_organize(conv)},
+        # What the forms of the page need to say about a code and a batch.
+        'limits': {
+            'codesPerRequest': BATCH_MAX_CODES,
+            'codeMinLength': CODE_MIN_LENGTH,
+            'codeMaxLength': CODE_MAX_LENGTH,
+            'weakCodeLength': WEAK_CODE_LENGTH,
+        },
+        'links': {
+            'self': url_for(
+                'api_v1.get_admin_conversation_access_code_batches',
+                conversation_id=conv.id,
+            ),
+            'conversation': _admin_client_link(conv.id),
+            # Where a code is entered. A link to hand out is this address with ?v=<code>.
+            'entry': _path_conversation(conv.slug, page='v'),
+        },
+    }
+
+
+def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Import the organizers' own codes as one labelled batch (#544).
+
+    The rules are the command line's (`vouchers import`): codes are normalised as at
+    entry, invalid lines are listed, duplicates and weak codes are counted and never
+    listed (they may be live codes), and nothing is saved when no line is valid. No
+    code goes into the audit row or a log line: only the count and the batch id.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        result = import_voucher_codes(batch, codes_from_lines(body['codes']))
+        if result.added:
+            db.session.commit()
+        else:
+            db.session.rollback()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    batch_id = batch.id if result.added else None
+    if batch_id is not None:
+        record_audit('access_code.import', conv_id=conv.id, target_type='voucher_batch',
+                     target_id=batch_id, count=len(result.added))
+    return {
+        'batchId': batch_id,
+        'outcome': {
+            'added': len(result.added),
+            'duplicates': len(result.duplicates),
+            'weak': len(weak_codes(result.added)),
+            # Not stored, so not codes that work: listed so the list can be corrected.
+            'rejected': result.rejected,
+        },
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _generate_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Make a labelled batch of codes and return them, this once (#544).
+
+    Only their HMACs are stored, so no later request can return them. They go into
+    the answer and nowhere else: not into the audit row (count and batch id only), not
+    into a log line, and not through an idempotency receipt, which would keep a copy
+    of the answer in a table.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        codes = generate_voucher_codes(batch, body['count'])
+        # Everything the answer needs is read before the commit. A read that fails
+        # after it would leave codes that work and that nobody was ever shown.
+        db.session.flush()
+        answer = {
+            'batchId': batch.id,
+            'codes': codes,
+            'batches': batch_summaries(conv.id),
+        }
+        conversation_id = conv.id
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    except Exception:
+        db.session.rollback()
+        raise
+    # The codes are saved: from here nothing may stop the answer.
+    try:
+        record_audit('access_code.generate', conv_id=conversation_id,
+                     target_type='voucher_batch', target_id=answer['batchId'],
+                     count=len(codes))
+    except Exception:
+        current_app.logger.exception('audit failed: access_code.generate')
+    return answer
+
+
+def _withdraw_admin_access_code_batch_api_payload(conv_id: int, batch_id: int) -> dict:
+    """Withdraw the codes of one batch that nobody has joined with (#544). A code in
+    use is not touched: that is done per code, or per participant."""
+    conv = _require_organizer_for_conv(conv_id)
+    # The batch must be this consultation's: a role here gives nothing elsewhere.
+    batch = VoucherBatch.query.filter_by(id=batch_id, conversation_id=conv.id).first()
+    if batch is None:
+        abort(404, description='Batch not found in this conversation.')
+    withdrawn = withdraw_unused_codes(batch)
+    db.session.commit()
+    if withdrawn:
+        record_audit('access_code.withdraw_batch', conv_id=conv.id,
+                     target_type='voucher_batch', target_id=batch_id, count=withdrawn)
+    return {
+        'batchId': batch_id,
+        'withdrawn': withdrawn,
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _withdraw_admin_access_code_api_payload(conv_id: int, body: dict) -> dict:
+    """Withdraw one code by typing it, whether or not it is in use (#544).
+
+    The answer has two facts and no more. `withdrawn` is always true: afterwards nobody
+    gets in with what was typed, and that holds just as well for a code this
+    consultation never had and for one withdrawn before, so the three are answered
+    alike. `accountLoggedOut` says whether somebody had joined with the code (owner,
+    2026-12-10); it is true for such a code every time, also when it was withdrawn
+    before, so the answer does not depend on what was done on the Participants page.
+    It never says which account: no pseudonym, no id, no batch.
+
+    The code is in the request body only. The audit row has no code, no batch and no
+    participant, and is written only when a code was withdrawn by this request.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    voucher = withdraw_code(body['code'], conv.id)
+    changed = voucher is not None and voucher in db.session.dirty
+    db.session.commit()
+    in_use = voucher is not None and voucher.redeemed_at is not None
+    if changed:
+        record_audit('access_code.withdraw_code', conv_id=conv.id, in_use=in_use)
+    return {'withdrawn': True, 'accountLoggedOut': in_use}
 
 
 def _managed_polis_creation() -> bool:
@@ -4268,11 +4382,52 @@ def _run_reminder_test(*, wiki: str, channel: str, recipient: str):
     return result
 
 
+TALK_CHECK_OPERATION = 'reminder.talk_check'
+
+
+def _run_talk_check(hours: int):
+    """One check of the bot's talk-page posts (#589 part b), and its audit row: counts and
+    wiki keys only, which is what the console line reads."""
+    settings = _reminder_settings()
+    talk = settings.talk_credentials
+    result = run_talk_check(
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
+        bot_account=talk.account if talk else None,
+        client_for=talk_check_client_for(settings.user_agent),
+        window=timedelta(hours=hours),
+    )
+    record_audit(
+        TALK_CHECK_OPERATION, outcome=result.outcome, checked=result.checked,
+        missing=result.missing, not_checked=result.not_checked, unlinked=result.unlinked,
+        unknown_wiki=result.unknown_wiki, no_account=result.no_account,
+        failed_wikis=dict(result.failed_wikis), cut_off_wikis=list(result.cut_off_wikis),
+        hours=hours, actor_kind='cli',
+    )
+    return result
+
+
+def _talk_check_state() -> dict:
+    """The last check of the bot's talk-page posts, for the console: when, and counts."""
+    last = (AuditEvent.query.filter_by(operation=TALK_CHECK_OPERATION)
+            .order_by(AuditEvent.id.desc()).first())
+    if last is None:
+        return {'ranAt': None, 'checked': 0, 'missing': 0, 'incomplete': False}
+    detail = last.detail or {}
+    ran_at = last.ts if last.ts.tzinfo else last.ts.replace(tzinfo=timezone.utc)
+    return {
+        'ranAt': ran_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+        'checked': int(detail.get('checked') or 0),
+        'missing': int(detail.get('missing') or 0),
+        'incomplete': bool(detail.get('failed_wikis') or detail.get('cut_off_wikis')),
+    }
+
+
 def _reminder_test_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
     settings = _reminder_settings()
     return {
+        'talkCheck': _talk_check_state(),
         'wikis': [{'key': wiki, 'host': host} for wiki, host in WIKI_HOSTS.items()],
         'recipients': list(settings.test_recipients),
         'credentialsSet': {channel: settings.credentials_for(channel) is not None
@@ -4296,6 +4451,24 @@ def _current_stage_key(conv) -> str:
     return _phase_sequence_for(conv)[_current_stage_index(conv)]['key']
 
 
+def _reminders_paused() -> bool:
+    """Reminders are paused, by the environment or by the app's configuration."""
+    return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
+            or bool(current_app.config['REMINDERS_PAUSED']))
+
+
+def _over_unanswered_threshold(conv, participations) -> set:
+    """Who of these participations has more statements left to answer than the site-wide
+    number (#602). One query on Polis's database for all of them; only the ids of the
+    people over the number come back, never a count."""
+    return over_unanswered_threshold(
+        conv, participations,
+        threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'],
+        subject=_progress_subject,
+        progress=_polis_server_client().get_statement_progress_for_participants,
+    )
+
+
 def _staff_reminder_actor() -> 'Participant':
     """The super admin behind a staff reminder run (#576); anyone else is refused."""
     participant = _current_participant()
@@ -4304,12 +4477,46 @@ def _staff_reminder_actor() -> 'Participant':
     return participant
 
 
+def _reminder_bot_logins_set() -> bool:
+    """Both bot logins are set: a real send may reach either channel."""
+    settings = _reminder_settings()
+    return all(settings.credentials_for(channel) is not None for channel in REMINDER_CHANNELS)
+
+
+def _reminder_bot_client_for():
+    """(wiki, channel) -> the bot's client for that channel's login; None unless both
+    logins are set. Nothing is opened until the sender asks for a client."""
+    if not _reminder_bot_logins_set():
+        return None
+    settings = _reminder_settings()
+    make_client = default_client_factory(settings)
+    return lambda wiki, channel: make_client(wiki, settings.credentials_for(channel))
+
+
+def _reminder_message_settings() -> 'MessageSettings | None':
+    """Proto's public address for the links in a reminder, or None when it is not known.
+
+    Taken from the configured OAuth callback address, never from the request, so a
+    link in a real message cannot follow a Host header. Only an https address with a
+    plain host counts: no http, and no "name@" part that would make a link read as
+    one site and lead to another."""
+    address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
+    if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
+        return None
+    return MessageSettings(
+        base_url=f'{address.scheme}://{address.netloc}',
+        unanswered_threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'])
+
+
 def _staff_reminder_state_api_payload(conv_id: int) -> dict:
     _staff_reminder_actor()
     conv = Conversation.query.get_or_404(conv_id)
-    return staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
-                                phase_key=_current_stage_key(conv),
-                                active_phases=_active_phases)
+    state = staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
+                                 phase_key=_current_stage_key(conv),
+                                 active_phases=_active_phases)
+    state['sendAvailable'] = (_reminder_bot_logins_set()
+                              and _reminder_message_settings() is not None)
+    return state
 
 
 def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
@@ -4323,14 +4530,143 @@ def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
         now=now, triggered_by=actor, admin_usernames=ADMIN_USERS,
         active_phases=_active_phases,
         email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
-        paused=(_truthy(os.environ.get('REMINDERS_PAUSED', ''))
-                or bool(current_app.config['REMINDERS_PAUSED'])),
+        paused=_reminders_paused(),
     )
     outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
     record_audit('reminder.staff_dry_run', conv_id=conv.id, target_type='reminder',
                  target_id=result.reminder_id, reminder_type=body['reminderType'],
                  **outcomes)
     return {'reminderId': result.reminder_id, 'rows': result.rows}
+
+
+def _send_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """One reminder sent for real to this consultation's staff only (#576 part a).
+
+    Super admins only. Who receives it is decided in the service, from the
+    consultation's roles and ticks; the request names a message type and the counts
+    the super admin confirmed, nothing else. The audit row says who triggered it,
+    for which consultation, and counts per channel and outcome; never a recipient."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        result = run_staff_send(
+            conv, body['reminderType'],
+            phase_key=_current_stage_key(conv),
+            now=now, triggered_by=actor, admin_usernames=ADMIN_USERS,
+            active_phases=_active_phases,
+            email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+            paused=_reminders_paused(),
+            confirmed_counts=body['confirmedCounts'],
+            client_for=_reminder_bot_client_for(), messages=_reminder_message_settings(),
+        )
+    except STAFF_REMINDER_REFUSALS:
+        raise                       # nothing was handed out; the route says why
+    except Exception:
+        # The run broke off after it began: some messages may have gone out.
+        db.session.rollback()
+        record_audit('reminder.staff_send', conv_id=conv.id, outcome='broke_off',
+                     reminder_type=body['reminderType'])
+        raise
+    outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
+    record_audit('reminder.staff_send', conv_id=conv.id, target_type='reminder',
+                 target_id=result.reminder_id, reminder_type=body['reminderType'],
+                 **outcomes)
+    return {'reminderId': result.reminder_id, 'rows': result.rows}
+
+
+def _participant_reminders_api_payload(conv_id: int) -> dict:
+    """Super admins only (#576 part c): what queueing a participant reminder would
+    reach, in counts, and this consultation's queued reminders."""
+    _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    return reminder_participant_run.state(
+        conv, phase_key=_current_stage_key(conv), active_phases=_active_phases,
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'])
+
+
+def _queue_participant_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """A super admin queues one participant reminder: a message type and a day (UTC)."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    reminder = reminder_participant_run.queue(
+        conv, body['reminderType'], body['sendDay'], phase_key=_current_stage_key(conv),
+        now=now, queued_by=actor, active_phases=_active_phases, paused=_reminders_paused())
+    # Counts only: never who would get it.
+    record_audit('reminder.participant_queue', conv_id=conv.id, target_type='reminder',
+                 target_id=reminder.id, reminder_type=reminder.reminder_type,
+                 send_day=reminder.send_day.isoformat(),
+                 wiki_approved=reminder_wikis.is_approved(conv.reminder_wiki),
+                 **reminder_participant_run.queued_counts(
+                     conv, reminder, now=now,
+                     email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP']))
+    return {'reminderId': reminder.id, 'reminderType': reminder.reminder_type,
+            'sendDay': reminder.send_day.isoformat()}
+
+
+def _run_participant_reminder_api_payload(conv_id: int, reminder_id: int) -> dict:
+    """A super admin hands out one queued participant reminder now, in dry run."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    result = reminder_participant_run.run_by_hand(
+        conv, reminder_id, now=datetime.now(timezone.utc).replace(tzinfo=None),
+        triggered_by=actor, active_phases=_active_phases,
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+        paused=_reminders_paused(), over_threshold=_over_unanswered_threshold)
+    record_audit('reminder.participant_run', conv_id=conv.id, target_type='reminder',
+                 target_id=reminder_id, reminder_type=result['reminderType'],
+                 send_day=result['sendDay'],
+                 **{f"{row['channel']}_{row['status']}": row['count']
+                    for row in result['outcomes']})
+    return result
+
+
+def _updates_download_actor() -> 'Participant':
+    """The site admin behind a download of who agreed to updates (#323).
+
+    Stricter than `_is_global_admin()`: only the database flag `Participant.is_global_admin`
+    counts. A username that is a site admin through the server configuration alone
+    (`ADMIN_USERS`) is refused until the flag is granted, so every download has a
+    participant row as its actor. A practice session is not a sign-in.
+    """
+    participant = _current_participant()
+    if participant is None or participant.is_demo or not participant.is_global_admin:
+        _refuse_admin()
+    return participant
+
+
+def _updates_download_state_api_payload(conv_id: int) -> dict:
+    """Counts only, per channel: what the screen shows before a download."""
+    _updates_download_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    return updates_download.counts(conv)
+
+
+def _updates_download_file(conv_id: int, file: str | None) -> 'updates_download.Download':
+    """One file of who agreed to updates for one consultation, built in memory.
+
+    The role check comes first, before the consultation is looked up or the request is
+    read. The audit row is written before the file is handed out, and not through
+    `record_audit`, which carries on when the row cannot be written: here a failed write
+    is an error and nobody gets a file. The row holds ids, the file kind and counts,
+    never a username.
+    """
+    actor = _updates_download_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    made_at = datetime.now(timezone.utc)
+    download = updates_download.build(conv, file, made_at)
+    db.session.add(AuditEvent(
+        actor_participant_id=actor.id, conversation_id=conv.id,
+        operation='updates.download', target_type='updates_download', target_id=file,
+        outcome='ok', ts=made_at, detail={'rows': download.rows, **download.counts}))
+    db.session.commit()
+    current_app.logger.info(
+        'audit %s', 'updates.download',
+        extra={'audit': True, 'operation': 'updates.download', 'conversation_id': conv.id,
+               'target_type': 'updates_download', 'target_id': file, 'outcome': 'ok'})
+    return download
 
 
 def _set_global_admin_api_payload(participant_id: int, body: dict) -> dict:
@@ -4525,6 +4861,11 @@ def _cached_eligibility_policies() -> list[dict] | None:
     )
 
 
+def _peek_eligibility_policies() -> list[dict] | None:
+    """canivote's policy list only if this process already holds it: never a request."""
+    return POLICY_CACHE.peek(current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''))
+
+
 def _eligibility_policies() -> list[dict] | None:
     """canivote's policy list (#530), cached; None when it is not configured or down."""
     policies = _cached_eligibility_policies()
@@ -4578,6 +4919,20 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
             _eligibility_policies()
             if conv.eligibility_event_id and not can_edit else None
         ),
+        # Whether a narrower admission answer could take access away from anybody: someone
+        # joined, an invitation is stored, or an account holds a redeemed access code of
+        # this consultation. One EXISTS each; no count leaves the server.
+        people_affected=db.session.query(
+            Participation.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar() or db.session.query(
+            ConversationInvite.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar() or db.session.query(
+            VoucherCode.query.join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id).filter(
+                VoucherBatch.conversation_id == conv.id,
+                VoucherCode.status == 'redeemed',
+                VoucherCode.participant_id.isnot(None),
+            ).exists(),
+        ).scalar(),
     )
 
 
@@ -5147,6 +5502,17 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
     }
 
 
+def _update_admin_reminder_channels_api_payload(conv_id: int, body: dict) -> dict:
+    """Which channels this consultation's reminders may use (owner Q161, Q162): an
+    organizer's or a site admin's choice, not a moderator's."""
+    conv = _require_organizer_for_conv(conv_id)
+    changed = update_reminder_channels(
+        conversation=conv, channels=body['channels'], session=db.session,
+        audit=record_audit,
+    )
+    return {'changed': changed, 'settings': _admin_settings_api_payload(conv.id)}
+
+
 def _update_admin_recommendation_tier_api_payload(
     conv_id: int, body: dict,
 ) -> dict:
@@ -5414,7 +5780,12 @@ def _replace_admin_roles_api_payload(
 
 def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
     # Invitations are access: organizers (and site admins) only (owner, 2026-10-09).
+    # The role is checked first: someone without it learns nothing about the consultation's
+    # access or stage from the refusals below, which are decided before the list is read.
     conv = _require_organizer_for_conv(conv_id)
+    if not invitations_in_effect(conv):
+        # B5-6: under open access, access codes or practice an invitation admits nobody.
+        raise InvitationsNotInEffect()
     if not _joining_open(conv):
         # Q135: past the last participation phase an invitee could never join.
         raise InvitationsClosed()
@@ -5425,7 +5796,10 @@ def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
                     or session.get('username')),
     )
     if result.added:
-        record_audit('invite.add', conv_id=conv.id, count=result.added)
+        # Which rows were added, by id (B5-7). Never the usernames: the audit record holds
+        # ids, enums and counts only.
+        record_audit('invite.add', conv_id=conv.id, target_type='invite',
+                     count=result.added, invite_ids=list(result.added_ids))
     roster = _admin_invitation_roster_api_payload(conv.id)
     return {
         'outcome': {
@@ -5815,6 +6189,9 @@ def _delete_local_conversation(conv: Conversation) -> None:
             StatementProvenance.id.in_(provenance_ids)
         ).delete(synchronize_session=False)
 
+    participation_ids = db.session.query(Participation.id).filter_by(conversation_id=conv_id)
+    ReminderOptIn.query.filter(ReminderOptIn.participation_id.in_(participation_ids)).delete(
+        synchronize_session=False)
     reminder_ids = db.session.query(Reminder.id).filter_by(conversation_id=conv_id)
     ReminderDelivery.query.filter(ReminderDelivery.reminder_id.in_(reminder_ids)).delete(
         synchronize_session=False)
@@ -6504,6 +6881,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config['REMINDERS_PAUSED'] = _truthy(os.environ.get('REMINDERS_PAUSED', ''))
     app.config['REMINDERS_EMAIL_DAILY_CAP'] = email_cap_from(
         os.environ.get('REMINDERS_EMAIL_DAILY_CAP', ''))
+    # "Unanswered items" (#602): the reminder goes to people with more than this many
+    # statements left to answer, and says "more than <this number>". 5 for now (Q69).
+    app.config['REMINDERS_UNANSWERED_THRESHOLD'] = unanswered_threshold_from(
+        os.environ.get('REMINDERS_UNANSWERED_THRESHOLD', ''))
 
     # Maintenance mode (#619): the flag file whose presence pauses participation.
     app.config['MAINTENANCE_FLAG_PATH'] = maintenance.configured_flag_path()
@@ -6687,7 +7068,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @vouchers_cli.command('generate')
     @click.argument('slug')
-    @click.argument('count', type=click.IntRange(1, 20000))
+    @click.argument('count', type=click.IntRange(1, BATCH_MAX_CODES))
     @click.option('--label', default=None, help='Batch label, e.g. "Workshop Utrecht 12 Oct".')
     @click.option('--link-resume-until', type=click.DateTime(formats=['%Y-%m-%d']),
                   default=None, help=_LINK_RESUME_HELP)
@@ -6929,7 +7310,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     @click.option('--by', 'by_username', default=None,
                   help='With --reminder: the super admin who triggers it (Wikimedia username).')
     def process_reminders_cmd(day, reminder_id, by_username):
-        """Handle one day's reminders (#577). Dry run: nothing is sent yet.
+        """Handle one day's reminders (#577): what a super admin queued for that day, on
+        the wikis where the bot is approved. Dry run: nothing is sent yet.
 
         Exit codes: 0 done, or skipped because maintenance mode is on (#619); 1 done, but a
         wiki was unknown or the bot was blocked;
@@ -6961,22 +7343,23 @@ def create_app(test_config: dict | None = None) -> Flask:
         elif by_username is not None:
             refuse('--by needs --reminder.')
 
-        def paused():
-            # Read when the run starts. A running process never sees a changed
-            # setting, so stopping a running job means stopping the job itself.
-            return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
-                    or bool(current_app.config['REMINDERS_PAUSED']))
-
         handled_day = (day or now).date()
         try:
             result = run_reminder_batch(
-                handled_day, now=now, active_phases=_active_phases, sender=DryRunSender(),
-                email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'], paused=paused,
+                handled_day, now=now, active_phases=_active_phases,
+                email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+                # Read when the run starts. A running process never sees a changed
+                # setting, so stopping a running job means stopping the job itself.
+                paused=_reminders_paused,
                 reminder_id=reminder_id,
                 triggered_by_id=triggered_by.id if triggered_by else None,
+                over_threshold=_over_unanswered_threshold,
             )
         except ReminderNotFound:
             refuse(f'No reminder {reminder_id}.')
+        except StaffRunReminder:
+            refuse(f"Reminder {reminder_id} is a super admin's own test run; "
+                   'only that run hands it out.')
         except UnknownReminderWiki as exc:
             refuse(f'Reminder {reminder_id} is set to a wiki the bot does not know: {exc}.')
         except BatchBusy:
@@ -7004,6 +7387,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         if result.stale_claims:
             click.echo(f'Unsettled claims from an earlier run, recorded as outcome_unknown: '
                        f'{result.stale_claims}.')
+        if result.notes or result.mail_paused:
+            # Counts only (#579): never who.
+            click.echo('Accounts that cannot receive wiki-mail: talk-page notes '
+                       + (', '.join(f'{status}: {n}' for status, n in sorted(result.notes.items()))
+                          or '-')
+                       + f'; wiki-mail paused for: {result.mail_paused}.')
         if result.unknown_wiki:
             current_app.logger.error('reminders on a wiki the bot does not know: %s',
                                      result.unknown_wiki)
@@ -7014,6 +7403,54 @@ def create_app(test_config: dict | None = None) -> Flask:
                                      wiki, channel)
             click.echo(f'The bot is blocked on {wiki}: {channel} stopped there.', err=True)
         if result.unknown_wiki or result.blocked_wikis:
+            raise SystemExit(1)            # the job's failure mail names the run; the log says why
+
+    @app.cli.command('check-talk-posts')
+    @click.option('--hours', type=click.IntRange(1, 24 * 30), default=TALK_CHECK_WINDOW_HOURS,
+                  show_default=True, help='How far back to check the logged talk-page posts.')
+    def check_talk_posts_cmd(hours):
+        """Check that the bot's logged talk-page posts exist on the wiki (#589 part b).
+
+        One request per wiki, for the bot's own edits; nothing is sent or changed.
+        Exit codes: 0 every post was found, there was nothing to check, or skipped because
+        maintenance mode is on (#619); 1 a post was not found, or a wiki could not be
+        checked in full; 3 the check broke off (see the log).
+        """
+        # Maintenance mode (#619): the check writes an audit row, so it waits like the
+        # other jobs. The next run reads the same posts again.
+        if maintenance.is_on():
+            msg = maintenance.skip_message()
+            app.logger.info('check-talk-posts: %s', msg)
+            click.echo(msg)
+            return
+        try:
+            result = _run_talk_check(hours)
+        except Exception:
+            current_app.logger.exception('check-talk-posts broke off')
+            click.echo('The check of talk-page posts broke off; see the log.', err=True)
+            raise SystemExit(3)
+        click.echo(f'Talk-page posts logged in the last {hours} hours: {result.checked} checked, '
+                   f'{result.missing} not found on the wiki, {result.not_checked} not checked.')
+        if result.unlinked or result.unknown_wiki:
+            click.echo(f'Left out: {result.unlinked} no longer linked to a person, '
+                       f'{result.unknown_wiki} on a wiki the bot does not know.')
+        if result.no_account:
+            click.echo('No bot account is set for talk pages (REMINDERS_BOT_TALK_USERNAME), '
+                       'so nothing was compared.')
+        for wiki, code in sorted(result.failed_wikis.items()):
+            current_app.logger.error("check-talk-posts: could not read the bot's edits on %s: %s",
+                                     wiki, code)
+            click.echo(f"Could not read the bot's edits on {wiki}: {code}.", err=True)
+        for wiki in result.cut_off_wikis:
+            current_app.logger.error('check-talk-posts: more bot edits on %s than one request '
+                                     'returns', wiki)
+            click.echo(f'On {wiki} the bot made more talk-page edits than one request returns; '
+                       'older posts were not checked. Run it more often, or with fewer --hours.',
+                       err=True)
+        if result.missing:
+            current_app.logger.error('check-talk-posts: %s logged talk-page post(s) not found '
+                                     'on the wiki', result.missing)
+        if result.alert:
             raise SystemExit(1)            # the job's failure mail names the run; the log says why
 
     @app.cli.command('send-test-reminder')
@@ -7145,7 +7582,15 @@ def create_app(test_config: dict | None = None) -> Flask:
         # Route dispatch normally triggers it later, but this before-request SPA
         # response intentionally bypasses route dispatch.
         _ = request.host
-        return _spa_shell_response()
+        response = _spa_shell_response()
+        if _ACCESS_CODE_PAGE_RE.fullmatch(request.path):
+            # The code page is the shell like any other page. A GET never redeems or
+            # resumes, with or without ?v=: the page sends the code by POST to the
+            # entry API. The address may carry a code, so the answer is never stored
+            # and never indexed.
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        return response
 
     @app.after_request
     def _security_headers(response):
@@ -7163,9 +7608,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers['X-Content-Type-Options']  = 'nosniff'
         # A linked voucher code arrives as /c/<slug>/v?v=<code> or
         # /c/<slug>?v=<code>. 'strict-origin' sends only this site's origin, and
-        # only over HTTPS: the code never leaves in a Referer, while the entry
-        # form's own POST still carries the Referer that Flask-WTF requires over
-        # HTTPS (no-referrer made it fail with "The referrer header is missing").
+        # only over HTTPS: the code never leaves in a Referer, while the code
+        # page's POST to the entry API still carries the Referer that Flask-WTF
+        # requires over HTTPS (no-referrer made it fail with "The referrer header
+        # is missing").
         response.headers['Referrer-Policy'] = (
             'strict-origin'
             if request.path.endswith('/v') or 'v' in request.args
@@ -7227,9 +7673,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_conversation_output=_conversation_output_api_payload,
         resolve_identity_reveal=_identity_reveal_api_payload,
         reveal_identity=_reveal_identity_api_payload,
+        resolve_reminder_settings=_reminder_settings_api_payload,
+        set_reminder_settings=_set_reminder_settings_api_payload,
+        check_reminder_mail=_reminder_mail_check_api_payload,
         resolve_participation_entry=_participation_entry_api_payload,
         join_conversation=_join_conversation_api_payload,
         record_practice_consent=_practice_consent_api_payload,
+        resolve_access_code_page=_access_code_page_api_payload,
+        enter_access_code=_enter_access_code_api_payload,
+        access_code_page_limits=_access_code_page_limits,
+        access_code_entry_limits=_access_code_entry_limits,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
@@ -7246,6 +7699,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         send_reminder_test=_send_reminder_test_api_payload,
         resolve_staff_reminder=_staff_reminder_state_api_payload,
         run_staff_reminder=_run_staff_reminder_api_payload,
+        send_staff_reminder=_send_staff_reminder_api_payload,
+        resolve_participant_reminders=_participant_reminders_api_payload,
+        queue_participant_reminder=_queue_participant_reminder_api_payload,
+        run_participant_reminder=_run_participant_reminder_api_payload,
+        resolve_updates_download=_updates_download_state_api_payload,
+        make_updates_download=_updates_download_file,
         resolve_admin_participants=_admin_participant_roster_api_payload,
         set_admin_participant_access=_set_admin_participant_access_api_payload,
         resolve_admin_flags=_admin_flag_queue_api_payload,
@@ -7253,6 +7712,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_invites=_admin_invitation_roster_api_payload,
         add_admin_invites=_add_admin_invitations_api_payload,
         remove_admin_invite=_remove_admin_invitation_api_payload,
+        resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
+        generate_admin_access_codes=_generate_admin_access_codes_api_payload,
+        import_admin_access_codes=_import_admin_access_codes_api_payload,
+        withdraw_admin_access_code_batch=_withdraw_admin_access_code_batch_api_payload,
+        withdraw_admin_access_code=_withdraw_admin_access_code_api_payload,
+        withdraw_admin_participant_access=_withdraw_admin_participant_access_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,
@@ -7260,6 +7725,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,
         update_admin_recommendation_tier=_update_admin_recommendation_tier_api_payload,
+        update_admin_reminder_channels=_update_admin_reminder_channels_api_payload,
         resolve_admin_termination=_admin_termination_api_payload,
         delete_admin_conversation=_delete_admin_conversation_api_payload,
         resolve_admin_statements=_admin_statements_api_payload,
@@ -7343,6 +7809,7 @@ def _register_routes(app: Flask) -> None:
                 db.session.add(participant)
             _claim_invites_at_login(participant)
             db.session.commit()
+            _reset_session()  # one identity per browser session, as at a real login (#354)
             session['username']  = username
             session['xid']       = participant.xid
             session['emailable'] = _is_emailable(username)
@@ -7394,6 +7861,7 @@ def _register_routes(app: Flask) -> None:
                 db.session.add(participant)
             _claim_invites_at_login(participant)
             db.session.commit()
+            _reset_session()  # one identity per browser session, as at a real login (#354)
             session['username']  = username
             session['xid']       = participant.xid
             session['emailable'] = False
@@ -7449,31 +7917,6 @@ def _register_routes(app: Flask) -> None:
         return _spa_shell_response()
 
 
-    # ── Voucher redemption (#368) ──────────────────────────────────────────────
-    # A linked code arrives as ?v=<code> and is redeemed (or resumed) on open.
-
-    @app.route('/c/<slug>/v', methods=['GET', 'POST'])
-    @_unauthenticated_site_limit()
-    @limiter.limit(_voucher_session_failure_limit, key_func=_voucher_session_budget_key,
-                   scope='voucher-failures-session', deduct_when=_voucher_attempt_failed,
-                   exempt_when=_voucher_budget_exempt, on_breach=_voucher_throttled)
-    def voucher_entry(slug: str):
-        conv = Conversation.query.filter_by(slug=slug).first()
-        if (conv is None or not is_gated_conversation(conv)
-                or conversation_gating_type(conv) != 'voucher'):
-            abort(404)
-
-        if request.method == 'POST':
-            return _voucher_submit(
-                conv, request.form.get('code', ''),
-                confirmed=request.form.get('confirm') == '1',
-            )
-        code = request.args.get('v', '')
-        if code.strip():
-            return _voucher_submit(conv, code, confirmed=False, linked=True)
-        return _voucher_form_page(conv)
-
-
     # ── OAuth ─────────────────────────────────────────────────────────────────
 
     @app.get('/login')
@@ -7488,9 +7931,11 @@ def _register_routes(app: Flask) -> None:
         # Deep links arrive as /login?next=/c/<slug> (SPA client routes are not
         # behind login_required, so the decorator's session['next'] never fires).
         # Store the validated same-origin path for the OAuth callback (#432).
+        # Without an access code: the session is stored, and a code is stored
+        # nowhere (#663). The holder lands on the code page and types it.
         next_url = request.args.get('next', '').strip()
         if next_url:
-            session['next'] = _safe_redirect(next_url, '/')
+            session['next'] = _without_voucher_code(_safe_redirect(next_url, '/'))
 
         code_verifier  = secrets.token_urlsafe(64)
         code_challenge = base64.urlsafe_b64encode(

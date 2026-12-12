@@ -400,12 +400,12 @@ function settingsFixture(overrides: Partial<Settings['eligibility']>, edit: bool
       // Wiki-based: the one answer under which Settings shows the policy (#406 part b).
       accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false,
       resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7',
-      phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy',
+      phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email',
     },
     recommendations: {tier: 'medium', tiers: [{key: 'medium', label: 'Medium topic', quantities: {}}]},
     eligibility: {configured: false, eventId: '', label: null, policy: null, ...overrides},
     capabilities: {edit, switchDemo: false},
-    locks: {gated: true, gatingType: true, showUsernames: true},
+    accessChange: {roundStarted: true, peopleAffected: false},
     links: {self: SETTINGS_URL, lifecycle: '/admin/conversations/7'},
   };
 }
@@ -442,7 +442,7 @@ test('a moderator reads the policy, its rules and its label as text', async () =
 });
 
 test('the policy can still be chosen once Explore has opened', async () => {
-  // Not locked (owner, 2026-10-15): the admission answer locks, the policy does not.
+  // Not locked (owner, 2026-10-15).
   server.use(http.get(SETTINGS_URL, () => HttpResponse.json({data: settingsFixture({}, true)})));
   renderSettings();
 

@@ -83,7 +83,7 @@
       }}
     },
     "/admin/reminder-test": {
-      "get": {"operationId": "getReminderTest", "summary": "Return what the reminder test can use: wikis, the test accounts, whether the bot login is set", "responses": {
+      "get": {"operationId": "getReminderTest", "summary": "Return what the reminder test can use (wikis, the test accounts, whether the bot login is set) and the result of the last check of the bot's talk-page posts", "responses": {
         "200": {"description": "Reminder test state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReminderTestResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
@@ -109,7 +109,7 @@
     },
     "/admin/conversations/{conversationId}/reminder-dry-runs": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
-      "post": {"operationId": "postStaffReminderDryRun", "summary": "Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and ticked a channel; nothing is sent", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StaffReminderDryRunRequest"}}}}, "responses": {
+      "post": {"operationId": "postStaffReminderDryRun", "summary": "Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and asked for this message on a channel; nothing is sent", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StaffReminderDryRunRequest"}}}}, "responses": {
         "200": {"description": "Per person and channel: the username and the delivery row's outcome", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StaffReminderDryRunResponse"}}}},
         "400": {"description": "Invalid request", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -117,6 +117,69 @@
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "409": {"description": "Nothing recorded: this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "429": {"description": "Too many runs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/reminder-staff-sends": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {"operationId": "postStaffReminderSend", "summary": "Super admins only (#576): record one reminder for today and send it for real, through the Proto bot, to the consultation's organizers, moderators and super admins who joined and ticked a channel, and to nobody else. Needs both bot logins on the server", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StaffReminderSendRequest"}}}}, "responses": {
+        "200": {"description": "Per person and channel: the username and the delivery row's outcome", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StaffReminderDryRunResponse"}}}},
+        "400": {"description": "Invalid request", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Super admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Nothing recorded or sent: sending is not set up on this server (send_unavailable), the recipients per channel differ from confirmedCounts (counts_changed), this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many runs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/participant-reminders": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {"operationId": "getParticipantReminders", "summary": "Super admins only (#576 part c): how many participants asked for each message type that is due, per channel, the room under the daily wiki-mail cap, whether the bot is approved for automatic sends on the consultation's wiki, and the consultation's queued reminders with counts per outcome; never a name", "responses": {
+        "200": {"description": "Participant reminder state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ParticipantRemindersResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Super admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }},
+      "post": {"operationId": "postParticipantReminder", "summary": "Super admins only (#576 part c): queue one reminder to participants for a day (UTC); nothing is recorded per person and nothing is handed out until a run does that, in dry run", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ParticipantReminderQueueRequest"}}}}, "responses": {
+        "200": {"description": "The queued reminder", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ParticipantReminderQueueResponse"}}}},
+        "400": {"description": "Invalid request", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Super admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Nothing queued: this message is already recorded for that day (reminder_exists), it is not due now (not_due), the day is before today or more than 31 days ahead (day_not_allowed), reminders are paused (reminders_paused), or the wiki is unknown to the bot (unknown_wiki)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "503": {"description": "Maintenance mode is on", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "reminderId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {"operationId": "postParticipantReminderRun", "summary": "Super admins only (#576 part c): hand out one of this consultation's queued reminders now, on any wiki the bot knows, in dry run; nothing is sent", "responses": {
+        "200": {"description": "The reminder's rows per channel and outcome, as counts", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ParticipantReminderRunResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Super admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found, or no such reminder on it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Nothing handed out: the reminder's day has not come (not_yet), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many runs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "503": {"description": "Maintenance mode is on", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/updates-download": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {"operationId": "getUpdatesDownload", "summary": "Site admins only (#323): how many accounts agreed to updates for this consultation, per channel; counts only, no names", "responses": {
+        "200": {"description": "Counts per channel", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdatesDownloadResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin permission required (the database flag; a configured site admin without it is refused)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/updates-downloads": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {"operationId": "postUpdatesDownload", "summary": "Site admins only (#323): one file of the usernames that agreed to updates for this consultation, built for this request and never stored; every download writes an audit row without usernames", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdatesDownloadRequest"}}}}, "responses": {
+        "200": {"description": "The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc; a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only", "content": {"text/csv": {"schema": {"type": "string"}}, "text/plain": {"schema": {"type": "string"}}}},
+        "400": {"description": "Invalid request: no such file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin permission required (the database flag; a configured site admin without it is refused)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many downloads", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
     "/admin/conversations/{conversationId}/termination": {
@@ -267,6 +330,59 @@
         }
       }
     },
+    "/reminder-settings": {
+      "get": {
+        "operationId": "getReminderSettings",
+        "summary": "The caller's own reminder choices (#576 part b): every consultation they joined, with each channel and message type on or off. Only the caller's own participations are read",
+        "responses": {
+          "200": {"description": "The caller's consultations and choices", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReminderSettingsResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "An access-code or practice account: it gets no reminders", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/reminder-settings/{slug}": {
+      "parameters": [
+        {
+          "name": "slug",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "put": {
+        "operationId": "putReminderSettings",
+        "summary": "Replace the caller's own reminder choices for one consultation they joined (#576 part b). Works on the caller's own participation only",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReminderSettingsRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "The stored choices", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReminderSettingsUpdateResponse"}}}},
+          "400": {"description": "Invalid request: every channel and message type must be given as true or false", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "An access-code or practice account: it gets no reminders", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No consultation with this slug that the caller joined (the two cases answer alike)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/reminder-mail-check": {
+      "post": {
+        "operationId": "postReminderMailCheck",
+        "summary": "\"Check again\" for the caller's own paused wiki-mail (#580). Takes no id, no name and no body: the account asked about is the signed-in caller's. A wiki is asked only while the caller is paused, and the pause ends only when a wiki answers that the account can receive wiki-mail",
+        "responses": {
+          "200": {"description": "What the check found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReminderMailCheckResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "An access-code or practice account: it gets no reminders", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/identity-reveal": {
       "parameters": [
         {
@@ -322,7 +438,8 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ParticipationEntryResponse"}}}
           },
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -354,7 +471,8 @@
                 "schema": {"$ref": "#/components/schemas/ErrorResponse"}
               }
             }
-          }
+          },
+          "503": {"description": "No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -648,6 +766,35 @@
         }
       }
     },
+    "/conversations/{slug}/access-code": {
+      "parameters": [
+        {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}
+      ],
+      "get": {
+        "operationId": "getAccessCodePage",
+        "summary": "What the code page shows before a code is entered",
+        "description": "Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.",
+        "responses": {
+          "200": {"description": "The consultation's title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodePageResponse"}}}},
+          "404": {"description": "No consultation with this slug that takes access codes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Rate limited", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "operationId": "enterAccessCode",
+        "summary": "Enter an access code: join with it, or log back in to its account",
+        "description": "Public. The code travels in the request body only, never in the address, and no answer repeats it. A first use creates the code's single-consultation account; a later use logs its holder back in. On success the session is replaced, so the client loads the next page afresh. Refusals by error code: `access_code_required` (400, nothing was sent), `access_code_too_short` (400, details AccessCodeTooShortDetails), `access_code_invalid` (403, details AccessCodeInvalidDetails; one answer for a wrong, withdrawn, expired or in-use code), `access_code_link_ended` (403, the code came from a link that no longer logs in: it has to be typed), `access_code_already_joined` (409, this browser already takes part here with another code), `access_code_switch_required` (409, details AccessCodeSwitchDetails: another account is logged in; send the code again with confirm true to log it out) and `access_code_throttled` (429 with Retry-After, details AccessCodeThrottledDetails: too many refused codes from this browser session). Only refused codes count towards that limit.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodeEntryRequest"}}}},
+        "responses": {
+          "200": {"description": "Logged in with the code's account", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessCodeEntryResponse"}}}},
+          "400": {"description": "Malformed body, no code, or shorter than any code", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "The code cannot be used, or its link no longer logs in", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No consultation with this slug that takes access codes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Another account is logged in in this browser", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many refused codes; wait", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/flags": {
       "post": {
         "operationId": "createContentFlag",
@@ -931,7 +1078,7 @@
           "400": {"description": "Invalid usernames", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "409": {"description": "The last participation phase has ended: no invitation can be added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "No invitation can be added: the last participation phase has ended (join_closed), or access is neither invite-only nor wiki-based (invitations_not_in_effect)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "503": {"description": "Invitations could not be saved atomically", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
@@ -948,6 +1095,101 @@
           "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Conversation or invitation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-batches": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {
+        "operationId": "getAdminConversationAccessCodeBatches", "summary": "Return the batches of access codes with their counts",
+        "description": "Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.",
+        "responses": {
+          "200": {"description": "Batches and counts", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchesResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "operationId": "postAdminConversationAccessCodeBatch", "summary": "Make a labelled batch of access codes and return them once",
+        "description": "The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchRequest"}}}},
+        "responses": {
+          "201": {"description": "The new codes, once, and the refreshed batches", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchCreatedResponse"}}}},
+          "400": {"description": "No label, or a count outside 1 to 20000", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "The batch could not be saved; no code was made", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal": {
+      "parameters": [
+        {"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+        {"name": "batchId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+      ],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeBatchWithdrawal", "summary": "Withdraw the codes of one batch that nobody has joined with",
+        "description": "A code somebody joined with is not touched. Repeating the request withdraws nothing more. The batch must belong to the consultation in the path. At most 10 requests per minute.",
+        "responses": {
+          "200": {"description": "How many codes were withdrawn, and the refreshed batches", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeBatchWithdrawalResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found, or no such batch in it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-withdrawals": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeWithdrawal", "summary": "Withdraw one access code by typing it, in use or not",
+        "description": "The code travels in the request body only and no answer repeats it. The answer is the same for a code this consultation never had, a code withdrawn before, and a code withdrawn now: afterwards nobody gets in with it. It adds only whether somebody had joined with the code, in which case that account is logged out on its next request; it never says which account. A code that cannot be one (empty, or shorter than any code) is refused with 400. At most 10 requests per minute.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeWithdrawalRequest"}}}},
+        "responses": {
+          "200": {"description": "The one answer", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeWithdrawalResponse"}}}},
+          "400": {"description": "Nothing that can be a code; the refusal does not repeat the body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal": {
+      "parameters": [
+        {"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+        {"name": "participantId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+      ],
+      "post": {
+        "operationId": "postAdminConversationParticipantAccessWithdrawal", "summary": "Withdraw the access code one participant joined with",
+        "description": "For an account that joined with an access code. The account is refused and logged out on its next request; what it contributed stays. The answer is the same whether the code was valid until now or withdrawn before, and holds nothing about the code: not the code, not its batch, no time. At most 30 requests per minute.",
+        "responses": {
+          "200": {"description": "Access withdrawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminParticipantAccessWithdrawalResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found, or the participant has not joined it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "The participant did not join with an access code (not_a_code_account)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/admin/conversations/{conversationId}/access-code-imports": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {
+        "operationId": "postAdminConversationAccessCodeImport", "summary": "Import the organizers' own access codes as one labelled batch",
+        "description": "The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeImportRequest"}}}},
+        "responses": {
+          "200": {"description": "What was imported, and the refreshed batches", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAccessCodeImportResponse"}}}},
+          "400": {"description": "No label, or no list of lines; the refusal does not repeat the body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "The batch could not be saved; nothing was imported", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -1027,6 +1269,15 @@
       "put": {"operationId": "putAdminConversationSettings", "summary": "Replace editable conversation settings", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSettingsRequest"}}}}, "responses": {
         "200": {"description": "Update receipt and refreshed settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSettingsUpdateResponse"}}}},
         "400": {"description": "Invalid settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/reminder-channels": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "put": {"operationId": "putAdminConversationReminderChannels", "summary": "Choose the channels this consultation's reminders may use", "description": "Organizers and site admins only (owner Q161, Q162). A participant gets a reminder only on the channels they asked for that this allows.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminReminderChannelsRequest"}}}}, "responses": {
+        "200": {"description": "Update receipt and refreshed settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminReminderChannelsResponse"}}}},
+        "400": {"description": "Not one of the three choices", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
@@ -1249,7 +1500,7 @@
     "schemas": {
       "AdminCatalogResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminCatalog"}}},
       "AdminCatalog": {"type": "object", "required": ["conversations", "configuredAdmins", "globalAdmins", "phaseRoutes", "creation", "links"], "additionalProperties": false, "properties": {
-        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "slug", "title", "accessPolicy", "status", "createdAt", "links"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "createdAt": {"type": ["string", "null"], "format": "date-time"}, "links": {"type": "object", "required": ["participant", "manage"], "additionalProperties": false, "properties": {"participant": {"type": "string"}, "manage": {"type": "string"}}}}}},
+        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "slug", "title", "accessPolicy", "gatingType", "status", "createdAt", "links"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "createdAt": {"type": ["string", "null"], "format": "date-time"}, "links": {"type": "object", "required": ["participant", "manage"], "additionalProperties": false, "properties": {"participant": {"type": "string"}, "manage": {"type": "string"}}}}}},
         "configuredAdmins": {"type": "array", "items": {"type": "string"}, "description": "Site admins set in the server configuration (usernames); the app cannot remove them. A username here is not repeated in globalAdmins: an app grant for a configured username is shown once, as configured, and cannot be removed in the app; once the username is taken out of the server configuration, that grant is listed in globalAdmins again and can be removed."},
         "globalAdmins": {"type": "array", "items": {"type": "object", "required": ["participantId", "username", "self"], "additionalProperties": false, "properties": {"participantId": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "self": {"type": "boolean", "description": "True on the caller's own row (matched by participant id); the caller cannot remove their own site admin access."}}}},
         "phaseRoutes": {"type": "array", "items": {"type": "object", "required": ["key", "label", "description"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "label": {"type": "string"}, "description": {"type": "string"}}}},
@@ -1266,12 +1517,29 @@
       "GlobalAdminGrantRequest": {"type": "object", "required": ["username"], "additionalProperties": false, "properties": {"username": {"type": "string", "minLength": 1, "maxLength": 255}}},
       "GlobalAdminSetRequest": {"type": "object", "required": ["granted"], "additionalProperties": false, "properties": {"granted": {"type": "boolean"}}},
       "GlobalAdminGrantResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["participantId", "username", "granted", "changed", "catalog"], "additionalProperties": false, "properties": {"participantId": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "granted": {"type": "boolean"}, "changed": {"type": "boolean"}, "catalog": {"$ref": "#/components/schemas/AdminCatalog"}}}}},
-      "ReminderTestResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wikis", "recipients", "credentialsSet"], "additionalProperties": false, "properties": {"wikis": {"type": "array", "items": {"type": "object", "required": ["key", "host"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "host": {"type": "string"}}}}, "recipients": {"type": "array", "items": {"type": "string"}}, "credentialsSet": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "properties": {"email": {"type": "boolean"}, "talk": {"type": "boolean"}}, "description": "Whether the bot login for each channel is set"}}}}},
+      "ReminderTestResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["talkCheck", "wikis", "recipients", "credentialsSet"], "additionalProperties": false, "properties": {"talkCheck": {"type": "object", "required": ["ranAt", "checked", "missing", "incomplete"], "additionalProperties": false, "description": "The last scheduled check of the bot's talk-page posts (#589): counts only", "properties": {"ranAt": {"type": ["string", "null"], "format": "date-time", "description": "null: the check has not run yet"}, "checked": {"type": "integer", "minimum": 0, "description": "Logged posts compared with the wiki"}, "missing": {"type": "integer", "minimum": 0, "description": "Of those, posts not found on the wiki"}, "incomplete": {"type": "boolean", "description": "A wiki could not be read, or had more edits than one request returns"}}}, "wikis": {"type": "array", "items": {"type": "object", "required": ["key", "host"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "host": {"type": "string"}}}}, "recipients": {"type": "array", "items": {"type": "string"}}, "credentialsSet": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "properties": {"email": {"type": "boolean"}, "talk": {"type": "boolean"}}, "description": "Whether the bot login for each channel is set"}}}}},
       "ReminderTestSendRequest": {"type": "object", "required": ["wiki", "channel", "recipient"], "additionalProperties": false, "properties": {"wiki": {"type": "string", "minLength": 1, "maxLength": 255}, "channel": {"type": "string", "enum": ["email", "talk"]}, "recipient": {"type": "string", "minLength": 1, "maxLength": 255}}},
-      "StaffReminderResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "reminderTypes", "counts"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "Staff who joined and ticked each channel", "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}}}}}},
+      "ReminderTypeSettings": {"type": "object", "required": ["phase_opened", "phase_closing", "results", "unanswered"], "additionalProperties": false, "description": "Per message type: whether the person asked for it", "properties": {"phase_opened": {"type": "boolean"}, "phase_closing": {"type": "boolean"}, "results": {"type": "boolean"}, "unanswered": {"type": "boolean", "description": "The unanswered-items reminder; never switched on by the join ticks"}}},
+      "ReminderSettings": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "Per channel (wiki-mail, talk page), per message type", "properties": {"email": {"$ref": "#/components/schemas/ReminderTypeSettings"}, "talk": {"$ref": "#/components/schemas/ReminderTypeSettings"}}},
+      "ReminderSettingsConsultation": {"type": "object", "required": ["slug", "title", "settings"], "additionalProperties": false, "properties": {"slug": {"type": "string", "minLength": 1}, "title": {"type": "string"}, "settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
+      "ReminderSettingsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["consultations", "mailPaused", "unansweredThreshold"], "additionalProperties": false, "properties": {"consultations": {"type": "array", "description": "The consultations the caller joined, by title; practice consultations are left out", "items": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}, "mailPaused": {"type": "boolean", "description": "Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only"}, "unansweredThreshold": {"type": "integer", "minimum": 5, "description": "The site-wide number in the unanswered-items reminder (more than this many); the same for everyone"}}}}},
+      "ReminderSettingsRequest": {"type": "object", "required": ["settings"], "additionalProperties": false, "properties": {"settings": {"$ref": "#/components/schemas/ReminderSettings"}}},
+      "ReminderSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ReminderSettingsConsultation"}}},
+      "ReminderMailCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "description": "outcome is not_paused (the caller's wiki-mail was not paused; no wiki was asked), resumed (a wiki says the account can receive wiki-mail; the pause has ended), still_paused (the account still cannot receive wiki-mail) or check_failed (no usable answer; the pause stays)", "properties": {"data": {"type": "object", "required": ["outcome"], "additionalProperties": false, "properties": {"outcome": {"type": "string", "enum": ["not_paused", "resumed", "still_paused", "check_failed"]}}}}},
+      "UpdatesDownloadResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "Accounts that agreed to every message type on the channel for this consultation", "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}}}},
+      "UpdatesDownloadRequest": {"type": "object", "required": ["file"], "additionalProperties": false, "properties": {"file": {"type": "string", "enum": ["csv", "talk_list"]}}},
+      "StaffReminderResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "sendAvailable", "reminderTypes", "counts"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS"}, "sendAvailable": {"type": "boolean", "description": "Whether a real send is set up on this server: both bot logins and Proto's public address"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count)", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}}}}}}},
+      "StaffReminderCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}},
       "StaffReminderType": {"type": "string", "enum": ["phase_opened", "phase_closing", "results"]},
       "StaffReminderDryRunRequest": {"type": "object", "required": ["reminderType"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}}},
+      "StaffReminderSendRequest": {"type": "object", "required": ["reminderType", "confirmedCounts"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "confirmedCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "The recipients per channel the super admin saw in the confirm step; the send is refused if they changed", "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}}}},
       "StaffReminderDryRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "rows"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "rows": {"type": "array", "items": {"type": "object", "required": ["username", "channel", "status", "reason", "errorCode"], "additionalProperties": false, "properties": {"username": {"type": ["string", "null"]}, "channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed"]}, "reason": {"type": ["string", "null"], "enum": ["not_emailable", "refused", "nobots", "throttled", "blocked", "lagged", "outcome_unknown", "api_error", null]}, "errorCode": {"type": ["string", "null"]}}}}}}}},
+      "ParticipantRemindersResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "today", "lastDay", "reminderTypes", "counts", "emailCap", "emailRoomToday", "reminders"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not"}, "today": {"type": "string", "description": "Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for"}, "lastDay": {"type": "string", "description": "The last day a reminder can be queued for, as YYYY-MM-DD (UTC)"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}}}, "emailCap": {"type": "integer", "minimum": 0, "description": "The daily wiki-mail cap, shared by all consultations"}, "emailRoomToday": {"type": "integer", "minimum": 0, "description": "How many more wiki-mails fit under the cap today (UTC)"}, "reminders": {"type": "array", "description": "This consultation's reminders that are for today or later, or still waiting to be handed out", "items": {"$ref": "#/components/schemas/ParticipantReminder"}}}}}},
+      "ParticipantReminder": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "handled", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC)"}, "handled": {"type": "boolean", "description": "Whether a run has recorded who gets it"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}},
+      "ParticipantReminderOutcome": {"type": "object", "required": ["channel", "status", "count"], "additionalProperties": false, "properties": {"channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed"]}, "count": {"type": "integer", "minimum": 1}}},
+      "ParticipantReminderQueueRequest": {"type": "object", "required": ["reminderType", "sendDay"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC): today up to 31 days ahead"}}},
+      "ParticipantReminderQueueResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "reminderType", "sendDay"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string"}}}}},
+      "ParticipantReminderRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}}}},
       "ReminderTestSendResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["outcome", "reason", "code", "sentVia"], "additionalProperties": false, "properties": {"outcome": {"type": "string", "enum": ["sent", "dry_run", "failed", "unknown"]}, "reason": {"type": ["string", "null"], "enum": ["no_credentials", "not_emailable", "nobots", "throttled", "blocked", "lagged", "outcome_unknown", "api_error", null]}, "code": {"type": ["string", "null"]}, "sentVia": {"type": ["string", "null"]}}}}},
       "AdminTerminationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminTermination"}}},
       "AdminTermination": {"type": "object", "required": ["conversation", "deletion", "links"], "additionalProperties": false, "properties": {
@@ -1343,18 +1611,21 @@
         "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "eligibilityEventId": {"type": "string", "maxLength": 80}, "eligibilityLabel": {"type": "string", "maxLength": 255}, "recommendationTier": {"type": "string", "enum": ["simple", "medium", "complex"]}
       }},
       "AdminSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "changedFields", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "changedFields": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
+      "ReminderChannels": {"type": "string", "enum": ["email", "talk", "both"], "description": "Which channels reminders may use: wiki-mail only, talk page only, or both."},
+      "AdminReminderChannelsRequest": {"type": "object", "required": ["channels"], "additionalProperties": false, "properties": {"channels": {"$ref": "#/components/schemas/ReminderChannels"}}},
+      "AdminReminderChannelsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "AdminRecommendationTierRequest": {"type": "object", "required": ["tier"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}}},
       "AdminRecommendationTierResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "recommendations"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"}}}}},
       "AdminEligibilityPoliciesResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["available", "configured", "policies"], "additionalProperties": false, "properties": {"available": {"type": "boolean"}, "configured": {"type": "boolean", "description": "False when this server has no canivote address (ACCOUNT_ELIGIBILITY_URL), so the list will never load."}, "policies": {"type": "array", "items": {"$ref": "#/components/schemas/EligibilityPolicy"}}}}}},
       "EligibilityPolicy": {"type": "object", "required": ["id", "title", "wiki", "rules", "sources"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "wiki": {"type": ["string", "null"]}, "rules": {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/EligibilityPolicyRule"}, "description": "The rules canivote evaluates, each once; null when the policy's detail could not be read."}, "sources": {"type": "array", "items": {"type": "string"}, "description": "The community's policy pages (https URLs)."}}},
       "EligibilityPolicyRule": {"type": "object", "required": ["metric", "operator", "value"], "additionalProperties": false, "properties": {"metric": {"type": "string"}, "operator": {"type": "string"}, "value": {}, "wiki": {"type": "string"}, "namespace": {"type": "string"}, "within": {"$ref": "#/components/schemas/EligibilityPolicySpan"}}},
       "EligibilityPolicySpan": {"type": "object", "required": ["amount", "unit"], "properties": {"amount": {"type": "number"}, "unit": {"type": "string"}}},
-      "AdminSettings": {"type": "object", "required": ["conversation", "recommendations", "eligibility", "capabilities", "locks", "links"], "additionalProperties": false, "properties": {
-        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string"}, "outroHtml": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}}},
+      "AdminSettings": {"type": "object", "required": ["conversation", "recommendations", "eligibility", "capabilities", "accessChange", "links"], "additionalProperties": false, "properties": {
+        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string"}, "outroHtml": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}}},
         "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"},
         "eligibility": {"type": "object", "required": ["configured", "eventId", "label", "policy"], "additionalProperties": false, "properties": {"configured": {"type": "boolean"}, "eventId": {"type": "string"}, "label": {"type": ["string", "null"]}, "policy": {"oneOf": [{"$ref": "#/components/schemas/EligibilityPolicy"}, {"type": "null"}], "description": "The stored policy, when it is on canivote's list; filled only for a viewer who may not edit the settings (an editor reads GET /admin/eligibility-policies)."}}},
-        "capabilities": {"type": "object", "required": ["edit", "switchDemo"], "additionalProperties": false, "properties": {"edit": {"type": "boolean"}, "switchDemo": {"type": "boolean", "description": "Whether this viewer may move the consultation into or out of demo (site admins only)."}}},
-        "locks": {"type": "object", "required": ["gated", "gatingType", "showUsernames"], "additionalProperties": false, "properties": {"gated": {"type": "boolean"}, "gatingType": {"type": "boolean"}, "showUsernames": {"type": "boolean"}}},
+        "capabilities": {"type": "object", "required": ["edit", "switchDemo"], "additionalProperties": false, "properties": {"edit": {"type": "boolean"}, "switchDemo": {"type": "boolean", "description": "Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started)."}}},
+        "accessChange": {"type": "object", "required": ["roundStarted", "peopleAffected"], "additionalProperties": false, "properties": {"roundStarted": {"type": "boolean", "description": "Whether the round has ever started (any stage after Preparation is on, or the consultation is closed)."}, "peopleAffected": {"type": "boolean", "description": "Whether a narrower admission answer could take access away from anybody: someone has joined, an invitation is stored, or an access code has been redeemed."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminRecommendations": {"type": "object", "required": ["tier", "tiers"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "tiers": {"type": "array", "items": {"type": "object", "required": ["key", "label", "quantities"], "additionalProperties": false, "properties": {"key": {"type": "string", "enum": ["simple", "medium", "complex"]}, "label": {"type": "string"}, "quantities": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}}}}}},
@@ -1556,6 +1827,126 @@
           "links": {"type": "object", "required": ["invitations"], "additionalProperties": false, "properties": {"invitations": {"type": "string"}}}
         }
       },
+      "AdminAccessCodeBatchesResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatches"}}
+      },
+      "AdminAccessCodeBatches": {
+        "type": "object", "required": ["conversation", "batches", "capabilities", "limits", "links"], "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "type": "object", "required": ["id", "slug", "title"], "additionalProperties": false,
+            "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}}
+          },
+          "batches": {"type": "array", "description": "Newest first.", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}},
+          "capabilities": {"type": "object", "required": ["manage"], "additionalProperties": false, "properties": {"manage": {"type": "boolean", "description": "Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only."}}},
+          "limits": {"$ref": "#/components/schemas/AdminAccessCodeLimits"},
+          "links": {
+            "type": "object", "required": ["self", "conversation", "entry"], "additionalProperties": false,
+            "properties": {"self": {"type": "string"}, "conversation": {"type": "string"}, "entry": {"type": "string", "description": "Path of the page where a code is entered. A link to hand out is this path with ?v=<code>."}}
+          }
+        }
+      },
+      "AdminAccessCodeBatch": {
+        "type": "object", "required": ["id", "label", "createdAt", "counts"], "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "label": {"type": ["string", "null"], "description": "Null for a batch made on the command line without a label."},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "counts": {
+            "type": "object", "required": ["unused", "redeemed", "withdrawn"], "additionalProperties": false,
+            "description": "The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count.",
+            "properties": {
+              "unused": {"type": "integer", "minimum": 0, "description": "Nobody has joined with the code yet."},
+              "redeemed": {"type": "integer", "minimum": 0, "description": "Somebody joined with the code."},
+              "withdrawn": {"type": "integer", "minimum": 0, "description": "Withdrawn before anybody joined with it."}
+            }
+          }
+        }
+      },
+      "AdminAccessCodeLimits": {
+        "type": "object", "required": ["codesPerRequest", "codeMinLength", "codeMaxLength", "weakCodeLength"], "additionalProperties": false,
+        "properties": {
+          "codesPerRequest": {"type": "integer", "minimum": 1, "description": "The most codes one request may make or import."},
+          "codeMinLength": {"type": "integer", "minimum": 1}, "codeMaxLength": {"type": "integer", "minimum": 1},
+          "weakCodeLength": {"type": "integer", "minimum": 1, "description": "An imported code shorter than this, or of digits only, is counted as easy to guess."}
+        }
+      },
+      "AdminAccessCodeBatchRequest": {
+        "type": "object", "required": ["label", "count"], "additionalProperties": false,
+        "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner."}, "count": {"type": "integer", "minimum": 1, "maximum": 20000}}
+      },
+      "AdminAccessCodeBatchCreatedResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeBatchCreated"}}
+      },
+      "AdminAccessCodeBatchCreated": {
+        "type": "object", "required": ["batchId", "codes", "batches"], "additionalProperties": false,
+        "properties": {
+          "batchId": {"type": "integer", "minimum": 1},
+          "codes": {"type": "array", "description": "The new codes. Returned by this answer only.", "items": {"type": "string"}},
+          "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
+        }
+      },
+      "AdminAccessCodeBatchWithdrawalResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["batchId", "withdrawn", "batches"], "additionalProperties": false,
+          "properties": {
+            "batchId": {"type": "integer", "minimum": 1},
+            "withdrawn": {"type": "integer", "minimum": 0, "description": "How many codes this request withdrew."},
+            "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
+          }
+        }}
+      },
+      "AdminAccessCodeWithdrawalRequest": {
+        "type": "object", "required": ["code"], "additionalProperties": false,
+        "properties": {"code": {"type": "string", "minLength": 5, "maxLength": 2048, "description": "As typed: capitals, spaces and hyphens do not matter."}}
+      },
+      "AdminAccessCodeWithdrawalResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["withdrawn", "accountLoggedOut"], "additionalProperties": false,
+          "properties": {
+            "withdrawn": {"type": "boolean", "const": true, "description": "Nobody gets in with this code. Also true for a code that never existed here or was withdrawn before."},
+            "accountLoggedOut": {"type": "boolean", "description": "Somebody had joined with this code; that account is logged out on its next request. Never says which account."}
+          }
+        }}
+      },
+      "AdminParticipantAccessWithdrawalResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["participantId", "withdrawn"], "additionalProperties": false,
+          "properties": {"participantId": {"type": "integer", "minimum": 1}, "withdrawn": {"type": "boolean", "const": true}}
+        }}
+      },
+      "AdminAccessCodeImportRequest": {
+        "type": "object", "required": ["label", "codes"], "additionalProperties": false,
+        "properties": {
+          "label": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner."},
+          "codes": {"type": "array", "minItems": 1, "maxItems": 20000, "description": "One line of the organizer's list per item.", "items": {"type": "string", "maxLength": 2048}}
+        }
+      },
+      "AdminAccessCodeImportResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AdminAccessCodeImportReceipt"}}
+      },
+      "AdminAccessCodeImportReceipt": {
+        "type": "object", "required": ["batchId", "outcome", "batches"], "additionalProperties": false,
+        "properties": {
+          "batchId": {"type": ["integer", "null"], "description": "The new batch, or null when no line was a valid new code and nothing was saved."},
+          "outcome": {
+            "type": "object", "required": ["added", "duplicates", "weak", "rejected"], "additionalProperties": false,
+            "properties": {
+              "added": {"type": "integer", "minimum": 0},
+              "duplicates": {"type": "integer", "minimum": 0, "description": "Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed."},
+              "weak": {"type": "integer", "minimum": 0, "description": "Imported codes that are easy to guess. Counted, never listed."},
+              "rejected": {"type": "array", "description": "Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved.", "items": {"type": "string"}}
+            }
+          },
+          "batches": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAccessCodeBatch"}}
+        }
+      },
       "AdminFlagQueueResponse": {
         "type": "object",
         "required": ["data"],
@@ -1690,10 +2081,11 @@
       },
       "AdminParticipant": {
         "type": "object",
-        "required": ["participantId", "username", "pseudonym", "statementProgress", "arguments", "lastEngagementAt", "access"],
+        "required": ["participantId", "username", "pseudonym", "statementProgress", "arguments", "lastEngagementAt", "canWithdrawAccess", "access"],
         "additionalProperties": false,
         "properties": {
           "participantId": {"type": "integer", "minimum": 1},
+          "canWithdrawAccess": {"type": "boolean", "description": "Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch."},
           "username": {"type": ["string", "null"], "description": "The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only."},
           "pseudonym": {"type": "string"},
           "statementProgress": {
@@ -1712,7 +2104,19 @@
             }
           },
           "lastEngagementAt": {"type": ["string", "null"], "format": "date-time"},
-          "access": {"$ref": "#/components/schemas/AdminParticipantAccess"}
+          "access": {"$ref": "#/components/schemas/AdminParticipantAccess"},
+          "eligibility": {"$ref": "#/components/schemas/AdminParticipantEligibility"}
+        }
+      },
+      "AdminParticipantEligibility": {
+        "type": "object",
+        "description": "On a consultation with wiki-based access, for a viewer who organizes it or is a site admin: this person's eligibility labels and what explains them, from the invitation list and the stored checks only. Absent for a viewer who moderates but does not organize (who sees pseudonyms only), and on every other consultation. Never an observed value.",
+        "required": ["labels", "rulesNotMet", "checkedOn"],
+        "additionalProperties": false,
+        "properties": {
+          "labels": {"type": "array", "items": {"type": "string", "enum": ["invited", "eligible", "no_longer_eligible"]}, "description": "Zero or more of: invited (on the invitation list), eligible (the stored check counts as eligible), no_longer_eligible (not invited, and a stored check that does not count as eligible). Empty when not invited and no check has answered yet."},
+          "rulesNotMet": {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/EligibilityPolicyRule"}, "description": "The policy's rules the stored check found not met, each once, when the label is no_longer_eligible; null when there are none to name or they cannot be paired with the policy."},
+          "checkedOn": {"type": ["string", "null"], "format": "date", "description": "The UTC day (YYYY-MM-DD) of the stored check, when a label rests on it (eligible or no_longer_eligible); otherwise null. Only the day: a check runs on the person's own page view, so its time of day is not sent."}
         }
       },
       "AdminStatementProgress": {
@@ -3136,6 +3540,98 @@
             "required": ["conversation"],
             "additionalProperties": false,
             "properties": {"conversation": {"type": "string"}}
+          }
+        }
+      },
+      "AccessCodePageResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AccessCodePage"}}
+      },
+      "AccessCodePage": {
+        "type": "object",
+        "required": ["title", "links"],
+        "additionalProperties": false,
+        "properties": {
+          "title": {"type": "string", "description": "The consultation's title, as its organizers wrote it."},
+          "links": {
+            "type": "object",
+            "required": ["conversation"],
+            "additionalProperties": false,
+            "properties": {"conversation": {"type": "string"}}
+          }
+        }
+      },
+      "AccessCodeEntryRequest": {
+        "type": "object",
+        "required": ["code"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {"type": "string", "description": "The access code as typed or as it came in a link. Capitals, spaces and hyphens do not matter."},
+          "confirm": {"type": "boolean", "description": "True after the visitor agreed that the account logged in in this browser is logged out."},
+          "linked": {"type": "boolean", "description": "True when the code came from a link (?v=) and was not typed."}
+        }
+      },
+      "AccessCodeEntryResponse": {
+        "type": "object",
+        "required": ["data"],
+        "additionalProperties": false,
+        "properties": {"data": {"$ref": "#/components/schemas/AccessCodeEntryReceipt"}}
+      },
+      "AccessCodeEntryReceipt": {
+        "type": "object",
+        "required": ["links"],
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "type": "object",
+            "required": ["conversation"],
+            "additionalProperties": false,
+            "properties": {"conversation": {"type": "string", "description": "The consultation's page, to load afresh."}}
+          }
+        }
+      },
+      "AccessCodeTooShortDetails": {
+        "type": "object",
+        "required": ["minLength"],
+        "additionalProperties": false,
+        "properties": {"minLength": {"type": "integer", "minimum": 1, "description": "The fewest letters and digits an access code can have."}}
+      },
+      "AccessCodeInvalidDetails": {
+        "type": "object",
+        "required": ["excludedLetters"],
+        "additionalProperties": false,
+        "properties": {"excludedLetters": {"type": "boolean", "description": "True when what was sent contains I, L, O or U, which generated codes never use. It depends on what was sent only, never on whether a code exists."}}
+      },
+      "AccessCodeThrottledDetails": {
+        "type": "object",
+        "required": ["retryAfterSeconds"],
+        "additionalProperties": false,
+        "properties": {"retryAfterSeconds": {"type": "integer", "minimum": 1}}
+      },
+      "AccessCodeSwitchDetails": {
+        "type": "object",
+        "required": ["current", "currentConsultation", "consultation"],
+        "additionalProperties": false,
+        "properties": {
+          "current": {"type": "string", "enum": ["wikimedia", "access-code"], "description": "The kind of account that continuing logs out of this browser."},
+          "currentConsultation": {
+            "type": ["object", "null"],
+            "description": "For an access-code account: the consultation it belongs to. Null for a Wikimedia account.",
+            "required": ["title", "href"],
+            "additionalProperties": false,
+            "properties": {"title": {"type": "string"}, "href": {"type": "string"}}
+          },
+          "consultation": {
+            "type": "object",
+            "description": "The consultation the code is for.",
+            "required": ["title", "excerpt"],
+            "additionalProperties": false,
+            "properties": {
+              "title": {"type": "string"},
+              "excerpt": {"type": "string", "description": "The start of its introduction as plain text; empty when it has none."}
+            }
           }
         }
       },

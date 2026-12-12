@@ -791,7 +791,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 .access-answer { margin: 1.75rem 0; }
 .access-answer-legend { margin: 0 0 .35rem; font-size: .72rem; font-weight: 650; }
 .access-answer-value { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .78rem; }
-.access-lock { display: inline-flex; color: var(--muted); }
 .access-summary { margin-bottom: 1.5rem; padding: .85rem 1rem; border-left: 4px solid var(--dissent); background: var(--surface); }
 .access-summary ul { margin: 0; padding-inline-start: 1.1rem; color: var(--dissent); font-size: .74rem; }
 .access-field-error { margin: .35rem 0 0; color: var(--dissent); font-size: .75rem; }

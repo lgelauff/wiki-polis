@@ -1,12 +1,14 @@
 import {useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode} from 'react';
-import {useMutation, useQueryClient, useSuspenseQuery, type QueryClient} from '@tanstack/react-query';
+import {useMutation, useQuery, useQueryClient, useSuspenseQuery, type QueryClient} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
+  adminEligibilityPoliciesQuery,
   adminLifecycleQuery,
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
+  putAdminReminderChannels,
   putAdminSettings,
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
@@ -14,7 +16,9 @@ import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
-import {EligibilityPolicyField, EligibilityPolicyValue, refreshPoliciesAfterRefusal} from './eligibility-policy-field';
+import {
+  DEFAULT_POLICY_ID, EligibilityPolicyField, EligibilityPolicyValue, refreshPoliciesAfterRefusal,
+} from './eligibility-policy-field';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useMessage, type Message} from '../../i18n/messages';
 import {refusedFields} from '../../i18n/server-labels';
@@ -54,10 +58,13 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
  *
  * A control that saves a value nothing reads is the same bug as a control the server
  * silently ignores: the organizer is told their answer took effect and no page ever acts
- * on it. `announce`, `information`, `results_shared` and `show_usernames` are written and
+ * on it. `information`, `results_shared` and `show_usernames` are written and
  * read back by the settings endpoint and by nothing else -- no participant-facing page,
  * lane query, about payload, results report or identity-reveal step consults them -- so
- * what they promise is named here instead of offered. `access_request_text` is the
+ * what they promise is named here instead of offered. `announce` is read: the overview
+ * lists an announced restricted consultation while it can be joined
+ * (`services/conversation_lanes.py`, #405 part a), so it is offered, as the Announce
+ * checkbox on Access (owner B5-3). `access_request_text` is the
  * exception: a participant who joined and lost access sees it as written, in the
  * access-lost notice of the workspace (#405 part c); this page does not edit it yet. The
  * stored values still travel out and back untouched (see the mutation below): the page
@@ -66,8 +73,17 @@ type Admission = 'anyone' | 'invite_only' | 'voucher' | 'wiki_based' | 'unset';
  * Hardcoded English on purpose: a placeholder for unshipped functionality gets no message
  * key and no qqq entry, so translators are not asked to carry a string that leaves again
  * when the functionality lands (`.claude/admin-review/message-key-convention.md`). */
-const COMING_VISIBILITY = {what: 'choosing what people without access can see, and what to tell them', issue: 405};
+const COMING_VISIBILITY = {what: 'choosing what else people without access can see, and what to tell them', issue: 405};
 const COMING_REVEAL = {what: 'participants choosing to show their username', issue: 405};
+
+type ReminderChannels = components['schemas']['ReminderChannels'];
+
+/** The reminder-channel choices, in the order the radio group shows them (owner Q162). */
+const REMINDER_CHANNEL_LABELS = {
+  email: 'admin-settings-reminders-email',
+  talk: 'admin-settings-reminders-talk',
+  both: 'admin-settings-reminders-both',
+} as const satisfies Record<ReminderChannels, string>;
 
 function admissionOf(conversation: Settings['conversation']): Admission {
   if (!conversation.gated) return 'anyone';
@@ -104,7 +120,9 @@ type Draft = {
   accessPolicy?: Policy;
   tier?: Tier;
   strictModeration?: boolean;
+  reminderChannels?: ReminderChannels;
   admission?: Admission;
+  announce?: boolean;
   eligibilityEventId?: string;
   eligibilityLabel?: string;
 };
@@ -113,7 +131,7 @@ type Draft = {
  *  other field, never this page's copy of it. */
 const TAB_FIELDS = {
   basics: ['title', 'introHtml', 'outroHtml', 'accessPolicy', 'tier'],
-  access: ['admission', 'eligibilityEventId', 'eligibilityLabel'],
+  access: ['admission', 'announce', 'eligibilityEventId', 'eligibilityLabel'],
 } as const satisfies Record<'basics' | 'access', readonly (keyof Draft)[]>;
 
 const drafts = new WeakMap<QueryClient, Map<number, Draft>>();
@@ -151,27 +169,6 @@ function storedBody(settings: Settings) {
     showUsernames: conversation.showUsernames,
     accessRequestText: conversation.accessRequestText,
   };
-}
-
-/** The field named by a 409 `access_settings_locked` (`gated`, `gating_type` or
- *  `show_usernames`), so the refusal can be shown beside the row it is about. */
-function lockedField(error: unknown): string | null {
-  if (!(error instanceof ApiContractError)
-      || error.code !== 'access_settings_locked') return null;
-  const details = error.details as {field?: string} | undefined;
-  return details?.field ?? null;
-}
-
-function LockGlyph({label}: {label: string}) {
-  return (
-    <span className="access-lock" title={label} role="img" aria-label={label}>
-      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
-        strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="7" width="10" height="7" rx="1.5" />
-        <path d="M5.5 7V4.8a2.5 2.5 0 0 1 5 0V7" />
-      </svg>
-    </span>
-  );
 }
 
 /**
@@ -250,30 +247,6 @@ export function AdminSettingsFrame({announcer, children, conversationId, gatingT
   );
 }
 
-/**
- * The Access codes tab (#478 item 4; the address is still `…/settings/vouchers`): the strip
- * and one line.
- *
- * Everything an organizer would do here — generate a batch, import codes, check one,
- * withdraw it — needs an endpoint the admin API does not have today; codes are managed by
- * the CLI (#368). A page of dead controls would be worse than this line, which says what
- * is coming and cites the issue it waits on. */
-export function AdminSettingsVouchersPage({conversationId}: {conversationId: number}) {
-  const msg = useMessage();
-  const {data} = useSuspenseQuery(adminSettingsQuery(conversationId));
-  const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
-  return (
-    <AdminSettingsFrame
-      conversationId={conversationId}
-      gatingType={data.conversation.gatingType}
-      lifecycle={lifecycle}
-      tab="vouchers"
-    >
-      <AdminComing what="generating, importing, checking and withdrawing access codes here" issue={544} />
-    </AdminSettingsFrame>
-  );
-}
-
 /** The Approval section, moved here from the statements page (#478, decision a).
  *
  * The moderation policy is not one of the fields the settings endpoint takes, so it is
@@ -314,6 +287,35 @@ function ApprovalSection({conversationId, canEdit, strict, onChange}: {
         />
         {msg('stmts-strict-label')}
       </label> : <SettingValue label={msg('stmts-strict-label')} value={storedText} />}
+    </section>
+  );
+}
+
+/** Which channels this consultation's reminders may use (owner Q161-Q163): the organizer's
+ *  choice, saved by the Basics Save through its own endpoint. A participant still ticks
+ *  channels on joining; they get a reminder only on a ticked channel this allows. */
+function RemindersSection({canEdit, value, onChange}: {
+  canEdit: boolean;
+  value: ReminderChannels;
+  onChange: (channels: ReminderChannels) => void;
+}) {
+  const msg = useMessage();
+  const ids = useId();
+  return (
+    <section aria-labelledby={`${ids}-reminders`}>
+      <h2 id={`${ids}-reminders`}>{msg('admin-settings-reminders-heading')}</h2>
+      {canEdit ? <fieldset className="access-choices" aria-describedby={`${ids}-reminders-hint`}>
+        <legend>{msg('admin-settings-reminders-legend')}</legend>
+        {(Object.keys(REMINDER_CHANNEL_LABELS) as ReminderChannels[]).map((choice) => (
+          <label className="access-choice" key={choice}>
+            <input type="radio" name="reminder_channels" value={choice}
+              checked={value === choice} onChange={() => onChange(choice)} />
+            <span>{msg(REMINDER_CHANNEL_LABELS[choice])}</span>
+          </label>
+        ))}
+      </fieldset> : <SettingValue label={msg('admin-settings-reminders-legend')}
+        value={msg(REMINDER_CHANNEL_LABELS[value])} />}
+      <p className="settings-hint" id={`${ids}-reminders-hint`}>{msg('admin-settings-reminders-hint')}</p>
     </section>
   );
 }
@@ -387,11 +389,15 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // The strict-moderation answer once the checkbox has been touched; null until then, and
   // again after a save, when the checkbox shows what is stored.
   const strictModeration = draft.strictModeration ?? null;
+  const reminderChannels = draft.reminderChannels ?? data.conversation.reminderChannels;
   const workspaceOptions = adminStatementWorkspaceQuery(conversationId);
   // Who may change anything here, strict moderation included: an organizer or a site admin
   // (the server's `_can_organize`). A moderator sees every answer as text.
   const canEdit = data.capabilities.edit;
   const [confirming, setConfirming] = useState(false);
+  // Which question the organizer answered with Continue for the Save now on its way:
+  // 'started', 'plain', or null when the Save was sent without a question.
+  const answered = useRef<'started' | 'plain' | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
@@ -401,10 +407,6 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // everyone else sees whether it is in it, as a fact, never as a choice.
   const canSwitchDemo = data.capabilities.switchDemo;
   const practice = accessPolicy === 'demo';
-  // Both flags carry the same server predicate (the Explore phase flag); either one being
-  // true means the stored admission answer cannot change, so the row renders as text --
-  // which is what today's page does by disabling both of its access controls.
-  const admissionLocked = Boolean(data.locks?.gated || data.locks?.gatingType);
   const stored = admissionOf(data.conversation);
   // The endpoint takes one of three complete key sets and refuses anything else
   // ("Provide the complete settings representation.", `api/admin_routes.py`), so dropping
@@ -421,6 +423,13 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     const edits: Partial<ReturnType<typeof storedBody>> = {};
     if (tab === 'access') {
       if (draft.admission !== undefined) Object.assign(edits, admissionWire(draft.admission));
+      // Announce is an answer about a restricted consultation only (owner B5-3): a tick
+      // made before the answer went back to "anyone" is not sent, and the server stores
+      // none for an open consultation (`services/admin_settings.py`).
+      // A consultation that becomes restricted on this Save is announced only by a tick on
+      // this page, never by a value stored from before it was open.
+      if (gated && draft.announce !== undefined) edits.announce = draft.announce;
+      else if (gated && !data.conversation.gated) edits.announce = false;
       if (draft.eligibilityEventId !== undefined) edits.eligibilityEventId = draft.eligibilityEventId;
       if (draft.eligibilityLabel !== undefined) edits.eligibilityLabel = draft.eligibilityLabel;
     } else {
@@ -455,12 +464,15 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // "already up to date"), then the policy request when the checkbox differs from what is
   // stored. A refused settings request stops the Save before the policy request is sent.
   const mutation = useMutation({
-    mutationFn: async (): Promise<{changed: boolean}> => {
+    mutationFn: async (): Promise<{changed: boolean; asked?: boolean}> => {
       const current = queryClient.getQueryData<Workspace>(workspaceOptions.queryKey);
       const storedStrict = current ? current.moderationPolicy.mode === 'moderate' : null;
       const policyChanged = tab === 'basics' && strictModeration !== null
         && storedStrict !== null && strictModeration !== storedStrict;
-      const sendSettings = canEdit && (tab !== 'basics' || settingsChanged() || !policyChanged);
+      const channelsChanged = tab === 'basics' && draft.reminderChannels !== undefined
+        && draft.reminderChannels !== data.conversation.reminderChannels;
+      const sendSettings = canEdit
+        && (tab !== 'basics' || settingsChanged() || !(policyChanged || channelsChanged));
       let changed = false;
       let settingsReceiptChanged: boolean | null = null;
       if (sendSettings) {
@@ -468,6 +480,17 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         // organizer, or a copy older than the cache's staleTime may have changed it since.
         const fresh = await queryClient.fetchQuery({...options, staleTime: 0});
         const edits = ownEdits();
+        // The question before Save was decided from this page's copy. If the server's
+        // answer now calls for a question that was not asked -- somebody joined or was
+        // invited since, or the round started, which has its own question -- nothing is
+        // sent: the fresh answer is on the page (the read just put it in the cache) and the
+        // question opens. Continue then saves.
+        if (tab === 'access' && draft.admission !== undefined) {
+          const wouldAsk = admissionOf(fresh.conversation) !== draft.admission
+            && draft.admission !== 'anyone' && fresh.accessChange.peopleAffected;
+          const question = fresh.accessChange.roundStarted ? 'started' : 'plain';
+          if (wouldAsk && answered.current !== question) return {changed: false, asked: true};
+        }
         const receipt = await putAdminSettings(conversationId, {
           ...storedBody(fresh), ...edits,
         }, csrfToken);
@@ -486,6 +509,21 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         void queryClient.invalidateQueries({queryKey: adminLifecycleQuery(conversationId).queryKey});
         changed = receipt.changed;
         settingsReceiptChanged = receipt.changed;
+      }
+      if (channelsChanged && draft.reminderChannels !== undefined) {
+        // Its own endpoint, like the moderation policy: the settings request takes a fixed
+        // key set. A refusal is said beside Save.
+        const sentChannels = draft.reminderChannels;
+        const receipt = await putAdminReminderChannels(
+          conversationId, {channels: sentChannels}, csrfToken,
+        );
+        queryClient.setQueryData<Settings>(options.queryKey, receipt.settings);
+        setDraft((current) => {
+          const next = {...current};
+          if (next.reminderChannels === sentChannels) delete next.reminderChannels;
+          return next;
+        });
+        changed = changed || receipt.changed;
       }
       if (policyChanged) {
         let receipt;
@@ -508,6 +546,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       }
       return {changed};
     },
+    onSuccess: (result) => {
+      if (result.asked) setConfirming(true);
+    },
     onError: (error) => refreshPoliciesAfterRefusal(queryClient, error),
   });
 
@@ -515,11 +556,18 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // render: after a save the stored answers are the new baseline. Every move to a different
   // gated answer counts, not only anyone -> gated: invitation list -> voucher, and the
   // legacy `unset` row -> a real gate, both take access away from people who have it today.
-  // Only a move *to* "anyone" widens. The admission answer is the only thing left that can
-  // narrow: the visibility settings are no longer editable here, so a save cannot take
-  // visibility away from anybody.
+  // Only a move *to* "anyone" widens. The admission answer is the only thing that can take
+  // access away: Announce decides whether the overview lists the consultation, never who
+  // gets in, so unticking it asks nothing.
   // Asked on Access only: Basics does not show the answer and never sends an edit of it.
-  const narrowing = tab === 'access' && stored !== admission && admission !== 'anyone';
+  // And only when somebody can lose access: someone joined, or an invitation is stored
+  // (`accessChange.peopleAffected`); with nobody there the Save goes through unasked.
+  const narrowing = tab === 'access' && stored !== admission && admission !== 'anyone'
+    && data.accessChange.peopleAffected;
+  // The admission answer may change at any stage (owner Q134: a warning, not a ban). Once
+  // the round has started the question says so.
+  const confirmQuestion = data.accessChange.roundStarted
+    ? msg('admin-access-started-confirm') : msg('admin-access-narrowing-confirm');
 
   // A refused policy request is said on the status line; everything else below is about
   // the settings request.
@@ -533,13 +581,35 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   const admissionInvalid = admissionMessages.length
     ? {'aria-invalid': true, 'aria-describedby': `${ids}-gated-error`}
     : {};
-  const locked = lockedField(settingsError);
-  const serverMessage = settingsError instanceof ApiContractError
-    ? settingsError.message : null;
+  // A refusal that names no field is said beside Save, in the server's words: also the 409
+  // `access_settings_locked`, which today only a switch out of Practice on Basics can get
+  // (a practice consultation whose round has started stays one, Q117).
   const generalError = policyFailure ? policyErrorMessage(msg, policyFailure.failure)
     : settingsError instanceof ApiContractError
-      ? (fieldMessages.length || locked ? null : serverMessage)
+      ? (fieldMessages.length ? null : settingsError.message)
       : settingsError ? msg('adminconv-command-failed') : null;
+
+  // The organizer picked wiki-based access and no policy is stored or chosen yet: the picker
+  // starts on canivote's default policy, labelled with its title. `draft.eligibilityEventId`
+  // is undefined until a policy -- or "No eligibility check", which is '' -- is chosen in
+  // this visit, so a choice of none is never overridden; a stored policy never is either.
+  // Applied when canivote's list is there, which may be after the radio was picked, and
+  // only when the list carries that policy. Not while the question before Save is open:
+  // what Continue saves is what was on the page when Save was pressed.
+  const wantsDefaultPolicy = tab === 'access' && canEdit && draft.admission === 'wiki_based'
+    && draft.eligibilityEventId === undefined && data.eligibility.eventId === ''
+    && !confirming;
+  const {data: policyList} = useQuery({...adminEligibilityPoliciesQuery(), enabled: wantsDefaultPolicy});
+  const defaultPolicy = wantsDefaultPolicy && policyList?.available
+    ? policyList.policies.find((policy) => policy.id === DEFAULT_POLICY_ID) ?? null : null;
+  useEffect(() => {
+    if (!defaultPolicy) return;
+    setDraft((current) => (
+      current.admission === 'wiki_based' && current.eligibilityEventId === undefined
+        ? {...current, eligibilityEventId: defaultPolicy.id, eligibilityLabel: defaultPolicy.title}
+        : current
+    ));
+  }, [defaultPolicy, setDraft]);
 
   // The question takes focus when it opens; when it closes, by Cancel or by Continue, the
   // buttons that held focus are gone, so focus goes back to the Save button.
@@ -566,6 +636,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       setConfirming(true);
       return;
     }
+    answered.current = narrowing && confirming
+      ? (data.accessChange.roundStarted ? 'started' : 'plain') : null;
     setConfirming(false);
     mutation.mutate();
   }
@@ -582,8 +654,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     return <p className="access-field-error" id={`${ids}-${field}-error`}>{messages.join(' ')}</p>;
   }
 
-  // The Practice switch is shown only to a site admin, and not while Explore locks access.
-  const canSwitchPractice = !gated && canSwitchDemo && !admissionLocked;
+  // The Practice switch is shown only to a site admin, and not once the round has started:
+  // both are the server's `capabilities.switchDemo`.
+  const canSwitchPractice = !gated && canSwitchDemo;
   const practiceSection = practice || canSwitchPractice;
   // One Save per tab, shown only to a role that may edit the settings (strict moderation
   // included): a moderator sees every answer as text and has nothing to save.
@@ -593,6 +666,11 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // field the save would empty is not shown, so the picker shows only while wiki-based is
   // the chosen answer.
   const eligibilityShown = admission === 'wiki_based';
+  // Announce (owner B5-3): offered on a restricted consultation only, to a role that can
+  // save it. An open consultation is in the overview anyway, and a practice item is never
+  // gated. A moderator has no Save and is shown no control.
+  const announceShown = tab === 'access' && canEdit && gated && !practice;
+  const announce = draft.announce ?? (data.conversation.gated && data.conversation.announce);
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [
@@ -604,7 +682,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   ];
   // A partial save -- the settings went through, the moderation policy did not -- says
   // both outcomes on the one status line.
-  const saved = mutation.data ? mutation.data.changed
+  const saved = mutation.data ? (mutation.data.asked ? null : mutation.data.changed)
     : policyFailure ? policyFailure.settingsChanged : null;
 
   return (
@@ -649,9 +727,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
             </section>
             {/* The Practice Environment section: the fixed answer a practice item has, and the
                 switch that moves one in or out of it. Nothing at all when neither applies, so
-                there is no heading without content under it. Hidden while Explore locks access:
-                moving into or out of Practice rewrites the locked settings, which the server
-                refuses then. */}
+                there is no heading without content under it. The switch is not offered once
+                the round has started. */}
             {practiceSection && <section aria-labelledby="settings-practice">
               <h2 id="settings-practice">{msg('admin-access-practice')}</h2>
               {practice && <div className="access-answer" role="group" aria-labelledby={`${ids}-practice-legend`}>
@@ -666,16 +743,15 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
             </section>}
             <ApprovalSection conversationId={conversationId} canEdit={canEdit}
               strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})} />
+            <RemindersSection canEdit={canEdit} value={reminderChannels}
+              onChange={(channels) => edit({reminderChannels: channels})} />
           </> : <section aria-label={msg('admin-access-heading')}>
             {/* A practice item has no admission choice: the server stores one fixed answer
                 whatever is sent, and the Practice Environment section on Basics states it.
                 It is never wiki-based, so the eligibility fields do not show either. */}
-            {!practice && (admissionLocked || !canEdit ? <div className="access-answer">
+            {!practice && (!canEdit ? <div className="access-answer">
               <p className="access-answer-legend">{msg('admin-access-admission-legend')}</p>
-              <p className="access-answer-value">
-                {admissionLabel(msg, stored)}
-                {admissionLocked && <> <LockGlyph label={msg('admin-access-locked-note')} /></>}
-              </p>
+              <p className="access-answer-value">{admissionLabel(msg, stored)}</p>
             </div> : <fieldset className="access-choices">
               <legend>{msg('admin-access-admission-legend')}</legend>
               <label className="access-choice">
@@ -696,9 +772,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               </label>
             </fieldset>)}
             {admissionMessages.length > 0 &&<p className="access-field-error" id={`${ids}-gated-error`}>{admissionMessages.join(' ')}</p>}
-            {locked && <p className="access-field-error" role="alert">{serverMessage}</p>}
-            {/* The policy is chosen from canivote's list, never typed (#530). It is not
-                locked once Explore opens (owner, 2026-10-15; #408). */}
+            {/* The policy is chosen from canivote's list, never typed (#530). */}
             {eligibilityShown && (canEdit
               ? <EligibilityPolicyField
                 value={{eventId: eligibilityEventId, label: eligibilityLabel}}
@@ -706,11 +780,20 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 onChange={(next) => edit({eligibilityEventId: next.eventId, eligibilityLabel: next.label})} />
               : <EligibilityPolicyValue eventId={data.eligibility.eventId}
                 label={data.eligibility.label} policy={data.eligibility.policy} />)}
+            {announceShown && <>
+              <label className="checkbox-label">
+                <input type="checkbox" name="announce" value="1" checked={announce}
+                  aria-describedby={`${ids}-announce-hint`}
+                  onChange={(event) => edit({announce: event.target.checked})} />
+                {msg('admin-access-announce-label')}
+              </label>
+              <p className="settings-hint" id={`${ids}-announce-hint`}>{msg('admin-access-announce-hint')}</p>
+            </>}
           </section>}
           {/* One Save, at the bottom of the tab, with one status line beside it. */}
           {canSave && <footer>
             {confirming ? <div className="access-confirm" role="group" aria-labelledby={`${ids}-confirm`} tabIndex={-1} ref={confirmRef}>
-              <p id={`${ids}-confirm`}>{msg('admin-access-narrowing-confirm')}</p>
+              <p id={`${ids}-confirm`}>{confirmQuestion}</p>
               <button type="submit" className="admin-button admin-button--primary" disabled={mutation.isPending}>{msg('admin-access-narrowing-continue')}</button>
               <button type="button" className="admin-button" onClick={() => setConfirming(false)}>{msg('common-cancel')}</button>
             </div> : <button type="submit" className="admin-button admin-button--primary" disabled={mutation.isPending} ref={saveRef}>

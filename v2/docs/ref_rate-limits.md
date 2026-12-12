@@ -46,19 +46,22 @@ this file does not restate it beyond the few words a reason needs.
 - **Body size is a separate control, and it exists.** `MAX_CONTENT_LENGTH` is 2 MB
   (`create_app`), so a larger body is refused before `request.get_json()` buffers it
   (`tests/test_request_size_limit.py`). The issue text predates that setting.
-- **Outside `/api/v1`** (not inventoried here): `/login`, `/oauth-callback` and the
-  voucher entry route share a site-wide `600 per minute` ceiling (the default; an
-  `UNAUTHENTICATED_SITE_RATE_LIMIT` app-config key overrides it, but nothing in `app.py`
-  reads it from the environment) for unauthenticated
-  entry, plus their own per-route limits.
+- **The site-wide ceiling for unauthenticated entry.** `/login` and `/oauth-callback`
+  (outside `/api/v1`, not inventoried here) and the two access-code routes of the code
+  page (`GET` and `POST /api/v1/conversations/<slug>/access-code`) share a `600 per minute` ceiling (the
+  default; an `UNAUTHENTICATED_SITE_RATE_LIMIT` app-config key overrides it, but nothing in
+  `app.py` reads it from the environment), plus their own per-route limits.
 
 Counted on `3a2348d6` (a snapshot, 2026-12-09; the counts drift when a route changes):
 **70** method + path pairs under `/api/v1` (4 bootstrap and public, 22 participant, 44
-admin). **25** carry a limit; **45** do not. HEAD and OPTIONS are left
+admin). **25** carry a limit; **45** do not. Added since that count: the two access-code
+routes of the code page (#454), both with a limit. Added after those: the access-code
+routes of the admin console (#544), listed in the Admin table. HEAD and OPTIONS are left
 out: Flask answers HEAD with the GET view.
 
 How to read the **Limit** column: `limit: <value>` is the decorator's value, written
-exactly as in the code (the guard test parses it). `no limit, because <reason>` is a reason
+exactly as in the code (the guard test parses it). A route with two limits lists both,
+separated by `;`. `no limit, because <reason>` is a reason
 that holds today. A route whose row would say **none was ever set** is one nobody decided
 about; the five such gaps found in part a (R1 to R5) are decided and built, see the end.
 
@@ -73,6 +76,14 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
 | GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
+## Own account — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
+
+| Method | Route | Limit | What a call costs |
+|---|---|---|---|
+| GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
+| PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |
+| POST | `/api/v1/reminder-mail-check` | limit: 3 per minute | the "check again" button for the caller's own paused wiki-mail (#580): for a paused person, one read at the MediaWiki API of each wiki they joined a consultation on, then Meta (two wikis today, up to 10 s each); for anyone else a local read and no upstream call |
+
 ## Participant — `/api/v1/conversations/<slug>/*`
 
 | Method | Route | Limit | What a call costs |
@@ -86,6 +97,8 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/participation-entry` | limit: 30 per minute | local; canivote eligibility check on a wiki-based consultation when no fresh verdict is stored. Keyed per account, because it may ask canivote for an account that has not joined (#406 part b) |
 | GET | `/api/v1/conversations/<slug>/pseudonym-suggestions` | limit: 30 per minute | local; canivote eligibility check on a wiki-based consultation when no fresh verdict is stored |
 | POST | `/api/v1/conversations/<slug>/participation` | limit: 10 per minute | local write; canivote eligibility check |
+| GET | `/api/v1/conversations/<slug>/access-code` | limit: 120 per minute; 600 per minute | public; a local read of one consultation's title, for the code page. 404 unless the consultation takes access codes. The second value is the site-wide ceiling for unauthenticated entry (see above): one shared count, so dropping the session cookie does not reset it |
+| POST | `/api/v1/conversations/<slug>/access-code` | limit: 3 per minute; 600 per minute | public; a local lookup, and a local write when the code signs someone in. The first value is the failed-attempt budget: only a wrong or unusable code spends it, per browser session (or signed-in account) and consultation, so people with a valid code never meet it (`VOUCHER_SESSION_FAILURE_LIMIT` overrides the value). Its breach answers 429 `access_code_throttled` with `Retry-After`. The second value is the site-wide ceiling for unauthenticated entry, shared with `/login` and `/oauth-callback` |
 | POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
 | PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | limit: 180 per minute | two Particiapi calls (statement list, then the vote) |
@@ -129,15 +142,22 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/publication` | no limit, because staff only (site admin), and it publishes one report | local write, plus a lifecycle read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/report-preview` | limit: 60 per minute | Polis and Particiapi reads |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | no limit, because staff only (organizer), and it stores one value | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (organizer), and it stores settings | local write; canivote list on a cache miss |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/roles` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/roles/<int:participant_id>` | no limit, because staff only (site admin), and it replaces one person's roles | local write |
-| GET | `/api/v1/admin/conversations/<int:conversation_id>/participants` | no limit, because staff only (moderator) | local; Polis Postgres progress per participant |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/participants` | no limit, because staff only (moderator) | local; Polis Postgres progress per participant; never a request to canivote (the wiki-based labels read stored checks, and name a rule only from an already cached policy list) |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access` | no limit, because staff only (moderator), and it sets one participant's ban state | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (organizer), and it adds invitations to the local list | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/invitations/<int:invite_id>` | no limit, because staff only (organizer), and it removes one row | local write |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | no limit, because staff only (moderator), and it is a local read of counts | local |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | limit: 5 per minute | local write: one row per new code, at most 20000 a request (the command line's cap). The answer holds the new codes, once, with `no-store` |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-imports` | limit: 5 per minute | local write: one row per imported code (at most 20000 lines a request), after one lookup per 500 lines. The body holds codes: no refusal repeats it. The answer counts duplicates, so an organizer can learn from it whether a code exists here (each code not yet there is added by the try); the limit bounds requests, not codes tried |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches/<int:batch_id>/withdrawal` | limit: 10 per minute | local write: one update over the batch's unused codes |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/access-code-withdrawals` | limit: 10 per minute | local lookup and at most one row written. The body holds a code. Every code gets the same answer, apart from whether somebody had joined with it, and a try that hits a code withdraws it. This limit does not bound finding out whether a code exists: the import route above answers that for many codes a request |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access-withdrawal` | limit: 30 per minute | local write: at most one row |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/statements` | no limit, because staff only (moderator) | Particiapi and Polis reads |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statements` | limit: 30 per minute | Polis write (adds and approves a seed statement) |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | limit: 5 per minute | Polis writes, one per imported row |
@@ -153,6 +173,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/flags/<int:flag_id>/resolution` | no limit, because staff only (moderator), and it resolves one flag | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-run` | no limit, because staff only, and it is a local read | local |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-runs` | limit: 6 per minute | builds reminder messages |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/reminder-staff-sends` | limit: 6 per minute | sends messages to a wiki |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | no limit, because staff only (site admin), and it is a local read | local; counts only |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | limit: 6 per minute | local write: queues one reminder for a day |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | limit: 6 per minute | runs the reminder batch for one reminder, in dry run; takes the run lock |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/updates-download` | no limit, because staff only (site admin), and it is a local read of two counts | local |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/updates-downloads` | limit: 6 per minute | local read; hands out usernames and writes an audit row per download (#323) |
 | POST | `/api/v1/admin/global-admin-grants` | no limit, because staff only (site admin), and it grants one person | local write |
 | PUT | `/api/v1/admin/global-admins/<int:participant_id>` | no limit, because staff only (site admin), and it sets one person | local write |
 | GET | `/api/v1/admin/reminder-test` | no limit, because staff only (site admin), and it is a local read | local |

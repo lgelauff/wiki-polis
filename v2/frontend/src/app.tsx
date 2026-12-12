@@ -8,19 +8,23 @@ import {LogoutNoticeProvider} from './features/legacy/logout-notice';
 import {ConversationLanePage} from './features/legacy/conversation-lane-page';
 import {ConversationWorkspacePage} from './features/legacy/conversation-workspace-page';
 import {
+  loadAccessCodePage,
   loadAdminRoutes,
   loadConversationReadPages,
   loadGuidancePages,
   loadIdentityRevealPage,
   loadParticipationEntryPage,
   loadPrivacyPage,
+  loadReminderSettingsPage,
   loadResultsPage,
 } from './route-modules';
 
+const AccessCodePage = lazy(() => loadAccessCodePage().then((module) => ({default: module.AccessCodePage})));
 const ArgumentGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.ArgumentGuidancePage})));
 const StatementGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.StatementGuidancePage})));
 const ParticipationEntryLegacyPage = lazy(() => loadParticipationEntryPage().then((module) => ({default: module.ParticipationEntryLegacyPage})));
 const PrivacyPage = lazy(() => loadPrivacyPage().then((module) => ({default: module.PrivacyPage})));
+const ReminderSettingsPage = lazy(() => loadReminderSettingsPage().then((module) => ({default: module.ReminderSettingsPage})));
 const IdentityRevealLegacyPage = lazy(() => loadIdentityRevealPage().then((module) => ({default: module.IdentityRevealLegacyPage})));
 const ConversationAboutLegacyPage = lazy(() => loadConversationReadPages().then((module) => ({default: module.ConversationAboutLegacyPage})));
 const ConversationOutputPage = lazy(() => loadConversationReadPages().then((module) => ({default: module.ConversationOutputPage})));
@@ -85,6 +89,7 @@ function DeferredRoutes() {
       <Route path="/help/statements" element={<StatementGuidancePage />} />
       <Route path="/help/arguments" element={<ArgumentGuidancePage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/reminders" element={<ReminderSettingsPage />} />
       <Route path="/accept/:slug" element={<ParticipationEntryLegacyPage />} />
       <Route path="/c/:slug" element={<ConversationWorkspacePage />} />
       <Route path="/c/:slug/about" element={<ConversationAboutLegacyPage />} />
@@ -92,6 +97,7 @@ function DeferredRoutes() {
       <Route path="/c/:slug/outputs/:outputKey" element={<ConversationOutputPage />} />
       <Route path="/c/:slug/report" element={<ResultsRoute />} />
       <Route path="/c/:slug/reveal" element={<IdentityRevealLegacyPage />} />
+      <Route path="/c/:slug/v" element={<AccessCodePage />} />
       <Route path="/admin" element={<AdminHomeRoute />} />
       <Route path="/site-admin" element={<AdminCatalogRoute />} />
       <Route path="/admin/conversations/:conversationId" element={<AdminLifecycleRoute />} />

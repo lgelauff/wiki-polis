@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from services.access import conversation_gating_type, is_gated_conversation
+
 
 def conversation_status(conversation) -> str:
     """One word for where a consultation stands, shared by the dashboard and Admin home."""
@@ -47,6 +49,10 @@ def build_admin_catalog(
             'slug': row.slug,
             'title': row.title,
             'accessPolicy': row.access_policy,
+            # The kind of restriction, so the Access column can name it: ``accessPolicy``
+            # says ``invite_only`` for every gated consultation whatever its gating type.
+            # None when it is not gated, and for a migrated row gated with no type yet.
+            'gatingType': conversation_gating_type(row) if is_gated_conversation(row) else None,
             'status': status(row),
             'createdAt': row.created_at.isoformat() if row.created_at else None,
             'links': {
