@@ -41,17 +41,6 @@ def _choice(vote: int | None) -> str | None:
     return {-1: 'agree', 1: 'disagree', 0: 'pass'}.get(vote) if vote is not None else None
 
 
-def _group_choice(votes: dict | None) -> str | None:
-    """Return the group's clear agree/disagree position; ties and all-pass are neutral."""
-    if not votes:
-        return None
-    agree = int(votes.get('n_agree') or 0)
-    disagree = int(votes.get('n_disagree') or 0)
-    if agree == disagree:
-        return None
-    return 'agree' if agree > disagree else 'disagree'
-
-
 def _personal_delta(row: dict) -> dict | None:
     initial = _choice(row.get('my_p2_vote'))
     informed = _choice(row.get('my_p6_vote'))
@@ -85,14 +74,16 @@ def build_results_report(
     informed_in_route: bool = True,
     meta_statements: list[dict] | None = None,
     meta_statements_by_group: dict | None = None,
+    answer_pairs: dict | None = None,
+    answer_changes: list | None = None,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
     ``phase6_results`` may hold the Explore round's results (``'informed_round': False``,
     #598) in a preview before the informed opinion round has results, or in a published
     report for a route that skips informed voting; ``dataAvailability.informedRound`` then
-    says so. Previews also identify the rounds used (``context.sources``) and carry each
-    statement's arguments. ``informed_in_route`` says whether the route includes informed
+    says so. Previews also identify the rounds used (``context.sources``). Every report
+    carries each statement's arguments (#232), text only. ``informed_in_route`` says whether the route includes informed
     voting.
 
     ``full_view`` is for participants of the process, its organizers and site admins: exact
@@ -104,6 +95,10 @@ def build_results_report(
     (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
     the per-group table: the caller passes it for organizers and site admins only, and
     leaves it None for everyone else. Both keys are left out of every other payload.
+    ``answer_pairs`` is the built cross table of two statements (services.answer_views),
+    or None where it is not offered; it goes to the full view only, never to a preview.
+    ``answer_changes`` is the built table of Explore against informed answers per
+    statement, or None; it goes to the full report after close only.
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -117,15 +112,17 @@ def build_results_report(
     # The published report's full shape (cross-round comparison, opinion groups). A site
     # admin's preview shows that shape too, so it looks as the report would if published now.
     report_shape = bool(conversation.closed_at) or preview
+    # The viewer's own answers (#229, scope of 2026-12-10): only for someone who joined,
+    # and only when this request read them. Never in a preview, which has no viewer.
     personal_lens = bool(
-        not report_shape and participation and results.get('personal_lens_available')
+        not preview and participation and results.get('personal_lens_available')
+    )
+    changes_shown = bool(
+        answer_changes is not None and conversation.closed_at and full_view and not preview
     )
     statements = []
     for row in results.get('statements', []):
-        # A participant's own choice in a results table is part of the personal lens
-        # (owner, 2026-10-17), which stays off until its privacy gate (#233) is defined.
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None
-        group_choice = _group_choice(row.get('my_group_votes')) if personal_lens else None
         statements.append({
             'featuredStatementId': row['fs_id'],
             'statement': row['text'],
@@ -136,21 +133,21 @@ def build_results_report(
             ),
             'informed': _tally(row.get('p6'), exact_counts=full_view and report_shape) if detailed else None,
             'agreementShift': _agreement_shift(row) if detailed and report_shape else None,
-            # A participant's own round delta and group comparison stay private and live.
+            # The viewer's own informed-round answer, for the support line.
             'viewerChoice': viewer_choice,
-            'viewerGroupChoice': group_choice,
-            'viewerMatchesGroup': (
-                viewer_choice == group_choice
-                if viewer_choice is not None and group_choice is not None else None
-            ),
-            'personalDelta': _personal_delta(row) if personal_lens else None,
-        })
-        if preview:
-            # Preview only (#598): the public route has no audience gate for these (#568).
-            statements[-1]['arguments'] = {
+            # Opinion groups are not part of the personal view (#229): always None,
+            # whatever a row holds. The fields stay in the schema for now.
+            'viewerGroupChoice': None,
+            'viewerMatchesGroup': None,
+            # The viewer's own Explore and informed answers, for their own cell in the
+            # change table: only where that table is shown.
+            'personalDelta': _personal_delta(row) if personal_lens and changes_shown else None,
+            # Every visible argument, most supported first (#232): text only.
+            'arguments': {
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
-            }
+            },
+        })
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:
@@ -222,6 +219,11 @@ def build_results_report(
         payload['metaStatements'] = meta_statements
         if meta_statements and meta_statements_by_group is not None:
             payload['metaStatementsByGroup'] = meta_statements_by_group
+    # Absent, not null, wherever the view is not offered (#229).
+    if answer_pairs is not None and full_view and not preview:
+        payload['answerPairs'] = answer_pairs
+    if changes_shown:
+        payload['answerChanges'] = answer_changes
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:

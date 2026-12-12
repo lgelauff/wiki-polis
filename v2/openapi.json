@@ -3154,7 +3154,7 @@
             "properties": {
               "detailedCounts": {"type": "boolean"},
               "opinionGroups": {"type": "boolean"},
-              "personalLens": {"type": "boolean"},
+              "personalLens": {"type": "boolean", "description": "True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement."},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
               "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."}
             }
@@ -3183,7 +3183,21 @@
               "revealState": {"type": ["string", "null"], "enum": ["pending", "open", "revealed", "expired", null]}
             }
           },
-          "links": {"$ref": "#/components/schemas/ResultsLinks"}
+          "links": {"$ref": "#/components/schemas/ResultsLinks"},
+          "answerPairs": {"$ref": "#/components/schemas/AnswerPairs"},
+          "answerChanges": {
+            "type": "array",
+            "description": "Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else. Aggregate only: the reader's own cell follows from personalDelta on the statement.",
+            "items": {
+              "type": "object",
+              "required": ["featuredStatementId", "table"],
+              "additionalProperties": false,
+              "properties": {
+                "featuredStatementId": {"type": "integer", "minimum": 1},
+                "table": {"$ref": "#/components/schemas/AnswerTable"}
+              }
+            }
+          }
         }
       },
       "ResultsMetaStatement": {
@@ -3263,19 +3277,68 @@
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses."},
-          "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
-          "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
-          "viewerMatchesGroup": {"type": ["boolean", "null"]},
-          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}]},
+          "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
+          "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Not used: always null. Opinion groups are not part of the personal view."},
+          "viewerMatchesGroup": {"type": ["boolean", "null"], "description": "Not used: always null."},
+          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}], "description": "The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise."},
           "arguments": {
             "type": "object",
             "required": ["for", "against"],
             "additionalProperties": false,
-            "description": "Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts.",
+            "description": "Every visible argument on each side, most supported first, then oldest first. In the published report (the public view included) and in the site-admin preview once the Arguments phase is over; empty in preliminary results. Text only: no author and no counts.",
             "properties": {
               "for": {"type": "array", "items": {"type": "string"}},
               "against": {"type": "array", "items": {"type": "string"}}
             }
+          }
+        }
+      },
+      "AnswerTable": {
+        "type": "object",
+        "description": "A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor). No single cell is suppressed: a table is shown whole or not at all.",
+        "required": ["belowFloor", "base", "percentages", "counts"],
+        "additionalProperties": false,
+        "properties": {
+          "belowFloor": {"type": "boolean", "description": "Fewer people in the table than the reporting floor (10): base, percentages and counts are null."},
+          "base": {"$ref": "#/components/schemas/ReportedParticipantCount", "description": "How many people the table counts: exact after close, a range of five before."},
+          "percentages": {
+            "type": ["array", "null"],
+            "description": "Each cell as a whole percent of the base, rounded once by the server.",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 100}}
+          },
+          "counts": {
+            "type": ["array", "null"],
+            "description": "Each cell as an exact number of people; null before close, where the results show no exact counts.",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+          }
+        }
+      },
+      "AnswerPairs": {
+        "type": "object",
+        "description": "How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report. Aggregate only: the reader's own cell follows from viewerChoice on the two statements.",
+        "required": ["pairs", "default"],
+        "additionalProperties": false,
+        "properties": {
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["a", "b", "grid", "quadrants"],
+              "additionalProperties": false,
+              "properties": {
+                "a": {"type": "integer", "minimum": 1, "description": "Featured statement id of the rows."},
+                "b": {"type": "integer", "minimum": 1, "description": "Featured statement id of the columns."},
+                "grid": {"$ref": "#/components/schemas/AnswerTable", "description": "Three by three, in the order agree, pass, disagree, over everyone who answered both statements."},
+                "quadrants": {"$ref": "#/components/schemas/AnswerTable", "description": "Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements."}
+              }
+            }
+          },
+          "default": {
+            "type": ["object", "null"],
+            "description": "The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Always a pair whose tables are shown; null when no pair is shown.",
+            "required": ["a", "b"],
+            "additionalProperties": false,
+            "properties": {"a": {"type": "integer", "minimum": 1}, "b": {"type": "integer", "minimum": 1}}
           }
         }
       },

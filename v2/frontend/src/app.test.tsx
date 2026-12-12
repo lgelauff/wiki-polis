@@ -914,10 +914,14 @@ test('opens the preliminary tab from the canonical report link', async () => {
   expect(await screen.findByRole('tab', {name: 'Preliminary results'})).toHaveAttribute('aria-selected', 'true');
   expect(await screen.findByRole('heading', {name: 'Highest agreement'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Most divisive'})).toBeVisible();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  // No cross-round comparison table before close. The support line's own table (#229)
+  // is the text form of that line, for the informed round alone.
+  expect(document.querySelector('.report-table')).toBeNull();
   expect(screen.getAllByText('70% agree · 20% pass')).toHaveLength(2);
-  // No own-vote line until the personal lens (owner, 2026-10-17).
+  // No "Yours" line in the ranked rows; own answers are on the support line, and only
+  // when the server says it sent them (personalLens).
   expect(document.querySelector('.p6-my-vote')).toBeNull();
+  expect(document.querySelector('.lens-mark--plain')).not.toBeNull();
 });
 
 test('stays usable when the message catalogue is unavailable', async () => {

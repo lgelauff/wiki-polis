@@ -20,7 +20,24 @@ Routes that skip informed voting have no informed-round figures. Their final rep
 
 The public report includes eligible percentages and cross-round shifts. Statement-level counts and opinion groups are reserved for the full report and remain subject to the reporting rules below. The exact count of people who took part in both rounds belongs only in the full report after close, when it can be computed by matching the Polis user IDs across the two rounds. See [#230](https://github.com/lgelauff/wiki-polis/issues/230).
 
-Results are aggregate. They contain no voter pseudonyms, individual votes or membership lists. A future personal results view belongs only to the participant it describes. The personal lens waits for its own privacy rules and is outside this batch.
+Results are aggregate. They contain no voter pseudonyms, individual votes or membership lists. A personal results view belongs only to the participant it describes.
+
+## A participant's own answers
+
+Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10. From the Report phase on, the results mark a joined participant's own answers on the figures that participant may already see. The answers are read from the Polis database for that one request, by the participant's own subject for the consultation, and go into that response only: not into a cache shared between readers, the server-side session, a log, an audit entry or a stored report. A role alone gives no marks: an organizer or moderator who did not join, the site-admin preview and signed-out readers see the same figures without them. When the answers cannot be read, the results show without marks. While the report leaves any participant out of its figures (moderation), nobody gets marks: the app cannot tell from the excluded Polis participant numbers whether the reader is one of them, and a mark would sit on figures that do not count them. Opinion groups are not part of this view.
+
+## Tables that cross two answers
+
+Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10.
+
+- **Two statements.** From the Report phase on, the full view can show, for two featured statements, which share of participants gave each combination of answers in the informed opinion round. It is offered only when at least 25 people took part in that round; in a smaller consultation the server does not read or send it. The public report and the site-admin preview do not have it.
+- **Kept or changed.** The full report after close can show, for one featured statement at a time, the answer in Explore against the answer in the informed opinion round, counting only people who answered that statement in both rounds. It is offered only when at least 25 people responded in both rounds (the matched count of [#230](https://github.com/lgelauff/wiki-polis/issues/230)). It is never shown before close, in the public report or in the site-admin preview.
+- **Counts.** Before close the table of two statements shows whole percentages and its base as a range of five. The full report after close adds exact counts, in both tables. The percentages before close are there to match the rest of the report before close, which shows no exact counts. They are not a privacy protection: with 50 people or fewer in a table, a whole percentage and a range of five give the exact count.
+- **Floor.** A table with fewer than 10 people in it is withheld as a whole.
+- **Small rows and columns.** There is no rule for them (owner's decision of 2026-12-11): a table at or above the floor is shown whatever its rows and columns hold. A row or column can hold one person. A reader who knows one answer of that person can then read the person's other answers from the tables of two statements.
+- **Cells.** No single cell is suppressed (owner, 2026-12-10): a table is shown whole or not at all, and a cell in a shown table can hold one person. The cell rule for subgroup tables above does not apply to these tables.
+- **Opening pair.** The view of two statements opens on a pair whose table is shown.
+- **Own cell.** A joined participant's own cell is marked on their own page, from their own answers. Each table itself is the same for every reader. The own Explore answer is read only where the kept-or-changed table is shown.
 
 ## What figures can be shown
 

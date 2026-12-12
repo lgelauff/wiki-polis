@@ -72,6 +72,7 @@ from services.identity_reveal import (
 from services.informed_voting import build_informed_voting_state
 from services import meta_report, opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
+from services import answer_views
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
@@ -824,11 +825,13 @@ def _invalidate_phase6_results_cache(conv=None) -> None:
     with _phase6_agg_lock:
         if conv is None:
             _phase6_agg_cache.clear()
+            _answer_read_failures.clear()
             return
         z = conv.phase6_polis_conversation_id
         if z:
-            for k in [k for k in _phase6_agg_cache if k and k[0] == z]:
-                _phase6_agg_cache.pop(k, None)
+            for cache in (_phase6_agg_cache, _answer_read_failures):
+                for k in [k for k in cache if k and k[0] == z]:
+                    cache.pop(k, None)
 
 
 def _sort_by_shift(statements: list[dict]) -> None:
@@ -946,9 +949,10 @@ def _build_phase6_results(
     p2_total_participants = _agg['p2_total']
     pa_results            = _agg['pa_results']
 
-    # The personal group comparison is a privacy-gated metric. Its release criterion
-    # is still unresolved in the stability policy (#233), so do not resolve or query
-    # participant/group identities here until that gate is defined.
+    # No own answers here: this builder serves every viewer and the site-admin preview.
+    # The participant results route adds the requesting participant's own answers to
+    # its own copy of the rows (_with_own_answers, #229). Opinion groups stay out of the
+    # personal view: nothing here reads group membership.
     my_p2_votes: dict[int, int] = {}
     my_p6_votes: dict[int, int] = {}
     personal_lens_available = False
@@ -1083,14 +1087,12 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     }
 
 
-_REPORT_ARGUMENTS_PER_SIDE = 3
-
-
 def _attach_report_arguments(results: dict | None) -> None:
-    """Add each report row's arguments: the visible ones with the most support per side.
+    """Add each report row's arguments: every visible one per side, most supported first.
 
     Ranked as the informed opinion cards rank them (support, then age). Only the text
-    leaves here: no author, and no support counts.
+    leaves here: no author, and no support counts. The report page shows the first few
+    and keeps the rest behind a disclosure (#232).
     """
     if not results or not results.get('statements'):
         return
@@ -1106,8 +1108,7 @@ def _attach_report_arguments(results: dict | None) -> None:
         sides = {'pro': [], 'con': []}
         for argument in ranked:
             side = sides.get(argument.side)
-            if (argument.featured_statement_id == row['fs_id'] and side is not None
-                    and len(side) < _REPORT_ARGUMENTS_PER_SIDE):
+            if argument.featured_statement_id == row['fs_id'] and side is not None:
                 side.append(argument.body)
         row['arguments'] = sides
 
@@ -3536,6 +3537,168 @@ def _report_meta_statements(conv, *, excluded_pids, by_group: bool,
     )
 
 
+# A failed or slow read of an answer table is remembered for a short time, so that with
+# a slow Polis database not every results request waits for the same timeout again.
+# Keyed like the aggregate cache, without the viewer. In-process only.
+_ANSWER_READ_RETRY_SECONDS = 10.0
+_answer_read_failures: dict = {}
+
+
+def _answer_counts_cached(key, producer):
+    """An answer table's counts through the shared aggregate cache, or None.
+
+    After a failed read (None) the same key is not read again for
+    ``_ANSWER_READ_RETRY_SECONDS``; requests in that time get None at once. Only these
+    viewer-independent aggregate reads go through here, never a viewer's own answers.
+    """
+    now = time.monotonic()
+    with _phase6_agg_lock:
+        retry_at = _answer_read_failures.get(key)
+        if retry_at is not None and retry_at > now:
+            return None
+        _answer_read_failures.pop(key, None)
+    counts = _phase6_agg_cached(key, producer, cacheable=lambda value: value is not None)
+    if counts is None:
+        with _phase6_agg_lock:
+            _answer_read_failures[key] = now + _ANSWER_READ_RETRY_SECONDS
+    return counts
+
+
+def _informed_tids_by_featured(conv, results: dict) -> dict[int, int]:
+    """Featured statement id -> informed-round statement id, for the rows of a result."""
+    return dict(
+        db.session.query(FeaturedStatement.id, FeaturedStatement.phase6_polis_statement_id)
+        .filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.id.in_([row['fs_id'] for row in results.get('statements', [])]),
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ).all()
+    )
+
+
+def _answer_pairs(conv, results: dict, results_filter: Phase6ResultsFilter) -> dict | None:
+    """How the answers to two featured statements combine in the informed round (#229).
+
+    Aggregate counts, the same for every viewer, so they may sit in the shared aggregate
+    cache. The pair the view opens on depends on which statements the viewer answered;
+    that choice is made per request, after the cache, from this request's rows.
+    Returns None when the Polis database cannot give the counts.
+    """
+    zinvite = conv.phase6_polis_conversation_id
+    tid_by_featured = _informed_tids_by_featured(conv, results)
+    featured = [
+        (row['fs_id'], tid_by_featured[row['fs_id']])
+        for row in results['statements'] if row['fs_id'] in tid_by_featured
+    ]
+    tids = sorted(tid for _fs_id, tid in featured)
+    excluded = sorted(results_filter.excluded_pids)
+    counts = _answer_counts_cached(
+        (zinvite, 'answer-pairs', tuple(tids), tuple(excluded)),
+        lambda: _polis_server_client().get_answer_pair_counts(zinvite, tids, excluded),
+    )
+    answered = {
+        row['fs_id'] for row in results['statements'] if row.get('my_p6_vote') is not None
+    } if results.get('personal_lens_available') else set()
+    return answer_views.build_answer_pairs(
+        counts, featured, answered=answered, exact=bool(conv.closed_at),
+    )
+
+
+def _round_tids_by_featured(conv, results: dict) -> dict[int, tuple[int, int]]:
+    """Featured statement id -> (Explore tid, informed tid), where it has both."""
+    return {
+        fs_id: (explore_tid, informed_tid)
+        for fs_id, explore_tid, informed_tid in db.session.query(
+            FeaturedStatement.id, FeaturedStatement.polis_statement_id,
+            FeaturedStatement.phase6_polis_statement_id,
+        ).filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.id.in_([row['fs_id'] for row in results.get('statements', [])]),
+            FeaturedStatement.polis_statement_id.isnot(None),
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ).all()
+    }
+
+
+def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) -> list | None:
+    """Per featured statement, the Explore answer against the informed answer (#229).
+
+    Counts people who answered the statement in both rounds, matched in the Polis
+    database by the uid the two rounds share. Aggregate and the same for every viewer,
+    so it may sit in the shared aggregate cache. Returns None when the counts cannot
+    be read.
+    """
+    tids = _round_tids_by_featured(conv, results)
+    featured = [
+        (row['fs_id'], tids[row['fs_id']][1])
+        for row in results['statements'] if row['fs_id'] in tids
+    ]
+    tid_pairs = sorted(tids.values())
+    excluded = sorted(results_filter.excluded_pids)
+    counts = _answer_counts_cached(
+        (conv.phase6_polis_conversation_id, 'answer-changes', conv.polis_id,
+         tuple(tid_pairs), tuple(excluded)),
+        lambda: _polis_server_client().get_answer_change_counts(
+            conv.polis_id, conv.phase6_polis_conversation_id, tid_pairs,
+            p6_excluded_pids=excluded,
+        ),
+    )
+    return answer_views.build_answer_changes(counts, featured)
+
+
+def _own_explore_votes(
+    conv: Conversation, participant: Participant, tids: list[int],
+) -> dict[int, int] | None:
+    """The requesting participant's own Explore votes, read for this request only.
+
+    The same read and the same rules as ``_own_informed_votes``, on the Explore round:
+    the subject is the same in both rounds of a consultation.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return None
+    try:
+        return _polis_server_client().get_own_votes(conv.polis_id, subject, tids)
+    except Exception as exc:
+        # The class name only: an exception text is not ours to vouch for.
+        current_app.logger.warning(
+            'own explore answers unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return None
+
+
+def _with_own_answers(
+    conv, participant: Participant, results: dict, *, with_explore: bool = False,
+) -> dict:
+    """This request's results with the requesting participant's own answers marked (#229).
+
+    Returns a copy for this one response: the marks never go into the rows a builder or
+    a cache may hold, the session, a log line or an audit row. The participant comes from
+    the session and the consultation from the checked URL. Without a bound subject, or
+    when the Polis database fails or is slow, the results come back unmarked.
+    ``with_explore`` also reads the own Explore answers, for the change table of the
+    final report; it is asked for only where that table is shown.
+    """
+    rows = [dict(row) for row in results.get('statements', [])]
+    tid_by_featured = _informed_tids_by_featured(conv, results)
+    if not tid_by_featured:
+        return results
+    own = _own_informed_votes(conv, participant, sorted(tid_by_featured.values()))
+    if own is None:
+        return results
+    for row in rows:
+        row['my_p6_vote'] = own.get(tid_by_featured.get(row['fs_id']))
+    if with_explore:
+        explore_tids = {
+            fs_id: pair[0] for fs_id, pair in _round_tids_by_featured(conv, results).items()
+        }
+        own_explore = _own_explore_votes(conv, participant, sorted(explore_tids.values()))
+        for row in rows:
+            row['my_p2_vote'] = (own_explore or {}).get(explore_tids.get(row['fs_id']))
+    return {**results, 'statements': rows, 'personal_lens_available': True}
+
+
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
@@ -3551,6 +3714,8 @@ def _results_report_api_payload(slug: str) -> dict:
     full_view = participation is not None or _can_organize(conv, participant)
     matched_rounds = None
     groups = []
+    answer_pairs = None
+    answer_changes = None
     if conv.closed_at and not informed_in_route:
         results = _published_explore_results(conv)
     else:
@@ -3567,6 +3732,27 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+        # Kept or changed between the rounds: the full report after close only, and only
+        # when enough people answered in both rounds for a breakdown.
+        if (results and results.get('pg_available') and results.get('informed_round', True)
+                and answer_views.breakdown_offered(matched_rounds)):
+            answer_changes = _answer_changes(conv, results, result_filter)
+        # Own answers are for someone who joined, whatever other role they hold (#229).
+        # While the report leaves any participant out, nobody gets marks: the app cannot
+        # tell whether this viewer is one of them without reading their Polis pid, and a
+        # mark would sit on figures and tables that do not count them.
+        if (results and participation is not None and results.get('pg_available')
+                and results.get('informed_round', True)
+                and not result_filter.excluded_pids):
+            results = _with_own_answers(
+                conv, participant, results, with_explore=answer_changes is not None,
+            )
+        # The cross table of two statements: full view only, and only in a consultation
+        # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
+        if (results and full_view and results.get('pg_available')
+                and results.get('informed_round', True)
+                and answer_views.breakdown_offered(results.get('p6_participants'))):
+            answer_pairs = _answer_pairs(conv, results, result_filter)
     meta_statements = meta_by_group = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins
@@ -3588,6 +3774,11 @@ def _results_report_api_payload(slug: str) -> dict:
             by_group=_can_organize(conv, participant),
             frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
         )
+    # Arguments in ranked order (#232), for everyone who can read the published report.
+    # Not before close: the Arguments phase can be opened again until then, and a ranked
+    # list would steer its ratings. A route without that phase publishes none.
+    if conv.closed_at and _route_has_phase(conv, 'argument_mapping'):
+        _attach_report_arguments(results)
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
@@ -3609,6 +3800,8 @@ def _results_report_api_payload(slug: str) -> dict:
         full_view=full_view,
         opinion_groups=groups,
         matched_rounds=matched_rounds,
+        answer_pairs=answer_pairs,
+        answer_changes=answer_changes,
         phases=phases,
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,

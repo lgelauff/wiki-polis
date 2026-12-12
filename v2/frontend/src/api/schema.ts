@@ -3417,6 +3417,7 @@ export interface components {
             dataAvailability: {
                 detailedCounts: boolean;
                 opinionGroups: boolean;
+                /** @description True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement. */
                 personalLens: boolean;
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
@@ -3444,6 +3445,12 @@ export interface components {
                 revealState: "pending" | "open" | "revealed" | "expired" | null;
             };
             links: components["schemas"]["ResultsLinks"];
+            answerPairs?: components["schemas"]["AnswerPairs"];
+            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else. Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            answerChanges?: {
+                featuredStatementId: number;
+                table: components["schemas"]["AnswerTable"];
+            }[];
         };
         ResultsMetaStatement: {
             statement: string;
@@ -3507,17 +3514,54 @@ export interface components {
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses. */
             agreementShift: number | null;
-            /** @enum {string|null} */
+            /**
+             * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
+             * @enum {string|null}
+             */
             viewerChoice: "agree" | "pass" | "disagree" | null;
-            /** @enum {string|null} */
+            /**
+             * @description Not used: always null. Opinion groups are not part of the personal view.
+             * @enum {string|null}
+             */
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
+            /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
-            /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
+            /** @description Every visible argument on each side, most supported first, then oldest first. In the published report (the public view included) and in the site-admin preview once the Arguments phase is over; empty in preliminary results. Text only: no author and no counts. */
             arguments?: {
                 for: string[];
                 against: string[];
             };
+        };
+        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor). No single cell is suppressed: a table is shown whole or not at all. */
+        AnswerTable: {
+            /** @description Fewer people in the table than the reporting floor (10): base, percentages and counts are null. */
+            belowFloor: boolean;
+            /** @description How many people the table counts: exact after close, a range of five before. */
+            base: components["schemas"]["ReportedParticipantCount"];
+            /** @description Each cell as a whole percent of the base, rounded once by the server. */
+            percentages: number[][] | null;
+            /** @description Each cell as an exact number of people; null before close, where the results show no exact counts. */
+            counts: number[][] | null;
+        };
+        /** @description How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report. Aggregate only: the reader's own cell follows from viewerChoice on the two statements. */
+        AnswerPairs: {
+            pairs: {
+                /** @description Featured statement id of the rows. */
+                a: number;
+                /** @description Featured statement id of the columns. */
+                b: number;
+                /** @description Three by three, in the order agree, pass, disagree, over everyone who answered both statements. */
+                grid: components["schemas"]["AnswerTable"];
+                /** @description Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements. */
+                quadrants: components["schemas"]["AnswerTable"];
+            }[];
+            /** @description The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Always a pair whose tables are shown; null when no pair is shown. */
+            default: {
+                a: number;
+                b: number;
+            } | null;
         };
         PersonalDelta: {
             /** @enum {string} */

@@ -371,3 +371,23 @@ test('a report whose process has no informed round leaves its sections out', asy
   expect(screen.queryByRole('heading', {name: testMessages['report-matched-heading']!})).toBeNull();
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
 });
+
+test('the published report shows three arguments per side and the rest behind a disclosure (#232)', async () => {
+  const ranked = ['One.', 'Two.', 'Three.', 'Four.', 'Five.'];
+  renderReport({
+    ...reportFixture,
+    statements: [{...reportFixture.statements[0]!, arguments: {for: ranked, against: ['Only one against.']}}],
+  });
+
+  expect(await screen.findByRole('heading', {name: testMessages['report-argmap-heading']!}, {timeout: 5000})).toBeVisible();
+  const pro = document.querySelector('.report-section .p6-args-side--pro')!;
+  // Server order is kept: the first three are in the open, the rest inside <details>.
+  expect([...pro.querySelectorAll('.p6-arg-item')].map((item) => item.textContent)).toEqual(ranked);
+  const more = pro.querySelector('details')!;
+  expect(more.open).toBe(false);
+  expect([...more.querySelectorAll('.p6-arg-item')].map((item) => item.textContent)).toEqual(['Four.', 'Five.']);
+  expect(more.querySelector('summary')).not.toBeNull();
+  // A side with three or fewer has no disclosure.
+  expect(document.querySelector('.report-section .p6-args-side--con details')).toBeNull();
+  expect(screen.queryByText(testMessages['report-argmap-placeholder']!)).toBeNull();
+});

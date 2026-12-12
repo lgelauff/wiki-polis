@@ -4829,3 +4829,82 @@ body[data-demo] {
     line-height: 1.25;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Results: support line (#229). No animation, so nothing to reduce.
+   ───────────────────────────────────────────────────────────────────────────── */
+.lens-note { font-size: 13px; margin: 0 0 .5rem; }
+.lens-line { margin: 1rem 4% .75rem; }
+.lens-line-plot {
+  position: relative;
+  border-bottom: 2px solid var(--muted);
+}
+.lens-line-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: .25rem;
+}
+.lens-mark {
+  position: absolute;
+  width: 8%;
+  margin-inline-start: -4%;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lens-mark-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 11px;
+  border: 2px solid var(--muted);
+  background: var(--bg, #fff);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1;
+}
+/* The viewer's own answer: a colour and an outline style each, never colour alone. */
+.lens-mark--agree .lens-mark-dot, .lens-mark-dot--agree { border: 2px solid var(--agree); background: var(--agree); color: #fff; }
+.lens-mark--disagree .lens-mark-dot, .lens-mark-dot--disagree { border: 3px double var(--disagree); color: var(--disagree); }
+.lens-mark--pass .lens-mark-dot, .lens-mark-dot--pass { border: 2px dashed var(--pass); color: var(--pass); }
+.lens-mark--none .lens-mark-dot, .lens-mark-dot--none { border: 1px dotted var(--muted); }
+.lens-mark[aria-pressed="true"] .lens-mark-dot { outline: 2px solid var(--ink); outline-offset: 2px; }
+.lens-legend { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: center; }
+.lens-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
+.lens-detail { min-height: 1rem; }
+.lens-table-details { margin-top: .5rem; font-size: 13px; }
+.lens-table th, .lens-table td { text-align: start; padding: .3rem .5rem; vertical-align: top; }
+.lens-table-statement { font-weight: 400; }
+
+/* Results: cross tables of answers (#229). */
+.lens-controls {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .4rem .6rem;
+  align-items: center;
+  font-size: 13px;
+  margin: .5rem 0 .75rem;
+}
+.lens-controls select { max-width: 100%; min-width: 0; font: inherit; padding: .25rem; }
+.lens-check { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: .35rem; }
+.lens-grid-scroll { overflow-x: auto; }
+.lens-grid { border-collapse: collapse; font-size: 13px; margin: .25rem 0 .5rem; }
+.lens-grid th, .lens-grid td { border: 1px solid var(--hairline); padding: .4rem .6rem; text-align: center; vertical-align: middle; }
+.lens-grid thead td { border: 0; }
+.lens-grid-title { font-weight: 600; max-width: 16rem; text-align: start; }
+.lens-cell-share { display: block; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.lens-cell-count { display: block; color: var(--muted); }
+/* The viewer's own cell: a thick border and a text label, never colour alone. */
+.lens-grid td.lens-cell--own { border: 3px solid var(--ink); background: var(--surface2); }
+.lens-cell-own { display: block; font-weight: 600; margin-top: .15rem; }
