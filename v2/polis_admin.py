@@ -52,6 +52,39 @@ _PG_POOLS_LOCK = threading.Lock()
 _PG_FALLBACK_MAX = int(os.environ.get('POLIS_PG_FALLBACK_MAX', str(_PG_POOL_MAXCONN)))
 _pg_fallback_sem = threading.BoundedSemaphore(_PG_FALLBACK_MAX)
 
+# How long opening a connection to Polis Postgres may take, in seconds. Without a limit
+# an unreachable host holds the request for the system's TCP timeout (minutes). It
+# applies to every Polis Postgres read, so it is generous: a connect over the private
+# network takes milliseconds. Override with POLIS_PG_CONNECT_TIMEOUT. A connect_timeout
+# written in the database URL itself wins.
+_PG_CONNECT_TIMEOUT = int(os.environ.get('POLIS_PG_CONNECT_TIMEOUT', '5'))
+
+# Once a connection is open, connect_timeout no longer applies and statement_timeout is
+# enforced by the server, so neither helps when the server stops answering without
+# closing the connection (a host gone or a network partition). A read then waits in the
+# kernel until TCP gives up, about 15 minutes on Linux defaults. tcp_user_timeout closes
+# the connection when data sent to the server stays unacknowledged for 10 seconds: the
+# server's kernel acknowledges a query within milliseconds, however long the statement
+# runs, so this ends only dead connections; 10 s is twice the connect limit, long enough
+# for a retransmission or two on a congested link. Keepalives (first probe after 30 s idle,
+# then every 10 s) close a connection whose server vanished after it received the query.
+# A key written in the database URL itself wins.
+_PG_TCP_KWARGS = {
+    'keepalives': 1,
+    'keepalives_idle': 30,
+    'keepalives_interval': 10,
+    'keepalives_count': 3,
+    'tcp_user_timeout': 10000,
+}
+
+
+def _pg_connect_kwargs(db_url: str) -> dict:
+    """Extra connect arguments: the connect timeout and the TCP limits on a dead
+    connection, each unless the URL sets its own."""
+    wanted = {'connect_timeout': _PG_CONNECT_TIMEOUT, **_PG_TCP_KWARGS}
+    return {k: v for k, v in wanted.items()
+            if not re.search(rf'(^|[?&\s]){k}\s*=', db_url or '')}
+
 
 class PgFallbackExhausted(Exception):
     """Both the pool and the bounded one-off fallback are saturated — shed load
@@ -76,7 +109,9 @@ def _get_pg_pool(db_url: str):
         pool = _PG_POOLS.get(db_url)
         if pool is None:
             try:
-                pool = psycopg2.pool.ThreadedConnectionPool(1, _PG_POOL_MAXCONN, db_url)
+                pool = psycopg2.pool.ThreadedConnectionPool(
+                    1, _PG_POOL_MAXCONN, db_url, **_pg_connect_kwargs(db_url),
+                )
             except Exception:
                 logger.exception('Postgres connection pool init failed')
                 return None
@@ -122,7 +157,7 @@ def _pg_connection(db_url: str):
             if not _pg_fallback_sem.acquire(blocking=False):
                 raise PgFallbackExhausted(db_url)
             fallback_held = True
-            conn = psycopg2.connect(db_url)
+            conn = psycopg2.connect(db_url, **_pg_connect_kwargs(db_url))
         yield conn
     except Exception:
         if conn is not None and from_pool and pool is not None:
@@ -400,6 +435,29 @@ _PERSONAL_VOTES_SQL = """
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid AND v.pid = %s
 """
+
+# One participant's own votes in one conversation, found by their conversation-scoped
+# subject (the same subject -> uid -> pid path as the progress counts above), limited to
+# the statements asked for. Params: zinvite, subject, issuer, int[] of tids. No row when
+# the subject has no binding or no participant record in this conversation.
+_OWN_VOTES_BY_SUBJECT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
+    SELECT v.tid, v.vote
+    FROM z
+    JOIN particiapi_users pu ON pu.subject = %s
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+    WHERE v.tid = ANY(%s)
+"""
+
+# The own-votes read runs inside a participant's page load, so it gives up early. This
+# limits the statement; _PG_CONNECT_TIMEOUT limits opening the connection, and
+# _PG_TCP_KWARGS a connection whose server stopped answering: about 10 s when the query
+# is never acknowledged, up to about a minute when the server vanished after receiving
+# it. Requests waiting for a connection during an outage queue behind each other, so
+# under load the wait can be longer still.
+_OWN_VOTES_TIMEOUT_MS = 2000
 
 _POLIS_STATS_SQL = """
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
@@ -874,11 +932,19 @@ class PolisServerClient:
 
     # ── Direct Postgres reads ─────────────────────────────────────────────────
 
-    def _pg_query(self, sql: str, params: tuple, label: str) -> list[tuple] | None:
+    def _pg_query(self, sql: str, params: tuple, label: str, *,
+                  timeout_ms: int | None = None,
+                  log_error_text: bool = True) -> list[tuple] | None:
         """Run a parameterised Postgres query and return all rows, or None on failure.
 
         Returns None when db_url is absent, psycopg2 is unavailable, or the
         query raises. Callers are responsible for their own zinvite guard.
+        With ``timeout_ms`` the query is cancelled by Postgres after that long and the
+        result is None. Such a read is made inside a page load, so nothing is retried:
+        not a cancelled query, and not a broken or refused connection either.
+        With ``log_error_text=False`` a failure is logged as the label and the exception
+        class only. A Postgres error text can quote the statement with its parameters
+        filled in, so a read whose parameters name a participant must not log it.
         """
         try:
             import psycopg2  # importability check; used in _pg_connection
@@ -895,17 +961,30 @@ class PolisServerClient:
             try:
                 with _pg_connection(self._db_url) as conn:
                     with conn.cursor() as cur:
+                        if timeout_ms:
+                            # SET LOCAL lasts until the rollback below, so the limit
+                            # never follows the connection back into the pool.
+                            cur.execute('SET LOCAL statement_timeout = %s', (int(timeout_ms),))
                         cur.execute(sql, params)
                         rows = cur.fetchall()
                     conn.rollback()  # end the implicit read-only txn before reuse
                 return rows
-            except (psycopg2.OperationalError, psycopg2.InterfaceError):
-                if attempt == 1:
+            except psycopg2.extensions.QueryCanceledError:
+                logger.warning('Postgres %s timed out', label)
+                return None
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+                if attempt == 1 and not timeout_ms:
                     logger.warning('Postgres %s hit a stale/broken connection; retrying once', label)
                     continue
+                if not log_error_text:
+                    logger.warning('Postgres %s failed: %s', label, type(exc).__name__)
+                    return None
                 logger.exception('Postgres %s failed after retry', label)
                 return None
-            except Exception:
+            except Exception as exc:
+                if not log_error_text:
+                    logger.warning('Postgres %s failed: %s', label, type(exc).__name__)
+                    return None
                 logger.exception('Postgres %s failed', label)
                 return None
 
@@ -1211,6 +1290,37 @@ class PolisServerClient:
             _PERSONAL_VOTES_SQL,
             (zinvite, polis_pid),
             'get_personal_votes',
+        )
+        if rows is None:
+            return None
+        return {int(r[0]): int(r[1]) for r in rows}
+
+    def get_own_votes(
+        self,
+        zinvite: str,
+        subject: str | None,
+        tids: list[int],
+    ) -> dict[int, int] | None:
+        """Return one participant's own votes on the given statements, keyed by tid.
+
+        The participant is named by their conversation-scoped Particiapi subject, never
+        by a pid. Values are Polis's: -1 (agree), 1 (disagree), 0 (pass). A statement
+        without a vote has no key. Returns None when there is no subject, Postgres is
+        unavailable, or the read fails or times out; it never raises. Nothing is stored
+        here. A failure is logged as the query label and the exception class, without
+        the error text, because that text can quote the subject.
+        """
+        if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        tids = sorted({int(tid) for tid in tids})
+        if not tids:
+            return {}
+        rows = self._pg_query(
+            _OWN_VOTES_BY_SUBJECT_SQL,
+            (zinvite, subject, PARTICIAPI_ISSUER, tids),
+            'get_own_votes',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+            log_error_text=False,
         )
         if rows is None:
             return None

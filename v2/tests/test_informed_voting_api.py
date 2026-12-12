@@ -305,6 +305,7 @@ def test_informed_voting_keeps_renderable_card_while_initialization_is_pending(
         'statement': 'Awaiting initialization',
         'canVote': False,
         'voted': False,
+        'choice': None,
         'arguments': {'for': [], 'against': []},
     }]
     # The card still renders, but it cannot be answered, so it is not counted.

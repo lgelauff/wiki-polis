@@ -3322,6 +3322,34 @@ def _save_phase6_gateway(
     _p6_session_cache[key] = gateway.state.to_dict()
 
 
+def _own_informed_votes(
+    conv: Conversation, participant: Participant, tids: list[int],
+) -> dict[int, int] | None:
+    """The requesting participant's own informed-round votes, read for this request only.
+
+    Keyed by the participant's own subject in this consultation: the participant comes
+    from the session and the consultation from the checked URL, never from a request
+    parameter. The result must reach the response body and nothing else: not the session,
+    not a cache, not a log line. Without a bound subject, or when the Polis database
+    fails or is slow, this is None and the deck shows no earlier answer.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return None
+    try:
+        return _polis_server_client().get_own_votes(
+            conv.phase6_polis_conversation_id, subject, tids,
+        )
+    except Exception as exc:
+        # The class name only, as get_own_votes itself logs a failed query: an error
+        # text can quote the subject, or anything else a driver puts in it.
+        current_app.logger.warning(
+            'own informed answers unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return None
+
+
 def _informed_voting_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(
         slug, allow_banned_read=True, allow_access_lost_read=True,
@@ -3335,6 +3363,7 @@ def _informed_voting_api_payload(slug: str) -> dict:
             conversation_id=conv.id,
             participation=participation,
             participant_payload=participant_payload,
+            read_own_votes=lambda tids: _own_informed_votes(conv, participant, tids),
         )
         links = {
             'self': url_for('api_v1.get_informed_voting', slug=slug),
