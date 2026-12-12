@@ -2746,7 +2746,7 @@ export interface components {
             lower: number;
             upper: number;
         } | null;
-        /** @description A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). */
+        /** @description A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). Agree, pass and disagree add up to 100, so when all three shares are multiples of ten the exact shares can be inferred from the three bands. */
         PercentageBand: {
             lower: number;
             upper: number;
@@ -2887,12 +2887,16 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set: agree, pass and disagree are null, so no exact share can be worked back. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
             counts: {
                 agree: number | null;
                 pass: number | null;
                 disagree: number | null;
-                voters: number;
+                /** @description The number of responses: exact in the final report, a range of five before it. */
+                voters: number | {
+                    lower: number;
+                    upper: number;
+                };
             } | null;
             /** @description Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band. */
             percentages: {

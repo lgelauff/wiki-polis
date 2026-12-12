@@ -23,7 +23,7 @@ function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
       <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
       <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
     </div>
-    <span className="p6-bar-label">{msg('conv-bar-label', percentage(percentages.agree), percentage(percentages.pass))}</span>
+    <span className="p6-bar-label">{msg('conv-bar-shares', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass))}</span>
   </>;
 }
 

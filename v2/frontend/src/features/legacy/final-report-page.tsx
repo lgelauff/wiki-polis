@@ -46,8 +46,14 @@ function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
   const {percentages, counts} = tally;
   const msg = useMessage();
   const percentage = useReportedPercentFormat();
+  const participantCount = useParticipantCountFormat();
   if (!percentages) return <span className="p6-bar-label muted">{msg('results-tally-few', floor)}</span>;
   const widths = voteBarWidths(percentages);
+  const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
+  // Before the final report a preview carries the number of responses as a range.
+  const label = !counts ? msg('conv-bar-shares', agree, disagree, pass)
+    : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
+    : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
   const title = msg('report-bar-title', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass));
   return <>
     <div className="p6-vote-bar" title={title}>
@@ -55,9 +61,7 @@ function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
       <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
       <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
     </div>
-    <span className="p6-bar-label">{counts
-      ? msg('report-bar-label', percentage(percentages.agree), percentage(percentages.pass), counts.voters)
-      : msg('conv-bar-label', percentage(percentages.agree), percentage(percentages.pass))}</span>
+    <span className="p6-bar-label">{label}</span>
   </>;
 }
 

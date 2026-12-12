@@ -173,12 +173,12 @@ def test_a_site_admin_preview_is_in_bands_and_gives_no_shift(admin_client, conve
     assert statement['agreementShift'] is None
 
 
-def test_a_site_admin_preview_carries_only_the_number_of_responses_before_close(
+def test_a_site_admin_preview_carries_only_a_range_of_responses_before_close(
     admin_client, conversation,
 ):
-    """Owner decision 2026-12-11: before close the preview sends a site admin the number of
-    responses beside the bands and no agree/pass/disagree counts, so the exact share cannot
-    be worked back."""
+    """Owner decisions 2026-12-11 and 2026-12-12: before close the preview sends a site
+    admin no agree/pass/disagree counts, and the number of responses as a range of five:
+    bands beside the exact number would give the exact counts back."""
     conversation.phase_public_results = True
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     db.session.commit()
@@ -190,10 +190,10 @@ def test_a_site_admin_preview_carries_only_the_number_of_responses_before_close(
 
     statement = data['statements'][0]
     assert statement['initial']['counts'] == {
-        'agree': None, 'pass': None, 'disagree': None, 'voters': 20,
+        'agree': None, 'pass': None, 'disagree': None, 'voters': {'lower': 20, 'upper': 24},
     }
     assert statement['informed']['counts'] == {
-        'agree': None, 'pass': None, 'disagree': None, 'voters': 20,
+        'agree': None, 'pass': None, 'disagree': None, 'voters': {'lower': 20, 'upper': 24},
     }
 
 

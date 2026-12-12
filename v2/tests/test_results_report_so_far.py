@@ -120,7 +120,7 @@ def test_preview_before_the_informed_round_shows_the_explore_round(
         'pass': {'lower': 10, 'upper': 20},
         'disagree': {'lower': 20, 'upper': 30},
     }
-    assert rows[one.id]['initial']['counts']['voters'] == 20
+    assert rows[one.id]['initial']['counts']['voters'] == {'lower': 20, 'upper': 24}
     # Below the floor nothing is shown, not even a count.
     assert rows[two.id]['initial'] == {'counts': None, 'percentages': None, 'belowFloor': True}
     for row in rows.values():

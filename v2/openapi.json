@@ -2651,7 +2651,7 @@
       },
       "PercentageBand": {
         "type": "object",
-        "description": "A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11).",
+        "description": "A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). Agree, pass and disagree add up to 100, so when all three shares are multiples of ten the exact shares can be inferred from the three bands.",
         "required": ["lower", "upper"],
         "additionalProperties": false,
         "properties": {"lower": {"type": "integer", "minimum": 0, "maximum": 90}, "upper": {"type": "integer", "minimum": 10, "maximum": 100}}
@@ -2848,14 +2848,21 @@
           "belowFloor": {"type": "boolean", "description": "Fewer responses than the reporting floor (10): counts and percentages are null."},
           "counts": {
             "type": ["object", "null"],
-            "description": "Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set: agree, pass and disagree are null, so no exact share can be worked back.",
+            "description": "Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back.",
             "required": ["agree", "pass", "disagree", "voters"],
             "additionalProperties": false,
             "properties": {
               "agree": {"type": ["integer", "null"], "minimum": 0},
               "pass": {"type": ["integer", "null"], "minimum": 0},
               "disagree": {"type": ["integer", "null"], "minimum": 0},
-              "voters": {"type": "integer", "minimum": 0}
+              "voters": {
+                "description": "The number of responses: exact in the final report, a range of five before it.",
+                "oneOf": [
+                  {"type": "integer", "minimum": 0},
+                  {"type": "object", "required": ["lower", "upper"], "additionalProperties": false,
+                   "properties": {"lower": {"type": "integer", "minimum": 0}, "upper": {"type": "integer", "minimum": 0}}}
+                ]
+              }
             }
           },
           "percentages": {

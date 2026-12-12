@@ -75,9 +75,11 @@ def test_banded_tally_carries_bands_and_no_whole_percent():
     }
 
 
-def test_banded_tally_with_counts_carries_only_the_number_of_responses():
+def test_banded_tally_with_counts_carries_only_a_range_of_responses():
     shown = rules.tally(_counts(53, 9, 38), exact_counts=True, banded=True)
-    assert shown['counts'] == {'agree': None, 'pass': None, 'disagree': None, 'voters': 100}
+    assert shown['counts'] == {
+        'agree': None, 'pass': None, 'disagree': None, 'voters': {'lower': 100, 'upper': 104},
+    }
 
 
 def test_banded_tally_below_the_floor_stays_withheld():

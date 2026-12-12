@@ -106,7 +106,7 @@ test('under qqx, each percentage is a band in the label and the tooltip, and the
   const pass = '(results-percent-band: 10%, 20%)';
   const disagree = '(results-percent-band: 20%, 30%)';
   // Consensus and divisive each list the statement once.
-  expect(screen.getAllByText(`(conv-bar-label: ${agree}, ${pass})`)).toHaveLength(2);
+  expect(screen.getAllByText(`(conv-bar-shares: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
   expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
   // Middles 65, 25 and 15 add up to 105 and are scaled to fill the bar.
   const widths = (name: string) => Number.parseFloat(document.querySelector<HTMLElement>(`.p6-bar-${name}`)!.style.width);

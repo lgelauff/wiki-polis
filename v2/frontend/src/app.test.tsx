@@ -960,7 +960,7 @@ test('renders preliminary results from the message catalogue, not from source li
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
         'report-highest-agreement': 'CATALOGUE TOP AGREEMENT',
         'report-most-divisive': 'CATALOGUE CONTENTION',
-        'conv-bar-label': '$1 in favour and $2 abstaining',
+        'conv-bar-shares': '$1 in favour, $2 against and $3 abstaining',
         'results-percent-band': '$1 UP TO $2',
         'conv-participant-count': '$1 {{PLURAL:$1|voter|voters}}',
       }),
@@ -1018,8 +1018,8 @@ test('renders preliminary results from the message catalogue, not from source li
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
   expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
   // $1/$2 substitution, and the original English is gone
-  expect(screen.getAllByText('70% UP TO 80% in favour and 20% UP TO 30% abstaining')).toHaveLength(2);
-  expect(screen.queryAllByText('70% agree · 20% pass')).toHaveLength(0);
+  expect(screen.getAllByText('70% UP TO 80% in favour, 10% UP TO 20% against and 20% UP TO 30% abstaining')).toHaveLength(2);
+  expect(document.body.textContent).not.toContain(' agree · ');
   // {{PLURAL:}} selects the plural form for 22 participants
   expect(screen.getByText('22 voters')).toBeVisible();
 });

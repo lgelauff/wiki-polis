@@ -83,7 +83,7 @@ test('renders the final report from the catalogue English', async () => {
   expect(screen.getByText('1 group found in the informed opinion round')).toBeVisible();
   expect(screen.getByText('· 11 participants')).toBeVisible();
   expect(screen.getByText('Moderation applied: 1 statement excluded')).toBeVisible();
-  expect(screen.getAllByText('60% agree · 15% pass · 20 responses')[0]).toBeVisible();
+  expect(screen.getAllByText('60% agree · 25% disagree · 15% pass · 20 responses')[0]).toBeVisible();
   expect(screen.getByText(/Your participation is recorded under pseudonym/)).toHaveTextContent('quiet-otter');
   // Participant- and organizer-authored content is never routed through the catalogue.
   expect(screen.getByRole('heading', {name: 'Community strategy'})).toBeVisible();
@@ -104,7 +104,7 @@ test('renders report text from the catalogue, not from source literals', async (
         'report-table-aria': 'CATALOGUE TABLE LABEL',
         'report-featured-count': 'Featured count is $1',
         'report-groups-sub': '$1 {{PLURAL:$1|cluster|clusters}} found',
-        'report-bar-label': '$1 in favour, $2 abstaining, over $3 {{PLURAL:$3|ballot|ballots}}',
+        'report-bar-shares': '$1 in favour, $2 against, $3 abstaining, over $4 {{PLURAL:$4|ballot|ballots}}',
         'report-methodology-shift-body': 'Computed as <em>CATALOGUE FORMULA</em>.',
         'report-badge-agree': 'in favour',
         'report-status-final': 'CATALOGUE STATUS',
@@ -118,7 +118,7 @@ test('renders report text from the catalogue, not from source literals', async (
   expect(screen.getByRole('table', {name: 'CATALOGUE TABLE LABEL'})).toBeVisible();
   expect(screen.getByText('Featured count is 1')).toBeVisible();
   expect(screen.getByText('1 cluster found')).toBeVisible();
-  expect(screen.getAllByText('60% in favour, 15% abstaining, over 20 ballots')[0]).toBeVisible();
+  expect(screen.getAllByText('60% in favour, 25% against, 15% abstaining, over 20 ballots')[0]).toBeVisible();
   expect(screen.getByText('in favour')).toBeVisible();
   expect(screen.getByText('CATALOGUE STATUS')).toBeVisible();
   // Inline markup in a catalogue message stays markup rather than being escaped into text.
@@ -152,8 +152,8 @@ test('under nl, the whole percentages from the server are written the Dutch way'
     statements: [{...first, initial: {counts: first.initial!.counts, percentages: {agree: 63, pass: 15, disagree: 22}, belowFloor: false}, agreementShift: 8}],
   }, 'nl');
 
-  expect((await screen.findAllByText('63% eens · 15% overgeslagen · 20 antwoorden', {}, {timeout: 5000}))[0]).toBeVisible();
-  expect(screen.getAllByTitle('Eens 63% · Oneens 22% · Overgeslagen 15%')[0]).toBeInTheDocument();
+  // The label under the bar is a new message with no Dutch translation yet; the tooltip has one.
+  expect((await screen.findAllByTitle('Eens 63% · Oneens 22% · Overgeslagen 15%', {}, {timeout: 5000}))[0]).toBeInTheDocument();
   expect(screen.getByText('+8%')).toBeVisible();
   expect(screen.getByText('82%')).toBeVisible();
 });
@@ -178,7 +178,7 @@ test('the public view shows percentages without the number of responses', async 
     viewer: {participating: false, pseudonym: null, revealState: null},
   });
 
-  expect((await screen.findAllByText('60% agree · 15% pass', {}, {timeout: 5000}))[0]).toBeVisible();
+  expect((await screen.findAllByText('60% agree · 25% disagree · 15% pass', {}, {timeout: 5000}))[0]).toBeVisible();
   for (const label of document.querySelectorAll('.p6-bar-label')) {
     expect(label).not.toHaveTextContent(/\d+ responses/);
   }
@@ -205,8 +205,8 @@ const previewFixture: components['schemas']['ResultsReport'] = {
   context: {...reportFixture.context, status: 'provisional'},
   statements: [{
     ...reportFixture.statements[0]!,
-    initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
-    informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
+    initial: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
+    informed: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
     agreementShift: null,
   }],
   opinionGroups: [{
@@ -241,8 +241,10 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
   const table = await screen.findByRole('table', {}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
   // The Explore tally (ranked twice and in the table) and the informed one (in the table).
-  expect(screen.getAllByText(`(report-bar-label: ${band(60)}, ${band(10)}, 20)`)).toHaveLength(3);
-  expect(within(table).getByText(`(report-bar-label: ${band(70)}, ${band(20)}, 20)`)).toBeVisible();
+  // The number of responses is a range before close, and the disagree share is in the label.
+  const responses = '(results-count-range: 20, 24)';
+  expect(screen.getAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`)).toHaveLength(3);
+  expect(within(table).getByText(`(report-bar-shares-range: ${band(70)}, ${band(10)}, ${band(20)}, ${responses})`)).toBeVisible();
   expect(within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`)).toBeInTheDocument();
   // Middles 75, 15 and 25 add up to 115 and are scaled to fill the bar.
   const informedBar = within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`);

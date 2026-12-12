@@ -30,8 +30,15 @@ whole percent, and the shift between rounds is withheld: an exact figure says mo
 small group supports (owner, 2026-12-11; provisional, the band edges will be fine-tuned).
 The final report, after close, keeps whole percentages and shifts.
 
-Named exceptions, both admin work tools and not results views, which keep exact figures
-before close and are not banded:
+What the bands do not hide (owner, 2026-12-12, accepted): agree, pass and disagree add up
+to 100%, so when all three shares are multiples of ten the lower edges of the three bands
+add up to 100 and the exact shares follow. A band is a coarser figure, not a guarantee
+that the exact share cannot be inferred. For that reason a site admin's preview carries
+the number of responses as a range of five before close, never the exact number: bands
+beside an exact number of responses would give the exact counts back.
+
+Named exceptions, both organizer work tools and not results views, which keep exact
+figures before close and are not banded (owner, 2026-12-12, for the Featured page):
 
 - the moderation Statements page shows exact agree/pass/disagree counts (owner,
   2026-10-30, D6); see ``services.admin_statements``;
@@ -134,7 +141,8 @@ def tally(counts: dict | None, *, exact_counts: bool, banded: bool = False,
     page says "fewer than 10 responses" and nothing can be worked back. ``exact_counts``
     is false for the public, who see percentages only (decision 4, D8). ``banded`` is true
     before the final report: each percentage is then a band (see ``percent_band``), and the
-    counts hold only the number of responses, so no exact share can be worked back.
+    counts hold only the number of responses, as a range of five (``participant_count``):
+    bands beside the exact number would give the exact counts back.
     """
     if counts is None:
         return None
@@ -148,7 +156,10 @@ def tally(counts: dict | None, *, exact_counts: bool, banded: bool = False,
     if not exact_counts:
         shown_counts = None
     elif banded:
-        shown_counts = {'agree': None, 'pass': None, 'disagree': None, 'voters': voters}
+        shown_counts = {
+            'agree': None, 'pass': None, 'disagree': None,
+            'voters': participant_count(voters, exact=False),
+        }
     else:
         shown_counts = {'agree': agree, 'pass': pass_, 'disagree': disagree, 'voters': voters}
     return {
