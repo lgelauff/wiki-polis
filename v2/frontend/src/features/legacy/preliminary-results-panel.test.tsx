@@ -9,17 +9,30 @@ import type {components} from '../../api/schema';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
+import {renderAsQqx} from '../../test/i18n';
 import {server} from '../../test/server';
-import dutch from '../../../../i18n/nl.json';
 
 type Statement = components['schemas']['ResultsReport']['statements'][number];
+
+type Tally = NonNullable<Statement['informed']>;
+
+/** The band the server puts a share in before the final report (reporting_rules.percent_band). */
+const band = (percent: number) => {
+  const lower = Math.min(Math.floor(percent / 10) * 10, 90);
+  return {lower, upper: lower + 10};
+};
+
+/** A tally as the preliminary results carry it: bands, no counts. */
+const banded = (agree: number, pass: number, disagree: number): Tally => ({
+  counts: null, percentages: {agree: band(agree), pass: band(pass), disagree: band(disagree)}, belowFloor: false,
+});
 
 function statement(id: number, viewerChoice: Statement['viewerChoice']): Statement {
   return {
     featuredStatementId: id, statement: `Statement ${id}`,
-    initial: {counts: {agree: 4, pass: 3, disagree: 3, voters: 10}, percentages: {agree: 40, pass: 30, disagree: 30}, belowFloor: false},
-    informed: {counts: {agree: 4, pass: 3, disagree: 3, voters: 10}, percentages: {agree: 40, pass: 30, disagree: 30}, belowFloor: false},
-    agreementShift: 0, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    // The preliminary view is one round: no initial tally and no shift.
+    initial: null, informed: banded(40, 30, 30),
+    agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
@@ -50,13 +63,8 @@ function renderPanel(locale = 'en') {
   );
 }
 
-const tally = (agree: number, pass: number, disagree: number): NonNullable<Statement['informed']> => ({
-  counts: {agree, pass, disagree, voters: agree + pass + disagree},
-  percentages: {agree: agree * 5, pass: pass * 5, disagree: disagree * 5}, belowFloor: false,
-});
-
 test('no own-vote line on the results, even for a participant with a recorded choice', async () => {
-  serveResults([{...statement(1, 'agree'), informed: tally(18, 0, 2)}]);
+  serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}]);
   renderPanel();
   await screen.findAllByText('Statement 1');
 
@@ -64,15 +72,11 @@ test('no own-vote line on the results, even for a participant with a recorded ch
 });
 
 test('preliminary results rank informed-vote consensus and contention without phase comparisons', async () => {
-  const tallies = (agree: number, pass: number, disagree: number): NonNullable<Statement['informed']> => ({
-    counts: {agree: 10, pass: 2, disagree: 8, voters: 20},
-    percentages: {agree, pass, disagree}, belowFloor: false,
-  });
   const rows = [
-    {...statement(1, null), initial: tallies(95, 0, 5), informed: tallies(10, 10, 80), agreementShift: -65},
-    {...statement(2, null), initial: tallies(10, 0, 90), informed: tallies(85, 5, 10), agreementShift: 75},
-    {...statement(3, null), initial: tallies(50, 0, 50), informed: tallies(45, 10, 45), agreementShift: -5},
-    {...statement(4, null), initial: tallies(20, 0, 80), informed: tallies(15, 10, 75), agreementShift: -5},
+    {...statement(1, null), informed: banded(10, 10, 80)},
+    {...statement(2, null), informed: banded(85, 5, 10)},
+    {...statement(3, null), informed: banded(45, 10, 45)},
+    {...statement(4, null), informed: banded(25, 10, 65)},
   ];
   serveResults(rows);
   renderPanel();
@@ -90,17 +94,27 @@ test('preliminary results rank informed-vote consensus and contention without ph
   expect(screen.queryByRole('columnheader', {name: 'Shift'})).not.toBeInTheDocument();
 });
 
-test('under nl, the whole percentages from the server are written the Dutch way', async () => {
-  // The server rounds once, half up, to whole percent (#233): 10, 2 and 4 of 16 give 63, 13, 25.
-  server.use(http.get(new URL('/api/v1/i18n/:locale', globalThis.location.origin).toString(), () => HttpResponse.json(dutch)));
-  const tally = {counts: {agree: 10, pass: 2, disagree: 4, voters: 16}, percentages: {agree: 63, pass: 13, disagree: 25}, belowFloor: false};
-  serveResults([{...statement(1, null), initial: tally, informed: tally, agreementShift: -3}]);
-  renderPanel('nl');
-  await screen.findByRole('heading', {name: 'Meeste overeenstemming'});
+test('under qqx, each percentage is a band in the label and the tooltip, and the bar is drawn from the band middles', async () => {
+  // 63%, 13% and 25% as the server bands them. Under qqx every message renders as its key
+  // with its values, so this follows the wiring and not the wording.
+  renderAsQqx();
+  serveResults([{...statement(1, null), informed: banded(63, 13, 25)}]);
+  renderPanel('qqx');
+  await screen.findByRole('heading', {name: '(report-highest-agreement)'});
 
-  expect(screen.getAllByText('63% eens · 13% overgeslagen')).toHaveLength(2);
-  expect(screen.getAllByTitle('Eens 63% · Oneens 25% · Overgeslagen 13%')).toHaveLength(2);
-  expect(screen.queryByText('-3%')).not.toBeInTheDocument();
+  const agree = '(results-percent-band: 60%, 70%)';
+  const pass = '(results-percent-band: 10%, 20%)';
+  const disagree = '(results-percent-band: 20%, 30%)';
+  // Consensus and divisive each list the statement once.
+  expect(screen.getAllByText(`(conv-bar-label: ${agree}, ${pass})`)).toHaveLength(2);
+  expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
+  // Middles 65, 25 and 15 add up to 105 and are scaled to fill the bar.
+  const widths = (name: string) => Number.parseFloat(document.querySelector<HTMLElement>(`.p6-bar-${name}`)!.style.width);
+  expect(widths('agree')).toBeCloseTo(6500 / 105, 3);
+  expect(widths('disagree')).toBeCloseTo(2500 / 105, 3);
+  expect(widths('pass')).toBeCloseTo(1500 / 105, 3);
+  // No whole percent anywhere in the panel.
+  expect(document.querySelector('.results-section')?.textContent).not.toMatch(/63|13%|25%/);
 });
 
 test('when every statement is still below the floor, the panel says so instead of "no results"', async () => {

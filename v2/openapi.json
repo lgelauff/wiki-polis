@@ -1419,7 +1419,7 @@
             }}},
             "informedVoting": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["participants", "statementCount", "largestShift", "excludedStatementCount", "excludedParticipantCount"], "additionalProperties": false, "properties": {
               "participants": {"type": ["integer", "null"], "minimum": 0}, "statementCount": {"type": "integer", "minimum": 0},
-              "largestShift": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text", "shift"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "shift": {"type": "number"}}}]},
+              "largestShift": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text", "shift"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "shift": {"type": ["number", "null"], "description": "Whole points; null before the final report (the statement is named without its exact shift)."}}}]},
               "excludedStatementCount": {"type": "integer", "minimum": 0}, "excludedParticipantCount": {"type": "integer", "minimum": 0}
             }}]}
           }},
@@ -2649,6 +2649,20 @@
           {"type": "null"}
         ]
       },
+      "PercentageBand": {
+        "type": "object",
+        "description": "A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11).",
+        "required": ["lower", "upper"],
+        "additionalProperties": false,
+        "properties": {"lower": {"type": "integer", "minimum": 0, "maximum": 90}, "upper": {"type": "integer", "minimum": 10, "maximum": 100}}
+      },
+      "ReportedPercentage": {
+        "description": "A percentage of responses: a whole percent in the final report, a band before it (preliminary results and a site admin's preview).",
+        "oneOf": [
+          {"type": "integer", "minimum": 0, "maximum": 100},
+          {"$ref": "#/components/schemas/PercentageBand"}
+        ]
+      },
       "IntermediateResultsResponse": {
         "type": "object",
         "required": ["data"],
@@ -2677,7 +2691,7 @@
         "properties": {
           "choice": {"type": "string", "enum": ["agree", "disagree"]},
           "statement": {"type": "string"},
-          "percentage": {"type": "integer", "minimum": 0, "maximum": 100}
+          "percentage": {"$ref": "#/components/schemas/PercentageBand"}
         }
       },
       "IntermediateResultGroup": {
@@ -2799,7 +2813,7 @@
           "statement": {"type": "string"},
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
-          "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses."},
+          "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview)."},
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerMatchesGroup": {"type": ["boolean", "null"]},
@@ -2834,25 +2848,25 @@
           "belowFloor": {"type": "boolean", "description": "Fewer responses than the reporting floor (10): counts and percentages are null."},
           "counts": {
             "type": ["object", "null"],
-            "description": "Exact counts; null below the floor and in the public view.",
+            "description": "Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set: agree, pass and disagree are null, so no exact share can be worked back.",
             "required": ["agree", "pass", "disagree", "voters"],
             "additionalProperties": false,
             "properties": {
-              "agree": {"type": "integer", "minimum": 0},
-              "pass": {"type": "integer", "minimum": 0},
-              "disagree": {"type": "integer", "minimum": 0},
+              "agree": {"type": ["integer", "null"], "minimum": 0},
+              "pass": {"type": ["integer", "null"], "minimum": 0},
+              "disagree": {"type": ["integer", "null"], "minimum": 0},
               "voters": {"type": "integer", "minimum": 0}
             }
           },
           "percentages": {
             "type": ["object", "null"],
-            "description": "Whole percent of all responses, rounded half up once by the server; null below the floor.",
+            "description": "Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band.",
             "required": ["agree", "pass", "disagree"],
             "additionalProperties": false,
             "properties": {
-              "agree": {"type": "integer", "minimum": 0, "maximum": 100},
-              "pass": {"type": "integer", "minimum": 0, "maximum": 100},
-              "disagree": {"type": "integer", "minimum": 0, "maximum": 100}
+              "agree": {"$ref": "#/components/schemas/ReportedPercentage"},
+              "pass": {"$ref": "#/components/schemas/ReportedPercentage"},
+              "disagree": {"$ref": "#/components/schemas/ReportedPercentage"}
             }
           }
         }
@@ -2875,7 +2889,7 @@
         "properties": {
           "choice": {"type": "string", "enum": ["agree", "disagree"]},
           "statement": {"type": "string"},
-          "percentage": {"type": ["number", "null"], "minimum": 0, "maximum": 100}
+          "percentage": {"oneOf": [{"$ref": "#/components/schemas/ReportedPercentage"}, {"type": "null"}]}
         }
       },
       "ResultsLinks": {

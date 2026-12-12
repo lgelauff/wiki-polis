@@ -901,7 +901,7 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
     assert data['consensus'] == [{
         'choice': 'agree',
         'statement': 'Cats make excellent companions',
-        'percentage': 82,
+        'percentage': {'lower': 80, 'upper': 90},     # 9 of 11, served as a band
     }]
 
 

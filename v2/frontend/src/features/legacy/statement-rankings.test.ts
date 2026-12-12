@@ -1,7 +1,7 @@
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
-import {rankOpinionStatements} from './statement-rankings';
+import {percentMidpoint, rankOpinionStatements, voteBarWidths} from './statement-rankings';
 
 type Statement = components['schemas']['ResultsStatement'];
 
@@ -54,4 +54,49 @@ test('divisive ranks by the smaller side, at most three', () => {
   );
 
   expect(ids(divisive)).toEqual([2, 5, 4]);
+});
+
+// Before the final report the server sends bands (reporting_rules.percent_band).
+function bandedRow(id: number, agree: number, pass: number, disagree: number): Statement {
+  const band = (percent: number) => {
+    const lower = Math.min(Math.floor(percent / 10) * 10, 90);
+    return {lower, upper: lower + 10};
+  };
+  const tally = {
+    counts: null, percentages: {agree: band(agree), pass: band(pass), disagree: band(disagree)}, belowFloor: false,
+  };
+  return {...row(id, 0, 0, 0), initial: null, informed: tally};
+}
+
+test('banded statements rank by band; the same band keeps the order the server sent', () => {
+  const {consensus} = rankOpinionStatements(
+    [bandedRow(1, 62, 8, 30), bandedRow(2, 91, 4, 5), bandedRow(3, 68, 2, 30), bandedRow(4, 75, 5, 20)],
+    'informed',
+  );
+
+  expect(ids(consensus)).toEqual([2, 4, 1]);
+});
+
+test('a banded statement with either side in the lowest band is not divisive', () => {
+  const {divisive} = rankOpinionStatements(
+    [bandedRow(1, 91, 4, 5), bandedRow(2, 45, 10, 45), bandedRow(3, 9, 1, 90), bandedRow(4, 70, 10, 20)],
+    'informed',
+  );
+
+  expect(ids(divisive)).toEqual([2, 4]);
+});
+
+test('a band is drawn at its middle, a whole percent where it is', () => {
+  expect(percentMidpoint({lower: 10, upper: 20})).toBe(15);
+  expect(percentMidpoint({lower: 90, upper: 100})).toBe(95);
+  expect(percentMidpoint(53)).toBe(53);
+});
+
+test('a banded bar is scaled to fill its width; a whole-percent bar is left as it is', () => {
+  const band = (lower: number) => ({lower, upper: lower + 10});
+  const banded = voteBarWidths({agree: band(30), disagree: band(30), pass: band(30)});
+  expect(banded.agree + banded.disagree + banded.pass).toBeCloseTo(100, 6);
+  expect(banded.agree).toBeCloseTo(banded.pass, 6);
+  // 33 + 33 + 33: the final report's bar keeps its rounded shares.
+  expect(voteBarWidths({agree: 33, disagree: 33, pass: 33})).toEqual({agree: 33, disagree: 33, pass: 33});
 });

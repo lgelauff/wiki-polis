@@ -1,5 +1,7 @@
 """The shared reporting rules (#233): floor on the base, half-up rounding once."""
 
+import pytest
+
 from services import reporting_rules as rules
 
 
@@ -11,6 +13,76 @@ def test_percent_is_whole_and_rounds_half_up_once():
     assert rules.percent(0, 10) == 0
     assert rules.percent(10, 10) == 100
     assert rules.percent(5, 0) is None
+
+
+def test_percent_band_puts_every_share_in_a_ten_point_band():
+    band = lambda lower: {'lower': lower, 'upper': lower + rules.PERCENT_BAND_WIDTH}
+    assert rules.PERCENT_BAND_WIDTH == 10
+    assert rules.percent_band(0, 100) == band(0)
+    assert rules.percent_band(9, 100) == band(0)
+    assert rules.percent_band(10, 100) == band(10)      # on an edge: the upper band
+    assert rules.percent_band(53, 100) == band(50)
+    assert rules.percent_band(89, 100) == band(80)
+    assert rules.percent_band(90, 100) == band(90)
+    assert rules.percent_band(99, 100) == band(90)
+    assert rules.percent_band(100, 100) == band(90)     # no band above 90-100
+    assert rules.percent_band(0, 10) == band(0)
+    assert rules.percent_band(10, 10) == band(90)
+    assert rules.percent_band(5, 0) is None
+
+
+@pytest.mark.parametrize('n, base', [(-1, 10), (11, 10), (101, 100), (-5, 100)])
+def test_percent_band_refuses_a_count_that_is_not_a_share_of_the_base(n, base):
+    with pytest.raises(ValueError):
+        rules.percent_band(n, base)
+
+
+def test_percent_band_of_an_empty_base_is_nothing_whatever_the_count():
+    assert rules.percent_band(0, 0) is None
+    assert rules.percent_band(3, 0) is None
+    assert rules.percent_band(0, -1) is None
+
+
+def test_percent_band_comes_from_the_integers_not_from_a_rounded_percent():
+    # 999/10000 = 9.99% rounds to 10, which would land in 10-20; the exact share is below 10.
+    assert rules.percent(999, 10000) == 10
+    assert rules.percent_band(999, 10000) == {'lower': 0, 'upper': 10}
+    # 199/1000 = 19.9% rounds to 20.
+    assert rules.percent_band(199, 1000) == {'lower': 10, 'upper': 20}
+    assert rules.percent_band(1, 3) == {'lower': 30, 'upper': 40}
+
+
+def test_every_share_falls_in_exactly_its_own_band():
+    for base in (10, 13, 97, 100):
+        for n in range(base + 1):
+            band = rules.percent_band(n, base)
+            assert band['upper'] - band['lower'] == rules.PERCENT_BAND_WIDTH
+            assert 0 <= band['lower'] and band['upper'] <= 100
+            assert band['lower'] * base <= 100 * n
+            assert 100 * n < band['upper'] * base or (n == base and band['upper'] == 100)
+
+
+def test_banded_tally_carries_bands_and_no_whole_percent():
+    shown = rules.tally(_counts(53, 9, 38), exact_counts=False, banded=True)
+    assert shown == {
+        'counts': None,
+        'percentages': {
+            'agree': {'lower': 50, 'upper': 60},
+            'pass': {'lower': 0, 'upper': 10},
+            'disagree': {'lower': 30, 'upper': 40},
+        },
+        'belowFloor': False,
+    }
+
+
+def test_banded_tally_with_counts_carries_only_the_number_of_responses():
+    shown = rules.tally(_counts(53, 9, 38), exact_counts=True, banded=True)
+    assert shown['counts'] == {'agree': None, 'pass': None, 'disagree': None, 'voters': 100}
+
+
+def test_banded_tally_below_the_floor_stays_withheld():
+    withheld = rules.tally(_counts(6, 1, 2), exact_counts=False, banded=True)
+    assert withheld == {'counts': None, 'percentages': None, 'belowFloor': True}
 
 
 def test_shift_comes_from_exact_shares_and_rounds_once():

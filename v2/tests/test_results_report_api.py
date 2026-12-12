@@ -311,7 +311,12 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
     statement = data['statements'][0]
     assert statement['initial'] is None
     assert statement['informed']['counts'] is None
-    assert statement['informed']['percentages']['agree'] == 70
+    # Before the final report: bands, not whole percentages (14, 4 and 2 of 20).
+    assert statement['informed']['percentages'] == {
+        'agree': {'lower': 70, 'upper': 80},
+        'pass': {'lower': 20, 'upper': 30},
+        'disagree': {'lower': 10, 'upper': 20},
+    }
     assert statement['agreementShift'] is None
     assert data['participation']['initialRound'] is None
     assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}

@@ -4422,8 +4422,11 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             if row.get('shift') is not None
         ), key=lambda row: abs(row['shift']), default=None)
         if biggest:
+            # Before the final report the statement is named without the exact shift,
+            # as in the report preview (reporting_rules: preliminary percentage bands).
             biggest_shift = {
-                'text': biggest['text'], 'shift': biggest['shift'],
+                'text': biggest['text'],
+                'shift': biggest['shift'] if conv.closed_at else None,
             }
         results_filter = phase6_results.get('filter')
         informed_summary = {

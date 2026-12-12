@@ -18,14 +18,14 @@ def _build(results, stats=None):
     )
 
 
-def test_consensus_uses_each_statement_base_and_rounds_once():
+def test_consensus_uses_each_statement_base_and_serves_a_band():
     math = RoundOpinionMath(30, (), (
         ConsensusPosition(1, 'agree', 15, 16),
         ConsensusPosition(2, 'disagree', 8, 9),
         ConsensusPosition(3, 'agree', 11, 12),
     ))
     assert consensus(math, {1: 'Visible text', 2: 'Below floor'}) == [
-        {'choice': 'agree', 'statement': 'Visible text', 'percentage': 94},
+        {'choice': 'agree', 'statement': 'Visible text', 'percentage': {'lower': 90, 'upper': 100}},
     ]
 
 
@@ -50,7 +50,7 @@ def test_intermediate_groups_require_the_round_and_every_group_to_clear_the_floo
                             texts, intermediate=True)
     assert len(groups) == 2
     assert groups[0]['positions'] == [
-        {'choice': 'agree', 'statement': 'Visible text', 'percentage': 80},
+        {'choice': 'agree', 'statement': 'Visible text', 'percentage': {'lower': 80, 'upper': 90}},
     ]
     assert groups[0]['memberCount'] is None
 

@@ -114,7 +114,12 @@ def test_preview_before_the_informed_round_shows_the_explore_round(
     assert data['moderation']['excludedStatements'] == 1
     rows = {row['featuredStatementId']: row for row in data['statements']}
     assert set(rows) == {one.id, two.id}
-    assert rows[one.id]['initial']['percentages'] == {'agree': 60, 'pass': 15, 'disagree': 25}
+    # A preview comes before the final report: 60%, 15% and 25% are served as bands.
+    assert rows[one.id]['initial']['percentages'] == {
+        'agree': {'lower': 60, 'upper': 70},
+        'pass': {'lower': 10, 'upper': 20},
+        'disagree': {'lower': 20, 'upper': 30},
+    }
     assert rows[one.id]['initial']['counts']['voters'] == 20
     # Below the floor nothing is shown, not even a count.
     assert rows[two.id]['initial'] == {'counts': None, 'percentages': None, 'belowFloor': True}
@@ -441,7 +446,8 @@ def test_preview_can_show_finished_explore_groups_without_featured_statements(ad
     assert data['initialOpinionGroups'] == [
         {
             'label': 'Group 1', 'memberCount': {'lower': 15, 'upper': 19}, 'belowFloor': False,
-            'positions': [{'choice': 'agree', 'statement': 'Visible statement', 'percentage': 75}],
+            'positions': [{'choice': 'agree', 'statement': 'Visible statement',
+                           'percentage': {'lower': 70, 'upper': 80}}],
         },
         {'label': 'Group 2', 'memberCount': None, 'belowFloor': True, 'positions': []},
     ]
