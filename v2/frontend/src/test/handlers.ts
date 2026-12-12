@@ -662,6 +662,7 @@ export const handlers = [
           statement: 'Regional communities should share infrastructure funding.',
           canVote: true,
           voted: false,
+          choice: null,
           arguments: {
             for: [{id: 81, body: 'Shared funding reduces duplicated maintenance.', helpfulVotes: 7}],
             against: [{id: 82, body: 'Regional priorities may require independent budgets.', helpfulVotes: 4}],
