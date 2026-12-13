@@ -3290,6 +3290,7 @@ a { color: var(--pass); }
 }
 
 /* Results comparison table */
+.report-table-scroll { max-width: 100%; overflow-x: auto; }
 .p6-results-table {
   width: 100%;
   border-collapse: collapse;
