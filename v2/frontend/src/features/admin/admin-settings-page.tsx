@@ -269,7 +269,7 @@ export function AdminSettingsVouchersPage({conversationId}: {conversationId: num
       lifecycle={lifecycle}
       tab="vouchers"
     >
-      <AdminComing what="generating, importing, checking and withdrawing access codes here" issue={368} />
+      <AdminComing what="generating, importing, checking and withdrawing access codes here" issue={544} />
     </AdminSettingsFrame>
   );
 }
@@ -596,9 +596,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [
-    {what: 'the language the consultation is written in', issue: 473},
-    {what: 'keeping the submission form open while new statements are no longer shown', issue: 473},
-    {what: 'publishing the moderation log', issue: 473},
+    {what: 'the language the consultation is written in', issue: 513},
+    {what: 'keeping the submission form open while new statements are no longer shown', issue: 304},
+    {what: 'publishing the moderation log', issue: 549},
   ] : practice ? [] : [
     ...(gated ? [COMING_VISIBILITY, COMING_REVEAL] : []),
   ];

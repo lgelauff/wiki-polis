@@ -565,12 +565,12 @@ export const handlers = [
       participantCount: 12,
       smallSample: true,
       consensus: [
-        {choice: 'agree', statement: 'Shared maintenance matters.', percentage: 82},
-        {choice: 'disagree', statement: 'Centralize every budget.', percentage: 64},
+        {choice: 'agree', statement: 'Shared maintenance matters.', percentage: {lower: 80, upper: 90}},
+        {choice: 'disagree', statement: 'Centralize every budget.', percentage: {lower: 60, upper: 70}},
       ],
       groups: [{
         label: 'Group 1',
-        positions: [{choice: 'agree', statement: 'Local autonomy matters.', percentage: 76}],
+        positions: [{choice: 'agree', statement: 'Local autonomy matters.', percentage: {lower: 70, upper: 80}}],
       }],
       links: {
         self: '/api/v1/conversations/community-strategy/intermediate-results',

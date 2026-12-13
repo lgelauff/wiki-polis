@@ -1940,7 +1940,8 @@ export interface components {
                     statementCount: number;
                     largestShift: null | {
                         text: string;
-                        shift: number;
+                        /** @description Whole points; null before the final report (the statement is named without its exact shift). */
+                        shift: number | null;
                     };
                     excludedStatementCount: number;
                     excludedParticipantCount: number;
@@ -2750,6 +2751,13 @@ export interface components {
             lower: number;
             upper: number;
         } | null;
+        /** @description A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). Agree, pass and disagree add up to 100, so when all three shares are multiples of ten the exact shares can be inferred from the three bands. */
+        PercentageBand: {
+            lower: number;
+            upper: number;
+        };
+        /** @description A percentage of responses: a whole percent in the final report, a band before it (preliminary results and a site admin's preview). */
+        ReportedPercentage: number | components["schemas"]["PercentageBand"];
         IntermediateResultsResponse: {
             data: components["schemas"]["IntermediateResults"];
         };
@@ -2771,7 +2779,7 @@ export interface components {
             /** @enum {string} */
             choice: "agree" | "disagree";
             statement: string;
-            percentage: number;
+            percentage: components["schemas"]["PercentageBand"];
         };
         IntermediateResultGroup: {
             label: string;
@@ -2867,7 +2875,7 @@ export interface components {
             statement: string;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses. */
+            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
             /**
              * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
@@ -2928,18 +2936,22 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
             counts: {
-                agree: number;
-                pass: number;
-                disagree: number;
-                voters: number;
+                agree: number | null;
+                pass: number | null;
+                disagree: number | null;
+                /** @description The number of responses: exact in the final report, a range of five before it. */
+                voters: number | {
+                    lower: number;
+                    upper: number;
+                };
             } | null;
-            /** @description Whole percent of all responses, rounded half up once by the server; null below the floor. */
+            /** @description Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band. */
             percentages: {
-                agree: number;
-                pass: number;
-                disagree: number;
+                agree: components["schemas"]["ReportedPercentage"];
+                pass: components["schemas"]["ReportedPercentage"];
+                disagree: components["schemas"]["ReportedPercentage"];
             } | null;
         };
         ResultsOpinionGroup: {
@@ -2953,7 +2965,7 @@ export interface components {
             /** @enum {string} */
             choice: "agree" | "disagree";
             statement: string;
-            percentage: number | null;
+            percentage: components["schemas"]["ReportedPercentage"] | null;
         };
         ResultsLinks: {
             self: string;
