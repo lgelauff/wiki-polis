@@ -70,7 +70,7 @@ const explore = {
   pseudonym: 'quiet-otter',
   currentStatement: {id: 12, text: 'Our movement should invest more in shared technical infrastructure.', isMeta: false, isSeed: true},
   progress: {completed: 3, total: 12, remaining: 9, allDone: false},
-  newStatement: {unlocked: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  newStatement: {unlocked: false, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
   capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
   links: {
     self: '/api/v1/conversations/community-strategy/explore',
@@ -221,7 +221,7 @@ async function submitFailingStatement(code: string, status: number) {
   serve(workspace, {
     ...explore,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true},
-    newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
   });
   server.use(http.post(STATEMENTS_URL, () => HttpResponse.json(
     {error: {code, message: SERVER_ENGLISH}}, {status},
@@ -235,6 +235,7 @@ async function submitFailingStatement(code: string, status: number) {
 
 test.each([
   ['statement_quota_exceeded', 409, 'conv-err-proposal-limit'],
+  ['new_statements_closed', 409, 'conv-err-new-statements-closed'],
   ['derivative_similarity_too_low', 409, 'conv-err-similarity'],
   ['unknown_parent_statement', 400, 'conv-err-original-unavailable'],
   ['statement_exists', 409, 'conv-err-statement-exists'],
@@ -263,7 +264,7 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
   serve(workspace, {
     ...explore,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true},
-    newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
   });
   renderWorkspace('qqx');
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
@@ -510,4 +511,43 @@ test('an ordinary statement keeps its label and the rewording option', async () 
   expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['conv-vote-statement-label']);
   expect(screen.queryByText(testMessages['conv-vote-meta-prompt']!)).toBeNull();
   expect(document.querySelector('#triad-suggest')).not.toBeNull();
+});
+
+/** New statements closed by hand (#304 part a). */
+test('closed new statements lock the New statement card with a reason, and rewording stays', async () => {
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: false, closed: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    capabilities: {...explore.capabilities, submitNewStatement: false},
+  });
+  renderWorkspace('qqx');
+
+  const card = await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000});
+  expect(card).toHaveAttribute('aria-disabled', 'true');
+  // The reason is text tied to the card, not only a lock icon.
+  expect(card).toHaveAccessibleDescription('(conv-newstmt-closed)');
+  fireEvent.click(card);
+  expect(document.querySelector('.v2-composer')).toBeNull();
+});
+
+test('closed new statements still let a participant suggest a rewording', async () => {
+  serve(workspace, {
+    ...explore,
+    newStatement: {unlocked: false, closed: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    capabilities: {...explore.capabilities, submitNewStatement: false},
+  });
+  renderWorkspace('qqx');
+
+  expect(await screen.findByRole('button', {name: /conv-triad-suggest-title/}, {timeout: 10_000}))
+    .toBeInTheDocument();
+  expect(screen.getByRole('button', {name: /conv-triad-newstmt-title/}))
+    .toHaveAccessibleDescription('(conv-newstmt-closed)');
+});
+
+test('a statement refused because new statements just closed keeps the typed text', async () => {
+  await submitFailingStatement('new_statements_closed', 409);
+
+  expect(await screen.findByText('(conv-err-new-statements-closed)')).toHaveAttribute('role', 'alert');
+  expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!.value).toBe('A new angle.');
 });

@@ -60,6 +60,7 @@ def test_explore_projection_prioritises_seed_and_hides_completed_statements():
     }
     assert state['newStatement'] == {
         'unlocked': False,
+        'closed': False,
         'unlockAfter': 3,
         'quota': 3,
         'used': 1,

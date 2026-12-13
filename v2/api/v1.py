@@ -28,6 +28,7 @@ from services.idempotency import (CommandOutcomeUnknown, IdempotencyConflict,
 from services.statements import (DerivativeSimilarityTooLow,
                                  StatementPreparationUnavailable,
                                  MetaStatementNotRewordable,
+                                 NewStatementsClosed,
                                  StatementQuotaExceeded,
                                  UnknownParentStatement)
 from services.argument_commands import (
@@ -158,6 +159,7 @@ def create_api_v1_blueprint(
     resolve_admin_eligibility_policies: Callable[[], dict],
     update_admin_recommendation_tier: Callable[[int, dict], dict],
     update_admin_reminder_channels: Callable[[int, dict], dict],
+    update_admin_new_statements_closed: Callable[[int, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -326,6 +328,7 @@ def create_api_v1_blueprint(
         resolve_admin_eligibility_policies=resolve_admin_eligibility_policies,
         update_admin_recommendation_tier=update_admin_recommendation_tier,
         update_admin_reminder_channels=update_admin_reminder_channels,
+        update_admin_new_statements_closed=update_admin_new_statements_closed,
         resolve_admin_termination=resolve_admin_termination,
         delete_admin_conversation=delete_admin_conversation,
         resolve_admin_statements=resolve_admin_statements,
@@ -835,6 +838,12 @@ def create_api_v1_blueprint(
             return error_response(
                 'command_outcome_unknown',
                 'The original statement submission may still have succeeded. Do not retry with a new key.',
+                409,
+            )
+        except NewStatementsClosed:
+            return error_response(
+                'new_statements_closed',
+                'New statements are closed in this conversation. A rewording is still accepted.',
                 409,
             )
         except StatementQuotaExceeded:

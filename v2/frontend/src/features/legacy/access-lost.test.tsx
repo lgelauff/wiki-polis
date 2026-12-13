@@ -56,7 +56,7 @@ const explore = {
   pseudonym: 'quiet-heron',
   currentStatement: {id: 7, text: 'A statement to read.', isMeta: false, isSeed: false},
   progress: {completed: 12, total: 13, remaining: 1, allDone: false},
-  newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
   capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
   links: {self: '/api/v1/conversations/lost-access/explore', about: '/c/lost-access/about', conversation: '/c/lost-access'},
 } as Explore;

@@ -30,7 +30,7 @@ const settings: Settings = {
     introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public',
     gated: false, gatingType: null, announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
-    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',
+    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,
     polisId: 'polis-community-strategy',
   },
   recommendations: {tier: 'medium', tiers: [
@@ -1444,4 +1444,47 @@ test('a moderator gets no reminder-channel radios', async () => {
   expect(screen.queryByRole('group', {name: testMessages['admin-settings-reminders-legend']!}))
     .toBeNull();
   expect(screen.queryByRole('radio')).toBeNull();
+});
+
+const NEW_STATEMENTS_URL = new URL(
+  '/api/v1/admin/conversations/7/new-statements', globalThis.location.origin,
+).toString();
+
+test('closing new statements on Basics sends only the new-statements request', async () => {
+  // #304 part a: a hand switch in the Moderation settings section, saved by the one Save.
+  const policy = recordPolicyPuts();
+  serve(settings);
+  const settingsPuts = recordPuts();
+  const sent: Record<string, unknown>[] = [];
+  server.use(http.put(NEW_STATEMENTS_URL, async ({request}) => {
+    const payload = await request.json() as {closed: boolean};
+    sent.push(payload);
+    return HttpResponse.json({data: {changed: true, settings: {
+      ...settings, conversation: {...settings.conversation, newStatementsClosed: payload.closed},
+    }}});
+  }));
+  renderPage('basics');
+
+  const box = await screen.findByRole('checkbox', {name: testMessages['stmts-new-closed-label']!},
+    {timeout: 10_000});
+  expect(box).not.toBeChecked();
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', {name: testMessages['admin-save']!}));
+
+  await waitFor(() => expect(sent).toEqual([{closed: true}]));
+  await waitFor(() => expect(screen.getByRole('checkbox',
+    {name: testMessages['stmts-new-closed-label']!})).toBeChecked());
+  expect(settingsPuts).toHaveLength(0);
+  expect(policy).toHaveLength(0);
+});
+
+test('a moderator reads whether new statements are closed as text, with no checkbox', async () => {
+  recordPolicyPuts();
+  serve({...settings, capabilities: {edit: false, switchDemo: false},
+    conversation: {...settings.conversation, newStatementsClosed: true}});
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Moderation settings', level: 2}, {timeout: 10_000});
+  expect(screen.queryByRole('checkbox', {name: testMessages['stmts-new-closed-label']!})).toBeNull();
+  expect(screen.getByText(testMessages['stmts-new-closed-label']!)).toBeVisible();
 });

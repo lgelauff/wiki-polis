@@ -314,10 +314,12 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   );
 }
 
-function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
+function OptionTriad({active, allDone, thresholdUnlocked, closed, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   active: boolean;
   allDone: boolean;
   thresholdUnlocked: boolean;
+  /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
+  closed: boolean;
   quota: number;
   quotaRemaining: number;
   votesUntilUnlock: number;
@@ -329,8 +331,11 @@ function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining,
 }) {
   const msg = useMessage();
   const disabled = !active || allDone;
-  const newStatementUnlocked = thresholdUnlocked && quotaRemaining > 0;
-  const availability = !thresholdUnlocked
+  const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
+  // Said as text on the locked card, like the other reasons it is locked.
+  const availability = closed
+    ? msg('conv-newstmt-closed')
+    : !thresholdUnlocked
     ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
     : quotaRemaining === 0
       ? msg('conv-newstmt-limit-reached')
@@ -478,7 +483,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         )}
 
         {!composer && !submitted && (
-          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
+          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
         )}
         {composer && <Composer mode={composer} data={data} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (

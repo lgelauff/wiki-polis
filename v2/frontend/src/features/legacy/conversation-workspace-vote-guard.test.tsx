@@ -66,7 +66,7 @@ const exploreState = (index: number, completed: number) => ({
     pseudonym: 'quiet-otter',
     currentStatement: STATEMENTS[index] ?? FIRST_CARD,
     progress: {completed, total: 12, remaining: 12 - completed, allDone: false},
-    newStatement: {unlocked: true, unlockAfter: 0, quota: 3, used: 0, remaining: 3},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 0, quota: 3, used: 0, remaining: 3},
     capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
     links: {
       self: EXPLORE_URL,

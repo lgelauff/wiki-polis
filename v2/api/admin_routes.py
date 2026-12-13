@@ -136,6 +136,7 @@ def register_admin_routes(
     resolve_admin_eligibility_policies: Callable[[], dict],
     update_admin_recommendation_tier: Callable[[int, dict], dict],
     update_admin_reminder_channels: Callable[[int, dict], dict],
+    update_admin_new_statements_closed: Callable[[int, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -764,6 +765,19 @@ def register_admin_routes(
             )
         return _no_store(jsonify({
             'data': update_admin_reminder_channels(conversation_id, body),
+        }))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/new-statements')
+    def put_admin_conversation_new_statements(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'closed'}
+                or not isinstance(body['closed'], bool)):
+            return error_response(
+                'validation_failed', 'Send closed as true or false.', 400,
+                details={'fields': {'closed': ['Send closed as true or false.']}},
+            )
+        return _no_store(jsonify({
+            'data': update_admin_new_statements_closed(conversation_id, body),
         }))
 
     @bp.get('/admin/conversations/<int:conversation_id>/termination')

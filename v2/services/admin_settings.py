@@ -97,6 +97,8 @@ def build_admin_settings(
             'phaseRouteLabel': phase_route_label,
             'polisId': conversation.polis_id,
             # Which channels reminders may use (owner Q161, Q162).
+            # New statements closed by hand (#304 part a); rewordings stay open.
+            'newStatementsClosed': bool(getattr(conversation, 'new_statements_closed', False)),
             'reminderChannels': (conversation.reminder_channels
                                  if conversation.reminder_channels in REMINDER_CHANNEL_CHOICES
                                  else DEFAULT_REMINDER_CHANNELS),
@@ -154,6 +156,20 @@ def update_reminder_channels(*, conversation, channels: str, session, audit) -> 
     session.commit()
     if changed:
         audit('conversation.reminder_channels.set', conv_id=conversation.id, channels=channels)
+    return changed
+
+
+def update_new_statements_closed(*, conversation, closed: bool, session, audit) -> bool:
+    """Close or reopen new participant statements by hand (#304 part a). Rewordings,
+    votes and staff seeding are not affected. The audit row carries ids and the value only."""
+    if not isinstance(closed, bool):
+        raise ValueError(closed)
+    changed = bool(conversation.new_statements_closed) != closed
+    if changed:
+        conversation.new_statements_closed = closed
+    session.commit()
+    if changed:
+        audit('conversation.new_statements_closed.set', conv_id=conversation.id, closed=closed)
     return changed
 
 

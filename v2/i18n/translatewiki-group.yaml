@@ -652,6 +652,7 @@ TAGS:
     - stmts-meta-unmark
     - stmts-meta-warn-responses
     - stmts-modsettings-heading
+    - stmts-new-closed-label
     - stmts-pending-empty
     - stmts-seed-corrects-label
     - stmts-seed-corrects-not-found
