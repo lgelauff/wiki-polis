@@ -199,7 +199,7 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
 /** The two rounds side by side. In the final report each row has its shift and the rows are
  *  explained as sorted by it. A site admin's preview comes before the final report, where the
  *  shift is withheld: the shift column and the lines about it are left out, not shown empty. */
-function OpinionShift({statements, floor, preview}: {statements: Statement[]; floor: number; preview: boolean}) {
+function RoundComparison({statements, floor, preview}: {statements: Statement[]; floor: number; preview: boolean}) {
   const msg = useMessage();
   const percentage = usePercentFormat();
   if (statements.length === 0) return null;
@@ -310,7 +310,7 @@ function ResultsBody({report}: {report: Report}) {
     </div>
     <InitialOpinions statements={report.statements} floor={report.dataAvailability.responseFloor} />
     <ArgumentMap statements={report.statements} />
-    {informed === 'included' && report.dataAvailability.detailedCounts && <OpinionShift statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
+    {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}

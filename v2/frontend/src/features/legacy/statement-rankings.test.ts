@@ -100,3 +100,9 @@ test('a banded bar is scaled to fill its width; a whole-percent bar is left as i
   // 33 + 33 + 33: the final report's bar keeps its rounded shares.
   expect(voteBarWidths({agree: 33, disagree: 33, pass: 33})).toEqual({agree: 33, disagree: 33, pass: 33});
 });
+
+test('the lowest band is drawn empty, not as a sliver', () => {
+  const band = (lower: number) => ({lower, upper: lower + 10});
+  const widths = voteBarWidths({agree: band(90), disagree: band(0), pass: band(0)});
+  expect(widths).toEqual({agree: 100, disagree: 0, pass: 0});
+});

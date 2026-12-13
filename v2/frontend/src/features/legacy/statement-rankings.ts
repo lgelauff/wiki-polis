@@ -12,10 +12,16 @@ export function percentMidpoint(value: ReportedPercentage): number {
   return typeof value === 'number' ? value : (value.lower + value.upper) / 2;
 }
 
+/** How wide a band is drawn: the lowest band (under 10%) is drawn empty, as it ranks as
+ *  nobody; any other band is drawn at its middle. */
+function drawnMiddle(value: ReportedPercentage): number {
+  return typeof value !== 'number' && value.lower === 0 ? 0 : percentMidpoint(value);
+}
+
 /** The widths of a vote bar's three parts, out of 100. Band middles need not add up to
  *  100, so they are scaled to fill the bar; whole percentages are drawn as they are. */
 export function voteBarWidths({agree, disagree, pass}: Percentages) {
-  const middles = {agree: percentMidpoint(agree), disagree: percentMidpoint(disagree), pass: percentMidpoint(pass)};
+  const middles = {agree: drawnMiddle(agree), disagree: drawnMiddle(disagree), pass: drawnMiddle(pass)};
   if ([agree, disagree, pass].every((value) => typeof value === 'number')) return middles;
   const scale = 100 / (middles.agree + middles.disagree + middles.pass);
   return {agree: middles.agree * scale, disagree: middles.disagree * scale, pass: middles.pass * scale};
