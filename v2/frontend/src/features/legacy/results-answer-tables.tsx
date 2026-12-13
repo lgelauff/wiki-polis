@@ -2,7 +2,7 @@ import {useId, useState} from 'react';
 
 import type {components} from '../../api/schema';
 import {useMessage} from '../../i18n/messages';
-import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
+import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {answerLabel} from './results-support-line';
 
 type Report = components['schemas']['ResultsReport'];
@@ -15,13 +15,14 @@ const GRID = ['agree', 'pass', 'disagree'] as const;
 const QUADRANTS = ['agree', 'disagree'] as const;
 
 /** A cross table of answers as an HTML table, which is its own text equivalent. `own` is
- *  the viewer's own cell (row answer, column answer), marked by a label and a border. */
+ *  the viewer's own cell (row answer, column answer), marked by a label and a border.
+ *  Before close each cell is a band of ten points, after close a whole percent. */
 function AnswerTable({table, order, label, rowTitle, columnTitle, own}: {
   table: Table; order: readonly Choice[]; label: string; rowTitle: string; columnTitle: string;
   own: readonly [Choice, Choice] | null;
 }) {
   const msg = useMessage();
-  const format = usePercentFormat();
+  const format = useReportedPercentFormat();
   if (!table.percentages) return null;
   return <div className="lens-grid-scroll">
     <table className="lens-grid" aria-label={label}>
@@ -38,7 +39,7 @@ function AnswerTable({table, order, label, rowTitle, columnTitle, own}: {
         {order.map((columnChoice, column) => {
           const mine = own !== null && own[0] === rowChoice && own[1] === columnChoice;
           return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}`}>
-            <span className="lens-cell-share">{format(table.percentages![row]![column]!, {digits: 0})}</span>
+            <span className="lens-cell-share">{format(table.percentages![row]![column]!)}</span>
             {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', table.counts[row]![column]!)}</span>}
             {mine && <span className="lens-cell-own">{msg('results-lens-you')}</span>}
           </td>;
@@ -78,7 +79,7 @@ export function ResultsAnswerPairs({report, headingLevel}: {report: Report; head
   // The server stores each pair once, rows for `a`; turn it when the viewer put `b` in the rows.
   const turned = stored.a !== rows;
   const source = withPass ? stored.grid : stored.quadrants;
-  const turn = (matrix: number[][] | null) => matrix && turned ? matrix[0]!.map((_, column) => matrix.map((row) => row[column]!)) : matrix;
+  const turn = <Cell,>(matrix: Cell[][] | null) => matrix && turned ? matrix[0]!.map((_, column) => matrix.map((row) => row[column]!)) : matrix;
   const table: Table = {...source, percentages: turn(source.percentages), counts: turn(source.counts)};
   const order: readonly Choice[] = withPass ? GRID : QUADRANTS;
   const personal = report.dataAvailability.personalLens;

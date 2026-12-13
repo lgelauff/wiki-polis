@@ -15,8 +15,10 @@ already aggregated; it never sees a participant's row. The rules applied here:
 - a table whose own base is below the reporting floor (10) is withheld, like any figure;
 - no single cell is suppressed (owner, 2026-12-10), and there is no rule for small rows
   or columns (owner, 2026-12-11): a table is shown whole or not at all;
-- exact counts only where the report shows exact counts (the full report after close);
-  before close a table carries whole percentages and its base as a range of five.
+- exact counts and whole percentages only where the report shows them (the full report
+  after close); before close a table carries each cell as a band of ten points and its
+  base as a range of five, like every other percentage before the final report
+  (services.reporting_rules).
 """
 
 from fractions import Fraction
@@ -43,7 +45,9 @@ def _matrix(cells: dict, order: tuple[int, ...]) -> list[list[int]]:
 def _table(matrix: list[list[int]], *, exact: bool, floor: int) -> dict:
     """One cross table for the API: percentages of its base, and counts where allowed.
 
-    Withheld as a whole, without any number, below ``floor`` people (``belowFloor``).
+    ``exact`` is the final report: whole percentages and counts. Otherwise each cell is a
+    band (reporting_rules.percent_band) and the base a range of five. Withheld as a
+    whole, without any number, below ``floor`` people (``belowFloor``).
     """
     base = sum(sum(row) for row in matrix)
     if base < floor:
@@ -51,7 +55,10 @@ def _table(matrix: list[list[int]], *, exact: bool, floor: int) -> dict:
     return {
         'belowFloor': False,
         'base': reporting_rules.participant_count(base, exact=exact),
-        'percentages': [[reporting_rules.percent(cell, base) for cell in row] for row in matrix],
+        'percentages': [
+            [reporting_rules.reported_percent(cell, base, banded=not exact) for cell in row]
+            for row in matrix
+        ],
         'counts': matrix if exact else None,
     }
 

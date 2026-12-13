@@ -89,6 +89,10 @@ class FakePolis:
         return [(tid, vote) for tid, vote in self.people.get(subject, {}).get(zinvite, {}).items()
                 if tid in tids]
 
+    def _OWN_RESPONSE_COUNT_SQL(self, zinvites, subject, issuer):
+        assert issuer == 'wiki-polis'
+        return [(sum(len(self.people.get(subject, {}).get(zinvite, {})) for zinvite in zinvites),)]
+
     def _PHASE6_VOTE_COUNTS_SQL(self, zinvite, tids, pids):
         rows = []
         for tid in tids:
@@ -340,7 +344,8 @@ def test_the_answers_are_not_in_the_session_an_audit_row_or_the_snapshot(
     response = auth_client.get(URL)
 
     assert _choices(response) == MY_CHOICES
-    traces = re.compile(rf'{T1}|{T2}|{T3}|viewerChoice|my_p6_vote|disagree')
+    # A statement id is a trace only as a whole number, not inside a timestamp or duration.
+    traces = re.compile(rf'(?<![\d.])(?:{T1}|{T2}|{T3})(?![\d.]*\d)|viewerChoice|my_p6_vote|disagree')
     with auth_client.session_transaction() as stored:
         assert traces.findall(repr(dict(stored))) == []
     session_dir = app.config['SESSION_CACHELIB']._path
@@ -397,11 +402,13 @@ def test_the_answers_are_in_no_log_record(auth_client, conversation, participant
         response = auth_client.get(URL)
 
     assert _choices(response) == MY_CHOICES
-    traces = re.compile(rf'{T1}|{T2}|{T3}|viewerChoice|my_p6_vote|disagree')
+    # A statement id is a trace only as a whole number, not inside a timestamp or duration.
+    traces = re.compile(rf'(?<![\d.])(?:{T1}|{T2}|{T3})(?![\d.]*\d)|viewerChoice|my_p6_vote|disagree')
     for record in caplog.records:
         assert traces.findall(record.getMessage()) == []
         assert traces.findall(repr({key: value for key, value in vars(record).items()
-                                    if key != 'exc_info'})) == []
+                                    if key not in ('exc_info', 'created', 'msecs', 'relativeCreated',
+                                                   'thread', 'process')})) == []
 
 
 # ── Rule 2: only for someone who joined ───────────────────────────────────────
@@ -531,7 +538,8 @@ def test_a_failed_or_slow_own_read_costs_the_marks_only(
     data = response.get_json()['data']
     assert _choices(response) == NO_CHOICES
     assert data['dataAvailability']['personalLens'] is False
-    assert data['statements'][0]['informed']['percentages']['agree'] == 100
+    # Before close the share is a band (services.reporting_rules.percent_band).
+    assert data['statements'][0]['informed']['percentages']['agree'] == {'lower': 90, 'upper': 100}
     assert not any(str(T1) in record.getMessage() for record in caplog.records)
 
 
@@ -563,11 +571,19 @@ CROWD_B = (
 )
 
 
+# Seven passes in Explore on statements that are not featured: with the three answers of
+# MINE_B, the viewer gave exactly the ten responses a participant needs to see the answer
+# tables (reporting_rules.MIN_OWN_RESPONSES, B3-P30), passes counting.
+EXTRA_PASSES = {400 + index: PASS for index in range(7)}
+
+
 def _crowd_of_25(polis, subject, crowd=CROWD_B):
-    """24 synthetic people plus ``subject``, who answered MINE_B: N is exactly 25."""
+    """24 synthetic people plus ``subject``, who answered MINE_B (and EXTRA_PASSES in
+    Explore): N is exactly 25."""
     for count, votes in crowd:
         polis.crowd(INFORMED, votes, count)
     polis.give(subject, INFORMED, MINE_B)
+    polis.give(subject, EXPLORE, EXTRA_PASSES)
 
 
 def _fs(tid):
@@ -591,7 +607,13 @@ def _pair(data, tid_rows, tid_columns):
     raise AssertionError('pair not in the response')
 
 
-def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
+def _bands(matrix):
+    """A matrix of whole percents as the bands of ten points served before close."""
+    return [[{'lower': min(cell // 10 * 10, 90), 'upper': min(cell // 10 * 10, 90) + 10}
+             for cell in row] for row in matrix]
+
+
+def test_before_close_a_participant_gets_the_pairs_as_bands_without_counts(
     auth_client, conversation, participant, polis,
 ):
     _report_phase(conversation)
@@ -605,12 +627,13 @@ def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
     # Rows: agree, disagree on the first statement; raw -1 is agree (#328).
     assert pair['quadrants'] == {
         'belowFloor': False, 'base': {'lower': 25, 'upper': 29},
-        'percentages': [[40, 20], [36, 4]], 'counts': None,
+        # Exact shares 40, 20, 36 and 4: each a band of ten points before close.
+        'percentages': _bands([[40, 20], [36, 4]]), 'counts': None,
     }
     # With pass, in the order agree, pass, disagree.
-    assert _pair(data, T2, T4)['grid']['percentages'] == [[40, 0, 20], [0, 0, 0], [36, 0, 4]]
+    assert _pair(data, T2, T4)['grid']['percentages'] == _bands([[40, 0, 20], [0, 0, 0], [36, 0, 4]])
     # Only two people passed on T3, the viewer among them: that row is shown like any other.
-    assert _pair(data, T3, T4)['grid']['percentages'] == [[40, 0, 20], [4, 0, 4], [32, 0, 0]]
+    assert _pair(data, T3, T4)['grid']['percentages'] == _bands([[40, 0, 20], [4, 0, 4], [32, 0, 0]])
     # Their own cell follows from their own answers on the two statements.
     assert _choices_of(data) == {T1: None, T2: 'disagree', T3: 'pass', T4: 'agree'}
 
@@ -821,6 +844,8 @@ def test_a_pair_few_people_answered_is_withheld_as_a_whole(
 ):
     _closed(conversation)
     _join(participant, conversation)
+    polis.give(_subject(participant, conversation), EXPLORE,
+               {400 + index: PASS for index in range(10)})
     # 25 people answered T1 and T2; only 9 of them also answered T3.
     polis.crowd(INFORMED, {T1: AGREE, T2: DISAGREE}, 16)
     polis.crowd(INFORMED, {T1: AGREE, T2: AGREE, T3: AGREE}, 9)
@@ -999,7 +1024,9 @@ def test_two_participants_get_the_same_change_table_and_each_their_own_cell(
     other, other_client = _other_participant(app, conversation)
     _both_rounds(polis, _subject(participant, conversation))
     polis.give(_subject(other, conversation), INFORMED, {T2: AGREE})
-    polis.give(_subject(other, conversation), EXPLORE, {E2: DISAGREE})
+    # Two answers and eight passes: the other participant also gave ten responses.
+    polis.give(_subject(other, conversation), EXPLORE,
+               {E2: DISAGREE, **{400 + index: PASS for index in range(8)}})
 
     mine = auth_client.get(URL).get_json()['data']
     g.pop('participant', None)
@@ -1232,3 +1259,142 @@ def test_while_the_report_leaves_a_participant_out_nobody_gets_own_marks(
     assert all(row['personalDelta'] is None for row in data['statements'])
     assert data['dataAvailability']['personalLens'] is False
     assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
+
+
+# ── A participant's own minimum for the answer tables (B3-P30) ───────────────
+
+@pytest.mark.parametrize('stage', [_report_phase, _closed])
+@pytest.mark.parametrize('explore, shown', [(6, False), (7, True)])
+def test_a_participant_sees_the_tables_only_after_ten_responses_of_their_own(
+    auth_client, conversation, participant, polis, stage, explore, shown,
+):
+    """Every response counts, passes included, over both rounds: MINE_B's three informed
+    answers and MINE_EXPLORE's three Explore answers, plus passes on other statements."""
+    stage(conversation)
+    _join(participant, conversation)
+    subject = _subject(participant, conversation)
+    _both_rounds(polis, subject)
+    polis.people[subject][EXPLORE] = {
+        **MINE_EXPLORE, **{400 + index: PASS for index in range(explore - 3)},
+    }
+    # Nine responses in all, or ten.
+    assert polis._OWN_RESPONSE_COUNT_SQL([EXPLORE, INFORMED], subject, 'wiki-polis') == [
+        (explore + 3,)]
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert ('answerPairs' in data) is shown
+    assert ('answerChanges' in data) is (shown and stage is _closed)
+    # The rest of the personal view does not depend on it.
+    assert _choices_of(data)[T2] == 'disagree'
+    assert all(row['informed']['percentages'] for row in data['statements'])
+    if not shown:
+        # Below the minimum the tables are not even read.
+        assert '_ANSWER_PAIR_COUNTS_SQL' not in polis.names()
+        assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
+        assert all(row['personalDelta'] is None for row in data['statements'])
+    # The count is read once, by the viewer's own subject, over both rounds.
+    count_reads = [params for name, params in polis.calls if name == '_OWN_RESPONSE_COUNT_SQL']
+    assert count_reads == [([EXPLORE, INFORMED], subject, 'wiki-polis')]
+
+
+def test_a_failed_own_count_read_leaves_the_tables_out_and_nothing_else(
+    auth_client, conversation, participant, polis, caplog,
+):
+    _closed(conversation)
+    _join(participant, conversation)
+    subject = _subject(participant, conversation)
+    _both_rounds(polis, subject)
+    polis.fail['_OWN_RESPONSE_COUNT_SQL'] = psycopg2.OperationalError(f'subject {subject}')
+
+    with caplog.at_level(logging.DEBUG):
+        data = auth_client.get(URL).get_json()['data']
+
+    assert 'answerPairs' not in data and 'answerChanges' not in data
+    assert _choices_of(data)[T2] == 'disagree'
+    assert not any(subject in record.getMessage() for record in caplog.records)
+
+
+def test_without_a_bound_subject_a_participant_gets_no_tables(
+    app, auth_client, conversation, participant, polis,
+):
+    app.config['PARTICIAPI_SUB_SECRET'] = ''
+    _closed(conversation)
+    _join(participant, conversation)
+    _both_rounds(polis, _subject(participant, conversation, 'test-secret'))
+
+    data = auth_client.get(URL).get_json()['data']
+
+    assert 'answerPairs' not in data and 'answerChanges' not in data
+    assert '_OWN_RESPONSE_COUNT_SQL' not in polis.names()
+
+
+def test_the_own_count_is_kept_nowhere(
+    app, auth_client, conversation, participant, polis, caplog, monkeypatch,
+):
+    """Read for the request: not in the session, a log record, the shared cache or the
+    remembered failures. The count here, 16, is searched for as a whole number in the
+    session and the cache; log records hold timings, so there only names are searched."""
+    monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 30.0)
+    cache = {}
+    monkeypatch.setattr(app_module, '_phase6_agg_cache', cache)
+    _closed(conversation)
+    _join(participant, conversation)
+    subject = _subject(participant, conversation)
+    _both_rounds(polis, subject)
+    polis.give(subject, EXPLORE, {500 + index: PASS for index in range(3)})
+    assert polis._OWN_RESPONSE_COUNT_SQL([EXPLORE, INFORMED], subject, 'wiki-polis') == [(16,)]
+
+    with caplog.at_level(logging.DEBUG):
+        data = auth_client.get(URL).get_json()['data']
+
+    assert 'answerPairs' in data
+    count = re.compile(r'(?<![\d.])16(?![\d.])|own_response|response_count')
+    with auth_client.session_transaction() as stored:
+        assert count.findall(repr(dict(stored))) == []
+    for record in caplog.records:
+        assert re.findall(r'own_response|response_count', record.getMessage()) == []
+        assert subject not in record.getMessage()
+    assert subject not in repr(cache) and count.findall(repr(list(cache))) == []
+    assert subject not in repr(app_module._answer_read_failures)
+
+
+@pytest.mark.parametrize('role', ['organizer', 'site_admin'])
+def test_a_reader_who_did_not_join_sees_the_tables_after_close_without_a_count(
+    app, conversation, participant, admin_participant, polis, role,
+):
+    _closed(conversation)
+    account = admin_participant if role == 'site_admin' else participant
+    if role == 'organizer':
+        db.session.add(AdminRole(participant_id=participant.id,
+                                 conversation_id=conversation.id, role='organizer'))
+        db.session.commit()
+    _both_rounds(polis, 'someone-else')
+    browser = app.test_client()
+    login(browser, account.mw_username)
+
+    data = browser.get(URL).get_json()['data']
+
+    assert 'answerPairs' in data and 'answerChanges' in data
+    assert _choices_of(data) == NO_CHOICES
+    assert all(row['personalDelta'] is None for row in data['statements'])
+    assert '_OWN_RESPONSE_COUNT_SQL' not in polis.names()
+    assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
+
+
+def test_the_own_count_query_counts_one_subject_over_the_given_rounds_and_returns_a_count():
+    sql = ' '.join(polis_admin._OWN_RESPONSE_COUNT_SQL.split())
+    assert sql.startswith(
+        'WITH z AS (SELECT zid FROM zinvites WHERE zinvite = ANY(%s)) SELECT COUNT(*) FROM z ')
+    # Every statement answered counts once, passes included: no filter on the vote.
+    assert 'votes_latest_unique' in sql and 'vote !=' not in sql and 'vote <>' not in sql
+    assert 'pu.subject = %s' in sql
+    client = polis_admin.PolisServerClient('', '', '', db_url='postgresql://polis')
+    assert client.get_own_response_count([EXPLORE, INFORMED], None) is None
+    assert client.get_own_response_count([EXPLORE, 'not a zinvite!'], 'someone') is None
+    with patch.object(client, '_pg_query', return_value=[(12,)]) as query:
+        assert client.get_own_response_count([EXPLORE, None], 'someone') == 12
+    assert query.call_args.args[1] == ([EXPLORE], 'someone', 'wiki-polis')
+    assert query.call_args.kwargs['log_error_text'] is False
+    with patch.object(client, '_pg_query', return_value=None):
+        assert client.get_own_response_count([EXPLORE], 'someone') is None

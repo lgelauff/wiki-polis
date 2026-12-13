@@ -246,7 +246,7 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
   renderAsQqx();
   const {container} = renderReport(previewFixture, 'qqx');
 
-  const table = await screen.findByRole('table', {}, {timeout: 5000});
+  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
   // The Explore tally (ranked twice and in the table) and the informed one (in the table).
   // The number of responses is a range before close, and the disagree share is in the label.
@@ -277,7 +277,7 @@ test('under qqx, the published report keeps its shift column, its lines about th
   renderAsQqx();
   const {container} = renderReport(reportFixture, 'qqx');
 
-  const table = await screen.findByRole('table', {}, {timeout: 5000});
+  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
   expect(table.querySelectorAll('thead th')).toHaveLength(4);
   expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
   expect(table.querySelector('.p6-shift')).not.toBeNull();

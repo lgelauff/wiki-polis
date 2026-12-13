@@ -140,3 +140,26 @@ test('the table says the same as the line: one row per statement, with the own a
   expect(rows[0]).toHaveTextContent('(conv-p6-voted-agree)');
   expect(rows[1]).toHaveTextContent('(results-lens-not-answered)');
 });
+
+test('before the final report a mark sits at its band middle, the lowest band at 0, and no exact share or count is shown', async () => {
+  const banded = (id: number, lower: number): Statement => ({
+    ...statement(id, 0),
+    informed: {
+      // A site admin's preview: bands, and the number of responses as a range.
+      counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}},
+      percentages: {agree: {lower, upper: lower + 10}, pass: {lower: 0, upper: 10}, disagree: {lower: 0, upper: 10}},
+      belowFloor: false,
+    },
+  });
+  renderLine([banded(1, 60), banded(2, 0)], false);
+
+  const buttons = await marks();
+  expect(buttons.map((button) => button.style.insetInlineStart).sort()).toEqual(['0%', '65%']);
+  // A range is not a number to put in a mark.
+  for (const button of buttons) expect(button.querySelector('.lens-mark-dot')).toBeEmptyDOMElement();
+  fireEvent.click(buttons.find((button) => button.style.insetInlineStart === '65%')!);
+  const detail = document.querySelector<HTMLElement>('.lens-detail')!;
+  expect(within(detail).getByText(/conv-bar-title: \(results-percent-band: 60%, 70%\)/)).toBeInTheDocument();
+  expect(within(detail).getByText(/results-lens-responses-range: \(results-count-range: 20, 24\)/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/65%/);
+});

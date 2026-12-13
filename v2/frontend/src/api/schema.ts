@@ -3454,7 +3454,7 @@ export interface components {
             };
             links: components["schemas"]["ResultsLinks"];
             answerPairs?: components["schemas"]["AnswerPairs"];
-            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else. Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
             answerChanges?: {
                 featuredStatementId: number;
                 table: components["schemas"]["AnswerTable"];
@@ -3548,12 +3548,12 @@ export interface components {
             belowFloor: boolean;
             /** @description How many people the table counts: exact after close, a range of five before. */
             base: components["schemas"]["ReportedParticipantCount"];
-            /** @description Each cell as a whole percent of the base, rounded once by the server. */
-            percentages: number[][] | null;
+            /** @description Each cell as a percentage of the base: a whole percent, rounded once by the server, after close; a band of ten points before close, as every percentage before the final report. */
+            percentages: components["schemas"]["ReportedPercentage"][][] | null;
             /** @description Each cell as an exact number of people; null before close, where the results show no exact counts. */
             counts: number[][] | null;
         };
-        /** @description How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report. Aggregate only: the reader's own cell follows from viewerChoice on the two statements. */
+        /** @description How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from viewerChoice on the two statements. */
         AnswerPairs: {
             pairs: {
                 /** @description Featured statement id of the rows. */

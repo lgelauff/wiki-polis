@@ -474,6 +474,19 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
     WHERE v.tid = ANY(%s)
 """
 
+# How many responses one participant gave over the given rounds of a consultation, by
+# their conversation-scoped subject: every statement they answered counts once, passes
+# included. Params: text[] of zinvites, subject, issuer. Only the count leaves Postgres.
+_OWN_RESPONSE_COUNT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = ANY(%s))
+    SELECT COUNT(*)
+    FROM z
+    JOIN particiapi_users pu ON pu.subject = %s
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+"""
+
 # The own-votes read runs inside a participant's page load, so it gives up early. This
 # limits the statement; _PG_CONNECT_TIMEOUT limits opening the connection, and
 # _PG_TCP_KWARGS a connection whose server stopped answering: about 10 s when the query
@@ -487,6 +500,9 @@ _OWN_VOTES_TIMEOUT_MS = 2000
 # participants who gave that combination. Params: zinvite, int[] of tids, int[] of
 # excluded pids. Only counts leave Postgres; no participant row does.
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
+# The Polis system account (the participant whose uid is conversations.owner) is left
+# out: seeding gives it a pass on every statement, which is not a response (Q173). NOT
+# EXISTS, so a round without an owner row excludes nobody.
 _ANSWER_PAIR_COUNTS_SQL = """
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     v AS (
@@ -495,6 +511,8 @@ _ANSWER_PAIR_COUNTS_SQL = """
         WHERE v.zid = z.zid
           AND v.tid = ANY(%s)
           AND NOT (v.pid = ANY(%s))
+          AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                          WHERE sc.zid = v.zid AND sp.pid = v.pid)
     )
     SELECT a.tid, b.tid, a.vote, b.vote, COUNT(*)
     FROM v a
@@ -509,7 +527,8 @@ _ANSWER_PAIR_COUNTS_SQL = """
 # Params: Explore zinvite, informed zinvite, int[] of Explore tids and int[] of informed
 # tids (parallel: the same statement in each round), excluded Explore pids, excluded
 # informed pids. One row per (informed tid, Explore vote, informed vote) with the number
-# of people. Only counts leave Postgres.
+# of people. Only counts leave Postgres. The system account of each round is left out,
+# as in the pair counts above (Q173).
 _ANSWER_CHANGE_COUNTS_SQL = """
     WITH rounds AS (
         SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
@@ -530,6 +549,10 @@ _ANSWER_CHANGE_COUNTS_SQL = """
       ON v6.zid = p6.zid AND v6.pid = p6.pid AND v6.tid = statements.p6_tid
     WHERE NOT (p2.pid = ANY(%s))
       AND NOT (p6.pid = ANY(%s))
+      AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                      WHERE sc.zid = p2.zid AND sp.pid = p2.pid)
+      AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                      WHERE sc.zid = p6.zid AND sp.pid = p6.pid)
     GROUP BY statements.p6_tid, v2.vote, v6.vote
 """
 
@@ -1497,6 +1520,34 @@ class PolisServerClient:
         if rows is None:
             return None
         return {int(r[0]): int(r[1]) for r in rows}
+
+    def get_own_response_count(
+        self,
+        zinvites: list[str],
+        subject: str | None,
+    ) -> int | None:
+        """How many responses one participant gave over the given rounds, passes included.
+
+        The participant is named by their conversation-scoped Particiapi subject, never by
+        a pid; every statement they answered in a round counts once. Returns None when
+        there is no subject or round, Postgres is unavailable, or the read fails or times
+        out; it never raises. Nothing is stored here, and a failure is logged as the query
+        label and the exception class only, as for get_own_votes.
+        """
+        zinvites = [zinvite for zinvite in zinvites if zinvite]
+        if (not self._db_url or not subject or not zinvites
+                or not all(_SAFE_ZINVITE.match(zinvite) for zinvite in zinvites)):
+            return None
+        rows = self._pg_query(
+            _OWN_RESPONSE_COUNT_SQL,
+            (zinvites, subject, PARTICIAPI_ISSUER),
+            'get_own_response_count',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+            log_error_text=False,
+        )
+        if not rows:
+            return None
+        return int(rows[0][0])
 
     def get_own_votes(
         self,
