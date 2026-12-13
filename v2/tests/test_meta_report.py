@@ -13,8 +13,8 @@ from flask import g
 
 import app as app_module
 from db import ACCOUNT_KIND_VOUCHER, AdminRole, Participant, Participation, db
-from services import meta_report
-from services.polis_math import OpinionGroup, RoundOpinionMath
+from services import meta_report, opinion_results
+from services.polis_math import OpinionGroup, RoundOpinionMath, parse_round_opinion_math
 from tests.conftest import login
 from tests.test_results_report_api import _results
 
@@ -389,6 +389,53 @@ def test_groups_with_more_answers_than_the_overall_withhold_the_statement():
     statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
         'statements']
     assert statement == {'statement': META_TEXT, 'status': 'withheld', 'groups': []}
+
+
+# ── The Polis system account (Q173) ───────────────────────────────────────────
+# It seeds every meta statement with an automatic pass. The overall counts leave it out in
+# SQL; the opinion math leaves it out in the parser. Both must agree, or the hidden row of
+# voters in no group goes wrong.
+
+def _saved_math(first_members=21):
+    """Saved math for tid 7 with the system account's pass inside group 0."""
+    return (
+        first_members + 35 + 1,
+        [{'id': 0, 'members': [0, 1]}, {'id': 1, 'members': [2]}],
+        {'0': {'n-members': first_members, 'votes': {'7': {'A': 8, 'D': 10, 'S': 19}}},
+         '1': {'n-members': 35, 'votes': {'7': {'A': 9, 'D': 20, 'S': 35}}}},
+        {}, {},
+    )
+
+
+# get_phase6_vote_counts, owner already left out: 17 agree, 30 disagree, 6 pass.
+SQL_COUNTS = {7: _tally(17, 30, 6)}
+
+
+def test_the_system_account_leaves_the_groups_and_the_overall_alike():
+    math = parse_round_opinion_math(*_saved_math(), [0], True, [[7, 0]])
+    assert [group.votes[7] for group in math.groups] == [_tally(8, 10, 0), _tally(9, 20, 6)]
+    # Overall minus the groups leaves no one: the table is sent in full.
+    statement, = meta_report.by_group(
+        STATEMENTS, math, SQL_COUNTS, participants_excluded=False,
+    )['statements']
+    assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
+        8, 10, 0, 9, 20, 6,
+    ]
+    # Left in the groups only, its pass would make the reads disagree.
+    unadjusted = parse_round_opinion_math(*_saved_math())
+    statement, = meta_report.by_group(
+        STATEMENTS, unadjusted, SQL_COUNTS, participants_excluded=False,
+    )['statements']
+    assert statement['status'] == 'withheld'
+
+
+def test_a_group_under_ten_without_the_system_account_withholds_the_table():
+    math = parse_round_opinion_math(*_saved_math(first_members=10), [0], True, [[7, 0]])
+    assert [group.member_count for group in math.groups] == [9, 35]
+    assert meta_report.by_group(
+        STATEMENTS, math, SQL_COUNTS, participants_excluded=False,
+    ) == WITHHELD
+    assert opinion_results.opinion_groups(math, {7: META_TEXT}) == []
 
 
 def test_overall_answers_follow_the_response_floor():

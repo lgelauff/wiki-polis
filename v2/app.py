@@ -970,7 +970,10 @@ def _build_phase6_results(
             if groups:
                 pa_n = sum(g.get('n_members', 0) for g in groups)
         if pa_n and p6_total_participants:
-            source_divergence = abs(pa_n - p6_total_participants) / max(p6_total_participants, 1)
+            # Particiapi's groups can still hold the Polis system account, which the
+            # Postgres count leaves out (Q173): allow for that one participant.
+            excess = pa_n - p6_total_participants
+            source_divergence = min(abs(excess), abs(excess - 1)) / max(p6_total_participants, 1)
             if source_divergence > 0.05:
                 current_app.logger.warning(
                     'Phase 6 source divergence %.1f%% for conv %s '
