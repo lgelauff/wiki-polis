@@ -3694,6 +3694,32 @@ def _own_explore_votes(
         return None
 
 
+def _gave_enough_responses_for_tables(conv: Conversation, participant: Participant) -> bool:
+    """Whether the requesting participant gave at least ``MIN_OWN_RESPONSES`` responses
+    in this consultation, over all its rounds, passes included (#229, B3-P30).
+
+    The count is read for this request only, by the participant's own subject, and only
+    this yes or no leaves here: the count goes into no session, cache, log line or audit
+    row. Without a bound subject, or when the Polis database fails or is slow, the
+    answer is no: the tables are left out rather than shown unchecked.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return False
+    try:
+        count = _polis_server_client().get_own_response_count(
+            [conv.polis_id, conv.phase6_polis_conversation_id], subject,
+        )
+    except Exception as exc:
+        # The class name only: an exception text is not ours to vouch for.
+        current_app.logger.warning(
+            'own response count unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return False
+    return count is not None and count >= reporting_rules.MIN_OWN_RESPONSES
+
+
 def _with_own_answers(
     conv, participant: Participant, results: dict, *, with_explore: bool = False,
 ) -> dict:
@@ -3760,8 +3786,24 @@ def _results_report_api_payload(slug: str) -> dict:
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
         # Kept or changed between the rounds: the full report after close only, and only
         # when enough people answered in both rounds for a breakdown.
-        if (results and results.get('pg_available') and results.get('informed_round', True)
-                and answer_views.breakdown_offered(matched_rounds)):
+        changes_offered = bool(
+            results and results.get('pg_available') and results.get('informed_round', True)
+            and answer_views.breakdown_offered(matched_rounds)
+        )
+        # The cross table of two statements: full view only, and only in a consultation
+        # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
+        pairs_offered = bool(
+            results and full_view and results.get('pg_available')
+            and results.get('informed_round', True)
+            and answer_views.breakdown_offered(results.get('p6_participants'))
+        )
+        # A participant sees either table only after giving enough responses themself
+        # (B3-P30); a reader who did not join (an organizer or site admin after close) is
+        # not held to it. Read only where a table is offered at all.
+        if (participation is not None and (changes_offered or pairs_offered)
+                and not _gave_enough_responses_for_tables(conv, participant)):
+            changes_offered = pairs_offered = False
+        if changes_offered:
             answer_changes = _answer_changes(conv, results, result_filter)
         # Own answers are for someone who joined, whatever other role they hold (#229).
         # While the report leaves any participant out, nobody gets marks: the app cannot
@@ -3773,11 +3815,7 @@ def _results_report_api_payload(slug: str) -> dict:
             results = _with_own_answers(
                 conv, participant, results, with_explore=answer_changes is not None,
             )
-        # The cross table of two statements: full view only, and only in a consultation
-        # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
-        if (results and full_view and results.get('pg_available')
-                and results.get('informed_round', True)
-                and answer_views.breakdown_offered(results.get('p6_participants'))):
+        if pairs_offered:
             answer_pairs = _answer_pairs(conv, results, result_filter)
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(

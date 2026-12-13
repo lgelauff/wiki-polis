@@ -451,6 +451,19 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
     WHERE v.tid = ANY(%s)
 """
 
+# How many responses one participant gave over the given rounds of a consultation, by
+# their conversation-scoped subject: every statement they answered counts once, passes
+# included. Params: text[] of zinvites, subject, issuer. Only the count leaves Postgres.
+_OWN_RESPONSE_COUNT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = ANY(%s))
+    SELECT COUNT(*)
+    FROM z
+    JOIN particiapi_users pu ON pu.subject = %s
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+"""
+
 # The own-votes read runs inside a participant's page load, so it gives up early. This
 # limits the statement; _PG_CONNECT_TIMEOUT limits opening the connection, and
 # _PG_TCP_KWARGS a connection whose server stopped answering: about 10 s when the query
@@ -1428,6 +1441,34 @@ class PolisServerClient:
         if rows is None:
             return None
         return {int(r[0]): int(r[1]) for r in rows}
+
+    def get_own_response_count(
+        self,
+        zinvites: list[str],
+        subject: str | None,
+    ) -> int | None:
+        """How many responses one participant gave over the given rounds, passes included.
+
+        The participant is named by their conversation-scoped Particiapi subject, never by
+        a pid; every statement they answered in a round counts once. Returns None when
+        there is no subject or round, Postgres is unavailable, or the read fails or times
+        out; it never raises. Nothing is stored here, and a failure is logged as the query
+        label and the exception class only, as for get_own_votes.
+        """
+        zinvites = [zinvite for zinvite in zinvites if zinvite]
+        if (not self._db_url or not subject or not zinvites
+                or not all(_SAFE_ZINVITE.match(zinvite) for zinvite in zinvites)):
+            return None
+        rows = self._pg_query(
+            _OWN_RESPONSE_COUNT_SQL,
+            (zinvites, subject, PARTICIAPI_ISSUER),
+            'get_own_response_count',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+            log_error_text=False,
+        )
+        if not rows:
+            return None
+        return int(rows[0][0])
 
     def get_own_votes(
         self,
