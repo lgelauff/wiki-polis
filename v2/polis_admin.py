@@ -223,6 +223,22 @@ _FEATURED_CANDIDATES_SQL = """
     LIMIT %s
 """
 
+# The Polis system account (Q173, owner 2026-12-12). Proto creates every Polis
+# conversation with one system account, the conversation's owner (conversations.owner).
+# Seeding a statement through the moderator path casts an author pass from the owner's
+# own pid (ref_polis-data-model.md, "Submitting a statement casts a vote"). Those passes
+# are not responses, so the owner's pid is left out of every reported figure. It is
+# found only by uid = conversations.owner in that zid, never by a fixed pid; when the
+# owner has no participant row nothing is left out. NOT EXISTS, unlike NOT IN or
+# NOT (pid = ANY(...)), stays true when the lookup finds nothing.
+def _not_system_account(pid: str, zid: str) -> str:
+    return (
+        'NOT EXISTS (SELECT 1 FROM conversations sc'
+        ' JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner'
+        f' WHERE sc.zid = {zid} AND sp.pid = {pid})'
+    )
+
+
 # Per-statement vote counts for a Phase 6 (informed voting) conversation.
 # Uses votes_latest_unique (one vote per participant per statement) — the same
 # table Polis math uses — so counts are deduplicated and authoritative.
@@ -230,8 +246,9 @@ _FEATURED_CANDIDATES_SQL = """
 # are excluded by passing only the non-moderated set from the caller.
 # excluded_pids is an array of Polis participant IDs (ints) to exclude from counts
 # (banned participants); pass an empty array when no bans are in effect.
+# The system account's votes are always left out (see _not_system_account).
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
-_PHASE6_VOTE_COUNTS_SQL = """
+_PHASE6_VOTE_COUNTS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT
       v.tid,
@@ -243,22 +260,26 @@ _PHASE6_VOTE_COUNTS_SQL = """
     WHERE v.zid = z.zid
       AND v.tid = ANY(%s)
       AND NOT (v.pid = ANY(%s))
+      AND {_not_system_account('v.pid', 'v.zid')}
     GROUP BY v.tid
 """
 
 # Total distinct participant count for a Phase 6 conversation, optionally
-# excluding banned pids. Used as the denominator for participation rate.
-_PHASE6_PARTICIPANT_COUNT_SQL = """
+# excluding banned pids, and never counting the system account.
+# Used as the denominator for participation rate.
+_PHASE6_PARTICIPANT_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(DISTINCT v.pid)
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
       AND NOT (v.pid = ANY(%s))
+      AND {_not_system_account('v.pid', 'v.zid')}
 """
 
 # A pid is scoped to its zid. Match the shared Polis uid and count only people
 # with a recorded response in both rounds, as in the per-round participant counts.
-_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = """
+# Each round's system account is left out, by that round's own owner.
+_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
     WITH rounds AS (
         SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
         FROM zinvites z2 CROSS JOIN zinvites z6
@@ -271,6 +292,8 @@ _MATCHED_ROUND_PARTICIPANT_COUNT_SQL = """
         WHERE p2.zid = rounds.p2_zid
           AND NOT (p2.pid = ANY(%s))
           AND NOT (p6.pid = ANY(%s))
+          AND {_not_system_account('p2.pid', 'p2.zid')}
+          AND {_not_system_account('p6.pid', 'p6.zid')}
           AND EXISTS (
               SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
           )
@@ -401,11 +424,16 @@ _PERSONAL_VOTES_SQL = """
     WHERE v.zid = z.zid AND v.pid = %s
 """
 
-_POLIS_STATS_SQL = """
+# The About figures. Participants and votes leave out the system account; the
+# statement counts still count the statements it seeded.
+_POLIS_STATS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     vd AS (
-      SELECT pid, COUNT(*) FILTER (WHERE vote != 0) AS n
-      FROM votes WHERE zid = (SELECT zid FROM z) GROUP BY pid
+      SELECT v.pid, COUNT(*) FILTER (WHERE v.vote != 0) AS n
+      FROM votes v
+      WHERE v.zid = (SELECT zid FROM z)
+        AND {_not_system_account('v.pid', 'v.zid')}
+      GROUP BY v.pid
     ),
     vs AS (
       SELECT
@@ -430,6 +458,7 @@ _VALID_VOTE_COUNT_SQL = """
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
 """
+
 
 # Read only the aggregate fields from the same math environment as the Polis server.
 _ROUND_OPINION_MATH_SQL = """
