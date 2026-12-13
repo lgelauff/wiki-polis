@@ -158,6 +158,14 @@ test('under nl, the whole percentages from the server are written the Dutch way'
   expect(screen.getByText('82%')).toBeVisible();
 });
 
+test('the opinion-shift table scrolls inside its own box, so a phone page does not scroll sideways', async () => {
+  renderReport(reportFixture);
+
+  await screen.findAllByRole('table', {}, {timeout: 5000});
+  const table = document.querySelector('table.p6-results-table');
+  expect(table?.parentElement).toHaveClass('report-table-scroll');
+});
+
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
   const first = reportFixture.statements[0]!;
   const withheld = {counts: null, percentages: null, belowFloor: true};
