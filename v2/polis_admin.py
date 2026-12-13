@@ -464,6 +464,9 @@ _OWN_VOTES_TIMEOUT_MS = 2000
 # participants who gave that combination. Params: zinvite, int[] of tids, int[] of
 # excluded pids. Only counts leave Postgres; no participant row does.
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
+# The Polis system account (the participant whose uid is conversations.owner) is left
+# out: seeding gives it a pass on every statement, which is not a response (Q173). NOT
+# EXISTS, so a round without an owner row excludes nobody.
 _ANSWER_PAIR_COUNTS_SQL = """
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     v AS (
@@ -472,6 +475,8 @@ _ANSWER_PAIR_COUNTS_SQL = """
         WHERE v.zid = z.zid
           AND v.tid = ANY(%s)
           AND NOT (v.pid = ANY(%s))
+          AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                          WHERE sc.zid = v.zid AND sp.pid = v.pid)
     )
     SELECT a.tid, b.tid, a.vote, b.vote, COUNT(*)
     FROM v a
@@ -486,7 +491,8 @@ _ANSWER_PAIR_COUNTS_SQL = """
 # Params: Explore zinvite, informed zinvite, int[] of Explore tids and int[] of informed
 # tids (parallel: the same statement in each round), excluded Explore pids, excluded
 # informed pids. One row per (informed tid, Explore vote, informed vote) with the number
-# of people. Only counts leave Postgres.
+# of people. Only counts leave Postgres. The system account of each round is left out,
+# as in the pair counts above (Q173).
 _ANSWER_CHANGE_COUNTS_SQL = """
     WITH rounds AS (
         SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
@@ -507,6 +513,10 @@ _ANSWER_CHANGE_COUNTS_SQL = """
       ON v6.zid = p6.zid AND v6.pid = p6.pid AND v6.tid = statements.p6_tid
     WHERE NOT (p2.pid = ANY(%s))
       AND NOT (p6.pid = ANY(%s))
+      AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                      WHERE sc.zid = p2.zid AND sp.pid = p2.pid)
+      AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                      WHERE sc.zid = p6.zid AND sp.pid = p6.pid)
     GROUP BY statements.p6_tid, v2.vote, v6.vote
 """
 
