@@ -20,8 +20,11 @@ function statement(id: number, viewerChoice: Statement['viewerChoice'] = null): 
   };
 }
 
-const table = (percentages: number[][], counts: number[][] | null, base: Table['base']): Table =>
+const table = (percentages: NonNullable<Table['percentages']>, counts: number[][] | null, base: Table['base']): Table =>
   ({belowFloor: false, base, percentages, counts});
+/** Before close each cell is a band of ten points (reporting_rules.percent_band). */
+const bands = (percentages: number[][]) => percentages.map((row) => row.map((lower) => ({lower, upper: lower + 10})));
+const bandText = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
 const withheld: Table = {belowFloor: true, base: null, percentages: null, counts: null};
 
 function report(overrides: Partial<Report>, personalLens = false): Report {
@@ -57,7 +60,7 @@ function cells(grid: HTMLElement) {
 const PAIRS: NonNullable<Report['answerPairs']> = {
   default: {a: 2, b: 3},
   pairs: [
-    {a: 1, b: 2, grid: table([[30, 0, 30], [0, 0, 0], [20, 0, 20]], null, {lower: 25, upper: 29}), quadrants: table([[30, 30], [20, 20]], null, {lower: 25, upper: 29})},
+    {a: 1, b: 2, grid: table(bands([[30, 0, 30], [0, 0, 0], [20, 0, 20]]), null, {lower: 25, upper: 29}), quadrants: table(bands([[30, 30], [20, 20]]), null, {lower: 25, upper: 29})},
     {a: 1, b: 3, grid: withheld, quadrants: withheld},
     {a: 2, b: 3,
       grid: table([[40, 0, 20], [4, 0, 4], [32, 0, 0]], [[10, 0, 5], [1, 0, 1], [8, 0, 0]], 25),
@@ -98,8 +101,8 @@ test('pass can be included, and either statement swapped, with the keyboard-oper
   // Statement 3 into the rows of a pair the server stored the other way round (1, 2 -> 2, 1).
   fireEvent.change(screen.getByRole('combobox', {name: '(results-lens-pairs-columns)'}), {target: {value: '1'}});
   // Rows are now statement 2 and columns statement 1: the stored table is turned.
-  expect(cells(screen.getByRole('table'))).toEqual([['30%', '0%', '20%'], ['0%', '0%', '0%'], ['30%', '0%', '20%']]);
-  // Before close the base is a range and there are no counts.
+  expect(cells(screen.getByRole('table'))).toEqual([[30, 0, 20], [0, 0, 0], [30, 0, 20]].map((row) => row.map(bandText)));
+  // Before close each cell is a band, the base is a range and there are no counts.
   expect(screen.getByText(/results-lens-pair-base-grid: \(results-participant-range: /)).toBeInTheDocument();
 
   // A pair with too few people shows a notice in place of the table.

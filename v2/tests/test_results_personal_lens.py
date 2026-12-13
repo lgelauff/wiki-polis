@@ -531,7 +531,8 @@ def test_a_failed_or_slow_own_read_costs_the_marks_only(
     data = response.get_json()['data']
     assert _choices(response) == NO_CHOICES
     assert data['dataAvailability']['personalLens'] is False
-    assert data['statements'][0]['informed']['percentages']['agree'] == 100
+    # Before close the share is a band (services.reporting_rules.percent_band).
+    assert data['statements'][0]['informed']['percentages']['agree'] == {'lower': 90, 'upper': 100}
     assert not any(str(T1) in record.getMessage() for record in caplog.records)
 
 
@@ -591,7 +592,13 @@ def _pair(data, tid_rows, tid_columns):
     raise AssertionError('pair not in the response')
 
 
-def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
+def _bands(matrix):
+    """A matrix of whole percents as the bands of ten points served before close."""
+    return [[{'lower': min(cell // 10 * 10, 90), 'upper': min(cell // 10 * 10, 90) + 10}
+             for cell in row] for row in matrix]
+
+
+def test_before_close_a_participant_gets_the_pairs_as_bands_without_counts(
     auth_client, conversation, participant, polis,
 ):
     _report_phase(conversation)
@@ -605,12 +612,13 @@ def test_before_close_a_participant_gets_the_pairs_as_shares_without_counts(
     # Rows: agree, disagree on the first statement; raw -1 is agree (#328).
     assert pair['quadrants'] == {
         'belowFloor': False, 'base': {'lower': 25, 'upper': 29},
-        'percentages': [[40, 20], [36, 4]], 'counts': None,
+        # Exact shares 40, 20, 36 and 4: each a band of ten points before close.
+        'percentages': _bands([[40, 20], [36, 4]]), 'counts': None,
     }
     # With pass, in the order agree, pass, disagree.
-    assert _pair(data, T2, T4)['grid']['percentages'] == [[40, 0, 20], [0, 0, 0], [36, 0, 4]]
+    assert _pair(data, T2, T4)['grid']['percentages'] == _bands([[40, 0, 20], [0, 0, 0], [36, 0, 4]])
     # Only two people passed on T3, the viewer among them: that row is shown like any other.
-    assert _pair(data, T3, T4)['grid']['percentages'] == [[40, 0, 20], [4, 0, 4], [32, 0, 0]]
+    assert _pair(data, T3, T4)['grid']['percentages'] == _bands([[40, 0, 20], [4, 0, 4], [32, 0, 0]])
     # Their own cell follows from their own answers on the two statements.
     assert _choices_of(data) == {T1: None, T2: 'disagree', T3: 'pass', T4: 'agree'}
 

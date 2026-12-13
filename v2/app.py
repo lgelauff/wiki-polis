@@ -3623,6 +3623,8 @@ def _answer_pairs(conv, results: dict, results_filter: Phase6ResultsFilter) -> d
     answered = {
         row['fs_id'] for row in results['statements'] if row.get('my_p6_vote') is not None
     } if results.get('personal_lens_available') else set()
+    # This route is never a preview, so after close is the final report: whole percents
+    # and counts there, bands of ten points before (services.reporting_rules).
     return answer_views.build_answer_pairs(
         counts, featured, answered=answered, exact=bool(conv.closed_at),
     )

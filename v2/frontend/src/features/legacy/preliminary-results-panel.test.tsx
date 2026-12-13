@@ -128,7 +128,7 @@ test('when every statement is still below the floor, the panel says so instead o
 });
 
 test('the support line is on the preliminary results, with own answers only when the server sent them', async () => {
-  serveResults([{...statement(1, 'agree'), informed: tally(18, 0, 2)}], true);
+  serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}], true);
   renderPanel();
   await screen.findAllByText('Statement 1');
 
@@ -136,7 +136,7 @@ test('the support line is on the preliminary results, with own answers only when
 });
 
 test('the support line marks no own answer when the server sent none', async () => {
-  serveResults([{...statement(1, null), informed: tally(18, 0, 2)}]);
+  serveResults([{...statement(1, null), informed: banded(90, 0, 10)}]);
   renderPanel();
   await screen.findAllByText('Statement 1');
 
