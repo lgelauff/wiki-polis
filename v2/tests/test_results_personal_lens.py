@@ -344,7 +344,8 @@ def test_the_answers_are_not_in_the_session_an_audit_row_or_the_snapshot(
     response = auth_client.get(URL)
 
     assert _choices(response) == MY_CHOICES
-    traces = re.compile(rf'{T1}|{T2}|{T3}|viewerChoice|my_p6_vote|disagree')
+    # A statement id is a trace only as a whole number, not inside a timestamp or duration.
+    traces = re.compile(rf'(?<![\d.])(?:{T1}|{T2}|{T3})(?![\d.]*\d)|viewerChoice|my_p6_vote|disagree')
     with auth_client.session_transaction() as stored:
         assert traces.findall(repr(dict(stored))) == []
     session_dir = app.config['SESSION_CACHELIB']._path
@@ -401,11 +402,13 @@ def test_the_answers_are_in_no_log_record(auth_client, conversation, participant
         response = auth_client.get(URL)
 
     assert _choices(response) == MY_CHOICES
-    traces = re.compile(rf'{T1}|{T2}|{T3}|viewerChoice|my_p6_vote|disagree')
+    # A statement id is a trace only as a whole number, not inside a timestamp or duration.
+    traces = re.compile(rf'(?<![\d.])(?:{T1}|{T2}|{T3})(?![\d.]*\d)|viewerChoice|my_p6_vote|disagree')
     for record in caplog.records:
         assert traces.findall(record.getMessage()) == []
         assert traces.findall(repr({key: value for key, value in vars(record).items()
-                                    if key != 'exc_info'})) == []
+                                    if key not in ('exc_info', 'created', 'msecs', 'relativeCreated',
+                                                   'thread', 'process')})) == []
 
 
 # ── Rule 2: only for someone who joined ───────────────────────────────────────
