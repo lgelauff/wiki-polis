@@ -1330,7 +1330,8 @@ def test_the_own_count_is_kept_nowhere(
     app, auth_client, conversation, participant, polis, caplog, monkeypatch,
 ):
     """Read for the request: not in the session, a log record, the shared cache or the
-    remembered failures. The count here, 13, is searched for as a word."""
+    remembered failures. The count here, 16, is searched for as a whole number in the
+    session and the cache; log records hold timings, so there only names are searched."""
     monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 30.0)
     cache = {}
     monkeypatch.setattr(app_module, '_phase6_agg_cache', cache)
@@ -1345,11 +1346,11 @@ def test_the_own_count_is_kept_nowhere(
         data = auth_client.get(URL).get_json()['data']
 
     assert 'answerPairs' in data
-    count = re.compile(r'\b16\b|own_response|response_count')
+    count = re.compile(r'(?<![\d.])16(?![\d.])|own_response|response_count')
     with auth_client.session_transaction() as stored:
         assert count.findall(repr(dict(stored))) == []
     for record in caplog.records:
-        assert count.findall(record.getMessage()) == []
+        assert re.findall(r'own_response|response_count', record.getMessage()) == []
         assert subject not in record.getMessage()
     assert subject not in repr(cache) and count.findall(repr(list(cache))) == []
     assert subject not in repr(app_module._answer_read_failures)
