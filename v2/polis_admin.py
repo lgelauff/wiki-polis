@@ -472,11 +472,16 @@ def _jsonb_array(value: str) -> str:
 #   data -> 'base-clusters' (parallel arrays 'id' and 'members'; members are pids) and
 #   data -> 'group-clusters' (each {id, members}; members are base-cluster ids). No other
 #   pid and no cluster membership leaves Postgres;
-# - whether it has any vote in the round;
+# - whether the saved math counted it: data -> 'user-vote-counts' is an object keyed by
+#   the pid as text, over the same participants as data -> 'n'. Read from the snapshot,
+#   not from the live votes, so a vote cast after the last math run changes nothing;
 # - its latest votes, as [tid, vote] pairs.
 _ROUND_OPINION_MATH_SQL = f"""
     WITH m AS (
-        SELECT m.zid, m.data
+        SELECT m.zid, m.data,
+               m.data -> 'base-clusters' AS base_clusters,
+               m.data -> 'group-clusters' AS group_clusters,
+               m.data -> 'user-vote-counts' AS vote_counts
         FROM math_main m JOIN zinvites z ON z.zid = m.zid
         WHERE z.zinvite = %s AND m.math_env = 'prod'
     ),
@@ -485,34 +490,31 @@ _ROUND_OPINION_MATH_SQL = f"""
         FROM m
         JOIN conversations c ON c.zid = m.zid
         JOIN participants p ON p.zid = c.zid AND p.uid = c.owner
-    ),
-    system_votes AS (
-        SELECT v.tid, v.vote
-        FROM m
-        JOIN system_pid s ON TRUE
-        JOIN votes_latest_unique v ON v.zid = m.zid AND v.pid = s.pid
     )
-    SELECT m.data -> 'n', m.data -> 'group-clusters', m.data -> 'group-votes',
+    SELECT m.data -> 'n', m.group_clusters, m.data -> 'group-votes',
            m.data -> 'repness', m.data -> 'consensus',
            (SELECT COALESCE(jsonb_agg(DISTINCT g.cluster -> 'id'), '[]'::jsonb)
             FROM system_pid s
             CROSS JOIN LATERAL jsonb_array_elements(
-                {_jsonb_array("m.data -> 'base-clusters' -> 'id'")}
+                {_jsonb_array("m.base_clusters -> 'id'")}
             ) WITH ORDINALITY AS b(id, i)
             JOIN LATERAL jsonb_array_elements(
-                {_jsonb_array("m.data -> 'base-clusters' -> 'members'")}
+                {_jsonb_array("m.base_clusters -> 'members'")}
             ) WITH ORDINALITY AS bm(members, i) ON bm.i = b.i
             CROSS JOIN LATERAL jsonb_array_elements(
-                {_jsonb_array("m.data -> 'group-clusters'")}
+                {_jsonb_array("m.group_clusters")}
             ) AS g(cluster)
             WHERE jsonb_typeof(bm.members) = 'array'
               AND bm.members @> to_jsonb(s.pid)
               AND jsonb_typeof(g.cluster -> 'members') = 'array'
               AND (g.cluster -> 'members') @> b.id),
-           EXISTS (SELECT 1 FROM system_votes),
-           (SELECT COALESCE(jsonb_agg(jsonb_build_array(sv.tid, sv.vote) ORDER BY sv.tid),
+           EXISTS (SELECT 1 FROM system_pid s
+                   WHERE jsonb_typeof(m.vote_counts) = 'object'
+                     AND m.vote_counts ? s.pid::text),
+           (SELECT COALESCE(jsonb_agg(jsonb_build_array(v.tid, v.vote) ORDER BY v.tid),
                             '[]'::jsonb)
-            FROM system_votes sv)
+            FROM system_pid s
+            JOIN votes_latest_unique v ON v.zid = m.zid AND v.pid = s.pid)
     FROM m
 """
 

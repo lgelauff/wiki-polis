@@ -101,8 +101,11 @@ def test_the_saved_math_reads_the_system_account_columns(client, saved_math):
     results = client.get_round_opinion_math('abc123')
     query = client._pg_query.call_args.args[0]
     # The membership is worked out in Postgres; only the system account's own part leaves it.
-    assert "m.data -> 'base-clusters' -> 'id'" in query
-    assert "m.data -> 'base-clusters' -> 'members'" in query
+    assert "m.data -> 'base-clusters' AS base_clusters" in query
+    assert "m.base_clusters -> 'id'" in query and "m.base_clusters -> 'members'" in query
+    # Whether it was counted comes from the snapshot, keyed by the pid as text.
+    assert "m.data -> 'user-vote-counts' AS vote_counts" in query
+    assert 'm.vote_counts ? s.pid::text' in query
     assert 'bm.members @> to_jsonb(s.pid)' in query
     assert 'p.uid = c.owner' in query
     assert results.participant_count == 26
@@ -169,8 +172,8 @@ def test_a_consensus_position_that_does_not_fit_is_left_out(saved_math):
 
 @pytest.mark.parametrize('system', [
     ([0, 8], True, [[5, 0]]),      # In two groups.
-    ([0], False, [[5, 0]]),        # Votes, but no vote in the round.
-    ([0], False, []),              # Clustered without a vote.
+    ([0], False, [[5, 0]]),        # Clustered, but not counted by the math.
+    ([0], False, []),
     ([], True, [[5, 2]]),          # Not a vote.
     ([], True, [[5, 0], [5, 0]]),  # Two votes on one statement.
     ('0', True, []),
@@ -178,6 +181,10 @@ def test_a_consensus_position_that_does_not_fit_is_left_out(saved_math):
 ])
 def test_unreadable_system_account_values_make_the_math_unreadable(saved_math, system):
     assert _parse(saved_math, *system) is None
+
+
+def test_votes_newer_than_the_saved_math_change_nothing(saved_math):
+    assert _parse(saved_math, [], False, [[2, 0], [5, 0]]) == parse_round_opinion_math(*saved_math)
 
 
 def test_a_count_that_cannot_lose_the_system_account_is_unreadable():

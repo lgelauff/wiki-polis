@@ -63,10 +63,11 @@ def _system_account(group_ids: object, voted: object, votes: object) -> _SystemA
             return None
         choices[pair[0]] = _VOTE_CHOICE[pair[1]]
     group_id = group_ids[0] if group_ids else None
-    # Clustered or with votes, it must have voted; with votes listed, `voted` must say so.
-    if (group_id is not None or choices) and not voted:
+    # `voted` says whether the saved math counted it; its votes are read live. Clustered,
+    # it must have been counted. Not counted, its votes (newer than the math) change nothing.
+    if group_id is not None and not voted:
         return None
-    return _SystemAccount(group_id, voted, choices)
+    return _SystemAccount(group_id, voted, choices if voted else {})
 
 
 def _is_count(value: object) -> bool:
@@ -204,7 +205,7 @@ def parse_round_opinion_math(participant_count: object, clusters: object, group_
 
     The last three arguments describe the Polis system account only (owner decision
     Q173): the ids of the opinion groups Polis put it in (at most one), whether it voted
-    in the round, and its votes as [tid, raw vote] pairs. It is taken out of the
+    in the saved math (``user-vote-counts``), and its votes as [tid, raw vote] pairs. It is taken out of the
     participant count, its group's size and tallies, and the consensus counts. When they
     are left out nothing is adjusted. Numbers it does not fit are unreadable, as other
     inconsistent numbers are: no math, no groups, or no such consensus position.
