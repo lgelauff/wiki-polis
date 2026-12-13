@@ -96,7 +96,8 @@ def test_a_new_statement_is_refused_with_its_own_code_before_anything_is_sent(
     _closed(conversation)
     _store_upstream_session(auth_client, conversation)
 
-    with patch('app.polis_http.post') as post:
+    # The voting service would accept it: only the switch may refuse it.
+    with patch('app.polis_http.post', return_value=_response({'id': 48}, status=201)) as post:
         response = auth_client.post(STATEMENTS, json={'text': 'A new claim.'},
                                     headers={'Idempotency-Key': 'closed-key-1'})
 
