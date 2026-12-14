@@ -432,10 +432,31 @@ class FeaturedStatement(db.Model):
     # Phase 6 mapping: Polis statement ID within the Phase 6 conversation.
     # Null until Phase 6 is initialised. Links to polis_statement_id via our record.
     phase6_polis_statement_id = db.Column(db.Integer, nullable=True)
+    # The text before the first correction (#600), or NULL if never corrected. Every
+    # correction is kept in featured_statement_revisions; this is what the report shows.
+    original_text = db.Column(db.Text, nullable=True)
 
     conversation = db.relationship('Conversation', back_populates='featured_statements')
     arguments    = db.relationship('Argument', back_populates='featured_statement',
                                    cascade='all, delete-orphan')
+
+
+class FeaturedStatementRevision(db.Model):
+    """One correction of a featured statement's text (#600): who, when, before, after.
+    Only the app's copy is corrected; the round-1 text in the voting service never is."""
+    __tablename__ = 'featured_statement_revisions'
+
+    id                    = db.Column(db.Integer, primary_key=True)
+    featured_statement_id = db.Column(db.Integer,
+                                      db.ForeignKey('featured_statements.id', ondelete='CASCADE'),
+                                      nullable=False, index=True)
+    old_text              = db.Column(db.Text, nullable=False)
+    new_text              = db.Column(db.Text, nullable=False)
+    actor_participant_id  = db.Column(db.Integer,
+                                      db.ForeignKey('participants.id', ondelete='SET NULL'),
+                                      nullable=True)
+    created_at            = db.Column(db.DateTime, nullable=False,
+                                      default=lambda: datetime.now(timezone.utc))
 
 
 class Argument(db.Model):

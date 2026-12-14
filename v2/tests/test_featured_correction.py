@@ -1,0 +1,194 @@
+"""Correcting a typo in a featured statement between the voting rounds (#600).
+
+Organizers and site admins correct the app's copy only, between the rounds and before the
+informed vote exists; every correction is kept; the round-1 text is never written; the
+Arguments round and the report use the correction; the log says who corrected which.
+"""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from db import (AdminRole, AuditEvent, FeaturedStatement, FeaturedStatementRevision,
+                Participant, db)
+from tests.conftest import _xid, login
+
+
+@pytest.fixture
+def selection(app, conversation):
+    conversation.phase_personal_results = True   # Featured selection
+    row = FeaturedStatement(conversation_id=conversation.id, polis_statement_id=11,
+                            statement_text='We shoud meet less.', confirmed_by_admin=True)
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
+def _staff(conversation, role, user_id=55555, name='StaffSam'):
+    person = Participant(mw_user_id=user_id, mw_username=name, xid=_xid(user_id))
+    db.session.add(person)
+    db.session.flush()
+    db.session.add(AdminRole(participant_id=person.id, conversation_id=conversation.id,
+                             role=role))
+    db.session.commit()
+    return person
+
+
+def _url(conversation, selection):
+    return (f'/api/v1/admin/conversations/{conversation.id}'
+            f'/featured-selections/{selection.id}/text')
+
+
+def _correct(client, conversation, selection, text='We should meet less.'):
+    server = MagicMock()
+    with patch('app._polis_server_client', return_value=server), \
+            patch('app.polis_http.post') as polis_post, \
+            patch('app.polis_http.put', create=True) as polis_put:
+        response = client.put(_url(conversation, selection), json={'text': text})
+    # The round-1 text in the voting service is never written.
+    polis_post.assert_not_called()
+    polis_put.assert_not_called()
+    assert server.method_calls == []
+    return response
+
+
+def test_an_organizer_corrects_and_every_correction_is_kept(client, conversation, selection):
+    organizer = _staff(conversation, 'organizer')
+    login(client, organizer.mw_username)
+
+    first = _correct(client, conversation, selection)
+    second = _correct(client, conversation, selection, text='We should meet less often.')
+
+    assert first.status_code == 200 and first.get_json()['data']['changed'] is True
+    assert second.status_code == 200
+    db.session.refresh(selection)
+    assert selection.statement_text == 'We should meet less often.'
+    assert selection.original_text == 'We shoud meet less.'
+    revisions = FeaturedStatementRevision.query.order_by(FeaturedStatementRevision.id).all()
+    assert [(r.old_text, r.new_text, r.actor_participant_id) for r in revisions] == [
+        ('We shoud meet less.', 'We should meet less.', organizer.id),
+        ('We should meet less.', 'We should meet less often.', organizer.id),
+    ]
+    audits = AuditEvent.query.filter_by(operation='featured.correct').all()
+    assert len(audits) == 2
+    # Ids only in the audit trail; the texts live in the revisions.
+    assert all('meet' not in str(audit.detail) for audit in audits)
+    assert audits[0].detail['statement_id'] == 11
+
+
+def test_the_same_text_again_changes_nothing(admin_client, conversation, selection):
+    response = _correct(admin_client, conversation, selection, text='We shoud meet less.')
+
+    assert response.get_json()['data']['changed'] is False
+    assert FeaturedStatementRevision.query.count() == 0
+    assert selection.original_text is None
+
+
+def test_a_moderator_may_not_correct(client, conversation, selection):
+    moderator = _staff(conversation, 'moderator')
+    login(client, moderator.mw_username)
+
+    assert _correct(client, conversation, selection).status_code == 403
+    assert FeaturedStatementRevision.query.count() == 0
+
+
+@pytest.mark.parametrize('flag', ['phase_submission', 'phase_argument_mapping',
+                                  'phase_informed_voting'])
+def test_refused_while_a_voting_round_is_open(admin_client, conversation, selection, flag):
+    setattr(conversation, flag, True)
+    db.session.commit()
+
+    response = _correct(admin_client, conversation, selection)
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'correction_closed'
+    assert response.get_json()['error']['details'] == {'reason': 'voting_round_open'}
+    db.session.refresh(selection)
+    assert selection.statement_text == 'We shoud meet less.'
+
+
+def test_refused_once_the_informed_round_exists(admin_client, conversation, selection):
+    conversation.phase_personal_results = False
+    conversation.phase_cleanup = True
+    conversation.phase6_polis_conversation_id = 'round6'
+    db.session.commit()
+
+    response = _correct(admin_client, conversation, selection)
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['details'] == {'reason': 'informed_round_started'}
+
+
+def test_allowed_in_cleanup_before_the_informed_round(admin_client, conversation, selection):
+    conversation.phase_personal_results = False
+    conversation.phase_cleanup = True
+    db.session.commit()
+
+    assert _correct(admin_client, conversation, selection).status_code == 200
+
+
+@pytest.mark.parametrize('body', [{}, {'text': ''}, {'text': '   '}, {'text': 'x' * 281},
+                                  {'text': 3}, {'text': 'ok', 'extra': 1}])
+def test_only_a_text_of_1_to_280_characters_is_taken(admin_client, conversation, selection,
+                                                     body):
+    response = admin_client.put(_url(conversation, selection), json=body)
+
+    assert response.status_code == 400
+    assert response.get_json()['error']['code'] == 'validation_failed'
+
+
+def test_the_arguments_round_shows_the_corrected_text(
+    admin_client, app, conversation, selection,
+):
+    _correct(admin_client, conversation, selection)
+    conversation.phase_personal_results = False
+    conversation.phase_argument_mapping = True
+    db.session.commit()
+
+    from app import _build_featured_data
+    with app.test_request_context(), \
+            patch('app._statement_text_map', return_value={11: 'We shoud meet less.'}):
+        rows = _build_featured_data(conversation, None)
+
+    assert [row['text'] for row in rows] == ['We should meet less.']
+
+
+def test_an_uncorrected_statement_keeps_preferring_the_live_text(app, conversation, selection):
+    from app import _build_featured_data
+    with app.test_request_context(), \
+            patch('app._statement_text_map', return_value={11: 'Live text.'}):
+        rows = _build_featured_data(conversation, None)
+
+    assert [row['text'] for row in rows] == ['Live text.']
+
+
+def test_the_moderation_log_says_who_corrected_which_statement(
+    client, conversation, selection,
+):
+    organizer = _staff(conversation, 'organizer', name='OrganizerOla')
+    login(client, organizer.mw_username)
+    _correct(client, conversation, selection)
+
+    with patch('app._statement_buckets', return_value=None):
+        events = client.get('/api/v1/conversations/test-conv/moderation-log').get_json()['data']['events']
+
+    assert [(row['action'], row['statementId'], row['actor'], row['statementText'])
+            for row in events] == [('StatementCorrected', 11, 'OrganizerOla', None)]
+
+
+def test_the_workspace_offers_correction_only_in_the_window(
+    admin_client, client, conversation, selection,
+):
+    def can_correct(browser):
+        server = MagicMock()
+        server.get_featured_candidates.return_value = []
+        with patch('app._polis_server_client', return_value=server):
+            data = browser.get(
+                f'/api/v1/admin/conversations/{conversation.id}/featured-statements',
+            ).get_json()['data']
+        return data['capabilities']['correctText']
+
+    assert can_correct(admin_client) is True
+    conversation.phase_argument_mapping = True
+    db.session.commit()
+    assert can_correct(admin_client) is False

@@ -217,6 +217,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/featured-statements` | GET | moderator or global admin | `_admin_featured_api_payload` (app.py:4011) |
 | `/api/v1/admin/conversations/<id>/featured-statements/<int:statement_id>` | PUT | moderator or global admin | `_select_admin_featured_api_payload` (app.py:4062) |
 | `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>` | DELETE | moderator or global admin | `_remove_admin_featured_api_payload` (app.py:4106) |
+| `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>/text` | PUT | organizer of this consultation or global admin (not a moderator), and only between the voting rounds before the informed vote exists (409 otherwise) | `_correct_admin_featured_text_api_payload` |
 | `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | PUT | moderator or global admin | `_set_admin_featured_argument_api_payload` (app.py:4153) |
 | `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | DELETE | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py:4179) |
 | `/api/v1/admin/conversations/<id>/flags` | GET | moderator or global admin | `_admin_flag_queue_api_payload` (app.py:4811) |

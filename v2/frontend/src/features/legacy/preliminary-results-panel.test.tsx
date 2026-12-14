@@ -16,7 +16,7 @@ type Statement = components['schemas']['ResultsReport']['statements'][number];
 
 function statement(id: number, viewerChoice: Statement['viewerChoice']): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}`,
+    featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null,
     initial: {counts: {agree: 4, pass: 3, disagree: 3, voters: 10}, percentages: {agree: 40, pass: 30, disagree: 30}, belowFloor: false},
     informed: {counts: {agree: 4, pass: 3, disagree: 3, voters: 10}, percentages: {agree: 40, pass: 30, disagree: 30}, belowFloor: false},
     agreementShift: 0, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,

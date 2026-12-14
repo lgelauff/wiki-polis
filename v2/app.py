@@ -51,6 +51,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import moderation_log
+from services.featured_correction import closed_reason, correct_featured_text
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -993,6 +994,7 @@ def _build_phase6_results(
 
         statements.append({
             'text':        fs.statement_text,
+            'original_text': fs.original_text,
             'fs_id':       fs.id,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
@@ -1064,6 +1066,7 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     return {
         'statements': [{
             'text': fs.statement_text,
+            'original_text': fs.original_text,
             'fs_id': fs.id,
             'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
             'p6': None,
@@ -5292,6 +5295,9 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
         lifecycle_link=_admin_client_link(conv.id),
         agreement_floor=_featured_agreement_floor(),
         agreement_mark_share=_featured_agreement_mark_share(),
+        # Correcting a text (#600): organizers and site admins, between the rounds.
+        correction_closed=(closed_reason(conv) if _can_organize(conv, _current_participant())
+                           else 'not_organizer'),
     )
 
 
@@ -5347,6 +5353,38 @@ def _select_admin_featured_api_payload(
             'featured': url_for(
                 'api_v1.get_admin_featured_statements',
                 conversation_id=conv.id,
+            ),
+        },
+    }
+
+
+def _correct_admin_featured_text_api_payload(conv_id: int, featured_id: int, text: str) -> dict:
+    """Correct a featured statement's text between the voting rounds (#600). Organizers
+    and site admins only (owner B10-4). The conversation row is locked, so a phase change
+    cannot land between the window check and the write."""
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    selection = FeaturedStatement.query.filter_by(
+        id=featured_id, conversation_id=conv.id,
+    ).first_or_404()
+    actor = _current_participant()
+    changed = correct_featured_text(
+        conversation=conv, selection=selection, text=text,
+        actor_participant_id=actor.id if actor else None,
+        session=db.session,
+        audit=lambda: record_audit(
+            'featured.correct', conv_id=conv.id, target_type='featured',
+            target_id=selection.id, statement_id=selection.polis_statement_id,
+        ),
+    )
+    return {
+        'featuredId': selection.id,
+        'statementId': selection.polis_statement_id,
+        'text': selection.statement_text,
+        'changed': changed,
+        'links': {
+            'featured': url_for(
+                'api_v1.get_admin_featured_statements', conversation_id=conv.id,
             ),
         },
     }
@@ -6095,7 +6133,10 @@ def _build_featured_data(conv, participation, can_mod=False):
         pro_voted_count = sum(1 for a in ordered_pro if a.id in voted_ids)
         con_voted_count = sum(1 for a in ordered_con if a.id in voted_ids)
 
-        text_value = (stmt_texts.get(fs.polis_statement_id)
+        # A corrected statement shows its corrected text (#600, owner B10-5); otherwise the
+        # live text is preferred over the cached copy.
+        text_value = ((fs.statement_text if fs.original_text is not None else None)
+                      or stmt_texts.get(fs.polis_statement_id)
                       or fs.statement_text
                       or f'Statement #{fs.polis_statement_id}')
         result.append({
@@ -6338,6 +6379,11 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             row['action'] = moderation_log.STATEMENT_ACTIONS[event.detail['decision']]
             row['statement_id'] = target_id
             row['statement_text'] = texts.get(target_id)
+        elif event.operation == moderation_log.CORRECTION:
+            # Who corrected which statement, and when (owner B10-6); the texts are in the
+            # report, not here.
+            row['action'] = moderation_log.CORRECTION_ACTION
+            row['statement_id'] = moderation_log.corrected_statement(event)
         elif event.operation == moderation_log.POLICY_CHANGE:
             row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
@@ -7300,6 +7346,10 @@ def create_app(test_config: dict | None = None) -> Flask:
                     if live is None:
                         say(conv, f'cache {featured.polis_statement_id} not refreshed: '
                                   'not found in Polis.')
+                    elif featured.original_text is not None:
+                        # Corrected by an organizer (#600): the live text is the original.
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'it was corrected; the live text is the original.')
                     elif _escaped(live):
                         say(conv, f'cache {featured.polis_statement_id} not refreshed: '
                                   'still escaped in Polis; fix it there first.')
@@ -7790,6 +7840,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_featured=_admin_featured_api_payload,
         select_admin_featured=_select_admin_featured_api_payload,
         remove_admin_featured=_remove_admin_featured_api_payload,
+        correct_admin_featured_text=_correct_admin_featured_text_api_payload,
         set_admin_featured_argument=_set_admin_featured_argument_api_payload,
         delete_admin_featured_argument=_delete_admin_featured_argument_api_payload,
         advance_admin_phase=_advance_admin_phase_api_payload,

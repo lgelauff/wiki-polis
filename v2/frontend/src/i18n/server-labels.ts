@@ -156,6 +156,7 @@ const MODLOG_ACTION_MESSAGES: Record<string, string> = {
   StatementRejected: 'modlog-action-statement-rejected',
   StatementWaiting: 'modlog-action-statement-waiting',
   StatementsApprovedBySetting: 'modlog-action-setting-approved',
+  StatementCorrected: 'modlog-action-statement-corrected',
 };
 
 const MODLOG_SCOPE_MESSAGES: Record<string, string> = {

@@ -17,7 +17,7 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
       belowFloor: false,
     };
   return {
-    featuredStatementId: id, statement: `Statement ${id}`, initial: tally, informed: tally,
+    featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: tally, informed: tally,
     agreementShift: null, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
     personalDelta: null,
   };

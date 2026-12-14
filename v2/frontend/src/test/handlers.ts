@@ -142,7 +142,7 @@ export const handlers = [
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     selected: [{featuredId: 61, statementId: 12, text: 'An approved seed statement.', systemSuggested: true, provenance: null, arguments: [{id: 71, side: 'pro', body: 'A useful supporting argument.', proposerPseudonym: 'quiet-otter', hidden: false, createdAt: '2026-08-13T10:00:00Z'}]}],
     candidates: [{statementId: 13, text: 'A candidate preserving another viewpoint.', seed: false, votes: {agree: null, pass: null, disagree: null, total: 6, agreementPercent: null, agreementMarked: false}, provenance: null}],
-    dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false}, guidance: {recommendedCount: 15, note: 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true},
+    dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false}, guidance: {recommendedCount: 15, note: 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
     links: {self: '/api/v1/admin/conversations/7/featured-statements', lifecycle: '/admin/conversations/7'},
   }})),
   http.put(new URL('/api/v1/admin/conversations/7/featured-statements/:statementId', globalThis.location.origin).toString(), ({params}) => HttpResponse.json({data: {featuredId: 62, statementId: Number(params.statementId), changed: true, links: {featured: '/api/v1/admin/conversations/7/featured-statements'}}})),
@@ -300,7 +300,7 @@ export const handlers = [
         id: 61, label: 'Workshop', createdAt: '2026-08-01T10:00:00Z',
         counts: {unused: 8, redeemed: 3, withdrawn: 1},
       }],
-      capabilities: {manage: true},
+      capabilities: {manage: true, correctText: false},
       limits: {codesPerRequest: 20000, codeMinLength: 5, codeMaxLength: 64, weakCodeLength: 8},
       links: {
         self: '/api/v1/admin/conversations/7/access-code-batches',
@@ -617,6 +617,7 @@ export const handlers = [
         statements: [{
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
+          originalStatement: null,
           initial: {
             counts: {agree: 12, pass: 3, disagree: 5, voters: 20},
             percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false,

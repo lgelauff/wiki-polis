@@ -122,6 +122,9 @@ def build_results_report(
         statements.append({
             'featuredStatementId': row['fs_id'],
             'statement': row['text'],
+            # A corrected statement's text before the correction (#600): shown in the report
+            # only, as a change in the statement line (owner B10-6, Q155).
+            'originalStatement': row.get('original_text') if report_shape else None,
             # Cross-round aggregate comparison belongs to the published Report only.
             'initial': (
                 _tally(row.get('p2'), exact_counts=full_view)

@@ -637,6 +637,22 @@ export async function deleteAdminFeaturedSelection(
   ))).data;
 }
 
+/** Correct a typo in a featured statement between the voting rounds (#600). */
+export async function putAdminFeaturedText(
+  conversationId: number,
+  featuredId: number,
+  body: components['schemas']['AdminFeaturedTextRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/featured-selections/{featuredId}/text',
+    {
+      params: {path: {conversationId, featuredId}}, body,
+      headers: {'X-CSRFToken': csrfToken},
+    },
+  ))).data;
+}
+
 export async function putAdminFeaturedArgument(
   conversationId: number,
   argumentId: number,
