@@ -5595,6 +5595,10 @@ def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str]):
 
 def _advance_admin_phase_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
+    # Hold the conversation row for the whole advance, as the scheduled advance and a
+    # featured-text correction (#600) do, so a correction cannot land while round 6 is
+    # seeded from the featured texts.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     result = _advance_admin_phase_command(
         conv, set(body['confirmedPreconditionIds']),
     )

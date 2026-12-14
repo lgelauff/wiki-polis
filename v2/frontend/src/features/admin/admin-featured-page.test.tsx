@@ -145,9 +145,13 @@ test('an organizer corrects the text in a labelled field and the row reloads', a
 
 test('a correction refused because a round started says so at the field and keeps the text', async () => {
   serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
-  server.use(http.put(TEXT_URL, () => HttpResponse.json(
-    {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'voting_round_open'}}}, {status: 409},
-  )));
+  server.use(http.put(TEXT_URL, () => {
+    // The round started meanwhile: from now on the workspace no longer offers correcting.
+    serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: false}});
+    return HttpResponse.json(
+      {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'voting_round_open'}}}, {status: 409},
+    );
+  }));
   renderAsQqx();
   renderPage();
 
@@ -159,4 +163,8 @@ test('a correction refused because a round started says so at the field and keep
   expect(await screen.findByRole('alert')).toHaveTextContent('(featured-correct-closed)');
   expect(field).toHaveValue('We should meet less.');
   expect(field).toHaveAccessibleDescription(/featured-correct-closed/);
+
+  // The page reloaded on the refusal, so closing the field leaves no Correct button.
+  fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
+  await waitFor(() => expect(screen.queryByRole('button', {name: /featured-correct-button/})).toBeNull());
 });

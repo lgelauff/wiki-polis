@@ -49,11 +49,13 @@ function RowName({children}: {children: string}) {
 
 /** Correcting a typo in a selected statement (#600). Only the app's copy changes; the
  *  server refuses outside the window, and says why, if the phase moved meanwhile. */
-function CorrectText({selection, conversationId, csrfToken, onDone, onCancel}: {
+function CorrectText({selection, conversationId, csrfToken, onDone, onClosed, onCancel}: {
   selection: Selected;
   conversationId: number;
   csrfToken: string;
   onDone: () => void;
+  /** The window closed meanwhile: reload, so the Correct button goes once this closes. */
+  onClosed: () => void;
   onCancel: () => void;
 }) {
   const msg = useMessage();
@@ -67,6 +69,9 @@ function CorrectText({selection, conversationId, csrfToken, onDone, onCancel}: {
       conversationId, selection.featuredId, {text: cleaned}, csrfToken,
     ),
     onSuccess: onDone,
+    onError: (failure) => {
+      if (failure instanceof ApiContractError && failure.code === 'correction_closed') onClosed();
+    },
   });
   const error = save.error
     ? (save.error instanceof ApiContractError && save.error.code === 'correction_closed'
@@ -144,7 +149,8 @@ function SelectedRow({
       </div>
       {correcting && (
         <CorrectText selection={selection} conversationId={conversationId} csrfToken={csrfToken}
-          onDone={() => { setCorrecting(false); refresh(); }} onCancel={() => setCorrecting(false)} />
+          onDone={() => { setCorrecting(false); refresh(); }} onClosed={refresh}
+          onCancel={() => setCorrecting(false)} />
       )}
       <div className="admin-row__actions">
         {canCorrect && !correcting && (
