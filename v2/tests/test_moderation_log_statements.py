@@ -6,7 +6,7 @@ statement and to everyone else only while the statement is approved (owner, B10-
 """
 
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -59,8 +59,16 @@ def _join(participant, conversation):
     db.session.commit()
 
 
+def _stats_db(buckets):
+    # Readers' texts come from the stats database only (see the fallback test below).
+    server = MagicMock()
+    server.get_statements.return_value = buckets
+    return server
+
+
 def _read(client, buckets=BUCKETS):
-    with patch('app._statement_buckets', return_value=buckets) as read:
+    with patch('app._statement_buckets', return_value=buckets) as read, \
+            patch('app._polis_server_client', return_value=_stats_db(buckets)):
         response = client.get(LOG)
     assert response.status_code == 200
     return response.get_json()['data']['events'], read
@@ -137,6 +145,29 @@ def test_a_reader_who_is_not_staff_sees_text_only_for_an_approved_statement(
     texts = {row['statementId']: row['statementText'] for row in events}
     assert texts == {1: 'An approved claim.', 2: None, 3: None}
     assert 'A rejected claim.' not in client.get(LOG).get_data(as_text=True)
+
+
+def test_a_reader_gets_no_text_from_the_fallback_that_lists_everything_as_approved(
+    client, conversation, participant, moderator,
+):
+    # Without the stats database, Particiapi answers with every statement as approved,
+    # waiting and rejected ones included; a reader must not see those texts.
+    for tid, decision in ((1, 1), (2, -1), (3, 0)):
+        _event(conversation, 'statement.moderate', actor=moderator, target=tid,
+               decision=decision)
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+    everything = ([], [statement for bucket in BUCKETS for statement in bucket], [])
+
+    with patch('app._polis_server_client', return_value=_stats_db(None)), \
+            patch('app.PolisParticipantClient.get_statements', return_value=everything):
+        response = client.get(LOG)
+
+    assert response.status_code == 200
+    events = response.get_json()['data']['events']
+    assert {row['statementId']: row['statementText'] for row in events} == {
+        1: None, 2: None, 3: None,
+    }
 
 
 def test_staff_see_the_text_of_every_statement(client, conversation, moderator):

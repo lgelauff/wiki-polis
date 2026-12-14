@@ -6350,9 +6350,12 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
 
 def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[int, str]:
     """Statement number -> text for the log: every statement for staff, approved ones for
-    everyone else. Empty when the voting service cannot be read."""
+    everyone else. Empty when the voting service cannot be read. Readers get texts only
+    from the stats database: the Particiapi fallback has no moderation and lists waiting and
+    rejected statements as approved."""
     try:
-        buckets = _statement_buckets(conv)
+        buckets = (_statement_buckets(conv) if staff
+                   else _polis_server_client().get_statements(conv.polis_id))
     except (PolisServerError, PolisParticipantError):
         return {}
     if buckets is None:
