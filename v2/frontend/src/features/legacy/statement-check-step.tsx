@@ -106,3 +106,40 @@ export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
     </section>
   );
 }
+
+/** A rewording far from its original (#469): asked about, never refused. Same shape as the
+ *  Check step: a heading that takes the focus, the text left as typed above it, and the
+ *  choices as buttons. "Submit as a new statement instead" only while a slot is free
+ *  (owner B9-4). */
+export function FarRewordingQuestion({id, submitting, canSubmitAsNew, onConfirm, onSubmitAsNew, onEdit}: {
+  id: string;
+  submitting: boolean;
+  canSubmitAsNew: boolean;
+  onConfirm: () => void;
+  onSubmitAsNew: () => void;
+  onEdit: () => void;
+}) {
+  const msg = useMessage();
+  const ids = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  return (
+    <section id={id} className="statement-check" aria-labelledby={`${ids}-heading`}>
+      <h3 id={`${ids}-heading`} ref={heading} tabIndex={-1} className="statement-check-heading">
+        {msg('conv-far-rewording-heading')}
+      </h3>
+      <p>{msg('conv-far-rewording-body')}</p>
+      <div className="v2-composer-btns">
+        <button type="button" className="btn-small btn-muted" disabled={submitting} onClick={onEdit}>{msg('conv-check-edit')}</button>
+        {canSubmitAsNew && (
+          <button type="button" className="btn-small btn-muted" disabled={submitting} onClick={onSubmitAsNew}>
+            {msg('conv-far-rewording-as-new')}
+          </button>
+        )}
+        <button type="button" className="propose-submit-btn" disabled={submitting} onClick={onConfirm}>
+          {msg('conv-far-rewording-confirm')}
+        </button>
+      </div>
+    </section>
+  );
+}

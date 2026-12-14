@@ -811,7 +811,7 @@ def create_api_v1_blueprint(
             return error_response(
                 'validation_failed', 'A JSON request body is required.', 400,
             )
-        unknown = sorted(set(body) - {'text', 'derivedFromStatementId'})
+        unknown = sorted(set(body) - {'text', 'derivedFromStatementId', 'confirmedRewording'})
         if unknown:
             fields['_request'] = [
                 f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.",
@@ -824,6 +824,8 @@ def create_api_v1_blueprint(
         parent = body.get('derivedFromStatementId')
         if parent is not None and (not isinstance(parent, int) or isinstance(parent, bool)):
             fields['derivedFromStatementId'] = ['Use a statement identifier.']
+        if 'confirmedRewording' in body and not isinstance(body['confirmedRewording'], bool):
+            fields['confirmedRewording'] = ['Use true or false.']
         if fields:
             return error_response(
                 'validation_failed', 'Check the highlighted fields.', 400,

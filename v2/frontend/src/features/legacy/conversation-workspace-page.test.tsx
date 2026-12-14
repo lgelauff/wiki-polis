@@ -237,7 +237,6 @@ async function submitFailingStatement(code: string, status: number) {
 
 test.each([
   ['statement_quota_exceeded', 409, 'conv-err-proposal-limit'],
-  ['derivative_similarity_too_low', 409, 'conv-err-similarity'],
   ['unknown_parent_statement', 400, 'conv-err-original-unavailable'],
   ['statement_exists', 409, 'conv-err-statement-exists'],
   ['command_outcome_unknown', 502, 'conv-err-outcome-unknown'],
@@ -291,7 +290,6 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
 });
 
 test.each([
-  ['derivative_similarity_too_low', 409, 'true'],
   ['statement_exists', 409, 'true'],
   ['statement_quota_exceeded', 409, null],
 ] as const)(
@@ -608,4 +606,77 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
   expect(field).not.toHaveAttribute('readonly');
   expect(field).toHaveValue('Label: meetings should be shorter');
   await waitFor(() => expect(field).toHaveFocus());
+});
+
+/** A rewording far from its original (#469, owner B9-4): a question, not a refusal. */
+async function openFarRewordingQuestion(remaining = 3) {
+  const posted: {body: Record<string, unknown>; key: string | null}[] = [];
+  serve(workspace, {
+    ...explore,
+    newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 3 - remaining, remaining},
+  });
+  server.use(http.post(STATEMENTS_URL, async ({request}) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    posted.push({body, key: request.headers.get('Idempotency-Key')});
+    if (body.derivedFromStatementId === 12 && body.confirmedRewording !== true) {
+      return HttpResponse.json({error: {code: 'derivative_similarity_too_low', message: SERVER_ENGLISH}}, {status: 409});
+    }
+    return HttpResponse.json({error: {code: 'upstream_unavailable', message: SERVER_ENGLISH}}, {status: 502});
+  }));
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-suggest-title/}, {timeout: 10_000}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  fireEvent.change(field, {target: {value: 'Something else entirely.'}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-composer-submit)'}));
+  const heading = await screen.findByRole('heading', {name: '(conv-far-rewording-heading)'});
+  return {field, heading, posted};
+}
+
+test('a far rewording is asked about, with the text kept and nothing marked as an error', async () => {
+  const {field, heading} = await openFarRewordingQuestion();
+
+  expect(heading).toHaveFocus();
+  expect(field).toHaveValue('Something else entirely.');
+  expect(field).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(document.body).not.toHaveTextContent(SERVER_ENGLISH);
+});
+
+test('confirming resends the same text as a rewording, with the flag and the same key', async () => {
+  const {posted} = await openFarRewordingQuestion();
+
+  fireEvent.click(screen.getByRole('button', {name: '(conv-far-rewording-confirm)'}));
+  await screen.findByRole('alert');
+
+  expect(posted).toHaveLength(2);
+  expect(posted[1]!.body).toEqual({text: 'Something else entirely.', derivedFromStatementId: 12, confirmedRewording: true});
+  expect(posted[1]!.key).toBe(posted[0]!.key);
+});
+
+test('"Submit as a new statement instead" sends it unlinked, and only while a slot is free', async () => {
+  const {posted} = await openFarRewordingQuestion();
+
+  fireEvent.click(screen.getByRole('button', {name: '(conv-far-rewording-as-new)'}));
+  await screen.findByRole('alert');
+  expect(posted[1]!.body).toEqual({text: 'Something else entirely.'});
+  // Its own key: the rewording attempt and the new statement are different requests.
+  expect(posted[1]!.key).toBe(`${posted[0]!.key}-new`);
+});
+
+test('with no slot left there is no "as a new statement" choice', async () => {
+  await openFarRewordingQuestion(0);
+
+  expect(screen.queryByRole('button', {name: '(conv-far-rewording-as-new)'})).toBeNull();
+  expect(screen.getByRole('button', {name: '(conv-far-rewording-confirm)'})).toBeEnabled();
+});
+
+test('"Keep editing" returns to the box with the text intact', async () => {
+  const {field} = await openFarRewordingQuestion();
+
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit)'}));
+
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue('Something else entirely.');
+  expect(screen.queryByRole('heading', {name: '(conv-far-rewording-heading)'})).toBeNull();
 });

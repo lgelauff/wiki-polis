@@ -3685,7 +3685,8 @@
         "additionalProperties": false,
         "properties": {
           "text": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."},
-          "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0}
+          "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0},
+          "confirmedRewording": {"type": "boolean", "description": "The participant confirmed a rewording that is far from its original (#469). Without it, such a rewording answers 409 derivative_similarity_too_low as a question; the server records the confirmation from the score, not from this flag."}
         }
       },
       "StatementCreationResponse": {

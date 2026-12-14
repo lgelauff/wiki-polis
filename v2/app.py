@@ -3752,6 +3752,7 @@ def _statement_api_payload(
 
     parent_text = None
     scores = None
+    below_threshold = False
     if derived_from is not None:
         try:
             text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
@@ -3765,7 +3766,12 @@ def _statement_api_payload(
         scores = _statement_similarity_scores(text_value, parent_text)
         model, score = _preferred_similarity_score(scores)
         threshold = _derivative_similarity_threshold()
-        if threshold and score is not None and score < threshold:
+        below_threshold = bool(threshold and score is not None and score < threshold)
+        # A rewording far from its original is asked about, never refused (#469): the
+        # participant confirms, and the statement goes to moderation like any other. The
+        # question comes back before anything is reserved, so the confirmation is a clean
+        # resend with the same key.
+        if below_threshold and body.get('confirmedRewording') is not True:
             raise DerivativeSimilarityTooLow(
                 model=model, similarity=score, threshold=threshold,
             )
@@ -3868,6 +3874,9 @@ def _statement_api_payload(
             'statement.creation_moderation', conv_id=conv.id,
             target_type='statement', target_id=statement_id,
             decision=decision, policy=policy,
+            # Recorded from the score, not from the flag: a client that always sends the
+            # flag skips the question, never the record (#469).
+            **({'confirmed_below_threshold': True} if below_threshold else {}),
         )
         return response, 201
     except ExploreUpstreamError as exc:

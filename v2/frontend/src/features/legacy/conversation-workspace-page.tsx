@@ -17,7 +17,7 @@ import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
-import {CheckStep, useStatementChecks} from './statement-check-step';
+import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
@@ -268,13 +268,16 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   // statement goes straight in. Something noticed: the step shows, with its own Submit.
   const checks = useStatementChecks(slug, csrfToken, data.statementChecks);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // How the draft goes in: as typed (a rewording or a new statement), as a far rewording
+  // the participant confirmed, or as a new statement instead of the rewording (#469).
   const mutation = useMutation({
-    mutationFn: () => createStatement(slug, {
+    mutationFn: (how: 'as-typed' | 'confirmed' | 'as-new' = 'as-typed') => createStatement(slug, {
       text: text.trim(),
-      ...(mode === 'suggest' && data.currentStatement
+      ...(mode === 'suggest' && data.currentStatement && how !== 'as-new'
         ? {derivedFromStatementId: data.currentStatement.id}
         : {}),
-    }, csrfToken, idempotencyKey),
+      ...(how === 'confirmed' ? {confirmedRewording: true} : {}),
+    }, csrfToken, how === 'as-new' ? `${idempotencyKey}-new` : idempotencyKey),
     onSuccess: onSubmitted,
     // A refusal closes the step, so the text can be edited again next to the error. An
     // unknown outcome keeps it: Submit then retries the same attempt.
@@ -303,9 +306,11 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   // Only a rejection of the text itself marks the field invalid: a rewording that strayed
   // too far, or a text identical to an existing statement. The other failures say nothing
   // about what was typed.
+  // A rewording far from its original is a question, not an error (#469).
+  const farRewording = mutation.error instanceof ApiContractError
+    && mutation.error.code === 'derivative_similarity_too_low';
   const textRejected = mutation.error instanceof ApiContractError
-    && (mutation.error.code === 'derivative_similarity_too_low'
-      || mutation.error.code === 'statement_exists');
+    && mutation.error.code === 'statement_exists';
   // Text over the limit is kept as typed, never cut (#558): the counter says how much to
   // remove and Submit waits until it fits. The server's 1–280 check stays the backstop.
   const countId = suggest ? 'composer-suggest-count' : 'composer-newstmt-count';
@@ -314,9 +319,10 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
   const fits = fitsLimit(text, STATEMENT_MAX_CHARACTERS);
   const tooBig = !fits && overLimit === 0 && characters > 0;
-  // While the Check step shows, the box is read-only and points at the step, which says why.
+  // While the Check step (or the far-rewording question) shows, the box is read-only and
+  // points at it, which says why.
   const stepId = suggest ? 'composer-suggest-step' : 'composer-newstmt-step';
-  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, checks.step !== null && stepId, mutation.error && errorId].filter(Boolean).join(' ');
+  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, checks.step !== null && stepId, mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
   return (
     <div id={suggest ? 'composer-suggest' : 'composer-newstmt'} className="v2-composer">
       <div className="v2-composer-header">
@@ -337,13 +343,20 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
           <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
         </div>
       </div>
-      {checks.step !== null && (
+      {checks.step !== null && !farRewording && (
         <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending}
           onUse={(suggestion) => { setText(suggestion); mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
           onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
-          onSubmit={() => mutation.mutate()} />
+          onSubmit={() => mutation.mutate('as-typed')} />
       )}
-      {mutation.error && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
+      {farRewording && (
+        <FarRewordingQuestion id={stepId} submitting={mutation.isPending}
+          canSubmitAsNew={data.newStatement.unlocked && data.newStatement.remaining > 0}
+          onConfirm={() => mutation.mutate('confirmed')}
+          onSubmitAsNew={() => mutation.mutate('as-new')}
+          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }} />
+      )}
+      {mutation.error && !farRewording && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
   );
 }
