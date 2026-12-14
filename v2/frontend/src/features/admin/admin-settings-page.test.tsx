@@ -1062,6 +1062,25 @@ test('changing only the moderation choice sends only the policy request', async 
   expect(screen.getByRole('radio', {name: /^Moderate every statement/})).toBeChecked();
 });
 
+test('the moderation choice shows the stored mode as a group and switches back to auto-approve', async () => {
+  const policy = recordPolicyPuts();
+  server.use(http.get(STATEMENTS_URL, () => HttpResponse.json({data: workspace('moderate')})));
+  serve(settings);
+  renderPage('basics');
+
+  const moderate = await screen.findByRole('radio', {name: /^Moderate every statement/}, {timeout: 10_000});
+  // Catches an inverted checked state, which the other tests (all from auto-approve) miss.
+  const group = moderate.closest('fieldset')!;
+  expect(within(group as HTMLElement).getAllByRole('radio')).toHaveLength(2);
+  expect(moderate).toBeChecked();
+  const auto = within(group as HTMLElement).getAllByRole('radio').find((radio) => radio !== moderate)!;
+  expect(auto).not.toBeChecked();
+  fireEvent.click(auto);
+  fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+  await waitFor(() => expect(policy).toEqual([{mode: 'auto_approve'}]));
+});
+
 test('changing a setting and the moderation choice sends both requests on the one Save', async () => {
   const policy = recordPolicyPuts();
   serve(settings);
