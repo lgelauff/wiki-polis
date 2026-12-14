@@ -807,9 +807,9 @@ test('on Access a role that may not edit sees the values as text and no Save', a
 });
 
 test.each([
-  ['auto_approve', 'No'],
-  ['moderate', 'Yes'],
-])('on Basics a moderator sees every setting as text, strict moderation (%s) included, and no Save', async (mode, shown) => {
+  ['auto_approve', 'Auto-approve: others can respond straight away'],
+  ['moderate', 'Moderate every statement: others can respond once a moderator approves it'],
+])('on Basics a moderator sees every setting as text, the moderation answer (%s) included, and no Save', async (mode, shown) => {
   // Strict moderation is organizer-only (owner, 2026-10-09; the server refuses a moderator's
   // policy PUT with 403). A moderator sees the stored answer as text, like every other
   // setting on the tab, and with nothing to save there is no Save at all.
@@ -820,8 +820,8 @@ test.each([
   renderPage('basics');
 
   await screen.findByRole('heading', {name: 'Moderation settings', level: 2}, {timeout: 10_000});
-  const approval = await screen.findByText(/^Strict moderation/, {selector: '.access-answer-legend'});
-  expect(approval.nextElementSibling).toHaveTextContent(new RegExp(`^${shown}$`));
+  const approval = await screen.findByText('New participant statements', {selector: '.access-answer-legend'});
+  expect(approval.nextElementSibling).toHaveTextContent(shown);
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByRole('note')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
@@ -836,7 +836,7 @@ test.each([
   expect(settingsPuts).toHaveLength(0);
 });
 
-test('the strict-moderation checkbox works while the statements cannot be read', async () => {
+test('the moderation choice works while the statements cannot be read', async () => {
   // `capabilities.moderate` says whether the statements could be read from the voting
   // service; it does not decide whether the policy can be set. The stored mode does.
   const policy = recordPolicyPuts();
@@ -847,7 +847,7 @@ test('the strict-moderation checkbox works while the statements cannot be read',
   serve(settings);
   renderPage('basics');
 
-  const approval = await screen.findByRole('checkbox', {name: /Strict moderation/},
+  const approval = await screen.findByRole('radio', {name: /^Moderate every statement/},
     {timeout: 10_000});
   fireEvent.click(approval);
   fireEvent.click(screen.getByRole('button', {name: 'Save'}));
@@ -1005,7 +1005,7 @@ test('Basics has one Save button, at the bottom, and the Approval section has no
   serve(settings);
   renderPage('basics');
 
-  await screen.findByRole('checkbox', {name: /Strict moderation/}, {timeout: 10_000});
+  await screen.findByRole('radio', {name: /^Moderate every statement/}, {timeout: 10_000});
   const buttons = within(screen.getByRole('main')).getAllByRole('button');
   expect(buttons.map((button) => button.textContent)).toEqual(['Save']);
   const save = buttons[0]!;
@@ -1015,7 +1015,7 @@ test('Basics has one Save button, at the bottom, and the Approval section has no
   expect(form?.querySelectorAll('form')).toHaveLength(0);
   const main = within(screen.getByRole('main'));
   for (const control of [...main.getAllByRole('textbox'), ...main.getAllByRole('radio'),
-    ...main.getAllByRole('checkbox')]) {
+    ...main.queryAllByRole('checkbox')]) {
     expect(control.closest('form')).toBe(form);
     expect(control.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
@@ -1041,13 +1041,13 @@ test('the sections of Basics are headed in sentence case, with no number', async
   expect(within(screen.getByRole('main')).queryByText(/^0\d$/)).toBeNull();
 });
 
-test('changing only the checkbox sends only the policy request', async () => {
+test('changing only the moderation choice sends only the policy request', async () => {
   const policy = recordPolicyPuts();
   serve(settings);
   const settingsPuts = recordPuts();
   renderPage('basics');
 
-  const approval = await screen.findByRole('checkbox', {name: /Strict moderation/},
+  const approval = await screen.findByRole('radio', {name: /^Moderate every statement/},
     {timeout: 10_000});
   expect(approval).not.toBeChecked();
   fireEvent.click(approval);
@@ -1059,16 +1059,16 @@ test('changing only the checkbox sends only the policy request', async () => {
   expect(policy[0]).toEqual({mode: 'moderate'});
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Settings saved.'));
   expect(settingsPuts).toHaveLength(0);
-  expect(screen.getByRole('checkbox', {name: /Strict moderation/})).toBeChecked();
+  expect(screen.getByRole('radio', {name: /^Moderate every statement/})).toBeChecked();
 });
 
-test('changing a setting and the checkbox sends both requests on the one Save', async () => {
+test('changing a setting and the moderation choice sends both requests on the one Save', async () => {
   const policy = recordPolicyPuts();
   serve(settings);
   const settingsPuts = recordPuts();
   renderPage('basics');
 
-  const approval = await screen.findByRole('checkbox', {name: /Strict moderation/},
+  const approval = await screen.findByRole('radio', {name: /^Moderate every statement/},
     {timeout: 10_000});
   fireEvent.change(screen.getByRole('textbox', {name: 'Title'}), {target: {value: 'A new title'}});
   fireEvent.click(approval);
@@ -1087,7 +1087,7 @@ test('changing only a setting sends only the settings request', async () => {
   const settingsPuts = recordPuts();
   renderPage('basics');
 
-  await screen.findByRole('checkbox', {name: /Strict moderation/}, {timeout: 10_000});
+  await screen.findByRole('radio', {name: /^Moderate every statement/}, {timeout: 10_000});
   fireEvent.change(screen.getByRole('textbox', {name: 'Title'}), {target: {value: 'A new title'}});
   fireEvent.click(screen.getByRole('button', {name: 'Save'}));
 
@@ -1106,7 +1106,7 @@ test('a refused settings request stops the Save before the policy request', asyn
   }});
   renderPage('basics');
 
-  const approval = await screen.findByRole('checkbox', {name: /Strict moderation/},
+  const approval = await screen.findByRole('radio', {name: /^Moderate every statement/},
     {timeout: 10_000});
   fireEvent.change(screen.getByRole('textbox', {name: 'Title'}), {target: {value: 'x'}});
   fireEvent.click(approval);
@@ -1116,7 +1116,7 @@ test('a refused settings request stops the Save before the policy request', asyn
   expect((await screen.findAllByText('Give the consultation a title.')).length).toBeGreaterThan(0);
   expect(policy).toHaveLength(0);
   // The unsaved answer is kept for the next attempt.
-  expect(screen.getByRole('checkbox', {name: /Strict moderation/})).toBeChecked();
+  expect(screen.getByRole('radio', {name: /^Moderate every statement/})).toBeChecked();
 });
 
 test('a refused policy request is said on the status line', async () => {
@@ -1129,7 +1129,7 @@ test('a refused policy request is said on the status line', async () => {
   const settingsPuts = recordPuts();
   renderPage('basics');
 
-  const approval = await screen.findByRole('checkbox', {name: /Strict moderation/},
+  const approval = await screen.findByRole('radio', {name: /^Moderate every statement/},
     {timeout: 10_000});
   fireEvent.click(approval);
   fireEvent.click(screen.getByRole('button', {name: 'Save'}));
@@ -1151,7 +1151,7 @@ test('a partial save says both: the settings saved, the policy not', async () =>
   const settingsPuts = recordPuts();
   renderPage('basics');
 
-  const approval = await screen.findByRole('checkbox', {name: /Strict moderation/},
+  const approval = await screen.findByRole('radio', {name: /^Moderate every statement/},
     {timeout: 10_000});
   fireEvent.change(screen.getByRole('textbox', {name: 'Title'}), {target: {value: 'A new title'}});
   fireEvent.click(approval);
@@ -1169,7 +1169,7 @@ test('the Access tab has no Approval control and no Practice switch', async () =
   renderPage('access');
 
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  expect(screen.queryByRole('checkbox', {name: /Strict moderation/})).toBeNull();
+  expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
   expect(screen.queryByRole('combobox', {name: /^Access$/})).toBeNull();
   expect(screen.queryByRole('textbox', {name: 'Title'})).toBeNull();
 });

@@ -304,7 +304,7 @@ test('seeding and importing are still on this page', async () => {
   expect(screen.getByRole('button', {name: 'Add seed statement'})).toBeVisible();
   expect(screen.getByRole('button', {name: 'Import statements'})).toBeVisible();
   // The Approval control is a setting, and lives on Settings > Basics (#478).
-  expect(screen.queryByRole('checkbox', {name: /Strict moderation/})).toBeNull();
+  expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
 });
 
 test('a seed statement over 280 characters is kept in full and waits at Add until it fits', async () => {
