@@ -1425,6 +1425,11 @@ h3.conv-card-title-wrap {
 .statement-check-suggestion {
   margin: 4px 0;
 }
+.statement-check-existing {
+  margin: 4px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border, #ddd);
+}
 
 .v2-composer-textarea {
   width: 100%;

@@ -269,7 +269,8 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
   // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
   // statement goes straight in. Something noticed: the step shows, with its own Submit.
-  const checks = useStatementChecks(slug, csrfToken, data.statementChecks);
+  const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
+    mode === 'suggest' ? data.currentStatement?.id ?? null : null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // How the draft goes in: as typed (a rewording or a new statement), as a far rewording
   // the participant confirmed, or as a new statement instead of the rewording (#469).

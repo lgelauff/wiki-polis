@@ -518,7 +518,7 @@ test('an ordinary statement keeps its label and the rewording option', async () 
  *  its Submit is always there, and nothing is sent until it is pressed. */
 const CHECK_URL = new URL('/api/v1/conversations/community-strategy/statement-checks/:criterion', globalThis.location.origin).toString();
 
-async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null} | 'fail'>, text = 'Label: meetings should be shorter') {
+async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null; existing?: {text: string; waiting: boolean} | null} | 'fail'>, text = 'Label: meetings should be shorter') {
   const posted: string[] = [];
   serve(workspace, {
     ...explore,
@@ -530,7 +530,7 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
     http.post(CHECK_URL, ({params}) => {
       const answer = answers[params.criterion as string]!;
       if (answer === 'fail') return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
-      return HttpResponse.json({data: {criterion: params.criterion, noticed: answer.noticed, suggestion: answer.suggestion ?? null}});
+      return HttpResponse.json({data: {criterion: params.criterion, noticed: answer.noticed, suggestion: answer.suggestion ?? null, existing: answer.existing ?? null}});
     }),
     http.post(STATEMENTS_URL, async ({request}) => {
       posted.push(((await request.json()) as {text: string}).text);
@@ -694,4 +694,14 @@ test('"Keep editing" returns to the box with the text intact', async () => {
   expect(field).toHaveFocus();
   expect(field).toHaveValue('Something else entirely.');
   expect(field).not.toHaveAttribute('readonly');
+});
+
+test('a similar statement is quoted as someone else\'s, and marked when it is still waiting (#561)', async () => {
+  await openCheckStep({similar: {noticed: true, existing: {text: 'Meetings should be short.', waiting: true}}});
+
+  const item = within(screen.getByRole('list')).getByRole('listitem');
+  expect(item).toHaveTextContent('(conv-check-similar-waiting)');
+  // Catches the other statement's text being shown as if it were the participant's draft.
+  expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
+  expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')).toHaveValue('Label: meetings should be shorter');
 });

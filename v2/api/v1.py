@@ -185,7 +185,7 @@ def create_api_v1_blueprint(
     submit_content_flag: Callable[[str, dict], tuple[dict, int]],
     submit_explore_vote: Callable[[str, int, str, str | None], dict],
     submit_statement: Callable[[str, dict, str], tuple[dict, int]],
-    check_statement: Callable[[str, str, str], dict],
+    check_statement: Callable[..., dict],
     limiter,
 ) -> Blueprint:
     """Build API v1 with explicit dependencies on the current auth context.
@@ -795,12 +795,16 @@ def create_api_v1_blueprint(
     @limiter.limit('120 per minute')
     def check_statement_draft(slug: str, criterion: str):
         body = request.get_json(silent=True)
-        if (not isinstance(body, dict) or set(body) != {'text'}
-                or not isinstance(body['text'], str)):
+        parent = body.get('derivedFromStatementId') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or 'text' not in body
+                or not set(body) <= {'text', 'derivedFromStatementId'}
+                or not isinstance(body['text'], str)
+                or (parent is not None
+                    and (not isinstance(parent, int) or isinstance(parent, bool)))):
             return error_response(
                 'validation_failed', 'Send the draft as {"text": "..."}.', 400,
             )
-        return _no_store(jsonify({'data': check_statement(slug, criterion, body['text'])}))
+        return _no_store(jsonify({'data': check_statement(slug, criterion, body['text'], parent)}))
 
     @bp.post('/conversations/<slug>/statements')
     @limiter.limit('20 per minute')

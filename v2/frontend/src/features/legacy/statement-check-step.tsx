@@ -5,7 +5,8 @@ import {checkStatementDraft} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 
 type Criterion = components['schemas']['ExploreState']['statementChecks'][number];
-export type Finding = {criterion: Criterion; suggestion: string | null};
+type Existing = components['schemas']['StatementCheckResponse']['data']['existing'];
+export type Finding = {criterion: Criterion; suggestion: string | null; existing: Existing};
 
 /** How long one check may take before it is left out (#559 scope comment: a check that
  *  fails or times out is dropped silently). */
@@ -18,12 +19,13 @@ const MESSAGES: Record<Criterion, string> = {
   neutral: 'conv-check-neutral',
   specific: 'conv-check-specific',
   title: 'conv-check-title',
+  similar: 'conv-check-similar',
 };
 
 /** Runs every check the consultation offers, in parallel. When something was noticed, it
  *  holds the step's findings; when nothing was, there is no step and `run` says so, so the
  *  statement can go straight in (owner, 2026-12-15). `step` is null while drafting. */
-export function useStatementChecks(slug: string, csrfToken: string, criteria: Criterion[]) {
+export function useStatementChecks(slug: string, csrfToken: string, criteria: Criterion[], derivedFrom: number | null) {
   const [step, setStep] = useState<Finding[] | null>(null);
   const [running, setRunning] = useState(false);
   // One controller per Check: closing the box, or checking again, stops the calls still
@@ -43,7 +45,7 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
     setRunning(true);
     const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
     const answers = await Promise.allSettled(criteria.map(
-      (criterion) => checkStatementDraft(slug, criterion, text, csrfToken, controller.signal),
+      (criterion) => checkStatementDraft(slug, criterion, text, derivedFrom, csrfToken, controller.signal),
     ));
     clearTimeout(timer);
     // A later Check, or the box closing, replaced or ended this one.
@@ -51,7 +53,7 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
     const findings: Finding[] = [];
     answers.forEach((answer, index) => {
       if (answer.status === 'fulfilled' && answer.value.noticed) {
-        findings.push({criterion: criteria[index]!, suggestion: answer.value.suggestion});
+        findings.push({criterion: criteria[index]!, suggestion: answer.value.suggestion, existing: answer.value.existing});
       }
     });
     setRunning(false);
@@ -86,7 +88,7 @@ export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
       <ul className="statement-check-list">
         {findings.map((finding) => (
           <li key={finding.criterion}>
-            {msg(MESSAGES[finding.criterion])}
+            {finding.existing ? <SimilarStatement existing={finding.existing} /> : msg(MESSAGES[finding.criterion])}
             {finding.suggestion !== null && <>
               <p className="statement-check-suggestion">
                 {msg('conv-check-suggestion')} <q><bdi>{finding.suggestion}</bdi></q>
@@ -142,4 +144,14 @@ export function FarRewordingQuestion({id, submitting, canSubmitAsNew, onConfirm,
       </div>
     </section>
   );
+}
+
+/** A similar statement already in the consultation (#561): said to be someone else's, its
+ *  text quoted as it stands, and marked when it is still waiting for moderation (B9-7). */
+function SimilarStatement({existing}: {existing: NonNullable<Existing>}) {
+  const msg = useMessage();
+  return <>
+    {msg(existing.waiting ? 'conv-check-similar-waiting' : 'conv-check-similar')}
+    <blockquote className="statement-check-existing"><bdi>{existing.text}</bdi></blockquote>
+  </>;
 }

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from db import AuditEvent, CommandReceipt, db
+from db import AuditEvent, CommandReceipt, StatementProvenance, db
 from services import statement_checks
 from tests.test_explore_api import _join
 
@@ -93,3 +93,87 @@ def test_the_draft_is_validated(auth_client, participant, conversation, body):
 
 def test_someone_not_signed_in_is_refused(client, conversation):
     assert _check(client, 'question', {'text': 'Is it?'}).status_code == 401
+
+
+# ── Similar statements (#561) ────────────────────────────────────────────────
+
+
+def _rows(items):
+    return [{'tid': tid, 'txt': text} for tid, text in items]
+
+
+def _buckets(pending=(), approved=(), hidden=()):
+    return (_rows(pending), _rows(approved), _rows(hidden)), None
+
+
+def _similar(client, app, buckets, body, **settings):
+    app.config.update({'STATEMENT_DUPLICATE_MIN_SIMILARITY': 0,
+                       'STATEMENT_SIBLING_MIN_SIMILARITY': 0, **settings})
+    with patch('app._load_admin_statement_sources', return_value=buckets):
+        return _check(client, 'similar', body)
+
+
+def test_similar_is_off_unless_a_threshold_is_set(auth_client, participant, conversation, app):
+    _join(participant, conversation)
+    response = _similar(auth_client, app, _buckets(approved=[(1, 'Meetings should be short.')]),
+                        {'text': 'Meetings should be short!'})
+    assert response.status_code == 404
+
+
+def test_a_new_draft_close_to_an_approved_statement_shows_it(
+    auth_client, participant, conversation, app,
+):
+    _join(participant, conversation)
+    response = _similar(auth_client, app, _buckets(approved=[(1, 'Meetings should be short.'),
+                                                             (2, 'Budgets should be public.')]),
+                        {'text': 'Meetings should be shorter.'},
+                        STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
+    assert response.get_json()['data']['existing'] == {
+        'text': 'Meetings should be short.', 'waiting': False,
+    }
+
+
+def test_a_waiting_statement_is_shown_and_a_rejected_one_never(
+    auth_client, participant, conversation, app,
+):
+    """Owner decision B9-7 (2026-12-14): waiting text is shown; rejected is not compared."""
+    _join(participant, conversation)
+    waiting = _similar(auth_client, app, _buckets(pending=[(3, 'Meetings should be short.')]),
+                       {'text': 'Meetings should be shorter.'},
+                       STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
+    assert waiting.get_json()['data']['existing'] == {
+        'text': 'Meetings should be short.', 'waiting': True,
+    }
+    rejected = _similar(auth_client, app, _buckets(hidden=[(4, 'Meetings should be short.')]),
+                        {'text': 'Meetings should be shorter.'},
+                        STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
+    assert rejected.get_json()['data'] == {
+        'criterion': 'similar', 'noticed': False, 'suggestion': None, 'existing': None,
+    }
+
+
+def test_a_rewording_is_compared_with_the_other_rewordings_only(
+    auth_client, participant, conversation, app,
+):
+    _join(participant, conversation)
+    db.session.add(StatementProvenance(conversation_id=conversation.id, polis_statement_id=6,
+                                       derived_from_tid=5, provenance_type='derivative',
+                                       link_method='declared'))
+    db.session.commit()
+    buckets = _buckets(approved=[(5, 'Meetings are too long.'),
+                                 (6, 'Meetings should be shorter.'),
+                                 (7, 'Meetings should be shorter!')])
+    response = _similar(auth_client, app, buckets,
+                        {'text': 'Meetings should be shorter', 'derivedFromStatementId': 5},
+                        STATEMENT_SIBLING_MIN_SIMILARITY=0.8)
+    # 7 is just as close but is not a rewording of 5; 5 is the original itself.
+    assert response.get_json()['data']['existing']['text'] == 'Meetings should be shorter.'
+
+
+def test_a_failing_source_answers_nothing_noticed(auth_client, participant, conversation, app):
+    _join(participant, conversation)
+    app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = 0.8
+    with patch('app._load_admin_statement_sources', side_effect=RuntimeError('down')):
+        response = _check(auth_client, 'similar', {'text': 'Meetings should be shorter.'})
+    assert response.status_code == 200
+    assert response.get_json()['data']['noticed'] is False

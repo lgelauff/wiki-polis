@@ -168,13 +168,14 @@ export async function checkStatementDraft(
   slug: string,
   criterion: components['schemas']['ExploreState']['statementChecks'][number],
   text: string,
+  derivedFromStatementId: number | null,
   csrfToken: string,
   signal?: AbortSignal,
 ) {
   return (
     await requireApiData(api.POST('/conversations/{slug}/statement-checks/{criterion}', {
       params: {path: {slug, criterion}},
-      body: {text},
+      body: derivedFromStatementId === null ? {text} : {text, derivedFromStatementId},
       headers: {'X-CSRFToken': csrfToken},
       ...(signal ? {signal} : {}),
     }))
