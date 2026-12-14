@@ -90,7 +90,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 |---|---|---|---|
 | GET | `/api/v1/conversations/<slug>/about` | limit: 120 per minute | local; Polis Postgres read for a signed-in participant |
 | GET | `/api/v1/conversations/<slug>/workspace` | limit: 120 per minute | Polis Postgres and Particiapi reads |
-| GET | `/api/v1/conversations/<slug>/moderation-log` | no limit, because it is a local read of the ban log with no upstream call | local |
+| GET | `/api/v1/conversations/<slug>/moderation-log` | limit: 120 per minute | local read of the log; a Polis Postgres or Particiapi read of the statement texts when it lists a statement decision (#549 part a) |
 | GET | `/api/v1/conversations/<slug>/outputs/<output_key>` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | GET | `/api/v1/conversations/<slug>/identity-reveal` | no limit, because it needs a signed-in participant who joined, and it is a local read | local |
 | POST | `/api/v1/conversations/<slug>/identity-reveal` | limit: 5 per minute | local write |

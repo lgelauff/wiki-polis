@@ -1,0 +1,219 @@
+"""Statement decisions in the public moderation log (#549 part a).
+
+Who wrote a statement is never shown. A moderator's decision is listed with the moderator
+and the statement's number; its text is shown to the consultation's staff for every
+statement and to everyone else only while the statement is approved (owner, B10-3).
+"""
+
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import pytest
+
+from db import AdminRole, AuditEvent, Participant, Participation, db
+from tests.conftest import _xid, login
+
+LOG = '/api/v1/conversations/test-conv/moderation-log'
+ABOUT = '/api/v1/conversations/test-conv/about'
+
+# (pending, approved, hidden) as the voting service returns them.
+BUCKETS = (
+    [{'tid': 3, 'txt': 'Still waiting.'}],
+    [{'tid': 1, 'txt': 'An approved claim.'}],
+    [{'tid': 2, 'txt': 'A rejected claim.'}],
+)
+
+
+@pytest.fixture
+def author(app):
+    p = Participant(mw_user_id=77777, mw_username='StatementAuthor', xid=_xid(77777))
+    db.session.add(p)
+    db.session.commit()
+    return p
+
+
+@pytest.fixture
+def moderator(app, conversation):
+    p = Participant(mw_user_id=66666, mw_username='ModeratorMia', xid=_xid(66666))
+    db.session.add(p)
+    db.session.flush()
+    db.session.add(AdminRole(participant_id=p.id, conversation_id=conversation.id,
+                             role='moderator'))
+    db.session.commit()
+    return p
+
+
+def _event(conversation, operation, *, actor=None, target=None, **detail):
+    db.session.add(AuditEvent(
+        conversation_id=conversation.id, operation=operation,
+        actor_participant_id=actor.id if actor else None,
+        target_type='statement' if target is not None else None,
+        target_id=None if target is None else str(target), detail=detail,
+    ))
+    db.session.commit()
+
+
+def _join(participant, conversation):
+    db.session.add(Participation(conversation_id=conversation.id,
+                                 participant_id=participant.id, pseudonym='steady-otter'))
+    db.session.commit()
+
+
+def _read(client, buckets=BUCKETS):
+    with patch('app._statement_buckets', return_value=buckets) as read:
+        response = client.get(LOG)
+    assert response.status_code == 200
+    return response.get_json()['data']['events'], read
+
+
+def test_a_statement_s_author_is_never_named_by_the_log(
+    client, conversation, participant, author,
+):
+    # The decision taken at creation is stored with the author as the acting account.
+    _event(conversation, 'statement.creation_moderation', actor=author, target=1,
+           decision=1, policy='auto_approve')
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+
+    events, _ = _read(client)
+
+    assert events == []
+    assert 'StatementAuthor' not in client.get(LOG).get_data(as_text=True)
+
+
+def test_a_moderator_s_decision_is_listed_with_the_moderator_and_the_number(
+    client, conversation, participant, moderator,
+):
+    _event(conversation, 'statement.moderate', actor=moderator, target=2, decision=-1)
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+
+    events, _ = _read(client)
+
+    assert len(events) == 1
+    row = events[0]
+    assert row['action'] == 'StatementRejected'
+    assert row['statementId'] == 2
+    assert row['actor'] == 'ModeratorMia'
+    # No participant on a statement row.
+    assert row['pseudonym'] is None
+    assert row['statementCount'] is None
+
+
+def test_a_setting_change_that_approved_waiting_statements_is_one_line(
+    client, conversation, participant, moderator,
+):
+    for tid in (4, 5, 6):
+        _event(conversation, 'statement.moderation.baseline', actor=moderator, target=tid,
+               decision=1)
+    _event(conversation, 'statement.moderation_policy.set', actor=moderator,
+           policy='auto_approve', reconciled_statements=3)
+    # A change that approved nothing is not a decision on any statement.
+    _event(conversation, 'statement.moderation_policy.set', actor=moderator,
+           policy='moderate', reconciled_statements=0)
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+
+    events, read = _read(client)
+
+    assert [(row['action'], row['statementCount']) for row in events] == [
+        ('StatementsApprovedBySetting', 3),
+    ]
+    # No statement decision listed, so the voting service is not asked for texts.
+    read.assert_not_called()
+
+
+def test_a_reader_who_is_not_staff_sees_text_only_for_an_approved_statement(
+    client, conversation, participant, moderator,
+):
+    for tid, decision in ((1, 1), (2, -1), (3, 0)):
+        _event(conversation, 'statement.moderate', actor=moderator, target=tid,
+               decision=decision)
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+
+    events, _ = _read(client)
+
+    texts = {row['statementId']: row['statementText'] for row in events}
+    assert texts == {1: 'An approved claim.', 2: None, 3: None}
+    assert 'A rejected claim.' not in client.get(LOG).get_data(as_text=True)
+
+
+def test_staff_see_the_text_of_every_statement(client, conversation, moderator):
+    for tid, decision in ((1, 1), (2, -1), (3, 0)):
+        _event(conversation, 'statement.moderate', actor=moderator, target=tid,
+               decision=decision)
+    login(client, moderator.mw_username)
+
+    events, _ = _read(client)
+
+    assert {row['statementId']: row['statementText'] for row in events} == {
+        1: 'An approved claim.', 2: 'A rejected claim.', 3: 'Still waiting.',
+    }
+
+
+def test_a_site_admin_without_a_role_here_gets_the_reader_view(
+    app, conversation, participant, admin_participant, moderator,
+):
+    # Staff means a role on THIS consultation (owner Q110).
+    _event(conversation, 'statement.moderate', actor=moderator, target=2, decision=-1)
+    _join(admin_participant, conversation)
+    browser = app.test_client()
+    login(browser, admin_participant.mw_username)
+
+    events, _ = _read(browser)
+
+    assert events[0]['statementText'] is None
+
+
+def test_the_log_still_opens_when_the_voting_service_cannot_be_read(
+    client, conversation, participant, moderator,
+):
+    _event(conversation, 'statement.moderate', actor=moderator, target=1, decision=1)
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+
+    events, _ = _read(client, buckets=None)
+
+    assert [(row['statementId'], row['statementText']) for row in events] == [(1, None)]
+
+
+def test_after_close_statement_rows_carry_no_time_and_the_order_stays(
+    client, conversation, moderator,
+):
+    _event(conversation, 'statement.moderate', actor=moderator, target=1, decision=1)
+    _event(conversation, 'statement.moderate', actor=moderator, target=2, decision=-1)
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.active = False
+    db.session.commit()
+
+    events, _ = _read(client)
+
+    assert [row['statementId'] for row in events] == [2, 1]
+    assert all(row['occurredAt'] is None for row in events)
+    assert [row['statementText'] for row in events] == [None, 'An approved claim.']
+
+
+def test_the_count_on_about_is_the_number_of_listed_rows(
+    client, conversation, participant, moderator, author,
+):
+    _event(conversation, 'participant.ban', actor=moderator, target=None)
+    _event(conversation, 'statement.moderate', actor=moderator, target=1, decision=1)
+    _event(conversation, 'statement.creation_moderation', actor=author, target=1, decision=1)
+    _event(conversation, 'statement.moderation.baseline', actor=moderator, target=7, decision=1)
+    _event(conversation, 'statement.moderation_policy.set', actor=moderator,
+           policy='auto_approve', reconciled_statements=1)
+    _event(conversation, 'statement.moderation_policy.set', actor=moderator,
+           policy='moderate', reconciled_statements=0)
+    _join(participant, conversation)
+    login(client, participant.mw_username)
+
+    events, _ = _read(client)
+    with (
+        patch('app._statement_buckets', return_value=BUCKETS),
+        patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 2}),
+    ):
+        about = client.get(ABOUT).get_json()['data']
+
+    assert len(events) == 3
+    assert about['moderation']['eventCount'] == 3

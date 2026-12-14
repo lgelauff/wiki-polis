@@ -2377,12 +2377,15 @@
       },
       "ModerationLogEvent": {
         "type": "object",
-        "required": ["occurredAt", "action", "pseudonym", "scope", "actor", "actorKind"],
+        "required": ["occurredAt", "action", "pseudonym", "statementId", "statementText", "statementCount", "scope", "actor", "actorKind"],
         "additionalProperties": false,
         "properties": {
           "occurredAt": {"type": ["string", "null"], "format": "date-time"},
-          "action": {"type": "string", "enum": ["Banned", "Unbanned"]},
-          "pseudonym": {"type": ["string", "null"]},
+          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting"]},
+          "pseudonym": {"type": ["string", "null"], "description": "Ban rows only. Statement rows never name a participant (#549 part a)."},
+          "statementId": {"type": ["integer", "null"], "description": "A moderator's decision on one statement: its number."},
+          "statementText": {"type": ["string", "null"], "description": "The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read."},
+          "statementCount": {"type": ["integer", "null"], "minimum": 1, "description": "StatementsApprovedBySetting: how many waiting statements the setting change approved."},
           "scope": {"type": "string", "enum": ["conversation"]},
           "actor": {"type": ["string", "null"]},
           "actorKind": {"type": ["string", "null"], "enum": ["site_admin", null]}

@@ -935,7 +935,7 @@ test('Basics carries the texts, the topic size and the CC0 line', async () => {
   expect(screen.queryByRole('group', {name: 'Who can take part'})).toBeNull();
 });
 
-test('Basics names the three things that are not built yet', async () => {
+test('Basics names the two things that are not built yet', async () => {
   serve(settings);
   renderPage('basics');
 
@@ -943,12 +943,11 @@ test('Basics names the three things that are not built yet', async () => {
   // Scoped to the page: the console frame carries two "Also coming" lines of its own
   // (#477), both outside <main>.
   const lines = within(screen.getByRole('main')).getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(3);
+  expect(lines).toHaveLength(2);
   expect(lines.map((line) => line.textContent)).toEqual([
     'Also coming: the language the consultation is written in — not available yet (#513)',
     'Also coming: keeping the submission form open while new statements are no longer shown'
     + ' — not available yet (#304)',
-    'Also coming: publishing the moderation log — not available yet (#549)',
   ]);
   for (const line of lines) {
     // A control whose value nothing reads is not a control: muted like the frame's own
