@@ -788,6 +788,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/statement-checks/{criterion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One check on a draft statement at the Check step (#559 part a)
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.
+         */
+        post: operations["checkStatementDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/statements": {
         parameters: {
             query?: never;
@@ -3229,7 +3252,20 @@ export interface components {
         ExploreStateResponse: {
             data: components["schemas"]["ExploreState"];
         };
+        StatementCheckRequest: {
+            text: string;
+        };
+        StatementCheckResponse: {
+            data: {
+                criterion: string;
+                noticed: boolean;
+                /** @description A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark). */
+                suggestion: string | null;
+            };
+        };
         ExploreState: {
+            /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
+            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -6446,6 +6482,78 @@ export interface operations {
             };
             /** @description Voting service unavailable */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkStatementDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description What the check noticed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementCheckResponse"];
+                };
+            };
+            /** @description Not a text of 1 to 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No access to this consultation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown criterion, or not for this consultation's language */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Join the consultation first */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

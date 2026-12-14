@@ -176,7 +176,7 @@ export async function checkStatementDraft(
       params: {path: {slug, criterion}},
       body: {text},
       headers: {'X-CSRFToken': csrfToken},
-      signal,
+      ...(signal ? {signal} : {}),
     }))
   ).data;
 }

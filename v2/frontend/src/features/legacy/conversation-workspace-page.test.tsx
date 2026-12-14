@@ -552,7 +552,7 @@ test('Check lists what was noticed as text, moves focus to the step and sends no
   const {field, heading, posted} = await openCheckStep({question: {noticed: false}, neutral: {noticed: true}, label: 'fail'});
 
   expect(heading).toHaveFocus();
-  const items = within(screen.getByRole('list')).getAllByRole('listitem');
+  const items = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getAllByRole('listitem');
   // Catches a failed check being mentioned, and a quiet one listed as a problem.
   expect(items.map((item) => item.textContent)).toEqual(['(conv-check-neutral)']);
   expect(field).toHaveValue('Label: meetings should be shorter');
