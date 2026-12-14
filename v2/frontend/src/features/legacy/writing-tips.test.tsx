@@ -45,6 +45,7 @@ test('the first time, the tips are open and the text box keeps the focus', async
   const box = await renderBox();
 
   expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+  expect(document.getElementById(toggle().getAttribute('aria-controls')!)).not.toBeNull();
   expect(screen.getByText('(conv-tips-one-claim)')).toBeVisible();
   expect(box).toHaveFocus();
 });
@@ -59,9 +60,11 @@ test('the next time they are folded, and the button unfolds them', async () => {
   expect(screen.getByText('(conv-tips-one-claim)')).toBeVisible();
 });
 
-test('opening them once is remembered for next time', async () => {
-  await renderBox();
+test('writing with them open is remembered for next time; only opening the box is not', async () => {
+  const box = await renderBox();
+  expect(globalThis.localStorage.getItem('proto-writing-tips-seen')).toBeNull();
 
+  fireEvent.change(box, {target: {value: 'M'}});
   expect(globalThis.localStorage.getItem('proto-writing-tips-seen')).toBe('1');
 });
 
@@ -87,7 +90,8 @@ test('a pause while folded brings one quiet offer, announced and never focused',
   act(() => { vi.advanceTimersByTime(2000); });
 
   const nudge = screen.getByText(/\(conv-tips-nudge\)/);
-  expect(nudge.closest('[aria-live="polite"]')).not.toBeNull();
+  // Only the sentence is announced, not the buttons after it.
+  expect(nudge.closest('[aria-live="polite"]')).toHaveTextContent(/^\(conv-tips-nudge\)$/);
   expect(box).toHaveFocus();
 });
 

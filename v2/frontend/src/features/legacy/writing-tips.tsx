@@ -35,9 +35,11 @@ export function WritingTips({text}: {text: string}) {
   const [open, setOpen] = useState(() => !seenBefore());
   const [nudge, setNudge] = useState<'waiting' | 'shown' | 'done'>('waiting');
 
+  // Seen once someone writes with the tips open: a composer opened and closed at once,
+  // or a mount React repeats in development, leaves them open for next time.
   useEffect(() => {
-    if (open) markSeen();
-  }, [open]);
+    if (open && text !== '') markSeen();
+  }, [open, text]);
 
   // Restarted by every change to the text: a pause, not the time since opening.
   useEffect(() => {
@@ -62,18 +64,17 @@ export function WritingTips({text}: {text: string}) {
           {TIPS.map((key) => <li key={key}>{msg(key)}</li>)}
         </ul>
       </div>
-      {/* Always present, so the line is announced when it appears; polite, never focused. */}
-      <div aria-live="polite">
-        {!open && nudge === 'shown' && (
-          <p className="writing-tips-nudge">
-            {msg('conv-tips-nudge')}{' '}
-            <button type="button" className="writing-tips-toggle" onClick={show}>{msg('conv-tips-show')}</button>{' '}
-            <button type="button" className="writing-tips-dismiss" onClick={() => setNudge('done')}>
-              {msg('conv-tips-nudge-dismiss')}
-            </button>
-          </p>
-        )}
-      </div>
+      {/* The sentence alone is in the always-present polite region, so it is announced
+          once when it appears, without the buttons; nothing takes the focus. */}
+      <p className="writing-tips-nudge">
+        <span aria-live="polite">{!open && nudge === 'shown' ? msg('conv-tips-nudge') : ''}</span>
+        {!open && nudge === 'shown' && <>
+          {' '}<button type="button" className="writing-tips-toggle" onClick={show}>{msg('conv-tips-show')}</button>{' '}
+          <button type="button" className="writing-tips-dismiss" onClick={() => setNudge('done')}>
+            {msg('conv-tips-nudge-dismiss')}
+          </button>
+        </>}
+      </p>
     </div>
   );
 }

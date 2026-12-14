@@ -1394,9 +1394,17 @@ h3.conv-card-title-wrap {
   border: 0;
   padding: 0;
   font: inherit;
-  color: var(--link, inherit);
+  color: inherit;
   text-decoration: underline;
   cursor: pointer;
+  /* A larger tap area on a phone without changing the line. */
+  padding: 6px 2px;
+  margin: -6px 0;
+}
+.writing-tips-toggle:focus-visible,
+.writing-tips-dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .writing-tips-nudge {
   margin: 4px 0 0;
