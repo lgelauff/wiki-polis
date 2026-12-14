@@ -280,10 +280,12 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
     }, csrfToken, how === 'as-new' ? `${idempotencyKey}-new` : idempotencyKey),
     onSuccess: onSubmitted,
     // A refusal closes the step, so the text can be edited again next to the error. An
-    // unknown outcome keeps it: Submit then retries the same attempt.
+    // unknown outcome keeps it: Submit then retries the same attempt. A far rewording keeps
+    // it too: its question takes the step's place (#469).
     onError: (failure) => {
       if (failure instanceof ApiContractError
-        && (failure.code === 'command_outcome_unknown' || failure.code === 'idempotency_conflict')) return;
+        && (failure.code === 'command_outcome_unknown' || failure.code === 'idempotency_conflict'
+          || failure.code === 'derivative_similarity_too_low')) return;
       checks.reset();
       textareaRef.current?.focus();
     },
