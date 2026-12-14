@@ -3779,6 +3779,8 @@ export interface components {
             /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromStatementId?: number | null;
+            /** @description The participant confirmed a rewording that is far from its original (#469). Without it, such a rewording answers 409 derivative_similarity_too_low as a question; the server records the confirmation from the score, not from this flag. */
+            confirmedRewording?: boolean;
         };
         StatementCreationResponse: {
             data: components["schemas"]["StatementCreationReceipt"];
