@@ -1378,6 +1378,29 @@ h3.conv-card-title-wrap {
   color: var(--muted);
   margin-top: 2px;
 }
+/* Writing tips in the statement box (#462): ordinary content above the field. */
+.writing-tips {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 6px 0;
+}
+.writing-tips-list {
+  margin: 4px 0 0;
+  padding-inline-start: 1.25em;
+}
+.writing-tips-toggle,
+.writing-tips-dismiss {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--link, inherit);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.writing-tips-nudge {
+  margin: 4px 0 0;
+}
 
 .v2-composer-textarea {
   width: 100%;
