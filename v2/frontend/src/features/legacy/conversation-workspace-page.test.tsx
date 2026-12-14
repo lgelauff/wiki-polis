@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -551,7 +551,8 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
 test('Check lists what was noticed as text, moves focus to the step and sends nothing yet', async () => {
   const {field, heading, posted} = await openCheckStep({question: {noticed: false}, neutral: {noticed: true}, label: 'fail'});
 
-  expect(heading).toHaveFocus();
+  // The step moves focus in an effect after it renders, so wait for it.
+  await waitFor(() => expect(heading).toHaveFocus());
   const items = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getAllByRole('listitem');
   // Catches a failed check being mentioned, and a quiet one listed as a problem.
   expect(items.map((item) => item.textContent)).toEqual(['(conv-check-neutral)']);
@@ -577,7 +578,7 @@ test('"Use this text" puts the suggestion in the box and returns to editing', as
   fireEvent.click(screen.getByRole('button', {name: '(conv-check-use)'}));
 
   expect(field).toHaveValue('Meetings should be shorter');
-  expect(field).toHaveFocus();
+  await waitFor(() => expect(field).toHaveFocus());
   expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
   expect(screen.getByRole('button', {name: '(conv-composer-check)'})).toBeEnabled();
 });
@@ -590,5 +591,5 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
 
   expect(field).not.toHaveAttribute('readonly');
   expect(field).toHaveValue('Label: meetings should be shorter');
-  expect(field).toHaveFocus();
+  await waitFor(() => expect(field).toHaveFocus());
 });
