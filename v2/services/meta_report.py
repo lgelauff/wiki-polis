@@ -36,11 +36,17 @@ def meta_statements(statement_rows, *, frozen_excluded_tids=None) -> list[dict]:
     )
 
 
-def overall(statements: list[dict], counts: dict) -> list[dict]:
-    """The overall answers. A statement with fewer responses than the floor is withheld."""
+def overall(statements: list[dict], counts: dict, *, banded: bool) -> list[dict]:
+    """The overall answers. A statement with fewer responses than the floor is withheld.
+
+    banded is true before the final report (a site admin's preview): each percentage
+    is then a band and the number of responses a range of five, as for every other tally.
+    """
     return [{
         'statement': item['text'],
-        'tally': reporting_rules.tally(counts.get(item['tid'], _NO_ANSWERS), exact_counts=True),
+        'tally': reporting_rules.tally(
+            counts.get(item['tid'], _NO_ANSWERS), exact_counts=True, banded=banded,
+        ),
     } for item in statements]
 
 

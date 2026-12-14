@@ -212,6 +212,10 @@ def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversat
     data = _get(admin, _server(), _preview_url(conversation))
     assert data['publication'] == 'preview'
     assert data['metaStatements'][0]['statement'] == META_TEXT
+    # Before close the preview's overall answers are bands, as every other tally (Q191).
+    tally = data['metaStatements'][0]['tally']
+    assert set(tally['percentages']['agree']) == {'lower', 'upper'}
+    assert tally['counts']['agree'] is None
     assert data['metaStatementsByGroup']['status'] == 'shown'
 
     organizer = _as(app, 'organizer')
@@ -441,10 +445,18 @@ def test_a_group_under_ten_without_the_system_account_withholds_the_table():
 def test_overall_answers_follow_the_response_floor():
     few, enough = meta_report.overall(
         [{'tid': 1, 'text': 'a'}, {'tid': 2, 'text': 'b'}],
-        {1: _tally(4, 3, 2), 2: _tally(6, 3, 1)},
+        {1: _tally(4, 3, 2), 2: _tally(6, 3, 1)}, banded=False,
     )
     assert few['tally'] == {'counts': None, 'percentages': None, 'belowFloor': True}
     assert enough['tally']['counts'] == {'agree': 6, 'pass': 1, 'disagree': 3, 'voters': 10}
+    assert enough['tally']['percentages']['agree'] == 60
+
+
+def test_overall_answers_before_the_final_report_are_bands():
+    [item] = meta_report.overall([{'tid': 2, 'text': 'b'}], {2: _tally(6, 3, 1)}, banded=True)
+    assert item['tally']['percentages']['agree'] == {'lower': 60, 'upper': 70}
+    assert item['tally']['counts']['agree'] is None
+    assert not isinstance(item['tally']['counts']['voters'], int)
 
 
 def test_only_approved_meta_statements_are_reported():

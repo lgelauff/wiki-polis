@@ -3531,7 +3531,7 @@ def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     return opinion_results.opinion_groups(math, texts, preview=preview)
 
 
-def _report_meta_statements(conv, *, excluded_pids, by_group: bool,
+def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool,
                             frozen_excluded_tids=None) -> tuple:
     """The Explore round's meta statements for the report (#322): (overall, per group).
 
@@ -3561,7 +3561,7 @@ def _report_meta_statements(conv, *, excluded_pids, by_group: bool,
         )
         if counts is None:
             return None, None
-        overall = meta_report.overall(statements, counts)
+        overall = meta_report.overall(statements, counts, banded=banded)
     except Exception:
         current_app.logger.exception('Could not read the meta statements for %s', conv.slug)
         return None, None
@@ -3628,7 +3628,7 @@ def _results_report_api_payload(slug: str) -> dict:
         meta_statements, meta_by_group = _report_meta_statements(
             conv,
             excluded_pids=explore_filter.excluded_pids if explore_filter else frozenset(),
-            by_group=_can_organize(conv, participant),
+            by_group=_can_organize(conv, participant), banded=not conv.closed_at,
             frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
         )
     output_key = 'report' if conv.closed_at else 'preliminary-results'
@@ -5426,7 +5426,7 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         # This route is for site admins only (checked above), so the per-group table of
         # the meta statements is part of the preview (#322).
         meta_statements, meta_by_group = _report_meta_statements(
-            conv, excluded_pids=initial_filter.excluded_pids, by_group=True,
+            conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
         )
     informed_groups = []
     if _round_finished(conv, phases, 'informed_voting'):
