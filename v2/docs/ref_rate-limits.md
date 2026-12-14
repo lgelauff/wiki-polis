@@ -102,6 +102,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
 | PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | limit: 180 per minute | two Particiapi calls (statement list, then the vote) |
+| POST | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | limit: 120 per minute | local check of a draft; one limit for every criterion together, per participant (#559 part a) |
 | POST | `/api/v1/conversations/<slug>/statements` | limit: 20 per minute | Particiapi write; may call Polis moderation |
 | GET | `/api/v1/conversations/<slug>/arguments` | limit: 120 per minute | Particiapi read |
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |

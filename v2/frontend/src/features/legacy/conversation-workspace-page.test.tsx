@@ -71,6 +71,7 @@ const explore = {
   currentStatement: {id: 12, text: 'Our movement should invest more in shared technical infrastructure.', isMeta: false, isSeed: true},
   progress: {completed: 3, total: 12, remaining: 9, allDone: false},
   newStatement: {unlocked: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  statementChecks: [],
   capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
   links: {
     self: '/api/v1/conversations/community-strategy/explore',
@@ -222,6 +223,7 @@ async function submitFailingStatement(code: string, status: number) {
     ...explore,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true},
     newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: [],
   });
   server.use(http.post(STATEMENTS_URL, () => HttpResponse.json(
     {error: {code, message: SERVER_ENGLISH}}, {status},
@@ -230,7 +232,8 @@ async function submitFailingStatement(code: string, status: number) {
 
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit)'}));
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-composer-submit)'}));
 }
 
 test.each([
@@ -264,11 +267,12 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
     ...explore,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true},
     newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: [],
   });
   renderWorkspace('qqx');
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
-  const submit = screen.getByRole('button', {name: '(conv-composer-submit)'});
+  const submit = screen.getByRole('button', {name: '(conv-composer-check)'});
 
   // Catches the browser cutting pasted text silently (#558, seen live: statements ended
   // mid-word): a `maxlength` drops the rest before the counter or the server can see it.
@@ -510,4 +514,81 @@ test('an ordinary statement keeps its label and the rewording option', async () 
   expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['conv-vote-statement-label']);
   expect(screen.queryByText(testMessages['conv-vote-meta-prompt']!)).toBeNull();
   expect(document.querySelector('#triad-suggest')).not.toBeNull();
+});
+
+/** The Check step (#559 part a, owner B9-2/B9-3): the main button checks, the step lists
+ *  what was noticed, Submit is always there, and nothing is sent until Submit. */
+const CHECK_URL = new URL('/api/v1/conversations/community-strategy/statement-checks/:criterion', globalThis.location.origin).toString();
+
+async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null} | 'fail'>, text = 'Label: meetings should be shorter') {
+  const posted: string[] = [];
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: Object.keys(answers) as Explore['statementChecks'],
+  });
+  server.use(
+    http.post(CHECK_URL, ({params}) => {
+      const answer = answers[params.criterion as string]!;
+      if (answer === 'fail') return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+      return HttpResponse.json({data: {criterion: params.criterion, noticed: answer.noticed, suggestion: answer.suggestion ?? null}});
+    }),
+    http.post(STATEMENTS_URL, async ({request}) => {
+      posted.push(((await request.json()) as {text: string}).text);
+      return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  fireEvent.change(field, {target: {value: text}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  const heading = await screen.findByRole('heading', {name: '(conv-check-heading)'});
+  return {field, heading, posted};
+}
+
+test('Check lists what was noticed as text, moves focus to the step and sends nothing yet', async () => {
+  const {field, heading, posted} = await openCheckStep({question: {noticed: false}, neutral: {noticed: true}, label: 'fail'});
+
+  expect(heading).toHaveFocus();
+  const items = within(screen.getByRole('list')).getAllByRole('listitem');
+  // Catches a failed check being mentioned, and a quiet one listed as a problem.
+  expect(items.map((item) => item.textContent)).toEqual(['(conv-check-neutral)']);
+  expect(field).toHaveValue('Label: meetings should be shorter');
+  expect(posted).toEqual([]);
+  expect(screen.getByRole('button', {name: '(conv-check-edit)'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: '(conv-composer-submit)'})).toBeEnabled();
+});
+
+test('the step shows even when nothing was noticed, and Submit sends the text as typed', async () => {
+  const {posted} = await openCheckStep({question: {noticed: false}});
+
+  expect(screen.getByText('(conv-check-nothing)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit)'}));
+  await screen.findByRole('alert');
+  expect(posted).toEqual(['Label: meetings should be shorter']);
+});
+
+test('"Use this text" puts the suggestion in the box and returns to editing', async () => {
+  const {field} = await openCheckStep({label: {noticed: true, suggestion: 'Meetings should be shorter'}});
+
+  expect(screen.getByText('Meetings should be shorter')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-use)'}));
+
+  expect(field).toHaveValue('Meetings should be shorter');
+  expect(field).toHaveFocus();
+  expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
+  expect(screen.getByRole('button', {name: '(conv-composer-check)'})).toBeEnabled();
+});
+
+test('"Keep editing" keeps the text and gives the box back', async () => {
+  const {field} = await openCheckStep({neutral: {noticed: true}});
+
+  expect(field).toHaveAttribute('readonly');
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit)'}));
+
+  expect(field).not.toHaveAttribute('readonly');
+  expect(field).toHaveValue('Label: meetings should be shorter');
+  expect(field).toHaveFocus();
 });

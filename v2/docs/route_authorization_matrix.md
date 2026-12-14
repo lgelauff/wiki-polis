@@ -116,6 +116,7 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/identity-reveal` | POST | as the GET, plus: body must be exactly `{"confirm": true}`, accepted only while the reveal window is open, rate-limited 5/min | `_reveal_identity_api_payload` (app.py:2663) |
 | `/api/v1/conversations/<slug>/explore` | GET | participation + explore phase open | `_explore_api_payload` (app.py:2817) |
 | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | PUT | participation + explore phase open | `_explore_vote_api_payload` (app.py:2828) |
+| `/api/v1/conversations/<slug>/statement-checks/<criterion>` | POST | participation + explore phase open, as for a statement; 1–280 characters; a criterion that does not run for the consultation's language is 404; nothing is stored or logged | `_statement_check_api_payload` |
 | `/api/v1/conversations/<slug>/statements` | POST | participation + explore phase open; 1–280 characters; per-participant quota (`new_stmt_max`, default 3) | `_statement_api_payload` (app.py:3253) |
 | `/api/v1/conversations/<slug>/arguments` | GET | participation + argument phase open | `_argument_mapping_api_payload` (app.py:3085) |
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | POST | participation + argument phase open | `_submit_argument_api_payload` (app.py:3133) |

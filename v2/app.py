@@ -50,6 +50,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          polis_server_config_error)
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
+from services import statement_checks
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -3167,6 +3168,8 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         'title': conv.title,
         'pseudonym': participation.pseudonym,
         **projection,
+        # The checks the Check step runs for this consultation's language (#559 part a).
+        'statementChecks': statement_checks.available(conv.language),
         'capabilities': {
             'vote': True,
             # A meta statement is the organizer's wording: no improvements (#415).
@@ -3712,6 +3715,25 @@ def _submit_content_flag_api_payload(slug: str, body: dict) -> tuple[dict, int]:
             'conversation': _path_conversation(slug),
         },
     }, 201 if result.created else 200)
+
+
+def _statement_check_api_payload(slug: str, criterion: str, text: str) -> dict:
+    """One check on a draft at the Check step (#559 part a). Advice only: nothing is
+    stored, and the draft is neither logged nor sent anywhere. A criterion that does not
+    run for this consultation's language is not found, like an unknown one."""
+    conv, _participant, participation = _require_explore_api_context(slug)
+    require_practice_consent(conv, participation)
+    text_value = clean_text(text)
+    if not fits(text_value):
+        abort(400, description='Statement text must contain 1 to 280 characters.')
+    finding = statement_checks.run(criterion, text_value, conv.language)
+    if finding is None:
+        abort(404)
+    return {
+        'criterion': criterion,
+        'noticed': finding.noticed,
+        'suggestion': finding.suggestion if finding.noticed else None,
+    }
 
 
 def _statement_api_payload(
@@ -7753,6 +7775,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         submit_content_flag=_submit_content_flag_api_payload,
         submit_explore_vote=_explore_vote_api_payload,
         submit_statement=_statement_api_payload,
+        check_statement=_statement_check_api_payload,
         limiter=limiter,
     ))
     register_api_error_handlers(app)

@@ -875,6 +875,23 @@
         }
       }
     },
+    "/conversations/{slug}/statement-checks/{criterion}": {
+      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title"]}}],
+      "post": {
+        "operationId": "checkStatementDraft",
+        "summary": "One check on a draft statement at the Check step (#559 part a)",
+        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckRequest"}}}},
+        "responses": {
+          "200": {"description": "What the check noticed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckResponse"}}}},
+          "400": {"description": "Not a text of 1 to 280 characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Not signed in", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "No access to this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unknown criterion, or not for this consultation's language", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Join the consultation first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/statements": {
       "post": {
         "operationId": "createStatement",
@@ -2834,11 +2851,14 @@
           "data": {"$ref": "#/components/schemas/ExploreState"}
         }
       },
+      "StatementCheckRequest": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}}},
+      "StatementCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["criterion", "noticed", "suggestion"], "additionalProperties": false, "properties": {"criterion": {"type": "string"}, "noticed": {"type": "boolean"}, "suggestion": {"type": ["string", "null"], "description": "A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark)."}}}}},
       "ExploreState": {
         "type": "object",
-        "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "capabilities", "links"],
+        "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "statementChecks", "capabilities", "links"],
         "additionalProperties": false,
         "properties": {
+          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "pseudonym": {"type": "string"},

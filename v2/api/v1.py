@@ -185,6 +185,7 @@ def create_api_v1_blueprint(
     submit_content_flag: Callable[[str, dict], tuple[dict, int]],
     submit_explore_vote: Callable[[str, int, str, str | None], dict],
     submit_statement: Callable[[str, dict, str], tuple[dict, int]],
+    check_statement: Callable[[str, str, str], dict],
     limiter,
 ) -> Blueprint:
     """Build API v1 with explicit dependencies on the current auth context.
@@ -787,6 +788,19 @@ def create_api_v1_blueprint(
                 502,
             )
         return _no_store(jsonify({'data': data}))
+
+    @bp.post('/conversations/<slug>/statement-checks/<criterion>')
+    # One limit for every criterion together (one endpoint), per participant: a Check runs
+    # all of them at once, so a single Check cannot throttle itself (#559 part a).
+    @limiter.limit('120 per minute')
+    def check_statement_draft(slug: str, criterion: str):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'text'}
+                or not isinstance(body['text'], str)):
+            return error_response(
+                'validation_failed', 'Send the draft as {"text": "..."}.', 400,
+            )
+        return _no_store(jsonify({'data': check_statement(slug, criterion, body['text'])}))
 
     @bp.post('/conversations/<slug>/statements')
     @limiter.limit('20 per minute')

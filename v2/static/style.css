@@ -1408,6 +1408,23 @@ h3.conv-card-title-wrap {
 .writing-tips-nudge {
   margin: 4px 0 0;
 }
+/* The Check step between drafting and submitting (#559 part a). */
+.statement-check {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, #ddd);
+}
+.statement-check-heading {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.statement-check-list {
+  margin: 0 0 8px;
+  padding-inline-start: 1.25em;
+}
+.statement-check-suggestion {
+  margin: 4px 0;
+}
 
 .v2-composer-textarea {
   width: 100%;
