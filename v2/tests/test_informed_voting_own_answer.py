@@ -320,10 +320,10 @@ def test_signed_out_there_is_no_read(client, participant, polis_db):
 
 # ── Rule 2: the answer reaches the response body only ─────────────────────────
 
-# A statement id counts as a trace only as a whole number: inside a timestamp or a
-# duration (1797152500.3, 0.7152) the same digits are no trace.
+# A statement id counts as a trace unless its digits sit inside a larger number, such as
+# a timestamp or a duration (1797152500.3, 0.7152, 7152.25). fs.7152 and 7152.0 count.
 _ANSWER_TRACES = re.compile(
-    rf'agree|\bpass\b|(?<![\d.])(?:{AGREED}|{DISAGREED}|{PASSED})(?![\d.]*\d)', re.IGNORECASE,
+    rf'agree|\bpass\b|(?<!\d)(?<!\d\.)(?:{AGREED}|{DISAGREED}|{PASSED})(?!\d)(?!\.\d*[1-9])', re.IGNORECASE,
 )
 
 # Log record fields set by the logging module itself: clock times and process ids.

@@ -3690,7 +3690,9 @@ def _gave_enough_responses_for_tables(conv: Conversation, participant: Participa
             [conv.polis_id, conv.phase6_polis_conversation_id], subject,
         )
     except Exception as exc:
-        # The class name only: an exception text is not ours to vouch for.
+        # A second layer: the client already returns None on a database failure, so this
+        # catches only an unexpected error in the client itself. The class name only: an
+        # exception text is not ours to vouch for.
         current_app.logger.warning(
             'own response count unavailable: conversation_id=%s error=%s',
             conv.id, type(exc).__name__,
@@ -3766,7 +3768,8 @@ def _results_report_api_payload(slug: str) -> dict:
         # Kept or changed between the rounds: the full report after close only, and only
         # when enough people answered in both rounds for a breakdown.
         changes_offered = bool(
-            results and results.get('pg_available') and results.get('informed_round', True)
+            full_view and conv.closed_at
+            and results and results.get('pg_available') and results.get('informed_round', True)
             and answer_views.breakdown_offered(matched_rounds)
         )
         # The cross table of two statements: full view only, and only in a consultation
