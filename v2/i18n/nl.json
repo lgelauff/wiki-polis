@@ -79,11 +79,6 @@
 	"home-output-dialog-close": "Details over de uitkomsten sluiten",
 	"home-output-dialog-title": "Uitkomsten nog niet beschikbaar",
 	"common-return-home": "Terug naar de startpagina",
-	"forbidden-elig-doc-title": "U mag hier niet meepraten — $1 — Proto",
-	"forbidden-elig-heading": "U mag hier niet meepraten",
-	"forbidden-elig-requirement": "Aan deze raadpleging mogen alleen bepaalde deelnemers meepraten.",
-	"forbidden-elig-unavailable": "Wij kunnen nu niet nagaan of u hier mag meepraten. Probeer het later opnieuw.",
-	"forbidden-elig-criteria": "Uw account voldoet niet aan de voorwaarden om hier mee te praten.",
 	"forbidden-invite-doc-title": "Toegang beperkt — Proto",
 	"forbidden-invite-heading": "Deze raadpleging is alleen op uitnodiging",
 	"forbidden-invite-body": "<strong>$1</strong> is alleen toegankelijk voor uitgenodigde deelnemers. U bent niet toegevoegd aan de uitnodigingslijst voor deze raadpleging.",
@@ -360,7 +355,6 @@
 	"conv-alldone-sub": "U kunt stellingen toevoegen die volgens u belangrijk zijn om in dit gesprek te overwegen. Dit is uw kans om ze in te dienen.",
 	"conv-results-heading": "Resultaten",
 	"conv-participant-count": "$1 {{PLURAL:$1|deelnemer|deelnemers}}",
-	"conv-small-sample": "<strong>Kleine steekproef:</strong> deze resultaten zijn gebaseerd op $1 {{PLURAL:$1|deelnemer|deelnemers}}. Opiniegroepen uit kleine steekproeven kunnen sterk veranderen naarmate er meer mensen meedoen, dus lees de groepen met de nodige voorzichtigheid.",
 	"conv-results-quoted": "\"$1\"",
 	"conv-consensus-label": "Punten van brede consensus",
 	"conv-badge-agree": "eens",
@@ -530,6 +524,5 @@
 	"errorpage-500-message": "De server kon dit verzoek niet afronden.",
 	"errorpage-500-hint": "Deze foutmelding is vastgelegd in het logboek. Probeer het zo meteen opnieuw; als het zich blijft voordoen, meld het dan bij een sitebeheerder.",
 	"accept-js-taken": "Iemand heeft dat pseudoniem zojuist gekozen. Kies een ander.",
-	"accept-err-join": "Deelnemen aan deze raadpleging is niet gelukt. Probeer het opnieuw.",
-	"forbidden-elig-requirement-named": "Voor deelname aan deze raadpleging geldt de voorwaarde: $1."
+	"accept-err-join": "Deelnemen aan deze raadpleging is niet gelukt. Probeer het opnieuw."
 }
