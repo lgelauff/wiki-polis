@@ -794,7 +794,7 @@ export interface paths {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title";
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };
@@ -3254,18 +3254,26 @@ export interface components {
         };
         StatementCheckRequest: {
             text: string;
+            /** @description For a rewording: the similar check compares it with the other rewordings of this statement (#561). */
+            derivedFromStatementId?: number | null;
         };
         StatementCheckResponse: {
             data: {
                 criterion: string;
                 noticed: boolean;
+                /** @description The similar check only (#561): the closest existing statement, approved or waiting; never a rejected one. */
+                existing: null | {
+                    text: string;
+                    /** @description Still waiting for moderation (owner decision B9-7: its text is shown). */
+                    waiting: boolean;
+                };
                 /** @description A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark). */
                 suggestion: string | null;
             };
         };
         ExploreState: {
             /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
-            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title")[];
+            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -6499,7 +6507,7 @@ export interface operations {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title";
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };

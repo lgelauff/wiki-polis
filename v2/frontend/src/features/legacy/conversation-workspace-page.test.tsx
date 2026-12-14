@@ -699,7 +699,7 @@ test('"Keep editing" returns to the box with the text intact', async () => {
 test('a similar statement is quoted as someone else\'s, and marked when it is still waiting (#561)', async () => {
   await openCheckStep({similar: {noticed: true, existing: {text: 'Meetings should be short.', waiting: true}}});
 
-  const item = within(screen.getByRole('list')).getByRole('listitem');
+  const item = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getByRole('listitem');
   expect(item).toHaveTextContent('(conv-check-similar-waiting)');
   // Catches the other statement's text being shown as if it were the participant's draft.
   expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
