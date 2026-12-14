@@ -1,7 +1,7 @@
 """The Check step's checks (#559 part a): advice per criterion, by language, nothing stored."""
 
 import logging
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -106,10 +106,16 @@ def _buckets(pending=(), approved=(), hidden=()):
     return _rows(pending), _rows(approved), _rows(hidden)
 
 
+def _stats_db(buckets=None, **kwargs):
+    server = MagicMock()
+    server.get_statements.configure_mock(return_value=buckets, **kwargs)
+    return server
+
+
 def _similar(client, app, buckets, body, **settings):
     app.config.update({'STATEMENT_DUPLICATE_MIN_SIMILARITY': 0,
                        'STATEMENT_SIBLING_MIN_SIMILARITY': 0, **settings})
-    with patch('app._load_statement_buckets', return_value=buckets):
+    with patch('app._polis_server_client', return_value=_stats_db(buckets)):
         return _check(client, 'similar', body)
 
 
@@ -191,7 +197,23 @@ def test_a_bad_row_is_skipped_not_fatal(auth_client, participant, conversation, 
 def test_a_failing_source_answers_nothing_noticed(auth_client, participant, conversation, app):
     _join(participant, conversation)
     app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = 0.8
-    with patch('app._load_statement_buckets', side_effect=RuntimeError('down')):
+    with patch('app._polis_server_client',
+               return_value=_stats_db(side_effect=RuntimeError('down'))):
         response = _check(auth_client, 'similar', {'text': 'Meetings should be shorter.'})
+    assert response.status_code == 200
+    assert response.get_json()['data']['noticed'] is False
+
+
+def test_the_fallback_that_lists_everything_as_approved_is_never_used(
+    auth_client, participant, conversation, app,
+):
+    # Without the stats database, Particiapi lists a rejected statement as approved;
+    # comparing against it would show a rejected text to the writer.
+    _join(participant, conversation)
+    app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = 0.8
+    with patch('app._polis_server_client', return_value=_stats_db(None)), \
+            patch('app.PolisParticipantClient.get_statements',
+                  return_value=_buckets(approved=[(2, 'Meetings should be short.')])):
+        response = _check(auth_client, 'similar', {'text': 'Meetings should be short!'})
     assert response.status_code == 200
     assert response.get_json()['data']['noticed'] is False

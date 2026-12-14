@@ -3770,7 +3770,9 @@ def _similar_statement(conv: Conversation, text: str,
     """The closest existing statement to a draft (#561), or None. Best effort: anything
     that fails answers "nothing noticed", never an error, so Submit is never held up."""
     try:
-        result = _load_statement_buckets(conv)
+        # The stats database only: the Particiapi fallback has no moderation and lists
+        # rejected statements as approved, which would show them here.
+        result = _polis_server_client().get_statements(conv.polis_id)
         if result is None:
             return None
         # Rejected (hidden) statements are never compared, so never shown (B9-7).
