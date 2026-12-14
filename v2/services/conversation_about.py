@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from db import (Argument, ArgumentVote, AuditEvent, Conversation, FeaturedStatement,
+from db import (Argument, ArgumentVote, Conversation, FeaturedStatement,
                 Participant, Participation, db)
 from services import moderation_log
 from services.reporting_rules import participant_count
