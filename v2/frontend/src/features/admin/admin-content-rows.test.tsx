@@ -11,6 +11,7 @@ import {AdminStatementsPage} from './admin-statements-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {testMessages} from '../../test/handlers';
+import {createMessage} from '../../i18n/messages';
 import {server} from '../../test/server';
 
 /** Content rows (pr-check #524 items): the statement number on every row, a moderation
@@ -352,7 +353,8 @@ test('the seed form can add a meta statement, and says when the mark failed', as
 
 /** A quiet note from the fourth meta statement (#322, decision 2026-11-07): counted over the
  *  statements that are not hidden, plain text rather than an alert, and nothing is blocked. */
-const metaNote = (count: number) => screen.queryByText(m('stmts-meta-many', count));
+// The message has {{PLURAL}}, so it is rendered the way the page renders it.
+const metaNote = (count: number) => screen.queryByText(createMessage('en', testMessages)('stmts-meta-many', count));
 
 test('three meta statements get no note; a fourth, approved or waiting, does', async () => {
   serveWorkspace({
