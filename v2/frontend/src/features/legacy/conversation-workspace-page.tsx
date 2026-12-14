@@ -265,6 +265,9 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   const original = mode === 'suggest' ? data.currentStatement?.text ?? '' : '';
   const [text, setText] = useState(original);
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
+  // The Check step (#559 part a): the main button checks the draft; Submit is in the step.
+  const checks = useStatementChecks(slug, csrfToken, data.statementChecks);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mutation = useMutation({
     mutationFn: () => createStatement(slug, {
       text: text.trim(),
@@ -273,12 +276,17 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
         : {}),
     }, csrfToken, idempotencyKey),
     onSuccess: onSubmitted,
+    // A refusal closes the step, so the text can be edited again next to the error. An
+    // unknown outcome keeps it: Submit then retries the same attempt.
+    onError: (failure) => {
+      if (failure instanceof ApiContractError
+        && (failure.code === 'command_outcome_unknown' || failure.code === 'idempotency_conflict')) return;
+      checks.reset();
+      textareaRef.current?.focus();
+    },
   });
   useClearedByConsent(mutation.error, mutation.reset);
   const msg = useMessage();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // The Check step (#559 part a): the main button checks the draft; Submit is in the step.
-  const checks = useStatementChecks(slug, csrfToken, data.statementChecks);
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
   const helperId = suggest ? 'composer-suggest-helper' : 'composer-newstmt-helper';
