@@ -58,12 +58,13 @@ function moderationError(msg: Message, error: Error): string {
     ? msg('flash-last-featured-hide') : msg('flash-moderation-failed');
 }
 
+/** More meta statements than this (not counting hidden ones) gets the quiet note (#322).
+ *  stmts-meta-many and its qqq entry say the same number in words. */
+const META_QUIET_LIMIT = 3;
+
 /** Which statements the page shows, chosen by the state switch. Approved is the default
  *  here: on the Content side the question is what the consultation says, not what is
  *  waiting, and what is waiting is Moderation's page. */
-/** More meta statements than this (not counting hidden ones) gets the quiet note (#322). */
-const META_QUIET_LIMIT = 3;
-
 type Position = 'approved' | 'unmoderated' | 'hidden';
 
 const POSITIONS: {id: Position; glyph: string; key: string}[] = [
