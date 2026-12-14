@@ -1191,6 +1191,7 @@
     "reminder-item-phase_closing": "\"$1\": the \"$2\" phase closes soon. Take part: $3",
     "reminder-item-results": "\"$1\" has closed. See the results: $2",
     "reminder-item-unanswered": "\"$1\": you still have more than $4 {{PLURAL:$4|statement|statements}} to respond to in the $2 phase. Take part: $3",
+    "reminder-item-last-round": "This is the last round you can take part in.",
     "reminder-item-unnamed-phase_opened": "A Proto consultation you joined has a new phase open.",
     "reminder-item-unnamed-phase_closing": "A Proto consultation you joined has a phase that closes soon.",
     "reminder-item-unnamed-results": "A Proto consultation you joined has closed, and its results are available.",
