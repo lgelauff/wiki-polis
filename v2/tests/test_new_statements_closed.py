@@ -107,6 +107,23 @@ def test_a_new_statement_is_refused_with_its_own_code_before_anything_is_sent(
     assert CommandReceipt.query.count() == 0
 
 
+
+def test_closed_is_said_even_when_the_quota_is_also_used_up(auth_client, participant, conversation):
+    # Closed is checked before the quota: the participant is told the consultation closed,
+    # not that they used their own allowance.
+    _join(participant, conversation)
+    conversation.argument_vote_data = {**(conversation.argument_vote_data or {}), 'new_stmt_max': 0}
+    _closed(conversation)
+    _store_upstream_session(auth_client, conversation)
+
+    with patch('app.polis_http.post') as post:
+        response = auth_client.post(STATEMENTS, json={'text': 'A new claim.'},
+                                    headers={'Idempotency-Key': 'closed-key-quota'})
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'new_statements_closed'
+    post.assert_not_called()
+
 def test_a_rewording_is_still_accepted_while_new_statements_are_closed(
     auth_client, participant, conversation,
 ):

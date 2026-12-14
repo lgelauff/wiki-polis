@@ -96,9 +96,9 @@ def build_admin_settings(
             'phaseRoute': conversation.phase_route,
             'phaseRouteLabel': phase_route_label,
             'polisId': conversation.polis_id,
-            # Which channels reminders may use (owner Q161, Q162).
             # New statements closed by hand (#304 part a); rewordings stay open.
-            'newStatementsClosed': bool(getattr(conversation, 'new_statements_closed', False)),
+            'newStatementsClosed': bool(conversation.new_statements_closed),
+            # Which channels reminders may use (owner Q161, Q162).
             'reminderChannels': (conversation.reminder_channels
                                  if conversation.reminder_channels in REMINDER_CHANNEL_CHOICES
                                  else DEFAULT_REMINDER_CHANNELS),

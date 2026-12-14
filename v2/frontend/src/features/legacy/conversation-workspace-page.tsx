@@ -262,6 +262,7 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   const original = mode === 'suggest' ? data.currentStatement?.text ?? '' : '';
   const [text, setText] = useState(original);
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
+  const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: () => createStatement(slug, {
       text: text.trim(),
@@ -270,6 +271,13 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
         : {}),
     }, csrfToken, idempotencyKey),
     onSuccess: onSubmitted,
+    // Closed while the composer was open: reload the explore state so the New statement
+    // card locks behind it. The typed text and the refusal stay as they are.
+    onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'new_statements_closed') {
+        void queryClient.invalidateQueries({queryKey: exploreStateQuery(slug).queryKey});
+      }
+    },
   });
   useClearedByConsent(mutation.error, mutation.reset);
   const msg = useMessage();

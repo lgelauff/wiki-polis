@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -550,4 +550,20 @@ test('a statement refused because new statements just closed keeps the typed tex
 
   expect(await screen.findByText('(conv-err-new-statements-closed)')).toHaveAttribute('role', 'alert');
   expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!.value).toBe('A new angle.');
+});
+
+test('after that refusal the New statement card locks without a reload', async () => {
+  await submitFailingStatement('new_statements_closed', 409);
+  // What the server now says; served only after the refusal.
+  server.use(http.get(EXPLORE_URL, () => HttpResponse.json({data: {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: false, closed: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    capabilities: {...explore.capabilities, submitNewStatement: false},
+  }})));
+  await screen.findByText('(conv-err-new-statements-closed)');
+
+  fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
+  await waitFor(() => expect(screen.getByRole('button', {name: /conv-triad-newstmt-title/}))
+    .toHaveAttribute('aria-disabled', 'true'), {timeout: 10_000});
 });
