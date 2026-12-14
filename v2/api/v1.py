@@ -790,7 +790,7 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data}))
 
     @bp.post('/conversations/<slug>/statement-checks/<criterion>')
-    # One limit for every criterion together (one endpoint), per participant: a Check runs
+    # One limit for every criterion together (one endpoint), per client identity: a Check runs
     # all of them at once, so a single Check cannot throttle itself (#559 part a).
     @limiter.limit('120 per minute')
     def check_statement_draft(slug: str, criterion: str):

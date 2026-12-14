@@ -16,17 +16,34 @@ def test_a_question_is_noticed_in_any_language(text):
 
 
 @pytest.mark.parametrize(('text', 'without'), [
-    ('Suggested rewording: meetings should be shorter.', 'Meetings should be shorter.'),
+    ('Suggested rewording: meetings should be shorter.', 'meetings should be shorter.'),
     ('Meetings should be shorter (I think)', 'Meetings should be shorter'),
-    ('Mijn mening: vergaderingen moeten korter.', 'Vergaderingen moeten korter.'),
+    ('Mijn mening: ijs moet goedkoper.', 'ijs moet goedkoper.'),
 ])
 def test_a_label_or_remark_is_noticed_with_the_text_without_it(text, without):
     finding = statement_checks.run('label', text, 'en')
     assert finding.noticed and finding.suggestion == without
 
 
-def test_a_plain_claim_with_a_time_in_it_is_no_label():
-    assert not statement_checks.run('label', 'Meetings should end by 17:00 sharp.', 'en').noticed
+@pytest.mark.parametrize('text', [
+    'Meetings should end by 17:00 sharp.',
+    'See https://example.org for the rules.',
+    'Cars should be banned (in city centres on weekdays).',
+])
+def test_a_claim_with_a_time_a_link_or_a_long_bracket_is_no_label(text):
+    assert not statement_checks.run('label', text, 'en').noticed
+
+
+@pytest.mark.parametrize(('criterion', 'flagged', 'plain'), [
+    ('one-claim', 'Meetings should be shorter and budgets should be public.',
+     'Meetings should be shorter.'),
+    ('neutral', 'The corrupt committee should resign.', 'The committee should resign.'),
+    ('specific', 'Meetings should be better.', 'Meetings should end by 17:00.'),
+    ('title', 'Better meetings', 'Meetings should be shorter.'),
+])
+def test_each_english_check_flags_its_case_and_passes_a_plain_claim(criterion, flagged, plain):
+    assert statement_checks.run(criterion, flagged, 'en').noticed
+    assert not statement_checks.run(criterion, plain, 'en').noticed
 
 
 def test_english_checks_are_not_offered_for_another_language():
@@ -34,6 +51,7 @@ def test_english_checks_are_not_offered_for_another_language():
     assert statement_checks.available('nl') == ['question', 'label']
     assert statement_checks.run('title', 'Meer bronnen voor artikelen', 'nl') is None
     assert statement_checks.available('en-GB') == list(statement_checks.CRITERIA)
+    assert statement_checks.available('en_GB') == list(statement_checks.CRITERIA)
 
 
 def _check(client, criterion, body):

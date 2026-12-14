@@ -10,8 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from statement_advisor import (CheckId, Severity, _check_atomicity, _check_concreteness,
-                               _check_form, _check_neutrality, _words)
+from statement_advisor import CheckId, warns
 
 
 @dataclass(frozen=True)
@@ -26,8 +25,12 @@ _QUESTION_END = re.compile(r'[?？؟;]\s*$')
 # words, then a colon and the claim.
 _LEADING_LABEL = re.compile(r'^\s*(?:[^\W\d_][\w\'’-]*\s+){0,2}[^\W\d_][\w\'’-]*\s*:\s+(?P<rest>\S.*)$',
                             re.DOTALL)
-# A remark in brackets at the end: "… (I think)", "… [my opinion]".
-_TRAILING_REMARK = re.compile(r'^(?P<rest>.*\S)\s*(?:\([^()]*\)|\[[^\[\]]*\])\s*$', re.DOTALL)
+# A short remark in brackets at the end: "… (I think)", "… [my opinion]". At most three
+# words, so a bracket that carries part of the claim ("… (in city centres)") is left alone
+# more often than not; it is advice either way.
+_TRAILING_REMARK = re.compile(
+    r'^(?P<rest>.*\S)\s*(?:\(\s*\S+(?:\s+\S+){0,2}\s*\)|\[\s*\S+(?:\s+\S+){0,2}\s*\])\s*$',
+    re.DOTALL)
 
 
 def _question(text: str) -> Finding:
@@ -39,15 +42,16 @@ def _label(text: str) -> Finding:
     for pattern in (_LEADING_LABEL, _TRAILING_REMARK):
         match = pattern.match(text)
         if match:
+            # The participant's own words, unchanged: no capital added (it would be wrong
+            # for some scripts and spellings, and is theirs to decide).
             rest = match.group('rest').strip()
-            return Finding(True, rest[:1].upper() + rest[1:] if rest else None)
+            return Finding(True, rest or None)
     return Finding(False)
 
 
-def _advisor(check: Callable, *, with_words: bool) -> Callable[[str], Finding]:
+def _advisor(check: CheckId) -> Callable[[str], Finding]:
     def run(text: str) -> Finding:
-        flag = check(text, _words(text)) if with_words else check(text)
-        return Finding(flag.severity is Severity.WARN)
+        return Finding(warns(check, text))
     return run
 
 
@@ -55,8 +59,7 @@ def _title(text: str) -> Finding:
     """A topic or title rather than a claim; a question is the question check's."""
     if _QUESTION_END.search(text):
         return Finding(False)
-    flag = _check_form(text, _words(text))
-    return Finding(flag.check is CheckId.FORM and flag.severity is Severity.WARN)
+    return Finding(warns(CheckId.FORM, text))
 
 
 @dataclass(frozen=True)
@@ -70,15 +73,15 @@ ENGLISH = frozenset({'en'})
 CRITERIA: dict[str, Criterion] = {
     'question': Criterion(_question, None),
     'label': Criterion(_label, None),
-    'one-claim': Criterion(_advisor(_check_atomicity, with_words=False), ENGLISH),
-    'neutral': Criterion(_advisor(_check_neutrality, with_words=True), ENGLISH),
-    'specific': Criterion(_advisor(_check_concreteness, with_words=True), ENGLISH),
+    'one-claim': Criterion(_advisor(CheckId.ATOMICITY), ENGLISH),
+    'neutral': Criterion(_advisor(CheckId.NEUTRALITY), ENGLISH),
+    'specific': Criterion(_advisor(CheckId.CONCRETENESS), ENGLISH),
     'title': Criterion(_title, ENGLISH),
 }
 
 
 def _primary(language: str | None) -> str:
-    return (language or '').split('-')[0].lower()
+    return re.split(r'[-_]', language or '')[0].lower()
 
 
 def available(language: str | None) -> list[str]:

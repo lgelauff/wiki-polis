@@ -25,21 +25,27 @@ const MESSAGES: Record<Criterion, string> = {
 export function useStatementChecks(slug: string, csrfToken: string, criteria: Criterion[]) {
   const [step, setStep] = useState<Finding[] | null>(null);
   const [running, setRunning] = useState(false);
-  const live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
+  // One controller per Check: closing the box, or checking again, stops the calls still
+  // out, so no draft keeps travelling for nothing. A timeout aborts too, but leaves the
+  // controller current, so the answers that did arrive still count.
+  const current = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    current.current?.abort();
+    current.current = null;
+  }, []);
 
   async function run(text: string) {
+    current.current?.abort();
+    const controller = new AbortController();
+    current.current = controller;
     setRunning(true);
-    const answers = await Promise.allSettled(criteria.map(async (criterion) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
-      try {
-        return await checkStatementDraft(slug, criterion, text, csrfToken, controller.signal);
-      } finally {
-        clearTimeout(timer);
-      }
-    }));
-    if (!live.current) return;
+    const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
+    const answers = await Promise.allSettled(criteria.map(
+      (criterion) => checkStatementDraft(slug, criterion, text, csrfToken, controller.signal),
+    ));
+    clearTimeout(timer);
+    // A later Check, or the box closing, replaced or ended this one.
+    if (current.current !== controller) return;
     const findings: Finding[] = [];
     answers.forEach((answer, index) => {
       if (answer.status === 'fulfilled' && answer.value.noticed) {
@@ -57,7 +63,8 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
  *  when nothing was noticed. One "Keep editing" / "Submit" pair; "Use this text" only where
  *  a check offers one. Advice only: Submit is always there. Focus goes to its heading, which
  *  is the one announcement. */
-export function CheckStep({findings, submitting, onUse, onEdit, onSubmit}: {
+export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
+  id: string;
   findings: Finding[];
   submitting: boolean;
   onUse: (suggestion: string) => void;
@@ -69,7 +76,7 @@ export function CheckStep({findings, submitting, onUse, onEdit, onSubmit}: {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   return (
-    <section className="statement-check" aria-labelledby={`${ids}-heading`}>
+    <section id={id} className="statement-check" aria-labelledby={`${ids}-heading`}>
       <h3 id={`${ids}-heading`} ref={heading} tabIndex={-1} className="statement-check-heading">
         {msg('conv-check-heading')}
       </h3>
