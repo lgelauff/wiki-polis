@@ -103,13 +103,13 @@ def _rows(items):
 
 
 def _buckets(pending=(), approved=(), hidden=()):
-    return (_rows(pending), _rows(approved), _rows(hidden)), None
+    return _rows(pending), _rows(approved), _rows(hidden)
 
 
 def _similar(client, app, buckets, body, **settings):
     app.config.update({'STATEMENT_DUPLICATE_MIN_SIMILARITY': 0,
                        'STATEMENT_SIBLING_MIN_SIMILARITY': 0, **settings})
-    with patch('app._load_admin_statement_sources', return_value=buckets):
+    with patch('app._load_statement_buckets', return_value=buckets):
         return _check(client, 'similar', body)
 
 
@@ -144,7 +144,8 @@ def test_a_waiting_statement_is_shown_and_a_rejected_one_never(
     assert waiting.get_json()['data']['existing'] == {
         'text': 'Meetings should be short.', 'waiting': True,
     }
-    rejected = _similar(auth_client, app, _buckets(hidden=[(4, 'Meetings should be short.')]),
+    # A rejected statement identical to the draft is still never shown.
+    rejected = _similar(auth_client, app, _buckets(hidden=[(4, 'Meetings should be shorter.')]),
                         {'text': 'Meetings should be shorter.'},
                         STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
     assert rejected.get_json()['data'] == {
@@ -160,20 +161,37 @@ def test_a_rewording_is_compared_with_the_other_rewordings_only(
                                        derived_from_tid=5, provenance_type='derivative',
                                        link_method='declared'))
     db.session.commit()
-    buckets = _buckets(approved=[(5, 'Meetings are too long.'),
+    buckets = _buckets(approved=[(5, 'Meetings should be shorter'),
                                  (6, 'Meetings should be shorter.'),
-                                 (7, 'Meetings should be shorter!')])
+                                 (7, 'Meetings should be shorter')])
     response = _similar(auth_client, app, buckets,
                         {'text': 'Meetings should be shorter', 'derivedFromStatementId': 5},
                         STATEMENT_SIBLING_MIN_SIMILARITY=0.8)
-    # 7 is just as close but is not a rewording of 5; 5 is the original itself.
+    # 5 (the original) and 7 (not a rewording of 5) are identical to the draft; only 6 is a
+    # sibling, so only 6 may come back.
     assert response.get_json()['data']['existing']['text'] == 'Meetings should be shorter.'
+
+
+def test_case_and_spacing_do_not_hide_a_similar_statement():
+    from services import similar_statements as s
+    match = s.closest('meetings  SHOULD be shorter',
+                      [s.Candidate(1, 'Meetings should be shorter', False)], 0.95)
+    assert match is not None and match.text == 'Meetings should be shorter'
+
+
+def test_a_bad_row_is_skipped_not_fatal(auth_client, participant, conversation, app):
+    _join(participant, conversation)
+    buckets = ([], [{'tid': None, 'txt': 'Meetings should be short.'},
+                    {'tid': 2, 'txt': 'Meetings should be short.'}], [])
+    response = _similar(auth_client, app, buckets, {'text': 'Meetings should be shorter.'},
+                        STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
+    assert response.get_json()['data']['noticed'] is True
 
 
 def test_a_failing_source_answers_nothing_noticed(auth_client, participant, conversation, app):
     _join(participant, conversation)
     app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = 0.8
-    with patch('app._load_admin_statement_sources', side_effect=RuntimeError('down')):
+    with patch('app._load_statement_buckets', side_effect=RuntimeError('down')):
         response = _check(auth_client, 'similar', {'text': 'Meetings should be shorter.'})
     assert response.status_code == 200
     assert response.get_json()['data']['noticed'] is False

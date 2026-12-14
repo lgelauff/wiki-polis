@@ -3770,9 +3770,10 @@ def _similar_statement(conv: Conversation, text: str,
     """The closest existing statement to a draft (#561), or None. Best effort: anything
     that fails answers "nothing noticed", never an error, so Submit is never held up."""
     try:
-        result, _strict = _load_admin_statement_sources(conv)
+        result = _load_statement_buckets(conv)
         if result is None:
             return None
+        # Rejected (hidden) statements are never compared, so never shown (B9-7).
         pending, approved, _hidden = result
         rows = [(row, False) for row in approved] + [(row, True) for row in pending]
         if derived_from is None:
@@ -3785,14 +3786,17 @@ def _similar_statement(conv: Conversation, text: str,
                     conversation_id=conv.id, derived_from_tid=derived_from,
                 )
             }
-        candidates = [
-            similar_statements.Candidate(int(row['tid']), str(row.get('txt') or ''), waiting)
-            for row, waiting in rows
-            if wanted is None or int(row['tid']) in wanted
-        ]
-        return similar_statements.closest(text, candidates, threshold, _char_similarity)
-    except Exception:  # noqa: BLE001 - advice only; the draft is not logged either
-        current_app.logger.warning('similar-statement check unavailable', exc_info=False)
+        candidates = []
+        for row, waiting in rows:
+            tid = row.get('tid')
+            if not isinstance(tid, int) or isinstance(tid, bool):
+                continue
+            if wanted is None or tid in wanted:
+                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or ''), waiting))
+        return similar_statements.closest(text, candidates, threshold)
+    except Exception as exc:  # noqa: BLE001 - advice only
+        # The error's type only: a traceback could carry the draft or statement text.
+        current_app.logger.warning('similar-statement check unavailable: %s', type(exc).__name__)
         return None
 
 
@@ -5041,8 +5045,8 @@ def _admin_termination_api_payload(conv_id: int) -> dict:
     )
 
 
-def _load_admin_statement_sources(conv: Conversation):
-    """Load the upstream statement buckets and policy without exposing raw rows."""
+def _load_statement_buckets(conv: Conversation):
+    """The upstream (pending, approved, hidden) statement rows, or None."""
     result = _polis_server_client().get_statements(conv.polis_id)
     if result is None:
         try:
@@ -5051,6 +5055,12 @@ def _load_admin_statement_sources(conv: Conversation):
             ).get_statements(conv.polis_id)
         except PolisParticipantError:
             result = None
+    return result
+
+
+def _load_admin_statement_sources(conv: Conversation):
+    """Load the upstream statement buckets and policy without exposing raw rows."""
+    result = _load_statement_buckets(conv)
     strict_moderation = None
     try:
         settings = PolisParticipantClient(
@@ -6686,11 +6696,7 @@ def _preferred_similarity_score(scores: dict[str, float]) -> tuple[str | None, f
 
 
 def _derivative_similarity_threshold() -> float:
-    raw = current_app.config.get('STATEMENT_DERIVATIVE_MIN_SIMILARITY', 0)
-    try:
-        return max(0.0, min(1.0, float(raw)))
-    except (TypeError, ValueError):
-        return 0.0
+    return _similarity_setting('STATEMENT_DERIVATIVE_MIN_SIMILARITY')
 
 
 def record_statement_provenance(conv_id, new_tid, derived_from_tid,
