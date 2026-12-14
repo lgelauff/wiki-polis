@@ -624,7 +624,9 @@ async function openFarRewordingQuestion(remaining = 3) {
     return HttpResponse.json({error: {code: 'upstream_unavailable', message: SERVER_ENGLISH}}, {status: 502});
   }));
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-suggest-title/}, {timeout: 10_000}));
+  // The rewording option opens after a response, as on the page.
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-suggest-title/}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
