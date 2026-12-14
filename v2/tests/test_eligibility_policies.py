@@ -500,7 +500,7 @@ def test_clearing_the_policy_under_wiki_based_access_is_refused(
 def test_the_policy_may_change_after_explore_opens(
     admin_client, conversation, canivote_policies,
 ):
-    """Not locked (owner, 2026-10-15): the lock stays with #408."""
+    """Not locked (owner, 2026-10-15). Since Q134 no access setting is locked at Explore."""
     _wiki_based(conversation)
     conversation.eligibility_event_id = 'meta-global'
     conversation.phase_submission = True

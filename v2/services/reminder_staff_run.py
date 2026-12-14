@@ -1,19 +1,31 @@
-"""A super admin's staff-only reminder run (#576, step 1: dry run).
+"""A super admin's staff-only reminder run (#576): a dry run, or a real send.
 
 One reminder for one consultation, recorded now and handed out at once by the
 daily batch, to the consultation's staff only: organizers, moderators and super
-admins who joined and ticked a channel. Every rule of the batch applies (the
-daily wiki-mail cap, one message per person per day and channel, expiry). The
-sender is the dry run, so nothing reaches a wiki.
+admins who joined and asked for that message on a channel. Every rule of the batch applies (the
+daily wiki-mail cap, one message per person per day and channel, expiry).
+
+``run_staff_dry_run`` hands the batch the dry-run sender, so nothing reaches a
+wiki. ``run_staff_send`` is the one place in Proto that builds the real sender
+for a batch (tests/test_reminder_send_path.py pins that). Both go through
+``_staff_run``, which works out the staff audience itself: no caller can pass
+recipients, so the real sender never gets a participant without a staff role.
 
 The per-person result is read back from the delivery rows the batch stores;
 nothing else is stored, and no message text is kept.
 
-A dry run is an ordinary reminder moment (#576, to settle before step 2): it
-takes the day's one-per-moment slot for its type and phase, and its ``dry_run``
-rows count toward the daily wiki-mail cap and the one-message-per-day rule, as
-every dry run of the batch does. So it can show "held back" because of another
-consultation's run the same day.
+A staff run is a reminder moment of its own (``Reminder.staff_run``; owner,
+2026-12-10): it does not count as that day's participant reminder, so a staff run
+and the participant reminder of the same type and phase can both exist for one
+day, and a second staff run of that moment is refused. The scheduled run, a
+trigger by hand and the queue's list leave staff-run reminders alone. Its
+``dry_run`` rows still count toward the daily wiki-mail cap and the
+one-message-per-day rule, as every dry run of the batch does. So a run can show
+"held back" because of another run the same day.
+
+The "unanswered items" type (#602) has no staff run (``STAFF_RUN_TYPES``): the
+result is shown per username, and for that type "would send" means "has many
+statements left to answer", which staff never learn about a named person.
 """
 
 from dataclasses import dataclass
@@ -25,14 +37,17 @@ from sqlalchemy.exc import IntegrityError
 from db import Participant, Participation, Reminder, ReminderDelivery, REMINDER_CHANNELS, db
 from services import reminder_wikis
 from services.reminder_batch import BatchBusy, DryRunSender, record_reminder, run_batch
+from services.reminder_messages import MessageSettings
+from services.reminder_sender import ClientFor, LiveSender, Sender
 from services.reminders import (
-    RESULTS, REMINDER_TYPES, is_expired, recipients, staff_participant_ids,
+    RESULTS, STAFF_RUN_TYPES, is_expired, recipients, staff_participant_ids,
 )
 from services.wiki_bot import WIKI_HOSTS
 
 
 class ReminderExists(RuntimeError):
-    """This consultation already has this reminder for today (one per moment)."""
+    """This consultation already has this reminder for today (one per moment; a staff
+    run and a participant reminder are separate moments)."""
 
 
 class RemindersPaused(RuntimeError):
@@ -48,7 +63,20 @@ class NotDue(RuntimeError):
 
 
 class NoRecipients(RuntimeError):
-    """No staff member joined and ticked a channel, so the run would reach nobody."""
+    """No staff member joined and asked for this message, so the run would reach nobody."""
+
+
+class SendUnavailable(RuntimeError):
+    """A real send is not set up on this server: a bot login or Proto's address is missing."""
+
+
+class CountsChanged(RuntimeError):
+    """The recipients per channel are no longer the numbers the super admin confirmed."""
+
+
+# Each of these means nothing was handed out, so nothing was sent.
+REFUSALS = (ReminderExists, RemindersPaused, UnknownWiki, NotDue, NoRecipients,
+            SendUnavailable, CountsChanged, BatchBusy)
 
 
 @dataclass(frozen=True)
@@ -59,25 +87,43 @@ class StaffRun:
 
 def staff_state(conversation, *, admin_usernames: Iterable[str], phase_key: str,
                 active_phases: Callable) -> dict:
-    """What the dry run would reach: staff recipients per channel, the wiki, and the
+    """What a staff run would reach: staff recipients per channel, the wiki, and the
     message types that are due now (a type that would only be recorded as expired is
     left out)."""
     phases = active_phases(conversation)
     staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
     wiki = conversation.reminder_wiki
+    due = [kind for kind in STAFF_RUN_TYPES
+           if not is_expired(kind, _phase_for(kind, phase_key), phases)]
     return {
         'wiki': wiki,
         'wikiHost': WIKI_HOSTS.get(wiki),
         'automatedSendApproved': reminder_wikis.is_approved(wiki),
-        'reminderTypes': [
-            kind for kind in REMINDER_TYPES
-            if not is_expired(kind, '' if kind == RESULTS else phase_key, phases)],
-        'counts': {
-            channel: sum(1 for person in recipients(conversation, channel)
-                         if person.participant_id in staff)
-            for channel in REMINDER_CHANNELS
-        },
+        'reminderTypes': due,
+        # Per message type, since people choose their reminders per type (#576 part b),
+        # and only for the types a run can be made for now: with one staff member a
+        # count is that person's choice, so no count is given beyond what a run shows.
+        'counts': {kind: _staff_counts(conversation, kind, staff) for kind in due},
     }
+
+
+def _phase_for(reminder_type: str, phase_key: str) -> str:
+    """The phase a reminder is stored under: the final message has none."""
+    return '' if reminder_type == RESULTS else phase_key
+
+
+def _staff_recipients(conversation, channel: str, reminder_type: str,
+                      staff: set[int]) -> list[Participation]:
+    """The recipients of this message type on this channel who are staff: joined, asked
+    for it, and in ``staff``."""
+    return [person for person in recipients(conversation, channel, reminder_type)
+            if person.participant_id in staff]
+
+
+def _staff_counts(conversation, reminder_type: str, staff: set[int]) -> dict[str, int]:
+    """Per channel, how many staff asked for this message type."""
+    return {channel: len(_staff_recipients(conversation, channel, reminder_type, staff))
+            for channel in REMINDER_CHANNELS}
 
 
 def run_staff_dry_run(
@@ -85,55 +131,126 @@ def run_staff_dry_run(
     triggered_by: Participant, admin_usernames: Iterable[str],
     active_phases: Callable, email_cap: int, paused: bool,
 ) -> StaffRun:
-    """Record the reminder and run the batch for it, staff only, in dry run.
+    """Record the reminder and run the batch for it, staff only, in dry run."""
+    return _staff_run(
+        conversation, reminder_type, sender=DryRunSender(), phase_key=phase_key, now=now,
+        triggered_by=triggered_by, admin_usernames=admin_usernames,
+        active_phases=active_phases, email_cap=email_cap, paused=paused)
+
+
+def run_staff_send(
+    conversation, reminder_type: str, *, phase_key: str, now: datetime,
+    triggered_by: Participant, admin_usernames: Iterable[str],
+    active_phases: Callable, email_cap: int, paused: bool,
+    confirmed_counts: dict[str, int], client_for: ClientFor | None,
+    messages: MessageSettings | None,
+) -> StaffRun:
+    """Record the reminder and send it for real, to this consultation's staff only.
+
+    ``confirmed_counts`` are the recipients per channel the super admin saw in the
+    confirm step; if they no longer hold, nothing is recorded or sent.
+    ``client_for`` and ``messages`` are None when the server is not set up to send.
+    """
+    if client_for is None or messages is None:
+        raise SendUnavailable()
+    with LiveSender(client_for=client_for, messages=messages) as sender:
+        return _staff_run(
+            conversation, reminder_type, sender=sender, phase_key=phase_key, now=now,
+            triggered_by=triggered_by, admin_usernames=admin_usernames,
+            active_phases=active_phases, email_cap=email_cap, paused=paused,
+            confirmed_counts=confirmed_counts)
+
+
+def _staff_run(
+    conversation, reminder_type: str, *, sender: Sender, phase_key: str, now: datetime,
+    triggered_by: Participant, admin_usernames: Iterable[str],
+    active_phases: Callable, email_cap: int, paused: bool,
+    confirmed_counts: dict[str, int] | None = None,
+) -> StaffRun:
+    """Record the reminder and run the batch for it with ``sender``, staff only.
 
     The reminder and its staff deliveries are recorded in one commit, so no other
     run ever sees the reminder unrecorded; the batch then only hands them out.
+    The audience is worked out here and nowhere else, and read again for each
+    message, so someone whose role ended during the run gets nothing.
     """
-    if reminder_type not in REMINDER_TYPES:
+    if reminder_type not in STAFF_RUN_TYPES:
         raise ValueError(reminder_type)
     if paused:
         raise RemindersPaused()
     if not reminder_wikis.is_known_wiki(conversation.reminder_wiki):
         raise UnknownWiki(conversation.reminder_wiki)
-    phase = '' if reminder_type == RESULTS else phase_key
+    phase = _phase_for(reminder_type, phase_key)
     phases = active_phases(conversation)
     if is_expired(reminder_type, phase, phases):
         raise NotDue()
-    staff = staff_participant_ids(conversation, admin_usernames=admin_usernames)
-    if not any(person.participant_id in staff
-               for channel in REMINDER_CHANNELS for person in recipients(conversation, channel)):
-        raise NoRecipients()
-    moment = Reminder.query.filter_by(
-        conversation_id=conversation.id, reminder_type=reminder_type, phase_key=phase,
-        send_day=now.date()).first()
-    if moment is not None:
-        raise ReminderExists()
+    admin_usernames = tuple(admin_usernames)
 
     def audience(conv):
-        return staff if conv.id == conversation.id else set()
+        if conv.id != conversation.id:
+            return set()
+        return staff_participant_ids(conversation, admin_usernames=admin_usernames)
+
+    counts = _staff_counts(conversation, reminder_type, audience(conversation))
+    if not any(counts.values()):
+        raise NoRecipients()
+    # Only another staff run of this moment is in the way: a participant reminder for
+    # today is a moment of its own (owner, 2026-12-10).
+    moment = Reminder.query.filter_by(
+        conversation_id=conversation.id, reminder_type=reminder_type, phase_key=phase,
+        send_day=now.date(), staff_run=True).first()
+    if moment is not None:
+        raise ReminderExists()
+    if confirmed_counts is not None and confirmed_counts != counts:
+        raise CountsChanged()
 
     reminder = Reminder(conversation_id=conversation.id, reminder_type=reminder_type,
-                        phase_key=phase, send_day=now.date(), created_by_id=triggered_by.id)
+                        phase_key=phase, send_day=now.date(), created_by_id=triggered_by.id,
+                        staff_run=True)
+
+    def as_confirmed():
+        # The recipients are read again when the rows are recorded, so someone who
+        # ticked a channel since the count above would be added. What is recorded
+        # must be what was confirmed, or nothing is recorded.
+        if confirmed_counts is None:
+            return
+        recorded = {
+            channel: ReminderDelivery.query.filter_by(
+                reminder_id=reminder.id, channel=channel, status='pending').count()
+            for channel in REMINDER_CHANNELS}
+        if recorded != confirmed_counts:
+            raise CountsChanged()
+
     try:
         db.session.add(reminder)
         db.session.flush()
-        record_reminder(reminder, phases, now, audience=audience)
+        record_reminder(reminder, phases, now, audience=audience, before_commit=as_confirmed)
     except IntegrityError:
         db.session.rollback()
         raise ReminderExists() from None
+    except CountsChanged:
+        db.session.rollback()
+        raise
     try:
-        run_batch(now.date(), now=now, active_phases=active_phases, sender=DryRunSender(),
+        run_batch(now.date(), now=now, active_phases=active_phases, sender=sender,
                   email_cap=email_cap, reminder_id=reminder.id,
                   triggered_by_id=triggered_by.id, audience=audience)
     except BatchBusy:
-        # The batch never started: nothing was handed out, so the reminder goes again
-        # and the admin can retry once the other run has finished.
+        # This run's batch never started. The reminder was committed before the lock
+        # was asked for, so the run that holds the lock may have picked it up and be
+        # handing out its rows. Only rows nobody took are removed; the reminder goes
+        # only if none are left, and then the admin can retry. Otherwise it stays,
+        # with what the other run did, and this moment counts as used.
         db.session.rollback()
-        ReminderDelivery.query.filter_by(reminder_id=reminder.id).delete(
-            synchronize_session=False)
-        Reminder.query.filter_by(id=reminder.id).delete(synchronize_session=False)
+        (ReminderDelivery.query
+         .filter_by(reminder_id=reminder.id, status='pending', claimed_at=None)
+         .delete(synchronize_session=False))
+        taken = ReminderDelivery.query.filter_by(reminder_id=reminder.id).count()
+        if not taken:
+            Reminder.query.filter_by(id=reminder.id).delete(synchronize_session=False)
         db.session.commit()
+        if taken:
+            raise ReminderExists() from None
         raise
     except BaseException:
         # Rows this run did not hand out are closed, so no later run hands them out

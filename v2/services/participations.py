@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 import i18n
 from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, Participation, db
+from services import reminder_settings
 from services.access import is_demo_conversation
 
 PSEUDONYM_RE = re.compile(r'^[a-z]{2,20}-[a-z]{2,20}$')
@@ -49,6 +50,19 @@ class InvalidPseudonym(ValueError):
 
 class PseudonymUnavailable(RuntimeError):
     """Another participant already owns the requested pseudonym."""
+
+
+class PseudonymSuggestionsUnavailable(RuntimeError):
+    """The generator did not find enough free names within its try limit (#560).
+
+    Carries counts only: no name, used or free, belongs in a log line or an answer.
+    """
+
+    def __init__(self, *, wanted: int, found: int, tried: int):
+        super().__init__(f'{found} of {wanted} free pseudonyms after {tried} tries')
+        self.wanted = wanted
+        self.found = found
+        self.tried = tried
 
 
 class JoinClosed(RuntimeError):
@@ -139,13 +153,23 @@ def join_conversation(
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym=pseudonym,
-        notify_email=bool(notify_email and emailable),
-        notify_talk_page=bool(notify_talk_page),
         consent_at=datetime.now(timezone.utc),
         consent_version=consent_version(consent_message_key(participant)),
     )
     db.session.add(participation)
+    # The two ticks become the person's reminder choices (#576 part b): a ticked channel
+    # is on for the message types the join screen covers (not "unanswered items", #602),
+    # and they change it later on their reminder settings page. Wiki-mail only when the account can receive it; an access-code or practice
+    # account has no ticks at all.
+    channels = []
+    if reminder_settings.can_get_reminders(participant):
+        if notify_email and emailable:
+            channels.append('email')
+        if notify_talk_page:
+            channels.append('talk')
     try:
+        db.session.flush()
+        reminder_settings.opt_in(participation, channels)
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()

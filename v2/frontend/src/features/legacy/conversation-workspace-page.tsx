@@ -81,7 +81,6 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
         />
         {copy.entry && (
           <p style={{margin: '0 0 1.5rem'}}>
-            {/* Served by Flask; InternalLink renders a full-page link for it. */}
             <InternalLink className="btn-primary" href={`/c/${encodeURIComponent(details.slug ?? '')}/v`}>{msg('forbidden-voucher-link')}</InternalLink>
           </p>
         )}
@@ -93,15 +92,19 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
 
 /** A wiki-based consultation (#406 part b) refuses in the general words, never as a
  *  missing invitation. An account nobody has checked yet is sent to the entry page, where
- *  the check runs (this page's read never runs it); then a check that could not decide,
+ *  the check runs (this page's read never runs it); when no check can run for the account
+ *  the page says so, with no link and no "try again"; then a check that could not decide,
  *  then lost access for someone who took part, then the plain refusal. The rule-by-rule
  *  text is #529. */
 function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
   const msg = useMessage();
   const title = escapeHtml(details.title);
   const entry = details.reason === 'access-not-checked-yet' && Boolean(details.slug);
+  const seeWhy = details.reason === 'access-wiki-ineligible' && Boolean(details.slug);
   const copy = entry
     ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unchecked-body', title)}
+    : details.reason === 'access-check-not-running'
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-check', title)}
     : details.certainty === 'temporary'
     ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title)}
     : details.certainty === 'inconclusive'
@@ -120,6 +123,12 @@ function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
         {entry && (
           <p style={{margin: '0 0 1.5rem'}}>
             <InternalLink className="btn-primary" href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-unchecked-link')}</InternalLink>
+          </p>
+        )}
+        {/* A refused account reaches the rules it does not meet: the entry page lists them. */}
+        {seeWhy && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <InternalLink href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-elig-see-why')}</InternalLink>
           </p>
         )}
         <InternalLink href={details.links?.home ?? '/'} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('forbidden-invite-back-home')}</InternalLink>

@@ -63,6 +63,13 @@ class ParticiapiSessionState:
     # Epoch seconds of the bind that produced ``cookie``. None for state cached before this
     # field existed: its age is unknown, so it is re-bound on first use.
     bound_at: float | None = None
+    # The xid of the participant this session was bound for (#354). A session owned by
+    # someone other than the participant asking is never used: an identity change that
+    # left the stored state behind would otherwise cast votes under the previous owner's
+    # Polis uid. Kept only here, in the server-side session state; never logged. State
+    # stored before this field existed has no owner: the first participant to use it
+    # adopts it (ExploreGateway._adopt_unowned), and from then on it is theirs alone.
+    owner: str | None = None
 
     @classmethod
     def from_dict(cls, value: dict | None):
@@ -70,12 +77,15 @@ class ParticiapiSessionState:
         bound_at = value.get('boundAt')
         if isinstance(bound_at, bool) or not isinstance(bound_at, (int, float)):
             bound_at = None
+        owner = value.get('owner')
+        if not isinstance(owner, str) or not owner:
+            owner = None
         return cls(cookie=value.get('cookie'), csrf_token=value.get('csrfToken'),
-                   bound_at=bound_at)
+                   bound_at=bound_at, owner=owner)
 
     def to_dict(self) -> dict:
         return {'cookie': self.cookie, 'csrfToken': self.csrf_token,
-                'boundAt': self.bound_at}
+                'boundAt': self.bound_at, 'owner': self.owner}
 
 
 def _is_empty_participant(payload: dict) -> bool:
@@ -86,23 +96,58 @@ class ExploreGateway:
     """Translate wiki-polis use cases into private Particiapi HTTP calls."""
 
     def __init__(self, *, base_url: str, transport, state: ParticiapiSessionState,
-                 subject: str | None, subject_secret: str | None,
+                 subject: str | None, subject_secret: str | None, owner: str,
                  log_context: str = '', clock: Callable[[], float] = time.time):
         self.base_url = base_url.rstrip('/')
         self.transport = transport
         self.state = state
+        self.owner = owner
         self.subject = subject
         self.subject_secret = subject_secret
         # "phase=... conversation_id=..." only: never the xid, subject, username or pid.
         self.log_context = log_context
         self.clock = clock
         self._bound_in_this_request = False
+        self._adopt_unowned()
+
+    def _adopt_unowned(self) -> None:
+        """Stamp a stored session that has no owner yet with this participant, once.
+
+        Only state stored before the owner field existed (#354) has no owner. It is kept,
+        not re-bound: without trusted-sub an unbound re-bind that drops the cookie mints a
+        new anonymous Polis uid, which would split someone who is mid-round at deploy time
+        over two uids. Once stamped (and saved by the caller) the state is owned, and the
+        owner check applies to it like to any other. An empty state is not stamped: the
+        first bind does that.
+
+        Whose such a state is cannot be read from it. In production every identity change
+        (Wikimedia login, logout, access code) already emptied the Flask session before
+        #354, so it was stored for the participant holding that session. On staging that
+        does not hold for one case: a browser that switched dev-login users before the
+        #354 deploy, and is still the second user after it, holds the first user's
+        unowned state and adopts it. Logging in again through the dev login after the
+        deploy empties the session and ends that.
+
+        Unowned states are only ever used up, never made: each is stamped on first use,
+        and one that is not used goes when its Flask session expires. That session lives
+        30 days from its last request, not from the deploy, so a session that stays in
+        use can keep an unowned state for a conversation its holder has not reopened.
+        """
+        if self.state.owner is None and (self.state.cookie or self.state.csrf_token):
+            self.state.owner = self.owner
+            logger.info('Particiapi session adopted: %s', self.log_context)
 
     def _cookies(self) -> dict:
         return {'session': self.state.cookie} if self.state.cookie else {}
 
     def rebind_reason(self) -> str | None:
         """Why the cached session cannot be used as it is, or None when it can."""
+        # Before 'missing': a half-stored state (a cookie without its token) of someone
+        # else's must not be re-bound with its cookie sent on. A state without an owner
+        # was adopted when this gateway was built; one that is put in place later (the
+        # Phase 6 process cache) and has none is refused here like someone else's.
+        if (self.state.cookie or self.state.csrf_token) and self.state.owner != self.owner:
+            return 'owner'
         if not (self.state.cookie and self.state.csrf_token):
             return 'missing'
         if self.state.bound_at is None:
@@ -143,7 +188,10 @@ class ExploreGateway:
 
     def ensure_session(self) -> None:
         reason = self.rebind_reason()
-        if reason is not None:
+        if reason == 'owner':
+            # Someone else's session: drop it, so an unbound bind cannot send its cookie on.
+            self._rebind(reason)
+        elif reason is not None:
             self._bind(reason)
 
     def _bind(self, reason: str) -> None:
@@ -182,6 +230,7 @@ class ExploreGateway:
         self.state.cookie = cookie
         self.state.csrf_token = csrf_token
         self.state.bound_at = self.clock()
+        self.state.owner = self.owner
         self._bound_in_this_request = True
 
     def read(self, conversation_id: str) -> tuple[dict, dict]:

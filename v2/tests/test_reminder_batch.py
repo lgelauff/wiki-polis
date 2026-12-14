@@ -8,7 +8,8 @@ from db import Conversation, Participant, Participation, Reminder, ReminderDeliv
 from services.reminder_batch import (
     DryRunSender, Outcome, ReminderNotFound, UnknownReminderWiki, run_batch, unlink_ended,
 )
-from services.reminders import PHASE_OPENED, RESULTS
+from services import reminder_settings
+from services.reminders import PHASE_OPENED, REMINDER_TYPES, RESULTS
 from tests.conftest import _xid
 
 DAY = date(2026, 11, 2)
@@ -33,7 +34,9 @@ _ids = iter(range(5000, 9000))
 
 def _conversation(wiki='metawiki', **fields):
     n = next(_ids)
-    fields = {'active': True, **fields}
+    # Both channels allowed: these tests are about the batch on each channel. The
+    # organizer's channel choice (owner Q161-Q163) is tested in test_reminder_channels.py.
+    fields = {'active': True, 'reminder_channels': 'both', **fields}
     conv = Conversation(slug=f'c{n}', polis_id=f'p{n}', title=f'C{n}', reminder_wiki=wiki,
                         **fields)
     db.session.add(conv)
@@ -51,8 +54,11 @@ def _person():
 
 def _join(conv, person, *, email=True, talk=False):
     joined = Participation(participant_id=person.id, conversation_id=conv.id,
-                           pseudonym=f'p{next(_ids)}', notify_email=email, notify_talk_page=talk)
+                           pseudonym=f'p{next(_ids)}')
     db.session.add(joined)
+    db.session.flush()
+    # The join ticks: a ticked channel is on for every message type (#576 part b).
+    reminder_settings.opt_in(joined, [c for c, on in (('email', email), ('talk', talk)) if on])
     db.session.commit()
     return joined
 
@@ -228,11 +234,12 @@ def test_a_failure_is_recorded_with_its_reason_and_not_moved_to_the_other_channe
     conv = _conversation()
     _join(conv, _person(), email=True, talk=False)
     reminder = _remind(conv)
-    sender = Recording(lambda **kw: Outcome('failed', reason='not_emailable'))
+    # Not ``not_emailable``: that one has its own path (#579, test_reminder_not_emailable.py).
+    sender = Recording(lambda **kw: Outcome('failed', reason='refused'))
     _run(sender)
     assert len(sender.calls) == 1
     row = ReminderDelivery.query.filter_by(reminder_id=reminder.id).one()
-    assert (row.channel, row.status, row.reason) == ('email', 'failed', 'not_emailable')
+    assert (row.channel, row.status, row.reason) == ('email', 'failed', 'refused')
 
 
 def test_a_blocked_bot_stops_that_wiki_only(app):
@@ -511,7 +518,7 @@ def test_failed_mail_does_not_use_up_the_cap(app):
 
     def answer(**kw):
         calls.append(1)
-        return (Outcome('failed', reason='not_emailable') if len(calls) == 1
+        return (Outcome('failed', reason='refused') if len(calls) == 1
                 else Outcome('dry_run', sent_via=kw['wiki']))
     _run(Recording(answer), cap=2)
     assert sorted(s for _, s in _statuses(reminder)) == ['dry_run', 'dry_run', 'failed']
@@ -708,6 +715,29 @@ def test_the_lock_lives_on_one_connection_of_its_own_for_the_whole_run(app):
     assert calls == ['DATABASE', 'GET_LOCK', 'IS_USED_LOCK', 'RELEASE_LOCK', 'close']
 
 
+def test_a_failed_release_discards_the_connection_so_the_pool_never_holds_the_lock(app):
+    # A rollback on return to the pool does not release a GET_LOCK (finding C,
+    # 2026-12-10): the connection must be invalidated, not handed back holding it.
+    from sqlalchemy.exc import OperationalError
+
+    class Failing(_FakeConnection):
+        def execute(self, statement, params=None):
+            if 'RELEASE_LOCK' in str(statement):
+                self.calls.append('RELEASE_LOCK')
+                raise OperationalError('SELECT RELEASE_LOCK', {}, Exception('lock wait'))
+            return super().execute(statement, params)
+
+        def invalidate(self):
+            self.calls.append('invalidate')
+
+    calls = []
+    engine = _FakeEngine(calls)
+    engine.connect = lambda: engine.connections.append(Failing(calls)) or engine.connections[-1]
+    with reminder_batch.single_flight(engine):
+        pass
+    assert calls == ['DATABASE', 'GET_LOCK', 'RELEASE_LOCK', 'invalidate', 'close']
+
+
 def test_two_tools_on_one_server_take_different_locks(app):
     # Named locks are server-wide (#589): production and staging must not share one.
     names = {}
@@ -794,8 +824,9 @@ def test_someone_who_unticks_while_the_run_is_going_is_not_messaged(app):
     reminder = _remind(conv)
 
     def answer(**kw):
-        second.notify_email = False      # unticked while the first mail goes out
-        db.session.commit()
+        # Switched off on the settings page while the first mail goes out.
+        reminder_settings.replace(second, {
+            channel: {kind: False for kind in REMINDER_TYPES} for channel in ('email', 'talk')})
         return Outcome('dry_run', sent_via=kw['wiki'])
     sender = Recording(answer)
     _run(sender)
