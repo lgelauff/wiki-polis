@@ -68,7 +68,7 @@ def test_a_participant_gets_an_answer_and_nothing_is_stored_or_logged(
         response = _check(auth_client, 'question', {'text': 'Should meetings be secret?'})
     assert response.status_code == 200
     assert response.get_json()['data'] == {
-        'criterion': 'question', 'noticed': True, 'suggestion': None,
+        'criterion': 'question', 'noticed': True, 'suggestion': None, 'existing': None,
     }
     upstream_post.assert_not_called()
     assert (AuditEvent.query.count(), CommandReceipt.query.count()) == before
