@@ -10,8 +10,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from db import (AdminRole, AuditEvent, FeaturedStatement, FeaturedStatementRevision,
-                Participant, db)
-from tests.conftest import _xid, login
+                Participant, Participation, db)
+from tests.conftest import CONSENTED, _xid, login
 
 
 @pytest.fixture
@@ -32,6 +32,17 @@ def _staff(conversation, role, user_id=55555, name='StaffSam'):
                              role=role))
     db.session.commit()
     return person
+
+
+def _participation(conversation, user_id=66666):
+    person = Participant(mw_user_id=user_id, mw_username='VoterVi', xid=_xid(user_id))
+    db.session.add(person)
+    db.session.flush()
+    row = Participation(**CONSENTED, participant_id=person.id,
+                        conversation_id=conversation.id, pseudonym='test-owl')
+    db.session.add(row)
+    db.session.commit()
+    return row
 
 
 def _url(conversation, selection):
@@ -148,7 +159,7 @@ def test_the_arguments_round_shows_the_corrected_text(
     from app import _build_featured_data
     with app.test_request_context(), \
             patch('app._statement_text_map', return_value={11: 'We shoud meet less.'}):
-        rows = _build_featured_data(conversation, None)
+        rows = _build_featured_data(conversation, _participation(conversation))
 
     assert [row['text'] for row in rows] == ['We should meet less.']
 
@@ -157,7 +168,7 @@ def test_an_uncorrected_statement_keeps_preferring_the_live_text(app, conversati
     from app import _build_featured_data
     with app.test_request_context(), \
             patch('app._statement_text_map', return_value={11: 'Live text.'}):
-        rows = _build_featured_data(conversation, None)
+        rows = _build_featured_data(conversation, _participation(conversation))
 
     assert [row['text'] for row in rows] == ['Live text.']
 
