@@ -253,9 +253,12 @@ function Progress({progress}: {progress: Explore['progress']}) {
   );
 }
 
-function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
+function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, onSubmitted}: {
   mode: Exclude<ComposerMode, null>;
   data: Explore;
+  /** Whether the New statement card is unlocked, by the page's own count of responses:
+   *  the vote that unlocks it is not yet in `data` (#469). */
+  newStatementUnlocked: boolean;
   slug: string;
   csrfToken: string;
   onCancel: () => void;
@@ -353,7 +356,7 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
       )}
       {farRewording && (
         <FarRewordingQuestion id={stepId} submitting={mutation.isPending}
-          canSubmitAsNew={data.newStatement.unlocked && data.newStatement.remaining > 0}
+          canSubmitAsNew={newStatementUnlocked && data.newStatement.remaining > 0}
           onConfirm={() => mutation.mutate('confirmed')}
           onSubmitAsNew={() => mutation.mutate('as-new')}
           onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }} />
@@ -529,7 +532,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {!composer && !submitted && (
           <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
         )}
-        {composer && <Composer mode={composer} data={data} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
+        {composer && <Composer mode={composer} data={data} newStatementUnlocked={thresholdUnlocked || data.newStatement.unlocked} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>

@@ -609,11 +609,11 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
 });
 
 /** A rewording far from its original (#469, owner B9-4): a question, not a refusal. */
-async function openFarRewordingQuestion(remaining = 3) {
+async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   const posted: {body: Record<string, unknown>; key: string | null}[] = [];
   serve(workspace, {
     ...explore,
-    newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 3 - remaining, remaining},
+    newStatement: {unlocked, unlockAfter: 4, quota: 3, used: 3 - remaining, remaining},
   });
   server.use(http.post(STATEMENTS_URL, async ({request}) => {
     const body = (await request.json()) as Record<string, unknown>;
@@ -665,6 +665,14 @@ test('"Submit as a new statement instead" sends it unlinked, and only while a sl
   expect(posted[1]!.body).toEqual({text: 'Something else entirely.'});
   // Its own key: the rewording attempt and the new statement are different requests.
   expect(posted[1]!.key).toBe(`${posted[0]!.key}-new`);
+});
+
+test('the response that unlocks new statements also unlocks "as a new statement"', async () => {
+  // Three responses, unlocked after four: the Pass in the helper is the fourth. The page
+  // still holds the server's "not unlocked"; the New statement card counts the response.
+  await openFarRewordingQuestion(3, false);
+
+  expect(screen.getByRole('button', {name: '(conv-far-rewording-as-new)'})).toBeEnabled();
 });
 
 test('with no slot left there is no "as a new statement" choice', async () => {
