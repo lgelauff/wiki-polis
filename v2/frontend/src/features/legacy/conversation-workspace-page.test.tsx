@@ -232,7 +232,7 @@ async function submitFailingStatement(code: string, status: number) {
 
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   fireEvent.click(await screen.findByRole('button', {name: '(conv-composer-submit)'}));
 }
 
@@ -272,7 +272,7 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
   renderWorkspace('qqx');
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
-  const submit = screen.getByRole('button', {name: '(conv-composer-check)'});
+  const submit = screen.getByRole('button', {name: '(conv-composer-submit-first)'});
 
   // Catches the browser cutting pasted text silently (#558, seen live: statements ended
   // mid-word): a `maxlength` drops the rest before the counter or the server can see it.
@@ -543,7 +543,7 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: text}});
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   const heading = await screen.findByRole('heading', {name: '(conv-check-heading)'});
   return {field, heading, posted};
 }
@@ -580,7 +580,7 @@ test('"Use this text" puts the suggestion in the box and returns to editing', as
   expect(field).toHaveValue('Meetings should be shorter');
   await waitFor(() => expect(field).toHaveFocus());
   expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
-  expect(screen.getByRole('button', {name: '(conv-composer-check)'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: '(conv-composer-submit-first)'})).toBeEnabled();
 });
 
 test('"Keep editing" keeps the text and gives the box back', async () => {

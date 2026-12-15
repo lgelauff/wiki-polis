@@ -430,7 +430,7 @@
     "conv-suggest-placeholder": "Admins should be reconfirmed every five years…",
     "conv-suggest-hint": "This goes into the pool with the original statement. Any changes you make, you release into the public domain (CC0).",
     "conv-composer-submit": "Submit & next",
-    "conv-composer-check": "Check",
+    "conv-composer-submit-first": "Submit",
     "conv-check-running": "Checking…",
     "conv-check-heading": "Before you submit",
     "conv-check-nothing": "Nothing to point out. Submit it, or keep editing.",

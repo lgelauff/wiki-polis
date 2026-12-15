@@ -132,7 +132,7 @@ test('a statement refused for lost access keeps the typed text and says why', as
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'A new angle I typed.'}});
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   fireEvent.click(await screen.findByRole('button', {name: '(conv-composer-submit)'}));
 
   const alert = await screen.findByText('(conv-access-lost-refused-invite)');

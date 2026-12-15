@@ -1051,7 +1051,7 @@ test('submits clearer wording through the idempotent statement contract', async 
   const text = screen.getByRole('textbox', {name: 'Suggest different wording'});
   expect(text).toHaveValue('Our movement should invest more in shared technical infrastructure.');
   fireEvent.change(text, {target: {value: 'Invest together in shared technical infrastructure.'}});
-  fireEvent.click(screen.getByRole('button', {name: 'Check'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Submit & next'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
@@ -1078,7 +1078,7 @@ test('a rewording identical to an existing statement says it is already in the c
   fireEvent.change(screen.getByRole('textbox', {name: 'Suggest different wording'}), {
     target: {value: 'Invest together in shared technical infrastructure.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Check'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Submit & next'}));
 
   // Catches a duplicate refused upstream reaching the participant as "please try again":
@@ -1105,7 +1105,7 @@ test('submits a new statement from the Explore loop', async () => {
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'Regional communities should share maintenance funding.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Check'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Submit & next'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
@@ -1138,7 +1138,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'A statement with an uncertain outcome.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Check'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Submit & next'}));
 
   // The catalogue's warning, not the server's developer-facing message (rule 4). It has to

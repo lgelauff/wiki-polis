@@ -322,7 +322,7 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
           <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
-          {checks.step === null && <button type="button" className="propose-submit-btn" disabled={checks.running || !fits || (suggest && text.trim() === original.trim())} onClick={() => checks.run(text)}>{checks.running ? msg('conv-check-running') : msg('conv-composer-check')}</button>}
+          {checks.step === null && <button type="button" className="propose-submit-btn" disabled={checks.running || !fits || (suggest && text.trim() === original.trim())} onClick={() => checks.run(text)}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
           {/* The button's own text changes too; this says it to a screen reader. */}
           <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
         </div>
