@@ -20,8 +20,9 @@ const MESSAGES: Record<Criterion, string> = {
   title: 'conv-check-title',
 };
 
-/** Runs every check the consultation offers, in parallel, and holds the step's findings
- *  once all have answered or timed out. `step` is null while the participant is drafting. */
+/** Runs every check the consultation offers, in parallel. When something was noticed, it
+ *  holds the step's findings; when nothing was, there is no step and `run` says so, so the
+ *  statement can go straight in (owner, 2026-12-15). `step` is null while drafting. */
 export function useStatementChecks(slug: string, csrfToken: string, criteria: Criterion[]) {
   const [step, setStep] = useState<Finding[] | null>(null);
   const [running, setRunning] = useState(false);
@@ -34,7 +35,8 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
     current.current = null;
   }, []);
 
-  async function run(text: string) {
+  /** The findings, or null when a later run or the box closing replaced this one. */
+  async function run(text: string): Promise<Finding[] | null> {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
@@ -45,7 +47,7 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
     ));
     clearTimeout(timer);
     // A later Check, or the box closing, replaced or ended this one.
-    if (current.current !== controller) return;
+    if (current.current !== controller) return null;
     const findings: Finding[] = [];
     answers.forEach((answer, index) => {
       if (answer.status === 'fulfilled' && answer.value.noticed) {
@@ -53,16 +55,17 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
       }
     });
     setRunning(false);
-    setStep(findings);
+    if (findings.length > 0) setStep(findings);
+    return findings;
   }
 
   return {step, running, run, reset: () => setStep(null)};
 }
 
-/** The step between drafting and submitting (#559 part a, owner B9-2, B9-3). It shows even
- *  when nothing was noticed. One "Keep editing" / "Submit" pair; "Use this text" only where
- *  a check offers one. Advice only: Submit is always there. Focus goes to its heading, which
- *  is the one announcement. */
+/** The step between drafting and submitting (#559 part a, owner B9-2, B9-3), shown only when
+ *  a check noticed something (owner, 2026-12-15). One "Keep editing" / "Submit" pair; "Use
+ *  this text" only where a check offers one. Advice only: Submit is always there. Focus goes
+ *  to its heading, which is the one announcement. */
 export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
   id: string;
   findings: Finding[];
@@ -80,22 +83,20 @@ export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
       <h3 id={`${ids}-heading`} ref={heading} tabIndex={-1} className="statement-check-heading">
         {msg('conv-check-heading')}
       </h3>
-      {findings.length === 0 ? <p>{msg('conv-check-nothing')}</p> : (
-        <ul className="statement-check-list">
-          {findings.map((finding) => (
-            <li key={finding.criterion}>
-              {msg(MESSAGES[finding.criterion])}
-              {finding.suggestion !== null && <>
-                <p className="statement-check-suggestion">
-                  {msg('conv-check-suggestion')} <q><bdi>{finding.suggestion}</bdi></q>
-                </p>
-                <button type="button" className="btn-small btn-muted"
-                  onClick={() => onUse(finding.suggestion!)}>{msg('conv-check-use')}</button>
-              </>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="statement-check-list">
+        {findings.map((finding) => (
+          <li key={finding.criterion}>
+            {msg(MESSAGES[finding.criterion])}
+            {finding.suggestion !== null && <>
+              <p className="statement-check-suggestion">
+                {msg('conv-check-suggestion')} <q><bdi>{finding.suggestion}</bdi></q>
+              </p>
+              <button type="button" className="btn-small btn-muted"
+                onClick={() => onUse(finding.suggestion!)}>{msg('conv-check-use')}</button>
+            </>}
+          </li>
+        ))}
+      </ul>
       <div className="v2-composer-btns">
         <button type="button" className="btn-small btn-muted" onClick={onEdit}>{msg('conv-check-edit')}</button>
         <button type="button" className="propose-submit-btn" disabled={submitting} onClick={onSubmit}>

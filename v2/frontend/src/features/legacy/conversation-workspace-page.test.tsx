@@ -233,7 +233,6 @@ async function submitFailingStatement(code: string, status: number) {
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-composer-submit)'}));
 }
 
 test.each([
@@ -516,8 +515,9 @@ test('an ordinary statement keeps its label and the rewording option', async () 
   expect(document.querySelector('#triad-suggest')).not.toBeNull();
 });
 
-/** The Check step (#559 part a, owner B9-2/B9-3): the main button checks, the step lists
- *  what was noticed, Submit is always there, and nothing is sent until Submit. */
+/** Two-step submit (#559 part a, owner B9-2/B9-3, 2026-12-15): Submit runs the checks; with
+ *  nothing noticed the statement goes straight in, otherwise the step lists what was noticed,
+ *  its Submit is always there, and nothing is sent until it is pressed. */
 const CHECK_URL = new URL('/api/v1/conversations/community-strategy/statement-checks/:criterion', globalThis.location.origin).toString();
 
 async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null} | 'fail'>, text = 'Label: meetings should be shorter') {
@@ -562,13 +562,29 @@ test('Check lists what was noticed as text, moves focus to the step and sends no
   expect(screen.getByRole('button', {name: '(conv-composer-submit)'})).toBeEnabled();
 });
 
-test('the step shows even when nothing was noticed, and Submit sends the text as typed', async () => {
-  const {posted} = await openCheckStep({question: {noticed: false}});
+test('with nothing noticed, Submit sends the text as typed, without a step', async () => {
+  const posted: string[] = [];
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: ['question', 'label'],
+  });
+  server.use(
+    http.post(CHECK_URL, ({params}) => HttpResponse.json({data: {criterion: params.criterion, noticed: false, suggestion: null}})),
+    http.post(STATEMENTS_URL, async ({request}) => {
+      posted.push(((await request.json()) as {text: string}).text);
+      return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'Meetings should be shorter'}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 
-  expect(screen.getByText('(conv-check-nothing)')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit)'}));
   await screen.findByRole('alert');
-  expect(posted).toEqual(['Label: meetings should be shorter']);
+  expect(posted).toEqual(['Meetings should be shorter']);
+  expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
 });
 
 test('"Use this text" puts the suggestion in the box and returns to editing', async () => {
