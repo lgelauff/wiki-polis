@@ -629,7 +629,7 @@ async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-suggest-title/}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-check)'}));
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   fireEvent.click(await screen.findByRole('button', {name: '(conv-composer-submit)'}));
   const heading = await screen.findByRole('heading', {name: '(conv-far-rewording-heading)'});
   return {field, heading, posted};
