@@ -6,7 +6,14 @@ from types import SimpleNamespace
 import pytest
 
 from services.updates_download import CSV_COLUMNS, Agreed, _csv
-from services.wiki_bot import API_ERROR, NOT_EMAILABLE, OUTCOME_UNKNOWN, THROTTLED, WikiBotError
+from services.wiki_bot import (
+    API_ERROR,
+    BLOCKED,
+    NOT_EMAILABLE,
+    OUTCOME_UNKNOWN,
+    THROTTLED,
+    WikiBotError,
+)
 from tools import mail_from_updates_csv as mailer
 
 MADE = datetime(2026, 12, 15, 9, 0)
@@ -89,9 +96,9 @@ def test_a_second_run_skips_everyone_in_the_log(tmp_path):
     log = tmp_path / 'l'
     assert run(FakeClient(fail={'Bob': WikiBotError(THROTTLED, 'ratelimited')}),
                ['Anna', 'Bob', 'Cees'], log) is False
-    done, unknown = mailer.read_log(log)
+    done, _ = mailer.read_log(log)
     client = FakeClient()
-    assert run(client, [n for n in ['Anna', 'Bob', 'Cees'] if n not in done - unknown], log)
+    assert run(client, [n for n in ['Anna', 'Bob', 'Cees'] if n not in done], log)
     assert client.sent == ['Bob', 'Cees']
 
 
@@ -103,11 +110,18 @@ def test_an_account_without_wiki_mail_is_logged_and_skipped(tmp_path):
     assert mailer.read_log(log) == ({'Anna', 'Bob', 'Cees'}, set())
 
 
-@pytest.mark.parametrize('reason', [THROTTLED, API_ERROR, 'blocked'])
-def test_a_failure_before_sending_stops_and_leaves_that_person_open(tmp_path, reason):
+@pytest.mark.parametrize('reason', [THROTTLED, API_ERROR, BLOCKED, 'lagged'])
+def test_a_refused_mail_stops_and_the_next_run_tries_that_person_again(tmp_path, reason):
     log = tmp_path / 'l'
     assert run(FakeClient(fail={'Bob': WikiBotError(reason, 'x')}), ['Anna', 'Bob'], log) is False
-    assert mailer.read_log(log) == ({'Anna', 'Bob'}, {'Bob'})
+    assert mailer.read_log(log) == ({'Anna'}, set())
+    client = FakeClient()
+    run(client, ['Bob'], log)
+    assert client.sent == ['Bob'] and mailer.read_log(log) == ({'Anna', 'Bob'}, set())
+
+
+def test_a_blocked_bot_is_told_to_ask_an_administrator():
+    assert 'administrator' in mailer._hint(WikiBotError(BLOCKED, 'blockedfrommail'))
 
 
 def test_an_unknown_outcome_stops_and_that_person_is_not_mailed_again(tmp_path):
@@ -140,6 +154,19 @@ def test_a_log_line_this_script_did_not_write_is_refused(tmp_path):
         mailer.read_log(log)
 
 
+def test_ctrl_c_while_waiting_does_not_say_a_send_was_cut_off(tmp_path):
+    said = []
+
+    def sleep(seconds):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        mailer.send_all(FakeClient(), ['A', 'B'], subject='S', text='T', log=tmp_path / 'l',
+                        interval=60, sleep=sleep, say=said.append)
+    assert not any('may or may not' in line for line in said)
+    assert mailer.read_log(tmp_path / 'l') == ({'A'}, set())
+
+
 def test_it_waits_between_mails_but_not_after_the_last(tmp_path):
     waits = []
     mailer.send_all(FakeClient(), ['A', 'B', 'C'], subject='S', text='T', log=tmp_path / 'l',
@@ -167,6 +194,20 @@ def test_a_dry_run_sends_nothing_needs_no_password_and_prints_no_names(tmp_path,
     assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S']) == 0
     out = capsys.readouterr().out
     assert '1 to mail' in out and 'Anna' not in out
+
+
+def test_a_dry_run_logs_in_only_when_asked(tmp_path, message, no_wiki):
+    path = download(tmp_path, [agreed('Anna')])
+    os_env = {'WIKI_USER': 'Protobot@run', 'WIKI_PASS': 'pw'}
+    with pytest.MonkeyPatch.context() as mp:
+        for key, value in os_env.items():
+            mp.setenv(key, value)
+        assert mailer.main(['--csv', str(path), '--message', str(message), '--subject',
+                            'S']) == 0
+
+
+def test_a_blank_test_address_is_refused(message, no_wiki):
+    assert mailer.main(['--to', '  ', '--message', str(message), '--subject', 'S']) == 2
 
 
 def test_too_short_an_interval_is_refused(tmp_path, message, no_wiki):
@@ -226,3 +267,24 @@ def test_a_test_mail_goes_to_one_account_and_writes_no_log(tmp_path, message, mo
                         '--send']) == 0
     assert client.sent == ['Me']
     assert not list(tmp_path.glob('updates-mail-*.log'))
+
+
+def test_a_changed_message_after_mails_went_out_needs_new_message(tmp_path, monkeypatch):
+    path = download(tmp_path, [agreed('Anna'), agreed('Bob')])
+    first, second = tmp_path / 'm1.txt', tmp_path / 'm2.txt'
+    first.write_text('Hallo', encoding='utf-8')
+    second.write_text('Hallo, met typo verbeterd', encoding='utf-8')
+    client = LoggedInClient()
+    sending(monkeypatch, client)
+    args = ['--csv', str(path), '--subject', 'S', '--send']
+    assert mailer.main(args + ['--message', str(first)]) == 0
+    assert mailer.main(args + ['--message', str(second)]) == 2
+    assert client.sent == ['Anna', 'Bob']
+    assert mailer.main(args + ['--message', str(second), '--new-message']) == 0
+    assert client.sent == ['Anna', 'Bob', 'Anna', 'Bob']
+
+
+def test_another_consultation_s_log_does_not_count(tmp_path):
+    log = mailer.log_path(tmp_path / 'who.csv', 'nl-test', 'S', 'T')
+    (tmp_path / 'updates-mail-nl-test-2-0123456789.log').write_text('sent\tAnna\n')
+    assert mailer.sent_by_other_logs(log) == 0

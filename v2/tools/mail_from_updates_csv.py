@@ -16,9 +16,11 @@ busy wiki, the same reason codes. What this adds is only what a personal run nee
   of the same list resumes where the last run stopped, and a different message starts over.
 
 Each send is written to the log before it starts ("attempt") and after it ends. A person
-with an attempt and no outcome (the run was interrupted, or the wiki did not answer) is not
-mailed again: check by hand whether they got it. An account that cannot receive wiki-mail
-is logged as not_emailable and skipped. Every other failure stops the run.
+with an attempt and no outcome (the run was interrupted mid-send, or the wiki did not
+answer) is not mailed again: check by hand whether they got it. An account that cannot
+receive wiki-mail is logged as not_emailable and skipped. Any other failure is logged as
+failed and stops the run; the next run tries that person again. Changing the message after
+some mails went out would start a new log, so that needs --new-message.
 
 Run it from a checkout of the repository, with Python 3.9+ and `requests`
 (python3 -m pip install --user requests). Use a plain-text message file (UTF-8), not RTF.
@@ -28,8 +30,9 @@ Wiki-mail is plain text: [[links]] and {{templates}} arrive as typed. On a Mac, 
     python3 v2/tools/mail_from_updates_csv.py --csv who.csv --message msg.txt --subject "..."
     python3 v2/tools/mail_from_updates_csv.py --to YourName --message msg.txt --subject "..." --send
 
-It asks for the bot password (Account@label and password) unless WIKI_USER and WIKI_PASS
-are set. Do not open and re-save the CSV in a spreadsheet program: it changes usernames.
+It asks for the bot password (Account@label and password) without showing it; typing it
+on the command line would keep it in your shell history. --check-login makes a dry run log
+in too. Do not open and re-save the CSV in a spreadsheet program: it changes usernames.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
     from services import MW_USER_AGENT
     from services.wiki_bot import (
+        BLOCKED,
         NOT_EMAILABLE,
         OUTCOME_UNKNOWN,
         THROTTLED,
@@ -72,7 +76,8 @@ MIN_INTERVAL = 5.0
 
 ATTEMPT = 'attempt'
 SENT = 'sent'
-_STATUSES = {ATTEMPT, SENT, NOT_EMAILABLE}
+FAILED = 'failed'   # the wiki refused it, so nothing was sent; the next run tries again
+_STATUSES = {ATTEMPT, SENT, NOT_EMAILABLE, FAILED}
 # What the download's spreadsheet guard puts a quote before (updates_download._FORMULA_START,
 # less the tab and carriage return no username has).
 _FORMULA_START = ('=', '+', '-', '@')
@@ -82,8 +87,8 @@ _WIKITEXT = re.compile(r"\[\[|\]\]|\{\{|\}\}|''")
 _HINTS = {
     'no_credentials': 'Give the bot password.',
     'not_a_bot_password': 'The name must be a bot password name: Account@label.',
-    'login_failed': 'The bot password or its name is wrong, or the bot password was removed.',
-    'login_wrongpass': 'The bot password is wrong.',
+    'login_failed': 'The bot password or its name is wrong, the bot password was removed, '
+                    'or the wiki refuses logins for a while after too many tries.',
     'login_aborted': 'Log in with a bot password (Account@label), not the main password.',
     'permissiondenied': 'The bot password lacks the grant "Send email to other users".',
     'mailnologin': 'The bot account has no confirmed email address; the wiki only sends '
@@ -140,17 +145,28 @@ def log_path(csv_path: str | Path, consultation: str, subject: str, text: str) -
 
 
 def read_log(log: Path) -> tuple[set[str], set[str]]:
-    """Everyone in the log, and those with an attempt but no outcome."""
+    """Who not to mail again, and of those, who has an attempt but no outcome. A person
+    whose last entry is "failed" was refused by the wiki and is in neither."""
     if not log.exists():
         return set(), set()
-    attempted, finished = set(), set()
+    last: dict[str, str] = {}
     for line in log.read_text(encoding='utf-8').splitlines():
         status, _, name = line.partition('\t')
         if status not in _STATUSES or not name:
             raise BadLog(f'{log.name} has a line this script did not write. Check it by hand '
                          'and remove that line.')
-        (attempted if status == ATTEMPT else finished).add(name)
-    return attempted | finished, attempted - finished
+        last[name] = status
+    done = {name for name, status in last.items() if status != FAILED}
+    return done, {name for name, status in last.items() if status == ATTEMPT}
+
+
+def sent_by_other_logs(log: Path) -> int:
+    """Mails already sent for this consultation under another message (another log)."""
+    prefix = log.name.rsplit('-', 1)[0] + '-'
+    return sum(
+        line.startswith(f'{SENT}\t')
+        for other in log.parent.glob(f'{prefix}{"?" * 10}.log') if other != log
+        for line in other.read_text(encoding='utf-8').splitlines())
 
 
 def _append(out, status: str, name: str) -> None:
@@ -171,6 +187,8 @@ def _hint(exc: WikiBotError) -> str:
     if exc.reason == THROTTLED:
         return ('The wiki limits how many mails an account may send in a while (often per '
                 'day). Run the same command again later; it continues where it stopped.')
+    if exc.reason == BLOCKED:
+        return 'The bot account is blocked from sending mail; ask a wiki administrator.'
     if exc.reason == OUTCOME_UNKNOWN:
         return ('The wiki did not answer: check by hand whether this person got the mail. '
                 'The next run skips them.')
@@ -188,18 +206,24 @@ def send_all(client, names: list[str], *, subject: str, text: str, log: Path | N
         out = open(log, 'a', encoding='utf-8')
         if mid_line:
             out.write('\n')   # a run died mid-line: next entry on a line of its own
+    in_flight = False
     try:
         for i, name in enumerate(names, 1):
             if out is not None:
                 _append(out, ATTEMPT, name)
+            in_flight = True
             try:
                 client.send_email(name, subject=subject, text=text)
                 status = SENT
             except WikiBotError as exc:
+                in_flight = False
                 if exc.reason != NOT_EMAILABLE:
+                    if out is not None and exc.reason != OUTCOME_UNKNOWN:
+                        _append(out, FAILED, name)
                     say(f'Stopped at {i}/{len(names)}: {exc}. {_hint(exc)}')
                     return False
                 status = NOT_EMAILABLE
+            in_flight = False
             if out is not None:
                 _append(out, status, name)
             say(f'{i}/{len(names)} {status}')
@@ -207,8 +231,10 @@ def send_all(client, names: list[str], *, subject: str, text: str, log: Path | N
                 sleep(interval)
         return True
     except BaseException:
-        say('Interrupted. The person being mailed may or may not have got it; the next run '
-            'skips them. Run the same command again to continue.')
+        if in_flight:
+            say('Interrupted during a send: that person may or may not have got it; the '
+                'next run skips them, so check by hand.')
+        say('Interrupted. Run the same command again to continue.')
         raise
     finally:
         if out is not None:
@@ -242,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--wiki', default='nlwiki', choices=sorted(WIKI_HOSTS))
     p.add_argument('--interval', type=float, default=60)
     p.add_argument('--send', action='store_true')
+    p.add_argument('--check-login', action='store_true',
+                   help='in a dry run, also log in to check the bot password')
+    p.add_argument('--new-message', action='store_true',
+                   help='send although mails with another message already went out')
     a = p.parse_args(argv)
 
     if a.interval < MIN_INTERVAL:
@@ -259,7 +289,10 @@ def main(argv: list[str] | None = None) -> int:
 
     log: Path | None = None
     unknown: set[str] = set()
-    if a.to:
+    if a.to is not None:
+        if not a.to.strip():
+            print('--to needs a username.')
+            return 2
         todo = [a.to.strip()]
         heading = 'Test mail to one account; nothing is logged.'
     else:
@@ -282,16 +315,24 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         print(f'{len(unknown)} earlier send(s) have no outcome in the log: check by hand '
               'whether those people got the mail. They are not mailed again.')
+    earlier = sent_by_other_logs(log) if log is not None else 0
+    if earlier:
+        print(f'{earlier} mail(s) for this consultation already went out with another subject '
+              'or message. A changed message starts a new log, so those people would be '
+              'mailed again. Add --new-message if that is what you want.')
     if not a.send:
-        if os.environ.get('WIKI_USER') and os.environ.get('WIKI_PASS'):
+        if a.check_login:
             credentials = _credentials()
             client = _login(a.wiki, credentials)
             if client is None:
                 return 1
             client.close()
-            print(f'Login OK: the mail would come from {credentials.account}.')
+            print(f'Login OK: the mail would come from {credentials.account} '
+                  '(the right to send mail is not checked).')
         print('Dry run: nothing sent. Add --send to send.')
         return 0
+    if earlier and not a.new_message:
+        return 2
     if not todo:
         return 0
     credentials = _credentials()
