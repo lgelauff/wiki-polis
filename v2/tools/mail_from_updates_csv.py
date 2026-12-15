@@ -220,13 +220,13 @@ def send_all(client, names: list[str], *, subject: str, text: str, log: Path | N
                 if exc.reason != NOT_EMAILABLE:
                     if out is not None and exc.reason != OUTCOME_UNKNOWN:
                         _append(out, FAILED, name)
-                    say(f'Stopped at {i}/{len(names)}: {exc}. {_hint(exc)}')
+                    say(f'Stopped at {i}/{len(names)} ({name}): {exc}. {_hint(exc)}')
                     return False
                 status = NOT_EMAILABLE
             in_flight = False
             if out is not None:
                 _append(out, status, name)
-            say(f'{i}/{len(names)} {status}')
+            say(f'{i}/{len(names)} {status}: {name}')
             if i < len(names):
                 sleep(interval)
         return True
@@ -336,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     if not todo:
         return 0
     credentials = _credentials()
+    print(f'\nAbout to send, from {credentials.account} on {WIKI_HOSTS[a.wiki]}:\n'
+          f'Subject: {subject}\n---\n{text}\n---\nRecipients: {len(todo)}')
     if input(f'Type SEND to mail {len(todo)} account(s) from {credentials.account}: '
              ).strip() != 'SEND':
         print('Not sent.')

@@ -288,3 +288,15 @@ def test_another_consultation_s_log_does_not_count(tmp_path):
     log = mailer.log_path(tmp_path / 'who.csv', 'nl-test', 'S', 'T')
     (tmp_path / 'updates-mail-nl-test-2-0123456789.log').write_text('sent\tAnna\n')
     assert mailer.sent_by_other_logs(log) == 0
+
+
+def test_a_send_shows_the_mail_and_count_before_send_and_names_while_sending(
+        tmp_path, message, monkeypatch, capsys):
+    path = download(tmp_path, [agreed('Anna'), agreed('Cees')])
+    sending(monkeypatch, LoggedInClient())
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'Onderwerp',
+                        '--send']) == 0
+    out = capsys.readouterr().out
+    summary = out[out.index('About to send'):]
+    assert 'Subject: Onderwerp' in summary and 'Hallo' in summary and 'Recipients: 2' in summary
+    assert '1/2 sent: Anna' in out and '2/2 sent: Cees' in out
