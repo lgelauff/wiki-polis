@@ -101,6 +101,23 @@ test('the per-group table has headers, and hidden counts are shown as text', asy
   expect(screen.getByText('(report-meta-by-group-withheld)')).toBeVisible();
 });
 
+test('before the final report a shown cell is a band without a count', async () => {
+  const band = (lower: number): Cell => ({display: 'exact', count: null, percentage: {lower, upper: lower + 10}});
+  renderReport({...base, metaStatements: overall, metaStatementsByGroup: {
+    status: 'shown',
+    smallCountLimit: 5,
+    statements: [{statement: META, status: 'shown', groups: [
+      {agree: withheld, disagree: band(50), pass: small},
+      {agree: withheld, disagree: band(50), pass: withheld},
+    ]}],
+  }});
+  const table = await screen.findByRole('table', {name: META}, {timeout: 5000});
+  const [first] = within(table).getAllByRole('row').slice(1);
+  expect(within(first!).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+    '(report-meta-cell-withheld)', '(results-percent-band: 50%, 60%)', '(results-count-under: 5)',
+  ]);
+});
+
 test('a withheld block is one line, without a table', async () => {
   renderReport({...base, metaStatements: overall, metaStatementsByGroup: {
     status: 'withheld', smallCountLimit: 5, statements: [],

@@ -2876,13 +2876,13 @@ export interface components {
         /** @description One cell of a table that crosses answers with opinion groups. The server hides small counts, and further cells so that no hidden count can be worked out from the totals. */
         ResultsGroupCell: {
             /**
-             * @description exact: count and percentage are given. small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
+             * @description exact: the percentage is given, and the count too in the final report (before it, in a site admin's preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
              * @enum {string}
              */
             display: "exact" | "small" | "withheld";
             count: number | null;
-            /** @description Whole percent of the group's responses to the statement; null unless display is exact. */
-            percentage: number | null;
+            /** @description Share of the group's responses to the statement: a whole percent in the final report, a band before it; null unless display is exact. */
+            percentage: unknown | null;
         };
         ResultsReportPhase: {
             /** @enum {string} */

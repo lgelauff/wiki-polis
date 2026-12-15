@@ -2846,9 +2846,9 @@
         "required": ["display", "count", "percentage"],
         "additionalProperties": false,
         "properties": {
-          "display": {"type": "string", "enum": ["exact", "small", "withheld"], "description": "exact: count and percentage are given. small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell."},
+          "display": {"type": "string", "enum": ["exact", "small", "withheld"], "description": "exact: the percentage is given, and the count too in the final report (before it, in a site admin's preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell."},
           "count": {"type": ["integer", "null"], "minimum": 0},
-          "percentage": {"type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Whole percent of the group's responses to the statement; null unless display is exact."}
+          "percentage": {"description": "Share of the group's responses to the statement: a whole percent in the final report, a band before it; null unless display is exact.", "oneOf": [{"": "#/components/schemas/ReportedPercentage"}, {"type": "null"}]}
         }
       },
       "ResultsReportPhase": {

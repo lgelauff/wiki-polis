@@ -290,10 +290,12 @@ const GROUP_CHOICES = ['agree', 'disagree', 'pass'] as const;
 function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: number}) {
   const msg = useMessage();
   const locale = useLocale();
-  const percentage = usePercentFormat();
+  const percentage = useReportedPercentFormat();
   if (cell.display === 'small') return <>{msg('results-count-under', formatCount(locale, smallCountLimit))}</>;
-  if (cell.display === 'withheld' || cell.count === null) return <span className="muted">{msg('report-meta-cell-withheld')}</span>;
-  return <>{formatCount(locale, cell.count)}{cell.percentage !== null && <> <span className="muted">{percentage(cell.percentage, {digits: 0})}</span></>}</>;
+  if (cell.display === 'withheld' || (cell.count === null && cell.percentage === null)) return <span className="muted">{msg('report-meta-cell-withheld')}</span>;
+  // Before the final report (a site admin's preview) a cell has a band and no count.
+  if (cell.count === null) return <>{percentage(cell.percentage!)}</>;
+  return <>{formatCount(locale, cell.count)}{cell.percentage !== null && <> <span className="muted">{percentage(cell.percentage)}</span></>}</>;
 }
 
 /** Answers to each meta statement per Explore opinion group (#322). Only organizers and

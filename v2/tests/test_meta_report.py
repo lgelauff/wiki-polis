@@ -217,6 +217,10 @@ def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversat
     assert set(tally['percentages']['agree']) == {'lower', 'upper'}
     assert tally['counts']['agree'] is None
     assert data['metaStatementsByGroup']['status'] == 'shown'
+    shown = [cell for item in data['metaStatementsByGroup']['statements']
+             for group in item['groups'] for cell in group.values() if cell['display'] == 'exact']
+    assert shown and all(cell['count'] is None and set(cell['percentage']) == {'lower', 'upper'}
+                         for cell in shown)
 
     organizer = _as(app, 'organizer')
     with patch('app._polis_server_client', return_value=_server()):
@@ -280,14 +284,14 @@ def test_informed_round_exclusions_do_not_reach_the_explore_counts(app, conversa
 
 
 def test_the_table_is_withheld_when_the_groups_cannot_be_read():
-    assert meta_report.by_group(STATEMENTS, None, COUNTS, participants_excluded=False) == WITHHELD
-    assert meta_report.by_group(STATEMENTS, _math(), COUNTS, participants_excluded=False) == WITHHELD
+    assert meta_report.by_group(STATEMENTS, None, COUNTS, participants_excluded=False, banded=False) == WITHHELD
+    assert meta_report.by_group(STATEMENTS, _math(), COUNTS, participants_excluded=False, banded=False) == WITHHELD
 
 
 # ── What a shown table holds ──────────────────────────────────────────────────
 
 def test_small_counts_and_the_cells_that_would_reveal_them_carry_no_number():
-    block = meta_report.by_group(STATEMENTS, MATH, COUNTS, participants_excluded=False)
+    block = meta_report.by_group(STATEMENTS, MATH, COUNTS, participants_excluded=False, banded=False)
     assert block['status'] == 'shown' and block['smallCountLimit'] == 5
     statement, = block['statements']
     first, second = statement['groups']
@@ -299,6 +303,14 @@ def test_small_counts_and_the_cells_that_would_reveal_them_carry_no_number():
     # A shown cell has its count and a whole percentage of the group's responses.
     assert first['disagree'] == {'display': 'exact', 'count': 10, 'percentage': 50}
     assert second['disagree'] == {'display': 'exact', 'count': 20, 'percentage': 57}
+    # Before the final report the same cells are hidden, and a shown cell is a band
+    # without its count (owner, Q196).
+    banded = meta_report.by_group(STATEMENTS, MATH, COUNTS, participants_excluded=False, banded=True)
+    b_first, b_second = banded['statements'][0]['groups']
+    assert [cell['display'] for group in (b_first, b_second) for cell in group.values()] == [
+        cell['display'] for group in (first, second) for cell in group.values()]
+    assert b_first['disagree'] == {'display': 'exact', 'count': None, 'percentage': {'lower': 50, 'upper': 60}}
+    assert b_second['disagree'] == {'display': 'exact', 'count': None, 'percentage': {'lower': 50, 'upper': 60}}
     # The two passes appear nowhere in what is sent.
     assert '"count": 2,' not in json.dumps(block)
 
@@ -306,7 +318,7 @@ def test_small_counts_and_the_cells_that_would_reveal_them_carry_no_number():
 def test_a_table_without_small_counts_is_sent_in_full():
     math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
     statement, = meta_report.by_group(
-        STATEMENTS, math, _counts(math), participants_excluded=False,
+        STATEMENTS, math, _counts(math), participants_excluded=False, banded=False,
     )['statements']
     assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
         8, 10, 0, 9, 20, 6,
@@ -322,7 +334,7 @@ def test_a_table_without_small_counts_is_sent_in_full():
     _math({7: _tally(1, 10, 0)}, {7: _tally(0, 20, 0)}),
 ])
 def test_one_statement_is_withheld_when_it_cannot_be_shown_safely(math):
-    block = meta_report.by_group(STATEMENTS, math, _counts(math), participants_excluded=False)
+    block = meta_report.by_group(STATEMENTS, math, _counts(math), participants_excluded=False, banded=False)
     assert block['status'] == 'shown'
     assert block['statements'] == [{'statement': META_TEXT, 'status': 'withheld', 'groups': []}]
 
@@ -344,7 +356,7 @@ def test_overall_minus_the_groups_does_not_give_away_voters_in_no_group():
     """Groups 6/6/0 and 7/0/7, overall 14/6/7: one voter in no group agreed."""
     math = _math({7: _tally(6, 6, 0)}, {7: _tally(7, 0, 7)})
     counts = {7: _tally(14, 6, 7)}
-    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
+    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False, banded=False)[
         'statements']
     # No choice of hidden cells covers that one answer, so the statement is withheld.
     assert statement == {'statement': META_TEXT, 'status': 'withheld', 'groups': []}
@@ -353,7 +365,7 @@ def test_overall_minus_the_groups_does_not_give_away_voters_in_no_group():
 def test_voters_in_no_group_are_checked_but_never_shown_as_a_row():
     math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
     counts = _counts(math, extra=(2, 2, 0))
-    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
+    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False, banded=False)[
         'statements']
     assert statement['status'] == 'shown'
     assert len(statement['groups']) == 2
@@ -369,7 +381,7 @@ def test_voters_in_no_group_are_checked_but_never_shown_as_a_row():
 def test_no_answer_of_voters_in_no_group_can_be_worked_out_below_five(extra):
     math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
     counts = _counts(math, extra=extra)
-    block = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)
+    block = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False, banded=False)
     statement, = block['statements']
     if statement['status'] == 'shown':
         assert len(statement['groups']) == 2
@@ -379,7 +391,7 @@ def test_no_answer_of_voters_in_no_group_can_be_worked_out_below_five(extra):
 def test_five_or_more_voters_in_no_group_leave_the_table_as_it_was():
     math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
     statement, = meta_report.by_group(
-        STATEMENTS, math, _counts(math, extra=(5, 0, 6)), participants_excluded=False,
+        STATEMENTS, math, _counts(math, extra=(5, 0, 6)), participants_excluded=False, banded=False,
     )['statements']
     assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
         8, 10, 0, 9, 20, 6,
@@ -390,7 +402,7 @@ def test_groups_with_more_answers_than_the_overall_withhold_the_statement():
     """The two reads are out of step: nothing can be said safely."""
     math = _math({7: _tally(8, 10, 0)}, {7: _tally(9, 20, 6)})
     counts = {7: _tally(17, 29, 6)}
-    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False)[
+    statement, = meta_report.by_group(STATEMENTS, math, counts, participants_excluded=False, banded=False)[
         'statements']
     assert statement == {'statement': META_TEXT, 'status': 'withheld', 'groups': []}
 
@@ -420,7 +432,7 @@ def test_the_system_account_leaves_the_groups_and_the_overall_alike():
     assert [group.votes[7] for group in math.groups] == [_tally(8, 10, 0), _tally(9, 20, 6)]
     # Overall minus the groups leaves no one: the table is sent in full.
     statement, = meta_report.by_group(
-        STATEMENTS, math, SQL_COUNTS, participants_excluded=False,
+        STATEMENTS, math, SQL_COUNTS, participants_excluded=False, banded=False,
     )['statements']
     assert [cell['count'] for group in statement['groups'] for cell in group.values()] == [
         8, 10, 0, 9, 20, 6,
@@ -428,7 +440,7 @@ def test_the_system_account_leaves_the_groups_and_the_overall_alike():
     # Left in the groups only, its pass would make the reads disagree.
     unadjusted = parse_round_opinion_math(*_saved_math())
     statement, = meta_report.by_group(
-        STATEMENTS, unadjusted, SQL_COUNTS, participants_excluded=False,
+        STATEMENTS, unadjusted, SQL_COUNTS, participants_excluded=False, banded=False,
     )['statements']
     assert statement['status'] == 'withheld'
 
@@ -437,7 +449,7 @@ def test_a_group_under_ten_without_the_system_account_withholds_the_table():
     math = parse_round_opinion_math(*_saved_math(first_members=10), [0], True, [[7, 0]])
     assert [group.member_count for group in math.groups] == [9, 35]
     assert meta_report.by_group(
-        STATEMENTS, math, SQL_COUNTS, participants_excluded=False,
+        STATEMENTS, math, SQL_COUNTS, participants_excluded=False, banded=False,
     ) == WITHHELD
     assert opinion_results.opinion_groups(math, {7: META_TEXT}) == []
 

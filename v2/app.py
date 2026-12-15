@@ -3575,7 +3575,7 @@ def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool
         current_app.logger.exception('Could not read the opinion groups for %s', conv.slug)
         math = None
     return overall, meta_report.by_group(
-        statements, math, counts, participants_excluded=bool(excluded_pids),
+        statements, math, counts, participants_excluded=bool(excluded_pids), banded=banded,
     )
 
 

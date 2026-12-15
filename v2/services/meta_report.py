@@ -50,7 +50,7 @@ def overall(statements: list[dict], counts: dict, *, banded: bool) -> list[dict]
     } for item in statements]
 
 
-def _statement_by_group(text: str, tallies: list, overall_counts: dict) -> dict:
+def _statement_by_group(text: str, tallies: list, overall_counts: dict, *, banded: bool) -> dict:
     withheld = {'statement': text, 'status': 'withheld', 'groups': []}
     floor = reporting_rules.min_total()
     # Percentages need a base of at least the floor in every group. A group without a
@@ -77,9 +77,10 @@ def _statement_by_group(text: str, tallies: list, overall_counts: dict) -> dict:
         'groups': [{
             choice: {
                 'display': mark,
-                'count': count if mark == 'exact' else None,
+                'count': count if mark == 'exact' and not banded else None,
                 'percentage': (
-                    reporting_rules.percent(count, tally['n_voters']) if mark == 'exact' else None
+                    reporting_rules.reported_percent(count, tally['n_voters'], banded=banded)
+                    if mark == 'exact' else None
                 ),
             }
             for choice, count, mark in zip(_CHOICES, counts, row_marks)
@@ -87,7 +88,8 @@ def _statement_by_group(text: str, tallies: list, overall_counts: dict) -> dict:
     }
 
 
-def by_group(statements: list[dict], math, counts: dict, *, participants_excluded: bool) -> dict:
+def by_group(statements: list[dict], math, counts: dict, *, participants_excluded: bool,
+             banded: bool) -> dict:
     """Answers to each meta statement per Explore opinion group.
 
     ``counts`` are the overall counts that ``overall`` was given: the voters in no group
@@ -98,6 +100,11 @@ def by_group(statements: list[dict], math, counts: dict, *, participants_exclude
     than ``MIN_GROUP_MEMBERS`` members. The withheld form carries no number and no group.
     One statement's table is withheld when a group has too few responses to it, or when no
     safe choice of hidden cells exists.
+
+    banded is true before the final report (a site admin's preview, owner Q196): a shown
+    cell then carries its percentage as a band and no count, since the exact count would
+    give the exact share back. Which cells are hidden is decided on the exact counts as
+    before.
     """
     groups = math.groups if math is not None else ()
     block = {'status': 'withheld', 'smallCountLimit': reporting_rules.MIN_CELL, 'statements': []}
@@ -108,7 +115,7 @@ def by_group(statements: list[dict], math, counts: dict, *, participants_exclude
     block['statements'] = [
         _statement_by_group(
             item['text'], [group.votes.get(item['tid']) for group in groups],
-            counts.get(item['tid'], _NO_ANSWERS),
+            counts.get(item['tid'], _NO_ANSWERS), banded=banded,
         )
         for item in statements
     ]
