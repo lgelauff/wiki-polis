@@ -1,0 +1,228 @@
+"""The personal updates mailer (v2/tools/mail_from_updates_csv.py)."""
+
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from services.updates_download import CSV_COLUMNS, Agreed, _csv
+from services.wiki_bot import API_ERROR, NOT_EMAILABLE, OUTCOME_UNKNOWN, THROTTLED, WikiBotError
+from tools import mail_from_updates_csv as mailer
+
+MADE = datetime(2026, 12, 15, 9, 0)
+
+
+def download(tmp_path, people, slug='nl-test', name='who.csv'):
+    """A file exactly as the platform's download writes it."""
+    path = tmp_path / name
+    path.write_bytes(_csv(SimpleNamespace(slug=slug), people, MADE))
+    return path
+
+
+def agreed(name, email=True, talk=False):
+    return Agreed(name, email, talk)
+
+
+class FakeClient:
+    def __init__(self, fail=None):
+        self.sent = []
+        self.fail = fail or {}
+
+    def send_email(self, username, *, subject, text):
+        if username in self.fail:
+            raise self.fail[username]
+        self.sent.append(username)
+
+
+def run(client, names, log):
+    return mailer.send_all(client, names, subject='S', text='T', log=log, interval=60,
+                           sleep=lambda s: None, say=lambda m: None)
+
+
+def test_its_header_is_the_downloads_header():
+    assert mailer.EXPECTED_COLUMNS == CSV_COLUMNS
+
+
+def test_only_people_who_agreed_to_wiki_mail_are_mailed(tmp_path):
+    path = download(tmp_path, [agreed('Anna'), agreed('Bob', email=False, talk=True),
+                               agreed('Cees')])
+    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Cees'])
+
+
+@pytest.mark.parametrize('name', ['=Eq', '+Plus', '-Min', '@At', "'Quote", 'Plain', 'Zoë'])
+def test_the_spreadsheet_guard_is_undone(tmp_path, name):
+    assert mailer.read_list(download(tmp_path, [agreed(name)]))[1] == [name]
+
+
+def test_a_file_re_saved_by_a_spreadsheet_is_refused(tmp_path):
+    path = tmp_path / 'who.csv'
+    path.write_text(','.join(CSV_COLUMNS) + '\n=Eq,yes,no,nl-test,t\n', encoding='utf-8')
+    with pytest.raises(mailer.BadFile):
+        mailer.read_list(path)
+
+
+def test_a_file_that_is_no_updates_download_is_refused(tmp_path):
+    path = tmp_path / 'who.csv'
+    path.write_text('username,email\nAnna,yes\n', encoding='utf-8')
+    with pytest.raises(mailer.BadFile):
+        mailer.read_list(path)
+
+
+def test_a_file_that_mixes_consultations_is_refused(tmp_path):
+    path = tmp_path / 'who.csv'
+    path.write_text(','.join(CSV_COLUMNS) + '\nA,yes,no,one,t\nB,yes,no,two,t\n',
+                    encoding='utf-8')
+    with pytest.raises(mailer.BadFile):
+        mailer.read_list(path)
+
+
+def test_a_fresh_download_of_the_same_list_shares_the_log_and_a_new_message_does_not(tmp_path):
+    first = download(tmp_path, [agreed('Anna')], name='who.csv')
+    second = download(tmp_path, [agreed('Anna')], name='who (1).csv')
+    assert mailer.log_path(first, 'nl-test', 'S', 'T') == mailer.log_path(second, 'nl-test',
+                                                                           'S', 'T')
+    assert mailer.log_path(first, 'nl-test', 'S', 'T') != mailer.log_path(first, 'nl-test',
+                                                                           'S', 'T2')
+
+
+def test_a_second_run_skips_everyone_in_the_log(tmp_path):
+    log = tmp_path / 'l'
+    assert run(FakeClient(fail={'Bob': WikiBotError(THROTTLED, 'ratelimited')}),
+               ['Anna', 'Bob', 'Cees'], log) is False
+    done, unknown = mailer.read_log(log)
+    client = FakeClient()
+    assert run(client, [n for n in ['Anna', 'Bob', 'Cees'] if n not in done - unknown], log)
+    assert client.sent == ['Bob', 'Cees']
+
+
+def test_an_account_without_wiki_mail_is_logged_and_skipped(tmp_path):
+    log = tmp_path / 'l'
+    client = FakeClient(fail={'Bob': WikiBotError(NOT_EMAILABLE, 'nowikiemail')})
+    assert run(client, ['Anna', 'Bob', 'Cees'], log) is True
+    assert client.sent == ['Anna', 'Cees']
+    assert mailer.read_log(log) == ({'Anna', 'Bob', 'Cees'}, set())
+
+
+@pytest.mark.parametrize('reason', [THROTTLED, API_ERROR, 'blocked'])
+def test_a_failure_before_sending_stops_and_leaves_that_person_open(tmp_path, reason):
+    log = tmp_path / 'l'
+    assert run(FakeClient(fail={'Bob': WikiBotError(reason, 'x')}), ['Anna', 'Bob'], log) is False
+    assert mailer.read_log(log) == ({'Anna', 'Bob'}, {'Bob'})
+
+
+def test_an_unknown_outcome_stops_and_that_person_is_not_mailed_again(tmp_path):
+    log = tmp_path / 'l'
+    client = FakeClient(fail={'Bob': WikiBotError(OUTCOME_UNKNOWN, 'timeout')})
+    assert run(client, ['Anna', 'Bob', 'Cees'], log) is False
+    assert mailer.read_log(log) == ({'Anna', 'Bob'}, {'Bob'})
+
+
+@pytest.mark.parametrize('error', [KeyboardInterrupt(), AttributeError('no dict')])
+def test_an_interrupted_send_is_logged_as_an_attempt_and_raised(tmp_path, error):
+    log = tmp_path / 'l'
+    with pytest.raises(type(error)):
+        run(FakeClient(fail={'Bob': error}), ['Anna', 'Bob', 'Cees'], log)
+    assert mailer.read_log(log) == ({'Anna', 'Bob'}, {'Bob'})
+
+
+def test_a_log_cut_off_mid_line_does_not_swallow_the_next_entry(tmp_path):
+    log = tmp_path / 'l'
+    log.write_text('attempt\tAnna\nsent\tAn', encoding='utf-8')
+    run(FakeClient(), ['Bob'], log)
+    done, unknown = mailer.read_log(log)
+    assert 'Bob' in done and 'Anna' in unknown and 'Bob' not in unknown
+
+
+def test_a_log_line_this_script_did_not_write_is_refused(tmp_path):
+    log = tmp_path / 'l'
+    log.write_text('sentAnna\n', encoding='utf-8')
+    with pytest.raises(mailer.BadLog):
+        mailer.read_log(log)
+
+
+def test_it_waits_between_mails_but_not_after_the_last(tmp_path):
+    waits = []
+    mailer.send_all(FakeClient(), ['A', 'B', 'C'], subject='S', text='T', log=tmp_path / 'l',
+                    interval=60, sleep=waits.append, say=lambda m: None)
+    assert waits == [60, 60]
+
+
+@pytest.fixture
+def message(tmp_path):
+    path = tmp_path / 'm.txt'
+    path.write_text('Hallo', encoding='utf-8')
+    return path
+
+
+@pytest.fixture
+def no_wiki(monkeypatch):
+    monkeypatch.delenv('WIKI_USER', raising=False)
+    monkeypatch.delenv('WIKI_PASS', raising=False)
+    monkeypatch.setattr(mailer, 'WikiBotClient', lambda *a, **k: pytest.fail('no client'))
+
+
+def test_a_dry_run_sends_nothing_needs_no_password_and_prints_no_names(tmp_path, message,
+                                                                       no_wiki, capsys):
+    path = download(tmp_path, [agreed('Anna')])
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S']) == 0
+    out = capsys.readouterr().out
+    assert '1 to mail' in out and 'Anna' not in out
+
+
+def test_too_short_an_interval_is_refused(tmp_path, message, no_wiki):
+    path = download(tmp_path, [agreed('Anna')])
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S',
+                        '--interval', '0']) == 2
+
+
+class LoggedInClient(FakeClient):
+    def login(self):
+        pass
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+
+def sending(monkeypatch, client, answer='SEND'):
+    monkeypatch.setenv('WIKI_USER', 'Protobot@run')
+    monkeypatch.setenv('WIKI_PASS', 'pw')
+    monkeypatch.setattr(mailer, 'WikiBotClient', lambda *a, **k: client)
+    monkeypatch.setattr('builtins.input', lambda prompt='': answer)
+    monkeypatch.setattr(mailer.time, 'sleep', lambda s: None)
+
+
+def test_send_mails_everyone_who_agreed_after_typing_send(tmp_path, message, monkeypatch):
+    path = download(tmp_path, [agreed('Anna'), agreed('Bob', email=False), agreed('Cees')])
+    client = LoggedInClient()
+    sending(monkeypatch, client)
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S',
+                        '--send']) == 0
+    assert client.sent == ['Anna', 'Cees']
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S',
+                        '--send']) == 0
+    assert client.sent == ['Anna', 'Cees']
+
+
+def test_nothing_is_sent_without_typing_send(tmp_path, message, monkeypatch):
+    path = download(tmp_path, [agreed('Anna')])
+    client = LoggedInClient()
+    sending(monkeypatch, client, answer='yes')
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S',
+                        '--send']) == 1
+    assert client.sent == []
+
+
+def test_a_test_mail_goes_to_one_account_and_writes_no_log(tmp_path, message, monkeypatch):
+    client = LoggedInClient()
+    sending(monkeypatch, client)
+    monkeypatch.chdir(tmp_path)
+    assert mailer.main(['--to', 'Me', '--message', str(message), '--subject', 'S',
+                        '--send']) == 0
+    assert client.sent == ['Me']
+    assert not list(tmp_path.glob('updates-mail-*.log'))
