@@ -640,6 +640,9 @@ test('a far rewording is asked about, with the text kept and nothing marked as a
   expect(heading).toHaveFocus();
   expect(field).toHaveValue('Something else entirely.');
   expect(field).not.toHaveAttribute('aria-invalid');
+  // Catches the box and the main Submit coming back while the question waits for an answer.
+  expect(field).toHaveAttribute('readonly');
+  expect(screen.queryByRole('button', {name: '(conv-composer-submit-first)'})).toBeNull();
   // The page's own live-consultation warning is an alert too; none comes from the composer.
   expect(document.querySelector('.v2-composer [role="alert"]')).toBeNull();
   expect(document.body).not.toHaveTextContent(SERVER_ENGLISH);
