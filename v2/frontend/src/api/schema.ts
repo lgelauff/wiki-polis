@@ -2882,7 +2882,7 @@ export interface components {
             display: "exact" | "small" | "withheld";
             count: number | null;
             /** @description Share of the group's responses to the statement: a whole percent in the final report, a band before it; null unless display is exact. */
-            percentage: unknown | null;
+            percentage: components["schemas"]["ReportedPercentage"] | null;
         };
         ResultsReportPhase: {
             /** @enum {string} */
