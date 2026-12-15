@@ -22,7 +22,7 @@ type Roster = components['schemas']['AdminInvitationRoster'];
 type Settings = components['schemas']['AdminSettings'];
 
 /** The answer to who gets in, in the words the Access tab uses for it. */
-function admissionName(msg: Message, conversation: Settings['conversation']): string {
+export function admissionName(msg: Message, conversation: Settings['conversation']): string {
   if (conversation.accessPolicy === 'demo') return msg('admin-access-admission-practice');
   if (!conversation.gated) return msg('admin-access-admission-anyone');
   switch (conversation.gatingType) {
@@ -112,16 +112,19 @@ export function AdminInvitationsPage({
   // happens when that account logs in to the site. It says nothing about whether that
   // person has joined *this* consultation. "Not signed in yet" = no account with this
   // exact name has logged in to the site yet, so the invitation is not bound to one.
-  // Invites only admit anyone while the invitation list is the answer to who gets in, so
-  // only then can more be added. Otherwise the tab is still there and looks like any other
-  // tab (owner, 2026-10-09), but its content is greyed: one line, shown to every viewer
-  // above the form and the list, says the list is not in effect and names the access policy
-  // that is (#478); for an organizer the add form is disabled, with that line as its reason;
-  // and the stored list is shown muted, not removed. Remove stays usable on the muted list
-  // for an organizer or site admin: stored invitations may need cleaning up whatever the
-  // answer is, and a removal changes nothing about who gets in. A moderator reads the list
-  // either way.
-  const invitationList = settings.conversation.gatingType === 'invite_only';
+  // Invitations admit someone while access is invite-only or wiki-based (#406 part c: under
+  // wiki-based access an invitation or the eligibility policy is enough), so only then can
+  // more be added; the server says so too (addInvitations, and it refuses the add).
+  // Otherwise the tab is still there and looks like any other tab (owner, 2026-10-09), but
+  // its content is greyed: one line, shown to every viewer above the form and the list, says
+  // the list is not in effect and names the access policy that is (#478); for an organizer
+  // the add form is disabled, with that line as its reason; and the stored list is shown
+  // muted, not removed. Remove stays usable on the muted list for an organizer or site
+  // admin: stored invitations may need cleaning up whatever the answer is, and a removal
+  // changes nothing about who gets in. A moderator reads the list either way.
+  const gatingType = settings.conversation.gatingType;
+  const invitationList = settings.conversation.gated
+    && (gatingType === 'invite_only' || gatingType === 'wiki_based');
   // Organizers (and site admins) manage the list; a moderator reads it: no add form and no
   // Remove at all, not greyed out (owner, 2026-10-09).
   const canManage = data.capabilities.manageInvitations;
@@ -129,6 +132,19 @@ export function AdminInvitationsPage({
   // past the last one an invitee could never join. The add form is then not shown, one
   // line says why, and Remove stays.
   const canAdd = data.capabilities.addInvitations;
+  // While the list is not in effect the greyed form is its own explanation, whatever the
+  // stage; the "joining has closed" line is for a list that is in effect.
+  const formShown = canManage && (canAdd || !invitationList);
+  const closedShown = canManage && !canAdd && invitationList;
+
+  // Under wiki-based access a removed invitation leaves the person to the eligibility
+  // policy, which may then refuse them: asked first (owner B5-8). Under invite-only access
+  // Remove acts at once, as before; on a list that is not in effect it changes nothing.
+  function remove(invitation: Roster['invitations'][number]) {
+    if (invitationList && gatingType === 'wiki_based'
+      && !globalThis.confirm(msg('admin-invitations-remove-wiki-confirm', invitation.username))) return;
+    removeMutation.mutate(invitation.id);
+  }
   const unavailableId = useId();
   const headingId = useId();
   const listHeadingId = useId();
@@ -145,8 +161,8 @@ export function AdminInvitationsPage({
         {!invitationList && <p className="admin-note" id={unavailableId}>
           {msg('admin-invitations-unavailable', admissionName(msg, settings.conversation))}
         </p>}
-        {canManage && !canAdd && <p className="admin-note">{msg('accept-err-closed')}</p>}
-        {canAdd && <section className="admin-form" aria-labelledby={headingId}>
+        {closedShown && <p className="admin-note">{msg('accept-err-closed')}</p>}
+        {formShown && <section className="admin-form" aria-labelledby={headingId}>
           <h2 id={headingId}>{msg('invites-add-heading')}</h2>
           <form onSubmit={submit}>
             <label className="admin-field admin-field--medium">
@@ -202,7 +218,7 @@ export function AdminInvitationsPage({
                       // Only the row on its way out: the others stay operable, and keep focus.
                       disabled={removeMutation.isPending && removeMutation.variables === invitation.id}
                       aria-label={msg('admin-invitations-remove-aria', invitation.username)}
-                      onClick={() => removeMutation.mutate(invitation.id)}
+                      onClick={() => remove(invitation)}
                     >
                       {msg('admin-btn-remove')}
                     </button>

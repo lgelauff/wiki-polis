@@ -112,8 +112,9 @@ def test_a_code_account_join_records_the_key_it_is_shown(app, client, conversati
     code = 'X7F3K9M2ABCD'
     db.session.add(VoucherCode(batch_id=batch.id, code_hmac=voucher_code_hmac(code, conversation.id)))
     db.session.commit()
-    redeemed = client.post(f'/c/{conversation.slug}/v', data={'code': code})
-    assert redeemed.status_code == 302, redeemed.get_data(as_text=True)
+    redeemed = client.post(f'/api/v1/conversations/{conversation.slug}/access-code',
+                           json={'code': code})
+    assert redeemed.status_code == 200, redeemed.get_data(as_text=True)
 
     response = client.post(JOIN_URL, json={'pseudonym': 'code-otter', 'consent': True})
     assert response.status_code == 201, response.get_data(as_text=True)

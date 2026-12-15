@@ -6,9 +6,13 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import joinedload
 
-from db import (Argument, ArgumentVote, Conversation, ConversationBan,
-                FeaturedStatement, Participant, Participation, db)
+from db import (ACCOUNT_KIND_VOUCHER, Argument, ArgumentVote, Conversation, ConversationBan,
+                ConversationInvite, EligibilityVerdict, FeaturedStatement, Participant,
+                Participation, db)
+from services.access import conversation_gating_type, is_gated_conversation
+from services.eligibility import kept_decision, recheck_failed_since, stored_verdicts
 from services.text_rules import clean_note
+from services.vouchers import withdraw_participant_code
 
 
 def _utc_iso(value) -> str | None:
@@ -16,6 +20,96 @@ def _utc_iso(value) -> str | None:
         return None
     aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def is_code_account(participant: Participant, conversation_id: int) -> bool:
+    """Whether *participant* is the single-consultation account of an access code of
+    this conversation."""
+    return (participant.account_kind == ACCOUNT_KIND_VOUCHER
+            and participant.conversation_id == conversation_id)
+
+
+# The participant-list labels on a wiki-based consultation (#406 part e), in display order.
+LABEL_INVITED = 'invited'
+LABEL_ELIGIBLE = 'eligible'
+LABEL_NO_LONGER_ELIGIBLE = 'no_longer_eligible'
+
+
+@dataclass(frozen=True)
+class RosterEligibility:
+    """One joined person's labels on a wiki-based consultation, and what explains them.
+
+    ``rule_refs`` are the stored ``{index, metric}`` entries of the rules not met;
+    ``checked_at`` is when the stored check was answered. Both stay empty where no label
+    rests on the check (no label, or Invited alone). Never an observed value: the stored
+    row holds none.
+    """
+    labels: tuple[str, ...]
+    rule_refs: tuple[dict, ...] = ()
+    checked_at: datetime | None = None
+
+
+def _check_state(verdict: EligibilityVerdict | None, *, closed: bool,
+                 now: datetime | None) -> str | None:
+    """What a stored check says for the labels: 'eligible', 'lost', or None (nothing).
+
+    - nothing stored, or no answer yet: None;
+    - a check that could not measure a rule: None. The access check answers "could not
+      confirm" for it, not "access lost", so the list says nothing either;
+    - not eligible: 'lost' (also for someone who never met the policy);
+    - eligible: 'eligible' while the access check keeps it for someone who joined
+      (``kept_decision``: 7 days after its last successful check, R13; for good once the
+      consultation is closed, R11). Past the 7 days it is 'lost' only when a re-check was
+      tried and failed since that check (canivote unreachable, or it could not measure a
+      rule). With no failed try since, the person has simply not been back: their next
+      visit re-checks, and until then the stored check stands.
+    """
+    if verdict is None or verdict.verdict is None or verdict.verdict == 'indeterminate':
+        return None
+    if verdict.verdict == 'not_eligible':
+        return 'lost'
+    if kept_decision(verdict, now=now, cap_kept=not closed).status == 'eligible':
+        return 'eligible'
+    return 'lost' if recheck_failed_since(verdict) else 'eligible'
+
+
+def roster_eligibility(
+    *, invited: bool, verdict: EligibilityVerdict | None, closed: bool,
+    now: datetime | None = None,
+) -> RosterEligibility:
+    """The labels for one joined person (owner, 2026-12-09, B5-11), from stored facts only.
+
+    - invited and the stored check says eligible: Invited, Eligible;
+    - invited otherwise (check not eligible, or none): Invited;
+    - not invited, eligible: Eligible;
+    - not invited, the stored check says access is lost: No longer eligible;
+    - not invited, no check that says either: no label.
+
+    ``_check_state`` reads the stored check. The check's day and the rules not met are
+    told only where a label rests on the check (Eligible, No longer eligible).
+    """
+    state = _check_state(verdict, closed=closed, now=now)
+    labels = []
+    if invited:
+        labels.append(LABEL_INVITED)
+    if state == 'eligible':
+        labels.append(LABEL_ELIGIBLE)
+    elif state == 'lost' and not invited:
+        labels.append(LABEL_NO_LONGER_ELIGIBLE)
+    if LABEL_ELIGIBLE not in labels and LABEL_NO_LONGER_ELIGIBLE not in labels:
+        # No label rests on the check: nothing about it is told.
+        return RosterEligibility(tuple(labels))
+    # An eligible verdict that no longer counts (R13) has no rules not met to name.
+    rule_refs = () if verdict.verdict == 'eligible' else tuple(verdict.failed_rules or ())
+    return RosterEligibility(tuple(labels), rule_refs, verdict.checked_at)
+
+
+def _utc_day(value) -> str | None:
+    """The UTC calendar day, ``YYYY-MM-DD``, with no time of day."""
+    if value is None:
+        return None
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(timezone.utc).date().isoformat()
 
 
 @dataclass(frozen=True)
@@ -26,8 +120,31 @@ class AdminParticipantRow:
     arguments_submitted: int
     arguments_voted: int
     active_ban: ConversationBan | None
+    # None unless the roster was built with labels (a wiki-based consultation, for a viewer
+    # who organizes it or is a site admin).
+    eligibility: RosterEligibility | None = None
+    # The policy's rules at ``eligibility.rule_refs``; None when there are none to name or
+    # they cannot be paired with the policy (``eligibility_policies.rules_at``).
+    rules_not_met: list[dict] | None = None
 
-    def to_api(self, *, include_username: bool = True) -> dict:
+    def to_api(self, *, include_username: bool = True,
+               can_withdraw_access: bool = False) -> dict:
+        data = self._base_api(include_username=include_username,
+                              can_withdraw_access=can_withdraw_access)
+        # Labels go to organizers and site admins only (owner, 2026-12-09, B5-10): the same
+        # viewers who get the username. A moderator's row has no such key at all, so a
+        # pseudonym is never tied to an eligibility fact.
+        if include_username and self.eligibility is not None:
+            data['eligibility'] = {
+                'labels': list(self.eligibility.labels),
+                'rulesNotMet': self.rules_not_met,
+                # The day only: a check runs on the person's own page view, so its time
+                # of day would tell an organizer when that username was here.
+                'checkedOn': _utc_day(self.eligibility.checked_at),
+            }
+        return data
+
+    def _base_api(self, *, include_username: bool, can_withdraw_access: bool) -> dict:
         progress = self.statement_progress
         return {
             'participantId': self.participant.id,
@@ -46,6 +163,13 @@ class AdminParticipantRow:
                 'prioritized': self.arguments_voted,
             },
             'lastEngagementAt': _utc_iso(self.participation.last_engagement),
+            # Whether this viewer may withdraw the access code the account joined with
+            # (#544): an organizer or site admin, for an access-code account. It says what
+            # kind of account this is and nothing about the code: not whether it is still
+            # valid, not its batch. A withdrawn code must not be told apart here, or the
+            # code screen and this one together would link a code to a pseudonym.
+            'canWithdrawAccess': can_withdraw_access and is_code_account(
+                self.participant, self.participation.conversation_id),
             'access': {
                 'banned': self.active_ban is not None,
                 'changedAt': _utc_iso(
@@ -64,6 +188,7 @@ class AdminParticipantRoster:
 
     def to_api(
         self, *, self_link: str, conversation_link: str, include_usernames: bool = True,
+        can_withdraw_access: bool = False,
     ) -> dict:
         # Read in username order; without usernames the order would still betray them, so
         # it follows the pseudonym instead.
@@ -77,7 +202,8 @@ class AdminParticipantRoster:
                 'title': self.conversation.title,
             },
             'participants': [
-                row.to_api(include_username=include_usernames) for row in rows
+                row.to_api(include_username=include_usernames,
+                           can_withdraw_access=can_withdraw_access) for row in rows
             ],
             'dataAvailability': {
                 'statementProgress': not self.statement_progress_unavailable,
@@ -93,8 +219,18 @@ class AdminParticipantRoster:
 def build_admin_participant_roster(
     *, conversation: Conversation, polis_client, polis_pg_configured: bool,
     participant_subject: Callable[[Participant], str | None],
+    rules_at: Callable[[list[dict]], list[dict] | None] | None = None,
+    now: datetime | None = None,
 ) -> AdminParticipantRoster:
-    """Build the single roster read model used by HTML and JSON adapters."""
+    """Build the single roster read model used by HTML and JSON adapters.
+
+    ``rules_at``: given only for a viewer who may see the eligibility labels (#406 part e;
+    an organizer or a site admin). On a wiki-based consultation each row then gets its
+    labels, from the invitation list and the stored checks: this never asks canivote
+    anything. ``rules_at`` turns a stored check's rule positions into the policy's
+    rules (the caller's must not start a request either), and is called only for a row
+    that has some to name.
+    """
     participations = (
         Participation.query
         .join(Participant)
@@ -140,12 +276,41 @@ def build_admin_participant_roster(
             conversation_id=conversation.id, lifted_at=None,
         ).all()
     }
+    labelled = (
+        rules_at is not None
+        and is_gated_conversation(conversation)
+        and conversation_gating_type(conversation) == 'wiki_based'
+    )
+    invited_user_ids: set[int] = set()
+    verdicts: dict[int, EligibilityVerdict] = {}
+    if labelled:
+        invited_user_ids = {
+            user_id for (user_id,) in db.session.query(ConversationInvite.mw_user_id).filter(
+                ConversationInvite.conversation_id == conversation.id,
+                ConversationInvite.mw_user_id.isnot(None),
+            )
+        }
+        verdicts = stored_verdicts(
+            [participation.participant_id for participation in participations],
+            (conversation.eligibility_event_id or '').strip(),
+        )
     rows = []
     for participation in participations:
         progress = (
             progress_by_subject.get(progress_subjects[participation.participant_id])
             if progress_by_subject is not None else None
         )
+        eligibility = None
+        rules_not_met = None
+        if labelled:
+            eligibility = roster_eligibility(
+                invited=participation.participant.mw_user_id in invited_user_ids,
+                verdict=verdicts.get(participation.participant_id),
+                closed=conversation.closed_at is not None,
+                now=now,
+            )
+            if eligibility.rule_refs:
+                rules_not_met = rules_at(list(eligibility.rule_refs))
         rows.append(AdminParticipantRow(
             participation=participation,
             participant=participation.participant,
@@ -153,6 +318,8 @@ def build_admin_participant_roster(
             arguments_submitted=int(submitted_counts.get(participation.pseudonym, 0)),
             arguments_voted=int(voted_counts.get(participation.participant_id, 0)),
             active_ban=active_bans.get(participation.participant_id),
+            eligibility=eligibility,
+            rules_not_met=rules_not_met,
         ))
     return AdminParticipantRoster(
         conversation=conversation,
@@ -163,6 +330,37 @@ def build_admin_participant_roster(
 
 class ParticipantNotInConversation(LookupError):
     pass
+
+
+class NotACodeAccount(Exception):
+    """Access can be withdrawn here only from an account that joined with a code."""
+
+
+def withdraw_participant_access(
+    *, conversation: Conversation, participant_id: int, audit,
+) -> None:
+    """Withdraw the access code one participant joined with (#544).
+
+    Returns nothing on purpose: the answer is the same whether the code was valid until
+    now or had been withdrawn before, so it cannot be matched to a code that was
+    withdrawn by typing it. The audit row names the participant and never the code or
+    its batch.
+    """
+    participation = (
+        Participation.query
+        .filter_by(conversation_id=conversation.id, participant_id=participant_id)
+        .options(joinedload(Participation.participant))
+        .first()
+    )
+    if participation is None:
+        raise ParticipantNotInConversation()
+    if not is_code_account(participation.participant, conversation.id):
+        raise NotACodeAccount()
+    changed = withdraw_participant_code(participant_id, conversation.id)
+    db.session.commit()
+    if changed:
+        audit('access_code.withdraw_participant', conv_id=conversation.id,
+              target_type='participant', target_id=participant_id)
 
 
 @dataclass(frozen=True)

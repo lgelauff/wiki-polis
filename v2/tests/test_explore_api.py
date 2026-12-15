@@ -304,9 +304,11 @@ def test_explore_gateway_refreshes_stale_session_for_reads_and_votes():
     gateway = ExploreGateway(
         base_url='https://particiapi.example',
         transport=transport,
-        state=ParticiapiSessionState('stale-cookie', 'stale-csrf', bound_at=time.time()),
+        state=ParticiapiSessionState('stale-cookie', 'stale-csrf', bound_at=time.time(),
+                                     owner='owner-xid'),
         subject='scoped-subject',
         subject_secret='binding-secret',
+        owner='owner-xid',
     )
 
     participant = gateway.read_participant('conversation-id')
@@ -938,7 +940,7 @@ def test_gateway_reads_problem_body_defensively():
         transport.post.return_value = response
         gateway = ExploreGateway(
             base_url='http://particiapi', transport=transport, state=state,
-            subject=None, subject_secret=None,
+            subject=None, subject_secret=None, owner='owner-xid',
         )
         with pytest.raises(ExploreUpstreamError) as raised:
             gateway.submit_statement('conv', 'text')
