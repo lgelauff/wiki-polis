@@ -9,22 +9,18 @@ request the admin console sends still fits well under it.
 import json
 from unittest.mock import MagicMock, patch
 
-from db import db
 from seed_csv import MAX_ROWS, MAX_TEXT_CHARS
 
 LIMIT = 2 * 1024 * 1024
 
 
-def _voucher_conversation(conversation):
-    conversation.gated = True
-    conversation.gating_type = 'voucher'
-    db.session.commit()
-    return conversation
+# The app's one HTML form post. It reads the form (`next`), which is what applies the cap.
+FORM_URL = '/logout'
 
 
 def _form_body(size: int) -> bytes:
     """A urlencoded form body of exactly ``size`` bytes."""
-    prefix = b'code='
+    prefix = b'next='
     return prefix + b'A' * (size - len(prefix))
 
 
@@ -34,22 +30,18 @@ def _json_body(size: int) -> bytes:
     return head + b'a' * (size - len(head) - len(tail)) + tail
 
 
-def test_a_form_post_just_under_the_limit_is_not_refused_for_size(client, conversation):
-    conv = _voucher_conversation(conversation)
-
+def test_a_form_post_just_under_the_limit_is_not_refused_for_size(client):
     response = client.post(
-        f'/c/{conv.slug}/v', data=_form_body(LIMIT - 1024),
+        FORM_URL, data=_form_body(LIMIT - 1024),
         content_type='application/x-www-form-urlencoded',
     )
 
     assert response.status_code != 413
 
 
-def test_a_form_post_over_the_limit_is_refused_with_413(client, conversation):
-    conv = _voucher_conversation(conversation)
-
+def test_a_form_post_over_the_limit_is_refused_with_413(client):
     response = client.post(
-        f'/c/{conv.slug}/v', data=_form_body(LIMIT + 1),
+        FORM_URL, data=_form_body(LIMIT + 1),
         content_type='application/x-www-form-urlencoded',
     )
 

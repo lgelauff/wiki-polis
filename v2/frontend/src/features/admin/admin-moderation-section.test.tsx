@@ -497,13 +497,13 @@ test('a person shows since when and why only while blocked, and an unchanged unb
         {
           participantId: 31, username: 'First editor', pseudonym: 'blue-heron',
           statementProgress: null, arguments: {submitted: 0, prioritized: 0},
-          lastEngagementAt: null,
+          lastEngagementAt: null, canWithdrawAccess: false,
           access: {banned: true, changedAt: '2026-08-10T08:00:00Z', summary: 'Repeated spam.'},
         },
         {
           participantId: 32, username: 'Second editor', pseudonym: 'grey-badger',
           statementProgress: null, arguments: {submitted: 0, prioritized: 0},
-          lastEngagementAt: null,
+          lastEngagementAt: null, canWithdrawAccess: false,
           access: {banned: false, changedAt: '2026-08-11T08:00:00Z', summary: null},
         },
       ],

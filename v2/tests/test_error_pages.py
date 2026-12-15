@@ -141,18 +141,24 @@ def test_logout_opened_as_a_link_serves_a_branded_405(client, no_spa_build):
     assert set(response.headers['Allow'].split(', ')) == {'POST', 'OPTIONS'}
 
 
+def _add_form_route(app):
+    """An HTML form post outside the API. The app's own are /logout, which redirects
+    on a CSRF failure, and nothing else since the code page moved into the React app."""
+    @app.post('/_test/form')
+    @app.post('/_test/form/<name>')
+    def _form(name=''):
+        return 'ok'
+
+
 def test_html_form_without_a_csrf_token_serves_a_branded_400(
     app, client, conversation, no_spa_build,
 ):
     """#356: a form sent after the session expired reached Werkzeug's bare 400 page.
     /logout is the exception (it redirects home, #514)."""
-    from db import db
     app.config['WTF_CSRF_ENABLED'] = True
-    conversation.gated = True
-    conversation.gating_type = 'voucher'
-    db.session.commit()
+    _add_form_route(app)
 
-    response = client.post(f'/c/{conversation.slug}/v', data={'code': 'X7F3K9M2ABCD'})
+    response = client.post('/_test/form', data={'field': 'value'})
 
     _assert_branded(response, 400, 'Session failure')
 
@@ -181,8 +187,9 @@ def test_a_csrf_refusal_logs_its_reason_but_not_the_query_or_a_forged_line(
     import logging
     caplog.set_level(logging.INFO)
     app.config['WTF_CSRF_ENABLED'] = True
+    _add_form_route(app)
 
-    response = client.post(f'/c/{conversation.slug}%0Aforged/v?v=SECRETCODE')
+    response = client.post('/_test/form/room%0Aforged?v=SECRETCODE')
 
     assert response.status_code == 400
     refused = [r.getMessage() for r in caplog.records if r.getMessage().startswith('csrf refused')]
