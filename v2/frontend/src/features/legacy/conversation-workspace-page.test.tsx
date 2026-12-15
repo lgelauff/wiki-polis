@@ -689,7 +689,9 @@ test('"Keep editing" returns to the box with the text intact', async () => {
 
   fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit)'}));
 
+  // The question closes on the mutation's reset, which renders a tick later.
+  await waitFor(() => expect(screen.queryByRole('heading', {name: '(conv-far-rewording-heading)'})).toBeNull());
   expect(field).toHaveFocus();
   expect(field).toHaveValue('Something else entirely.');
-  expect(screen.queryByRole('heading', {name: '(conv-far-rewording-heading)'})).toBeNull();
+  expect(field).not.toHaveAttribute('readonly');
 });

@@ -299,9 +299,9 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const unknownOutcome = mutation.error instanceof ApiContractError
     && (mutation.error.code === 'command_outcome_unknown' || mutation.error.code === 'idempotency_conflict');
   async function submit() {
-    if (unknownOutcome) { mutation.mutate(); return; }
+    if (unknownOutcome) { mutation.mutate('as-typed'); return; }
     const findings = await checks.run(text);
-    if (findings !== null && findings.length === 0) mutation.mutate();
+    if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
   }
   const msg = useMessage();
   const suggest = mode === 'suggest';
