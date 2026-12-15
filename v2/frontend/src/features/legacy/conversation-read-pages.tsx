@@ -176,7 +176,7 @@ export function ModerationLogPage() {
 
         {data.events.length > 0 ? (
           <table className="admin-table">
-            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-statement')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
+            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-statement-number')}</th><th>{msg('modlog-th-statement')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
             <tbody>
               {data.events.map((event, index) => (
                 <tr key={`${event.occurredAt}-${event.pseudonym}-${event.statementId}-${index}`}>
@@ -184,10 +184,9 @@ export function ModerationLogPage() {
                   <td>{moderationAction(msg, event.action)}</td>
                   {/* A statement row has no participant: its author is never shown (#549). */}
                   <td>{statementRow(event) ? null : data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
-                  <td>{event.statementId !== null ? <>
-                    {msg('modlog-statement-number', event.statementId)}
-                    {event.statementText !== null && <> <bdi className="modlog-statement-text">{event.statementText}</bdi></>}
-                  </> : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount) : null}</td>
+                  <td>{event.statementId}</td>
+                  <td>{event.statementText !== null ? <bdi className="modlog-statement-text">{event.statementText}</bdi>
+                    : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount) : null}</td>
                   <td>{moderationScope(msg, event.scope)}</td>
                   <td>{event.actor ?? <span className="muted">{event.actorKind === 'site_admin' ? msg('modlog-actor-site-admin') : msg('modlog-unknown')}</span>}</td>
                 </tr>

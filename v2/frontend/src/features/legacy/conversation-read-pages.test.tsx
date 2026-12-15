@@ -214,7 +214,7 @@ test('under qqx, the moderation log names an unknown participant or moderator fr
 
   // Catches a null name rendering as an empty cell, or the server's old English fallback.
   const [unknown] = [...document.querySelectorAll('tbody tr')];
-  expect([unknown?.children[2]?.textContent, unknown?.children[5]?.textContent]).toEqual(
+  expect([unknown?.children[2]?.textContent, unknown?.lastElementChild?.textContent]).toEqual(
     ['(modlog-unknown)', '(modlog-unknown)'],
   );
 });
@@ -227,7 +227,7 @@ test('under qqx, the moderation log names a site administrator without an accoun
 
   // Catches a ban by an env-listed admin, who has no username, shown as an unknown moderator.
   const siteAdmin = [...document.querySelectorAll('tbody tr')][1];
-  expect(siteAdmin?.children[5]?.textContent).toBe('(modlog-actor-site-admin)');
+  expect(siteAdmin?.lastElementChild?.textContent).toBe('(modlog-actor-site-admin)');
 });
 
 test('a closed moderation log shows no times or pseudonyms, only a participant column', async () => {
@@ -248,12 +248,12 @@ test('a closed moderation log shows no times or pseudonyms, only a participant c
   // after close: the order of events and the moderator stay, who and when do not.
   expect(document.querySelector('time')).toBeNull();
   expect(screen.getAllByRole('columnheader').map((node) => node.textContent)).toEqual([
-    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-statement)', '(modlog-th-scope)', '(modlog-th-moderator)',
+    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-statement-number)', '(modlog-th-statement)', '(modlog-th-scope)', '(modlog-th-moderator)',
   ]);
   const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
   expect(rows).toEqual([
-    ['(modlog-action-unbanned)', '(modlog-participant)', '', '(modlog-scope-conversation)', 'mod-kestrel'],
-    ['(modlog-action-banned)', '(modlog-participant)', '', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-unbanned)', '(modlog-participant)', '', '', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-banned)', '(modlog-participant)', '', '', '(modlog-scope-conversation)', 'mod-kestrel'],
   ]);
 });
 
@@ -299,12 +299,13 @@ test('a statement row names the statement and the moderator, and no participant'
   await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
 
   // Catches a statement row falling into the participant cell as "unknown", which would
-  // read as a participant whose name is withheld rather than as no participant at all.
+  // read as a participant whose name is withheld rather than as no participant at all;
+  // and the number in its own column, the text beside it only where it may be shown.
   const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].slice(1).map((cell) => cell.textContent));
   expect(rows).toEqual([
-    ['(modlog-action-statement-rejected)', '', '(modlog-statement-number: 12)', '(modlog-scope-conversation)', 'mod-kestrel'],
-    ['(modlog-action-statement-approved)', '', '(modlog-statement-number: 11) Shorter meetings.', '(modlog-scope-conversation)', 'mod-kestrel'],
-    ['(modlog-action-setting-approved)', '', '(modlog-statement-count: 3)', '(modlog-scope-conversation)', 'adminuser'],
+    ['(modlog-action-statement-rejected)', '', '12', '', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-statement-approved)', '', '11', 'Shorter meetings.', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-setting-approved)', '', '', '(modlog-statement-count: 3)', '(modlog-scope-conversation)', 'adminuser'],
   ]);
 });
 
