@@ -1,4 +1,3 @@
-import {WritingTips} from './writing-tips';
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react';
 import {useMutation, useQuery, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useParams} from 'react-router-dom';
@@ -23,6 +22,7 @@ import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
+import {WritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';

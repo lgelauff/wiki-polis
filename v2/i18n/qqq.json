@@ -418,7 +418,7 @@
 	"conv-triad-newstmt-action": "Action text of the 'propose new statement' option. Arrow decorative.",
 	"conv-suggest-helper": "Helper text in the suggest-wording composer; a 'Writing tips' link follows.",
 	"conv-writing-tips": "Link to the statement-writing guidance.",
-	"conv-tips-show": "Button in the statement box that unfolds the writing tips. The tips are open the first time someone writes a statement and folded after that.\n\nSee also:\n* {{msg-proto|conv-writing-tips}}",
+	"conv-tips-show": "Button in the statement box that unfolds the writing tips. Kept short and different from the link {{msg-proto|conv-writing-tips}}, which opens the full guidance. The tips are open the first time someone writes a statement and folded after that.\n\nSee also:\n* {{msg-proto|conv-writing-tips}}",
 	"conv-tips-hide": "Button in the statement box that folds the writing tips away.\n\nSee also:\n* {{msg-proto|conv-tips-show}}",
 	"conv-tips-one-claim": "One of four writing tips shown in the statement box. A statement is a short claim that others answer with Agree, Disagree or Pass.",
 	"conv-tips-neutral": "One of four writing tips shown in the statement box.\n\nSee also:\n* {{msg-proto|conv-tips-one-claim}}",
