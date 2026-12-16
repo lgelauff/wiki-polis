@@ -166,11 +166,17 @@ def test_a_reader_who_replays_the_rule_cannot_work_out_a_cell_at_report_size(gro
     assert shown
 
 
-def test_a_search_that_would_take_too_long_shows_no_table(monkeypatch):
+def test_a_search_that_would_take_too_long_shows_no_table(monkeypatch, caplog):
     table = [[18, 28, 10], [5, 27, 2]]
     assert suppress_cells(table) is not None
     monkeypatch.setattr('services.reporting_rules._REPLAY_TABLES', 1)
-    assert suppress_cells(table) is None
+    with caplog.at_level('WARNING', logger='services.reporting_rules'):
+        assert suppress_cells(table) is None
+    # A table left out for this reason can be told apart in the log, by its shape only.
+    [record] = caplog.records
+    assert record.levelname == 'WARNING'
+    assert record.args[:2] == (2, 3)
+    assert not any(str(count) in record.getMessage() for count in (18, 28, 27))
 
 
 @pytest.mark.parametrize('shape, counts', [

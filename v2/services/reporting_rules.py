@@ -46,9 +46,12 @@ figures before close and are not banded (owner, 2026-12-12, for the Featured pag
   percent and its agree/disagree/pass counts; see ``services.admin_featured``.
 """
 
+import logging
 from fractions import Fraction
 
 from flask import current_app, has_app_context
+
+logger = logging.getLogger(__name__)
 
 MIN_TOTAL = 10
 LABEL_SHARE = 0.7
@@ -281,7 +284,8 @@ def _survives_replay(table, marks, min_cell: int) -> bool:
 
     The search uses only what the reader has. So every remaining table gets the same answer
     here, and a reader who also replays this check learns nothing more. When the search
-    would take too long the answer is False.
+    would take too long the answer is False, and a warning names the table's shape (never
+    its counts), so a statement left out for this reason can be told apart.
     """
     hidden = [(r, c) for r, row in enumerate(marks) for c, mark in enumerate(row)
               if mark != 'exact']
@@ -357,6 +361,8 @@ def _survives_replay(table, marks, min_cell: int) -> bool:
     try:
         return all(values_of(cell) == 2 for cell in hidden)
     except TooLarge:
+        logger.warning('suppress_cells: replay check too large for a %dx%d table with %d hidden'
+                       ' cells; the table is withheld', len(table), len(table[0]), len(hidden))
         return False
 
 
@@ -373,7 +379,7 @@ def suppress_cells(table, *, min_cell: int = MIN_CELL) -> list[list[str]] | None
       two possible values for a reader who replays the rule (``_survives_replay``).
     - Otherwise None; the caller then shows no cell of this table.
 
-    Pure: no configuration, no I/O.
+    Pure apart from one warning log when the replay check is too large: no configuration.
     """
     marks = _choose_marks(table, min_cell)
     if marks is None or not _survives_replay(table, marks, min_cell):

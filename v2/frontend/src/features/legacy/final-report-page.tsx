@@ -298,7 +298,8 @@ function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: n
   if (cell.display === 'withheld' || (cell.count === null && cell.percentage === null)) return <span className="muted">{msg('report-meta-cell-withheld')}</span>;
   // Before the final report (a site admin's preview) a cell has a band and no count.
   if (cell.count === null) return <>{percentage(cell.percentage!)}</>;
-  return <>{formatCount(locale, cell.count)}{cell.percentage !== null && <> <span className="muted">{percentage(cell.percentage)}</span></>}</>;
+  if (cell.percentage === null) return <>{formatCount(locale, cell.count)}</>;
+  return <>{msg('report-meta-cell-count', formatCount(locale, cell.count), percentage(cell.percentage))}</>;
 }
 
 /** Answers to each meta statement per Explore opinion group (#322). Only organizers and
@@ -329,7 +330,8 @@ function MetaStatementsByGroup({report}: {report: Report}) {
           <th scope="col">{msg('conv-vote-pass')}</th>
         </tr></thead>
         <tbody>{item.groups.map((group, groupIndex) => <tr className="p6-results-row" key={groupIndex}>
-          <th scope="row">{msg('report-group-label', groupIndex + 1)}</th>
+          {/* Explore groups: the published report's other groups are the informed round's. */}
+          <th scope="row">{msg('report-meta-group-label', groupIndex + 1)}</th>
           {GROUP_CHOICES.map((choice) => <td key={choice}><GroupCell cell={group[choice]} smallCountLimit={block.smallCountLimit} /></td>)}
         </tr>)}</tbody>
       </table>)}

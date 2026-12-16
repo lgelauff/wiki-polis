@@ -108,6 +108,13 @@ def test_the_saved_math_reads_the_system_account_columns(client, saved_math):
     assert 'm.vote_counts ? s.pid::text' in query
     assert 'bm.members @> to_jsonb(s.pid)' in query
     assert 'p.uid = c.owner' in query
+    # Its votes are those the saved math saw: the last one per statement in the history,
+    # up to the math's last vote. A live read would take out a vote cast after the math ran.
+    votes = query.split('jsonb_build_array(v.tid, v.vote)')[1]
+    assert 'votes_latest_unique' not in votes
+    assert 'FROM votes h' in votes
+    assert 'h.created <= m.last_vote_timestamp' in votes
+    assert 'DISTINCT ON (h.tid)' in votes and 'ORDER BY h.tid, h.created DESC' in votes
     assert results.participant_count == 26
     assert results.groups[0].member_count == 11
 

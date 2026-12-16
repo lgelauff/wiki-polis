@@ -91,11 +91,11 @@ test('the per-group table has headers, and hidden counts are shown as text', asy
     '(conv-vote-agree)', '(conv-vote-disagree)', '(conv-vote-pass)',
   ]);
   const [first, second] = within(table).getAllByRole('row').slice(1);
-  expect(within(first!).getByRole('rowheader')).toHaveTextContent('(report-group-label: 1)');
+  expect(within(first!).getByRole('rowheader')).toHaveTextContent('(report-meta-group-label: 1)');
   expect(within(first!).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-    '(report-meta-cell-withheld)', '10 50%', '(results-count-under: 5)',
+    '(report-meta-cell-withheld)', '(report-meta-cell-count: 10, 50%)', '(results-count-under: 5)',
   ]);
-  expect(within(second!).getByRole('rowheader')).toHaveTextContent('(report-group-label: 2)');
+  expect(within(second!).getByRole('rowheader')).toHaveTextContent('(report-meta-group-label: 2)');
   // The second statement has no table, only the line that says so.
   expect(screen.getAllByRole('table')).toHaveLength(1);
   expect(screen.getByText('(report-meta-by-group-withheld)')).toBeVisible();

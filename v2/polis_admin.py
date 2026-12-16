@@ -475,10 +475,13 @@ def _jsonb_array(value: str) -> str:
 # - whether the saved math counted it: data -> 'user-vote-counts' is an object keyed by
 #   the pid as text, over the same participants as data -> 'n'. Read from the snapshot,
 #   not from the live votes, so a vote cast after the last math run changes nothing;
-# - its latest votes, as [tid, vote] pairs.
+# - its votes as the saved math saw them, as [tid, vote] pairs: per statement its last
+#   vote in the history (votes, by created) up to the math's last_vote_timestamp. The math
+#   reads votes by created up to that point, so a vote or re-vote cast after the last math
+#   run is not taken out of numbers that never held it.
 _ROUND_OPINION_MATH_SQL = f"""
     WITH m AS (
-        SELECT m.zid, m.data,
+        SELECT m.zid, m.data, m.last_vote_timestamp,
                m.data -> 'base-clusters' AS base_clusters,
                m.data -> 'group-clusters' AS group_clusters,
                m.data -> 'user-vote-counts' AS vote_counts
@@ -514,7 +517,12 @@ _ROUND_OPINION_MATH_SQL = f"""
            (SELECT COALESCE(jsonb_agg(jsonb_build_array(v.tid, v.vote) ORDER BY v.tid),
                             '[]'::jsonb)
             FROM system_pid s
-            JOIN votes_latest_unique v ON v.zid = m.zid AND v.pid = s.pid)
+            CROSS JOIN LATERAL (
+                SELECT DISTINCT ON (h.tid) h.tid, h.vote
+                FROM votes h
+                WHERE h.zid = m.zid AND h.pid = s.pid AND h.created <= m.last_vote_timestamp
+                ORDER BY h.tid, h.created DESC
+            ) v)
     FROM m
 """
 

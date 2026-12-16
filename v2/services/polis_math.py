@@ -63,8 +63,9 @@ def _system_account(group_ids: object, voted: object, votes: object) -> _SystemA
             return None
         choices[pair[0]] = _VOTE_CHOICE[pair[1]]
     group_id = group_ids[0] if group_ids else None
-    # `voted` says whether the saved math counted it; its votes are read live. Clustered,
-    # it must have been counted. Not counted, its votes (newer than the math) change nothing.
+    # `voted` says whether the saved math counted it; its votes are those the math saw
+    # (polis_admin reads them up to the math's last vote). Clustered, it must have been
+    # counted. Not counted, its votes change nothing.
     if group_id is not None and not voted:
         return None
     return _SystemAccount(group_id, voted, choices if voted else {})
