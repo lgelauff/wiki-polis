@@ -10,7 +10,8 @@ busy wiki, the same reason codes. What this adds is only what a personal run nee
 
 - only rows with agreed_to_wiki_mail = yes are mailed, each username once;
 - --skip-finished, for a mail about voting, leaves out people with no statements left
-  (statements_left = 0 in the download); without it everyone is mailed;
+  (statements_left = 0 in the download); without it everyone is mailed. Someone whose
+  number the download could not look up (statements_left = error) is mailed;
 - a dry run unless --send, and then it asks you to type SEND;
 - --to USERNAME sends one test mail to that account only, and needs no CSV;
 - one mail per --interval seconds (default 60, at least 5);
@@ -73,8 +74,12 @@ except ModuleNotFoundError as exc:  # pragma: no cover - only without requests i
 # the two the same.
 EXPECTED_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
                     'made_utc', 'statements_left')
-# A download from before the statements_left column (#689) is still read.
+# The header before the statements_left column (#689): refused like any other header,
+# with a line that says what to do.
 _COLUMNS_BEFORE_LEFT = EXPECTED_COLUMNS[:-1]
+# In the statements_left cell of someone whose number the download could not look up
+# (updates_download.LEFT_ERROR); a test keeps the two the same.
+LEFT_ERROR = 'error'
 USER_AGENT = f'{MW_USER_AGENT} personal updates mail'
 MIN_INTERVAL = 5.0
 
@@ -115,28 +120,31 @@ def unquote(value: str) -> str:
     return value[1:] if value.startswith("'") else value
 
 
-def read_list(path: str | Path, skip_finished: bool = False) -> tuple[str, list[str], int]:
+def read_list(path: str | Path,
+              skip_finished: bool = False) -> tuple[str, list[str], int, int]:
     """The consultation, the usernames that agreed to wiki-mail, in file order, each once,
-    and how many of them were left out for having no statements left. That is nobody
-    unless ``skip_finished``; a person without a count is never left out."""
+    how many of them were left out for having no statements left, and how many are
+    mailed although the download could not look up their number. Both are 0 unless
+    ``skip_finished``; a person without a number is never left out."""
     try:
         with open(path, encoding='utf-8-sig', newline='') as f:
             rows = list(csv.reader(f))
     except UnicodeDecodeError as exc:
         raise BadFile('the file is not UTF-8: use the downloaded CSV as it is') from exc
     header = tuple(rows[0]) if rows else ()
-    if header not in (EXPECTED_COLUMNS, _COLUMNS_BEFORE_LEFT):
+    if header == _COLUMNS_BEFORE_LEFT:
+        raise BadFile('this download is from before the statements_left column: download '
+                      'the list again')
+    if header != EXPECTED_COLUMNS:
         raise BadFile(f'not an updates download: header is {",".join(header)}')
-    if skip_finished and header != EXPECTED_COLUMNS:
-        raise BadFile('this download does not say how many statements people have left: '
-                      'download the list again to use --skip-finished')
     rows = [row for row in rows[1:] if any(row)]
-    if any(len(row) != len(header) for row in rows):
+    if any(len(row) != len(EXPECTED_COLUMNS) for row in rows):
         raise BadFile('a row has the wrong number of columns')
-    if skip_finished and any(row[5] and not (row[5].isascii() and row[5].isdigit())
-                             for row in rows):
-        raise BadFile('statements_left must be a whole number or empty: download the '
-                      'list again')
+    if skip_finished and any(
+            row[5] not in ('', LEFT_ERROR) and not (row[5].isascii() and row[5].isdigit())
+            for row in rows):
+        raise BadFile(f'statements_left must be a whole number, "{LEFT_ERROR}" or empty: '
+                      'download the list again')
     if any(row[0].startswith(_FORMULA_START) for row in rows):
         # The download guards such names with a quote; without it, a spreadsheet program
         # re-saved the file, and the names can no longer be trusted.
@@ -147,9 +155,11 @@ def read_list(path: str | Path, skip_finished: bool = False) -> tuple[str, list[
     consultation = unquote(consultations.pop()) if consultations else ''
     agreed = [row for row in rows if row[1] == 'yes' and unquote(row[0])]
     finished = {unquote(row[0]) for row in agreed
-                if skip_finished and row[5] and int(row[5]) == 0}
+                if skip_finished and row[5].isdigit() and int(row[5]) == 0}
+    errors = {unquote(row[0]) for row in agreed if skip_finished and row[5] == LEFT_ERROR}
     names = dict.fromkeys(unquote(row[0]) for row in agreed)
-    return consultation, [name for name in names if name not in finished], len(finished)
+    return (consultation, [name for name in names if name not in finished], len(finished),
+            len(errors - finished))
 
 
 def log_path(csv_path: str | Path, consultation: str, subject: str, text: str) -> Path:
@@ -318,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
         heading = 'Test mail to one account; nothing is logged.'
     else:
         try:
-            consultation, names, finished = read_list(a.csv, a.skip_finished)
+            consultation, names, finished, errors = read_list(a.csv, a.skip_finished)
             log = log_path(a.csv, consultation, subject, text)
             done, unknown = read_log(log)
         except (BadFile, BadLog) as exc:
@@ -330,6 +340,10 @@ def main(argv: list[str] | None = None) -> int:
                    f'per {a.interval:g} s, about {int(len(todo) * a.interval // 60)} min.')
         if a.skip_finished:
             heading += f'\n{finished} skipped: no statements left.'
+            if errors:
+                heading += (f'\n{errors} in the list have "{LEFT_ERROR}" for statements '
+                            'left: the download could not look up their number. They '
+                            'are mailed.')
 
     print(f'Wiki: {WIKI_HOSTS[a.wiki]}\nSubject: {subject}\n---\n{text}\n---\n{heading}')
     if _WIKITEXT.search(text):

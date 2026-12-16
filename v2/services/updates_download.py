@@ -22,8 +22,10 @@ checking who the bot should reach, and for sending an update by hand. Rules:
   counted as the person's own screen counts them (``services.informed_voting``); else,
   while statements can be answered, Polis's count for the consultation. The lookups are
   handed in by the caller, so this module still reads no Polis id; the count is in the
-  file and nowhere else. The cell is empty when there is no count: no such phase is
-  open, the lookup failed, or Polis does not know the person.
+  file and nowhere else. Someone Polis has no votes of has everything left. The cell is
+  empty when no such phase is open: there is nothing to count. It says ``error`` when
+  the number could not be looked up (Polis's database gave no answer, or the server
+  cannot tell who is who there): never a 0 on a guess, and the file is made all the same.
 - Nothing is kept: the file is built in memory for one request.
 """
 
@@ -50,6 +52,8 @@ UPDATE_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
 
 CSV_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
                'made_utc', 'statements_left')
+# In the statements_left cell of someone whose number could not be looked up (#689).
+LEFT_ERROR = 'error'
 # A spreadsheet program reads a cell that starts with one of these as a formula.
 _FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
 
@@ -63,7 +67,9 @@ class Agreed:
     username: str
     email: bool
     talk: bool
-    left: int | None = None   # statements left in the open phase; None: no count
+    # Statements left in the open phase; LEFT_ERROR: could not be looked up; None: no
+    # phase with statements to answer is open.
+    left: int | str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,8 +86,9 @@ def statements_left(
     subject: Callable[[Participant, object], str | None],
     progress: Callable[[str, list], dict | None],
     voted: Callable[[str, list], dict | None],
-) -> dict[int, int]:
+) -> dict[int, int] | None:
     """Participant id -> statements left to answer in the phase that is open now (#689).
+    None when no phase with statements to answer is open: there is nothing to count.
 
     ``subject(participant, conversation)`` is the name Polis knows the person by there.
     In the informed opinion phase ``voted(polis_id, subjects)`` gives the statements each
@@ -89,12 +96,14 @@ def statements_left(
     over the featured statements as the person's screen does. Otherwise, while
     statements can be answered, ``progress(polis_id, subjects)`` is Polis's count
     (``PolisServerClient.get_statement_progress_for_participants``). One lookup for
-    everyone. A person without an answer is left out, never given a guess.
+    everyone. A person whose number cannot be had (the lookup failed, or the person has
+    no subject) is left out, never given a guess. Someone Polis has no votes of is not
+    such a person: the lookups answer for them with nothing answered.
     """
     informed = bool(conversation.phase_informed_voting
                     and conversation.phase6_polis_conversation_id)
     if not informed and not conversation.phase_submission:
-        return {}
+        return None
     subjects = {person.id: subject(person, conversation) for person in participants}
     known = [name for name in subjects.values() if name]
     if not known:
@@ -115,8 +124,8 @@ def statements_left(
 
 def agreed_accounts(conversation, left=None) -> list[Agreed]:
     """Everyone who agreed to updates on at least one channel, by username.
-    ``left(conversation, participants)`` gives the statements left per participant id;
-    without it nobody has a count."""
+    ``left(conversation, participants)`` is ``statements_left`` with its lookups filled
+    in; without it nobody has a count. Someone it has no number for gets LEFT_ERROR."""
     if is_demo_conversation(conversation):
         return []
     ticks = (
@@ -142,11 +151,12 @@ def agreed_accounts(conversation, left=None) -> list[Agreed]:
         talk = ticked.get((person_id, 'talk')) == every_type
         if email or talk:
             agreed.append((person_id, username, email, talk))
-    counts: dict[int, int] = {}
+    counts: dict[int, int] | None = None
     if left is not None and agreed:
         counts = left(conversation, Participant.query.filter(
             Participant.id.in_([person_id for person_id, *_ in agreed])).all())
-    people = [Agreed(username, email, talk, counts.get(person_id))
+    people = [Agreed(username, email, talk,
+                     None if counts is None else counts.get(person_id, LEFT_ERROR))
               for person_id, username, email, talk in agreed]
     return sorted(people, key=lambda person: (person.username.casefold(), person.username))
 

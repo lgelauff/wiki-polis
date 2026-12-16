@@ -633,9 +633,9 @@ def _informed(slug):
 
 def test_while_statements_can_be_answered_the_count_is_poliss_count(app):
     conv = _conversation('open', phase_submission=True)
-    done, busy, unknown = _person('Done'), _person('Busy'), _person('Unknown To Polis')
+    done, busy, no_answer = _person('Done'), _person('Busy'), _person('No Answer')
     polis = Polis(remaining={done.id: 0, busy.id: 7})
-    assert polis.left(conv, [done, busy, unknown]) == {done.id: 0, busy.id: 7}
+    assert polis.left(conv, [done, busy, no_answer]) == {done.id: 0, busy.id: 7}
     assert polis.asked == [('progress', conv.polis_id)]     # one lookup for everyone
 
 
@@ -666,8 +666,8 @@ def test_without_an_answer_nobody_gets_a_count(app):
     informed = _informed('down-informed')
     person = _person('Someone')
     polis = Polis(remaining={person.id: 0}, voted={person.id: {11, 12}})
-    # No phase with statements to answer: nothing is asked.
-    assert polis.left(closed, [person]) == {} and polis.asked == []
+    # No phase with statements to answer: nothing is asked, and there is nothing to count.
+    assert polis.left(closed, [person]) is None and polis.asked == []
     # Nobody Polis could know by name (no trusted-sub binding): nothing is asked.
     assert polis.left(open_, [person], subject=lambda *_: None) == {} and polis.asked == []
     down = Polis(down=True)
@@ -676,15 +676,26 @@ def test_without_an_answer_nobody_gets_a_count(app):
 
 def test_the_csv_has_the_count_and_the_talk_page_list_does_not_look_it_up(app):
     conv = _conversation('counted', phase_submission=True)
-    done, busy, unknown = _person('Done'), _person('Busy'), _person('Unknown To Polis')
-    for n, person in enumerate([done, busy, unknown]):
+    done, busy, no_answer = _person('Done'), _person('Busy'), _person('No Answer')
+    for n, person in enumerate([done, busy, no_answer]):
         _join(conv, person, f'pseudonym-{n}', ['email', 'talk'])
     polis = Polis(remaining={done.id: 0, busy.id: 7})
     made = datetime(2026, 12, 16, tzinfo=timezone.utc)
     body = updates_download.build(conv, 'csv', made, polis.left).body
     rows = list(csv.reader(io.StringIO(body.decode('utf-8-sig'), newline='')))
+    # Never a 0 on a guess: who has no number has the word for it.
     assert {row[0]: row[5] for row in rows[1:]} == {
-        'Done': '0', 'Busy': '7', 'Unknown To Polis': ''}
+        'Done': '0', 'Busy': '7', 'No Answer': updates_download.LEFT_ERROR}
+    down = Polis(down=True)
+    body = updates_download.build(conv, 'csv', made, down.left).body
+    rows = list(csv.reader(io.StringIO(body.decode('utf-8-sig'), newline='')))
+    assert {row[5] for row in rows[1:]} == {updates_download.LEFT_ERROR}
+    conv.phase_submission = False               # nothing to count: empty, no lookup
+    down.asked.clear()
+    body = updates_download.build(conv, 'csv', made, down.left).body
+    rows = list(csv.reader(io.StringIO(body.decode('utf-8-sig'), newline='')))
+    assert {row[5] for row in rows[1:]} == {''} and down.asked == []
+    conv.phase_submission = True
     polis.asked.clear()
     updates_download.build(conv, 'talk_list', made, polis.left)
     assert updates_download.counts(conv) == {'email': 3, 'talk': 3}

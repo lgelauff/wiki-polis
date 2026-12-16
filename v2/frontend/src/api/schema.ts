@@ -4803,7 +4803,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc, statements_left (statements the person has not answered yet in the phase that is open now; empty when there is no count); a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
+            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc, statements_left (statements the person has not answered yet in the phase that is open now; empty when no such phase is open; the word error when the number could not be looked up); a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.updates_download import CSV_COLUMNS, Agreed, _csv
+from services.updates_download import CSV_COLUMNS, LEFT_ERROR, Agreed, _csv
 from services.wiki_bot import (
     API_ERROR,
     BLOCKED,
@@ -48,12 +48,13 @@ def run(client, names, log):
 
 def test_its_header_is_the_downloads_header():
     assert mailer.EXPECTED_COLUMNS == CSV_COLUMNS
+    assert mailer.LEFT_ERROR == LEFT_ERROR
 
 
 def test_only_people_who_agreed_to_wiki_mail_are_mailed(tmp_path):
     path = download(tmp_path, [agreed('Anna'), agreed('Bob', email=False, talk=True),
                                agreed('Cees')])
-    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Cees'], 0)
+    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Cees'], 0, 0)
 
 
 @pytest.mark.parametrize('name', ['=Eq', '+Plus', '-Min', '@At', "'Quote", 'Plain', 'Zoë'])
@@ -63,7 +64,7 @@ def test_the_spreadsheet_guard_is_undone(tmp_path, name):
 
 def test_a_file_re_saved_by_a_spreadsheet_is_refused(tmp_path):
     path = tmp_path / 'who.csv'
-    path.write_text(','.join(CSV_COLUMNS) + '\n=Eq,yes,no,nl-test,t\n', encoding='utf-8')
+    path.write_text(','.join(CSV_COLUMNS) + '\n=Eq,yes,no,nl-test,t,\n', encoding='utf-8')
     with pytest.raises(mailer.BadFile):
         mailer.read_list(path)
 
@@ -77,28 +78,25 @@ def test_a_file_that_is_no_updates_download_is_refused(tmp_path):
 
 def test_people_with_no_statements_left_are_skipped_only_when_asked(tmp_path):
     path = download(tmp_path, [agreed('Anna', left=0), agreed('Bob', left=3),
-                               agreed('Cees'),                      # no count: mailed
-                               agreed('Dirk', email=False, talk=True, left=0)])
+                               agreed('Cees'),                      # no phase open: mailed
+                               agreed('Dirk', email=False, talk=True, left=0),
+                               agreed('Eva', left=LEFT_ERROR),      # not looked up: mailed
+                               agreed('Fien', email=False, talk=True, left=LEFT_ERROR)])
     # Not asked: a mail that is not about voting goes to everyone.
-    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Bob', 'Cees'], 0)
-    assert mailer.read_list(path, skip_finished=True) == ('nl-test', ['Bob', 'Cees'], 1)
+    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Bob', 'Cees', 'Eva'], 0, 0)
+    assert mailer.read_list(path, skip_finished=True) == (
+        'nl-test', ['Bob', 'Cees', 'Eva'], 1, 1)
 
 
-def test_a_download_from_before_the_count_is_read_but_cannot_skip(tmp_path):
+@pytest.mark.parametrize('skip_finished', [False, True])
+@pytest.mark.parametrize('header', [
+    CSV_COLUMNS[:5],                       # a download from before the count (#689)
+    CSV_COLUMNS + ('extra',), CSV_COLUMNS[:4], CSV_COLUMNS[:5] + ('left',)])
+def test_any_other_header_is_refused(tmp_path, header, skip_finished):
     path = tmp_path / 'who.csv'
-    path.write_text(','.join(CSV_COLUMNS[:5]) + '\nAnna,yes,no,nl-test,t\n', encoding='utf-8')
-    assert mailer.read_list(path) == ('nl-test', ['Anna'], 0)
-    with pytest.raises(mailer.BadFile, match='download the list again'):
-        mailer.read_list(path, skip_finished=True)
-
-
-@pytest.mark.parametrize('header', [CSV_COLUMNS + ('extra',), CSV_COLUMNS[:4],
-                                    CSV_COLUMNS[:5] + ('left',)])
-def test_any_other_header_is_still_refused(tmp_path, header):
-    path = tmp_path / 'who.csv'
-    path.write_text(','.join(header) + '\n', encoding='utf-8')
+    path.write_text(','.join(header) + '\nAnna,yes,no,nl-test,t,\n', encoding='utf-8')
     with pytest.raises(mailer.BadFile):
-        mailer.read_list(path)
+        mailer.read_list(path, skip_finished=skip_finished)
 
 
 @pytest.mark.parametrize('cell', ['none', '-1', '0.0', ' 0'])
@@ -112,7 +110,7 @@ def test_a_count_that_is_no_whole_number_is_refused_when_skipping(tmp_path, cell
 
 def test_a_file_that_mixes_consultations_is_refused(tmp_path):
     path = tmp_path / 'who.csv'
-    path.write_text(','.join(CSV_COLUMNS) + '\nA,yes,no,one,t\nB,yes,no,two,t\n',
+    path.write_text(','.join(CSV_COLUMNS) + '\nA,yes,no,one,t,\nB,yes,no,two,t,\n',
                     encoding='utf-8')
     with pytest.raises(mailer.BadFile):
         mailer.read_list(path)
@@ -241,6 +239,18 @@ def test_a_dry_run_says_how_many_it_skipped(tmp_path, message, no_wiki, capsys):
     assert mailer.main(args + ['--skip-finished']) == 0
     out = capsys.readouterr().out
     assert '1 to mail' in out and '2 skipped' in out and 'Anna' not in out
+    assert LEFT_ERROR not in out
+
+
+def test_a_dry_run_says_how_many_are_mailed_without_a_number(tmp_path, message, no_wiki,
+                                                              capsys):
+    path = download(tmp_path, [agreed('Anna', left=LEFT_ERROR), agreed('Bob', left=0),
+                               agreed('Cees', left=LEFT_ERROR), agreed('Dirk', left=2)])
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S',
+                        '--skip-finished']) == 0
+    out = capsys.readouterr().out
+    assert '3 to mail' in out and f'2 in the list have "{LEFT_ERROR}"' in out
+    assert 'Anna' not in out
 
 
 def test_skipping_needs_a_list(message, no_wiki):
