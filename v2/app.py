@@ -50,6 +50,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          polis_server_config_error)
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
+from services import similar_statements, statement_checks
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -3170,6 +3171,8 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         'title': conv.title,
         'pseudonym': participation.pseudonym,
         **projection,
+        # The checks the Check step runs for this consultation's language (#559 part a).
+        'statementChecks': _statement_checks_available(conv),
         'capabilities': {
             'vote': True,
             # A meta statement is the organizer's wording: no improvements (#415).
@@ -3788,6 +3791,91 @@ def _submit_content_flag_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     }, 201 if result.created else 200)
 
 
+def _statement_check_api_payload(slug: str, criterion: str, text: str,
+                                 derived_from: int | None = None) -> dict:
+    """One check on a draft at the Check step (#559 part a). Advice only: nothing is
+    stored, and the draft is neither logged nor sent anywhere. A criterion that does not
+    run for this consultation's language is not found, like an unknown one."""
+    conv, _participant, participation = _require_explore_api_context(slug)
+    require_practice_consent(conv, participation)
+    text_value = clean_text(text)
+    if not fits(text_value):
+        abort(400, description='Statement text must contain 1 to 280 characters.')
+    if criterion == 'similar':
+        if criterion not in _statement_checks_available(conv):
+            abort(404)
+        match = _similar_statement(conv, text_value, derived_from)
+        return {
+            'criterion': criterion,
+            'noticed': match is not None,
+            'suggestion': None,
+            'existing': None if match is None else {'text': match.text},
+        }
+    finding = statement_checks.run(criterion, text_value, conv.language)
+    if finding is None:
+        abort(404)
+    return {
+        'criterion': criterion,
+        'noticed': finding.noticed,
+        'suggestion': finding.suggestion if finding.noticed else None,
+        'existing': None,
+    }
+
+
+def _similarity_setting(name: str) -> float:
+    try:
+        return max(0.0, min(1.0, float(current_app.config.get(name, 0) or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _statement_checks_available(conv: Conversation) -> list[str]:
+    """The Check step's checks for this consultation: the text checks for its language,
+    plus the similar-statement check while a site-wide threshold is set (#561, B9-5)."""
+    names = statement_checks.available(conv.language)
+    if (_similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
+            or _similarity_setting('STATEMENT_SIBLING_MIN_SIMILARITY')):
+        names.append('similar')
+    return names
+
+
+def _similar_statement(conv: Conversation, text: str,
+                       derived_from: int | None) -> similar_statements.Match | None:
+    """The closest existing statement to a draft (#561), or None. Best effort: anything
+    that fails answers "nothing noticed", never an error, so Submit is never held up."""
+    try:
+        # The stats database only: the Particiapi fallback has no moderation and lists
+        # rejected statements as approved, which would show them here.
+        result = _polis_server_client().get_statements(conv.polis_id)
+        if result is None:
+            return None
+        # Rejected (hidden) statements are never compared, so never shown (B9-7).
+        pending, approved, _hidden = result
+        rows = [*approved, *pending]
+        if derived_from is None:
+            threshold = _similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
+            wanted = None
+        else:
+            threshold = _similarity_setting('STATEMENT_SIBLING_MIN_SIMILARITY')
+            wanted = {
+                row.polis_statement_id for row in StatementProvenance.query.filter_by(
+                    conversation_id=conv.id, derived_from_tid=derived_from,
+                )
+            }
+        candidates = []
+        for row in rows:
+            tid = row.get('tid')
+            if not isinstance(tid, int) or isinstance(tid, bool):
+                continue
+            if wanted is None or tid in wanted:
+                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or '')))
+        return similar_statements.closest(text, candidates, threshold)
+    except Exception as exc:  # noqa: BLE001 - advice only
+        # The error's type only: a traceback could carry the draft or statement text.
+        current_app.logger.warning('similar-statement check unavailable: %s', type(exc).__name__)
+        return None
+
+
 def _statement_api_payload(
     slug: str, body: dict, idempotency_key: str,
 ) -> tuple[dict, int]:
@@ -3804,6 +3892,7 @@ def _statement_api_payload(
 
     parent_text = None
     scores = None
+    below_threshold = False
     if derived_from is not None:
         try:
             text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
@@ -3817,7 +3906,12 @@ def _statement_api_payload(
         scores = _statement_similarity_scores(text_value, parent_text)
         model, score = _preferred_similarity_score(scores)
         threshold = _derivative_similarity_threshold()
-        if threshold and score is not None and score < threshold:
+        below_threshold = bool(threshold and score is not None and score < threshold)
+        # A rewording far from its original is asked about, never refused (#469): the
+        # participant confirms, and the statement goes to moderation like any other. The
+        # question comes back before anything is reserved, so the confirmation is a clean
+        # resend with the same key.
+        if below_threshold and body.get('confirmedRewording') is not True:
             raise DerivativeSimilarityTooLow(
                 model=model, similarity=score, threshold=threshold,
             )
@@ -3920,6 +4014,9 @@ def _statement_api_payload(
             'statement.creation_moderation', conv_id=conv.id,
             target_type='statement', target_id=statement_id,
             decision=decision, policy=policy,
+            # Recorded from the score, not from the flag: a client that always sends the
+            # flag skips the question, never the record (#469).
+            **({'confirmed_below_threshold': True} if below_threshold else {}),
         )
         return response, 201
     except ExploreUpstreamError as exc:
@@ -5033,8 +5130,8 @@ def _admin_termination_api_payload(conv_id: int) -> dict:
     )
 
 
-def _load_admin_statement_sources(conv: Conversation):
-    """Load the upstream statement buckets and policy without exposing raw rows."""
+def _load_statement_buckets(conv: Conversation):
+    """The upstream (pending, approved, hidden) statement rows, or None."""
     result = _polis_server_client().get_statements(conv.polis_id)
     if result is None:
         try:
@@ -5043,6 +5140,12 @@ def _load_admin_statement_sources(conv: Conversation):
             ).get_statements(conv.polis_id)
         except PolisParticipantError:
             result = None
+    return result
+
+
+def _load_admin_statement_sources(conv: Conversation):
+    """Load the upstream statement buckets and policy without exposing raw rows."""
+    result = _load_statement_buckets(conv)
     strict_moderation = None
     try:
         settings = PolisParticipantClient(
@@ -6686,11 +6789,7 @@ def _preferred_similarity_score(scores: dict[str, float]) -> tuple[str | None, f
 
 
 def _derivative_similarity_threshold() -> float:
-    raw = current_app.config.get('STATEMENT_DERIVATIVE_MIN_SIMILARITY', 0)
-    try:
-        return max(0.0, min(1.0, float(raw)))
-    except (TypeError, ValueError):
-        return 0.0
+    return _similarity_setting('STATEMENT_DERIVATIVE_MIN_SIMILARITY')
 
 
 def record_statement_provenance(conv_id, new_tid, derived_from_tid,
@@ -6952,6 +7051,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
     app.config['STATEMENT_SIMILARITY_TIMEOUT'] = (
         os.environ.get('STATEMENT_SIMILARITY_TIMEOUT', '1.5')
+    )
+    # Similar-statement hints at the Check step (#561): off (0) unless set.
+    app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = (
+        os.environ.get('STATEMENT_DUPLICATE_MIN_SIMILARITY', '0')
+    )
+    app.config['STATEMENT_SIBLING_MIN_SIMILARITY'] = (
+        os.environ.get('STATEMENT_SIBLING_MIN_SIMILARITY', '0')
     )
     app.config['STATEMENT_DERIVATIVE_MIN_SIMILARITY'] = (
         os.environ.get('STATEMENT_DERIVATIVE_MIN_SIMILARITY', '0')
@@ -7844,6 +7950,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         submit_content_flag=_submit_content_flag_api_payload,
         submit_explore_vote=_explore_vote_api_payload,
         submit_statement=_statement_api_payload,
+        check_statement=_statement_check_api_payload,
         limiter=limiter,
     ))
     register_api_error_handlers(app)

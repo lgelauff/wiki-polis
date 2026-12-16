@@ -1058,7 +1058,7 @@ test('submits clearer wording through the idempotent statement contract', async 
   const text = screen.getByRole('textbox', {name: 'Suggest different wording'});
   expect(text).toHaveValue('Our movement should invest more in shared technical infrastructure.');
   fireEvent.change(text, {target: {value: 'Invest together in shared technical infrastructure.'}});
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
 });
@@ -1084,7 +1084,7 @@ test('a rewording identical to an existing statement says it is already in the c
   fireEvent.change(screen.getByRole('textbox', {name: 'Suggest different wording'}), {
     target: {value: 'Invest together in shared technical infrastructure.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   // Catches a duplicate refused upstream reaching the participant as "please try again":
   // resending the same wording can never succeed.
@@ -1110,7 +1110,7 @@ test('submits a new statement from the Explore loop', async () => {
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'Regional communities should share maintenance funding.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
 });
@@ -1142,7 +1142,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'A statement with an uncertain outcome.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   // The catalogue's warning, not the server's developer-facing message (rule 4). It has to
   // say not to start over, since a fresh composer means a fresh key and a possible duplicate.
@@ -1150,7 +1150,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   expect(alert).toHaveTextContent(testMessages['conv-err-outcome-unknown']!);
   expect(alert).not.toHaveTextContent('may have reached the voting service');
   expect(screen.getByRole('textbox', {name: 'Propose a new statement'})).toBeEnabled();
-  expect(screen.getByRole('button', {name: 'Submit & next'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: 'Submit'})).toBeEnabled();
 });
 
 test('renders explicit argument contribution states and submits through the typed API', async () => {
