@@ -4656,7 +4656,13 @@ def _updates_download_file(conv_id: int, file: str | None) -> 'updates_download.
     actor = _updates_download_actor()
     conv = Conversation.query.get_or_404(conv_id)
     made_at = datetime.now(timezone.utc)
-    download = updates_download.build(conv, file, made_at)
+    polis = _polis_server_client()
+    download = updates_download.build(
+        conv, file, made_at,
+        left=lambda conversation, participants: updates_download.statements_left(
+            conversation, participants, subject=_progress_subject,
+            progress=polis.get_statement_progress_for_participants,
+            voted=polis.get_voted_statements_for_participants))
     db.session.add(AuditEvent(
         actor_participant_id=actor.id, conversation_id=conv.id,
         operation='updates.download', target_type='updates_download', target_id=file,

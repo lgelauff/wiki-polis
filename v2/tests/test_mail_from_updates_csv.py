@@ -26,8 +26,8 @@ def download(tmp_path, people, slug='nl-test', name='who.csv'):
     return path
 
 
-def agreed(name, email=True, talk=False):
-    return Agreed(name, email, talk)
+def agreed(name, email=True, talk=False, left=None):
+    return Agreed(name, email, talk, left)
 
 
 class FakeClient:
@@ -53,7 +53,7 @@ def test_its_header_is_the_downloads_header():
 def test_only_people_who_agreed_to_wiki_mail_are_mailed(tmp_path):
     path = download(tmp_path, [agreed('Anna'), agreed('Bob', email=False, talk=True),
                                agreed('Cees')])
-    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Cees'])
+    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Cees'], 0)
 
 
 @pytest.mark.parametrize('name', ['=Eq', '+Plus', '-Min', '@At', "'Quote", 'Plain', 'Zoë'])
@@ -73,6 +73,41 @@ def test_a_file_that_is_no_updates_download_is_refused(tmp_path):
     path.write_text('username,email\nAnna,yes\n', encoding='utf-8')
     with pytest.raises(mailer.BadFile):
         mailer.read_list(path)
+
+
+def test_people_with_no_statements_left_are_skipped_only_when_asked(tmp_path):
+    path = download(tmp_path, [agreed('Anna', left=0), agreed('Bob', left=3),
+                               agreed('Cees'),                      # no count: mailed
+                               agreed('Dirk', email=False, talk=True, left=0)])
+    # Not asked: a mail that is not about voting goes to everyone.
+    assert mailer.read_list(path) == ('nl-test', ['Anna', 'Bob', 'Cees'], 0)
+    assert mailer.read_list(path, skip_finished=True) == ('nl-test', ['Bob', 'Cees'], 1)
+
+
+def test_a_download_from_before_the_count_is_read_but_cannot_skip(tmp_path):
+    path = tmp_path / 'who.csv'
+    path.write_text(','.join(CSV_COLUMNS[:5]) + '\nAnna,yes,no,nl-test,t\n', encoding='utf-8')
+    assert mailer.read_list(path) == ('nl-test', ['Anna'], 0)
+    with pytest.raises(mailer.BadFile, match='download the list again'):
+        mailer.read_list(path, skip_finished=True)
+
+
+@pytest.mark.parametrize('header', [CSV_COLUMNS + ('extra',), CSV_COLUMNS[:4],
+                                    CSV_COLUMNS[:5] + ('left',)])
+def test_any_other_header_is_still_refused(tmp_path, header):
+    path = tmp_path / 'who.csv'
+    path.write_text(','.join(header) + '\n', encoding='utf-8')
+    with pytest.raises(mailer.BadFile):
+        mailer.read_list(path)
+
+
+@pytest.mark.parametrize('cell', ['none', '-1', '0.0', ' 0'])
+def test_a_count_that_is_no_whole_number_is_refused_when_skipping(tmp_path, cell):
+    path = tmp_path / 'who.csv'
+    path.write_text(','.join(CSV_COLUMNS) + f'\nAnna,yes,no,nl-test,t,{cell}\n',
+                    encoding='utf-8')
+    with pytest.raises(mailer.BadFile):
+        mailer.read_list(path, skip_finished=True)
 
 
 def test_a_file_that_mixes_consultations_is_refused(tmp_path):
@@ -194,6 +229,23 @@ def test_a_dry_run_sends_nothing_needs_no_password_and_prints_no_names(tmp_path,
     assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S']) == 0
     out = capsys.readouterr().out
     assert '1 to mail' in out and 'Anna' not in out
+
+
+def test_a_dry_run_says_how_many_it_skipped(tmp_path, message, no_wiki, capsys):
+    path = download(tmp_path, [agreed('Anna', left=0), agreed('Bob', left=0),
+                               agreed('Cees', left=4)])
+    args = ['--csv', str(path), '--message', str(message), '--subject', 'S']
+    assert mailer.main(args) == 0
+    out = capsys.readouterr().out
+    assert '3 to mail' in out and 'skipped' not in out
+    assert mailer.main(args + ['--skip-finished']) == 0
+    out = capsys.readouterr().out
+    assert '1 to mail' in out and '2 skipped' in out and 'Anna' not in out
+
+
+def test_skipping_needs_a_list(message, no_wiki):
+    assert mailer.main(['--to', 'Me', '--message', str(message), '--subject', 'S',
+                        '--skip-finished']) == 2
 
 
 def test_a_dry_run_logs_in_only_when_asked(tmp_path, message, no_wiki):

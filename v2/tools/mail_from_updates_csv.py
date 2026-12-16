@@ -9,6 +9,8 @@ leaves the wiki exactly as one the platform sends: the same API calls, the same 
 busy wiki, the same reason codes. What this adds is only what a personal run needs:
 
 - only rows with agreed_to_wiki_mail = yes are mailed, each username once;
+- --skip-finished, for a mail about voting, leaves out people with no statements left
+  (statements_left = 0 in the download); without it everyone is mailed;
 - a dry run unless --send, and then it asks you to type SEND;
 - --to USERNAME sends one test mail to that account only, and needs no CSV;
 - one mail per --interval seconds (default 60, at least 5);
@@ -70,7 +72,9 @@ except ModuleNotFoundError as exc:  # pragma: no cover - only without requests i
 # repeated here so this script does not import the app's database layer; a test keeps
 # the two the same.
 EXPECTED_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
-                    'made_utc')
+                    'made_utc', 'statements_left')
+# A download from before the statements_left column (#689) is still read.
+_COLUMNS_BEFORE_LEFT = EXPECTED_COLUMNS[:-1]
 USER_AGENT = f'{MW_USER_AGENT} personal updates mail'
 MIN_INTERVAL = 5.0
 
@@ -111,19 +115,28 @@ def unquote(value: str) -> str:
     return value[1:] if value.startswith("'") else value
 
 
-def read_list(path: str | Path) -> tuple[str, list[str]]:
-    """The consultation, and the usernames that agreed to wiki-mail, in file order, each once."""
+def read_list(path: str | Path, skip_finished: bool = False) -> tuple[str, list[str], int]:
+    """The consultation, the usernames that agreed to wiki-mail, in file order, each once,
+    and how many of them were left out for having no statements left. That is nobody
+    unless ``skip_finished``; a person without a count is never left out."""
     try:
         with open(path, encoding='utf-8-sig', newline='') as f:
             rows = list(csv.reader(f))
     except UnicodeDecodeError as exc:
         raise BadFile('the file is not UTF-8: use the downloaded CSV as it is') from exc
     header = tuple(rows[0]) if rows else ()
-    if header != EXPECTED_COLUMNS:
+    if header not in (EXPECTED_COLUMNS, _COLUMNS_BEFORE_LEFT):
         raise BadFile(f'not an updates download: header is {",".join(header)}')
+    if skip_finished and header != EXPECTED_COLUMNS:
+        raise BadFile('this download does not say how many statements people have left: '
+                      'download the list again to use --skip-finished')
     rows = [row for row in rows[1:] if any(row)]
-    if any(len(row) != len(EXPECTED_COLUMNS) for row in rows):
+    if any(len(row) != len(header) for row in rows):
         raise BadFile('a row has the wrong number of columns')
+    if skip_finished and any(row[5] and not (row[5].isascii() and row[5].isdigit())
+                             for row in rows):
+        raise BadFile('statements_left must be a whole number or empty: download the '
+                      'list again')
     if any(row[0].startswith(_FORMULA_START) for row in rows):
         # The download guards such names with a quote; without it, a spreadsheet program
         # re-saved the file, and the names can no longer be trusted.
@@ -132,8 +145,11 @@ def read_list(path: str | Path) -> tuple[str, list[str]]:
     if len(consultations) > 1:
         raise BadFile('the file mixes consultations')
     consultation = unquote(consultations.pop()) if consultations else ''
-    names = [unquote(row[0]) for row in rows if row[1] == 'yes']
-    return consultation, list(dict.fromkeys(name for name in names if name))
+    agreed = [row for row in rows if row[1] == 'yes' and unquote(row[0])]
+    finished = {unquote(row[0]) for row in agreed
+                if skip_finished and row[5] and int(row[5]) == 0}
+    names = dict.fromkeys(unquote(row[0]) for row in agreed)
+    return consultation, [name for name in names if name not in finished], len(finished)
 
 
 def log_path(csv_path: str | Path, consultation: str, subject: str, text: str) -> Path:
@@ -270,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--send', action='store_true')
     p.add_argument('--check-login', action='store_true',
                    help='in a dry run, also log in to check the bot password')
+    p.add_argument('--skip-finished', action='store_true',
+                   help='for a mail about voting: leave out people with no statements left')
     p.add_argument('--new-message', action='store_true',
                    help='send although mails with another message already went out')
     a = p.parse_args(argv)
@@ -293,11 +311,14 @@ def main(argv: list[str] | None = None) -> int:
         if not a.to.strip():
             print('--to needs a username.')
             return 2
+        if a.skip_finished:
+            print('--skip-finished needs --csv.')
+            return 2
         todo = [a.to.strip()]
         heading = 'Test mail to one account; nothing is logged.'
     else:
         try:
-            consultation, names = read_list(a.csv)
+            consultation, names, finished = read_list(a.csv, a.skip_finished)
             log = log_path(a.csv, consultation, subject, text)
             done, unknown = read_log(log)
         except (BadFile, BadLog) as exc:
@@ -307,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
         heading = (f'Consultation: {consultation}\nLog: {log}\n'
                    f'{len(todo)} to mail ({len(names) - len(todo)} already in the log), one '
                    f'per {a.interval:g} s, about {int(len(todo) * a.interval // 60)} min.')
+        if a.skip_finished:
+            heading += f'\n{finished} skipped: no statements left.'
 
     print(f'Wiki: {WIKI_HOSTS[a.wiki]}\nSubject: {subject}\n---\n{text}\n---\n{heading}')
     if _WIKITEXT.search(text):
