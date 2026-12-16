@@ -68,6 +68,11 @@ def _system_account(group_ids: object, voted: object, votes: object) -> _SystemA
     # counted. Not counted, its votes change nothing.
     if group_id is not None and not voted:
         return None
+    # Counted, it voted at least once before the math ran. No such vote means the votes
+    # could not be matched to the math (no last vote time, say): taking it out of the
+    # participants but out of no tally would be a silent half-correction.
+    if voted and not choices:
+        return None
     return _SystemAccount(group_id, voted, choices if voted else {})
 
 

@@ -114,7 +114,7 @@ def test_the_saved_math_reads_the_system_account_columns(client, saved_math):
     assert 'votes_latest_unique' not in votes
     assert 'FROM votes h' in votes
     assert 'h.created <= m.last_vote_timestamp' in votes
-    assert 'DISTINCT ON (h.tid)' in votes and 'ORDER BY h.tid, h.created DESC' in votes
+    assert 'DISTINCT ON (h.tid)' in votes and 'ORDER BY h.tid, h.created DESC, h.vote' in votes
     assert results.participant_count == 26
     assert results.groups[0].member_count == 11
 
@@ -184,6 +184,9 @@ def test_a_consensus_position_that_does_not_fit_is_left_out(saved_math):
     ([], True, [[5, 2]]),          # Not a vote.
     ([], True, [[5, 0], [5, 0]]),  # Two votes on one statement.
     ('0', True, []),
+    # Counted by the math, yet no vote it saw: the votes do not match the math.
+    ([], True, []),
+    ([8], True, []),
     ([], 1, []),
 ])
 def test_unreadable_system_account_values_make_the_math_unreadable(saved_math, system):

@@ -3317,7 +3317,6 @@ a { color: var(--pass); }
   letter-spacing: normal;
   text-transform: none;
   color: inherit;
-  padding: 10px 8px;
   vertical-align: top;
   border-bottom: 1px solid var(--hairline-soft, var(--hairline));
 }
@@ -3326,7 +3325,8 @@ a { color: var(--pass); }
   vertical-align: top;
   border-bottom: 1px solid var(--hairline-soft, var(--hairline));
 }
-.p6-results-row:last-child td { border-bottom: none; }
+.p6-results-row:last-child td,
+.p6-results-row:last-child th { border-bottom: none; }
 
 .p6-col-stmt  { width: 40%; min-width: 160px; line-height: 1.4; }
 .p6-col-phase { width: 22%; min-width: 120px; }

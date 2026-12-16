@@ -521,7 +521,7 @@ _ROUND_OPINION_MATH_SQL = f"""
                 SELECT DISTINCT ON (h.tid) h.tid, h.vote
                 FROM votes h
                 WHERE h.zid = m.zid AND h.pid = s.pid AND h.created <= m.last_vote_timestamp
-                ORDER BY h.tid, h.created DESC
+                ORDER BY h.tid, h.created DESC, h.vote
             ) v)
     FROM m
 """
