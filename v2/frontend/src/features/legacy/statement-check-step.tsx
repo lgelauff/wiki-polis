@@ -147,11 +147,11 @@ export function FarRewordingQuestion({id, submitting, canSubmitAsNew, onConfirm,
 }
 
 /** A similar statement already in the consultation (#561): said to be someone else's, its
- *  text quoted as it stands, and marked when it is still waiting for moderation (B9-7). */
+ *  text quoted as it stands, approved or waiting alike (B9-7; owner, 2026-12-16). */
 function SimilarStatement({existing}: {existing: NonNullable<Existing>}) {
   const msg = useMessage();
   return <>
-    {msg(existing.waiting ? 'conv-check-similar-waiting' : 'conv-check-similar')}
+    {msg('conv-check-similar')}
     <blockquote className="statement-check-existing"><bdi>{existing.text}</bdi></blockquote>
   </>;
 }

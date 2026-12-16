@@ -135,20 +135,21 @@ def test_a_new_draft_close_to_an_approved_statement_shows_it(
                         {'text': 'Meetings should be shorter.'},
                         STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
     assert response.get_json()['data']['existing'] == {
-        'text': 'Meetings should be short.', 'waiting': False,
+        'text': 'Meetings should be short.',
     }
 
 
 def test_a_waiting_statement_is_shown_and_a_rejected_one_never(
     auth_client, participant, conversation, app,
 ):
-    """Owner decision B9-7 (2026-12-14): waiting text is shown; rejected is not compared."""
+    """Owner decision B9-7 (2026-12-14): waiting text is shown; rejected is not compared.
+    Catches the answer saying whether the match is waiting (owner, 2026-12-16): text only."""
     _join(participant, conversation)
     waiting = _similar(auth_client, app, _buckets(pending=[(3, 'Meetings should be short.')]),
                        {'text': 'Meetings should be shorter.'},
                        STATEMENT_DUPLICATE_MIN_SIMILARITY=0.8)
     assert waiting.get_json()['data']['existing'] == {
-        'text': 'Meetings should be short.', 'waiting': True,
+        'text': 'Meetings should be short.',
     }
     # A rejected statement identical to the draft is still never shown.
     rejected = _similar(auth_client, app, _buckets(hidden=[(4, 'Meetings should be shorter.')]),
@@ -181,7 +182,7 @@ def test_a_rewording_is_compared_with_the_other_rewordings_only(
 def test_case_and_spacing_do_not_hide_a_similar_statement():
     from services import similar_statements as s
     match = s.closest('meetings  SHOULD be shorter',
-                      [s.Candidate(1, 'Meetings should be shorter', False)], 0.95)
+                      [s.Candidate(1, 'Meetings should be shorter')], 0.95)
     assert match is not None and match.text == 'Meetings should be shorter'
 
 

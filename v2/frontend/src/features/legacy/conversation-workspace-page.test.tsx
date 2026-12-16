@@ -518,7 +518,7 @@ test('an ordinary statement keeps its label and the rewording option', async () 
  *  its Submit is always there, and nothing is sent until it is pressed. */
 const CHECK_URL = new URL('/api/v1/conversations/community-strategy/statement-checks/:criterion', globalThis.location.origin).toString();
 
-async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null; existing?: {text: string; waiting: boolean} | null} | 'fail'>, text = 'Label: meetings should be shorter') {
+async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null; existing?: {text: string} | null} | 'fail'>, text = 'Label: meetings should be shorter') {
   const posted: string[] = [];
   serve(workspace, {
     ...explore,
@@ -696,11 +696,11 @@ test('"Keep editing" returns to the box with the text intact', async () => {
   expect(field).not.toHaveAttribute('readonly');
 });
 
-test('a similar statement is quoted as someone else\'s, and marked when it is still waiting (#561)', async () => {
-  await openCheckStep({similar: {noticed: true, existing: {text: 'Meetings should be short.', waiting: true}}});
+test('a similar statement is quoted as someone else\'s (#561)', async () => {
+  await openCheckStep({similar: {noticed: true, existing: {text: 'Meetings should be short.'}}});
 
   const item = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getByRole('listitem');
-  expect(item).toHaveTextContent('(conv-check-similar-waiting)');
+  expect(item).toHaveTextContent('(conv-check-similar)');
   // Catches the other statement's text being shown as if it were the participant's draft.
   expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
   expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')).toHaveValue('Label: meetings should be shorter');

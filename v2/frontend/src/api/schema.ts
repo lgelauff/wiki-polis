@@ -3261,11 +3261,9 @@ export interface components {
             data: {
                 criterion: string;
                 noticed: boolean;
-                /** @description The similar check only (#561): the closest existing statement, approved or waiting; never a rejected one. */
+                /** @description The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one. */
                 existing: null | {
                     text: string;
-                    /** @description Still waiting for moderation (owner decision B9-7: its text is shown). */
-                    waiting: boolean;
                 };
                 /** @description A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark). */
                 suggestion: string | null;

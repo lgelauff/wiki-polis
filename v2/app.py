@@ -3735,7 +3735,7 @@ def _statement_check_api_payload(slug: str, criterion: str, text: str,
             'criterion': criterion,
             'noticed': match is not None,
             'suggestion': None,
-            'existing': None if match is None else {'text': match.text, 'waiting': match.waiting},
+            'existing': None if match is None else {'text': match.text},
         }
     finding = statement_checks.run(criterion, text_value, conv.language)
     if finding is None:
@@ -3777,7 +3777,7 @@ def _similar_statement(conv: Conversation, text: str,
             return None
         # Rejected (hidden) statements are never compared, so never shown (B9-7).
         pending, approved, _hidden = result
-        rows = [(row, False) for row in approved] + [(row, True) for row in pending]
+        rows = [*approved, *pending]
         if derived_from is None:
             threshold = _similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
             wanted = None
@@ -3789,12 +3789,12 @@ def _similar_statement(conv: Conversation, text: str,
                 )
             }
         candidates = []
-        for row, waiting in rows:
+        for row in rows:
             tid = row.get('tid')
             if not isinstance(tid, int) or isinstance(tid, bool):
                 continue
             if wanted is None or tid in wanted:
-                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or ''), waiting))
+                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or '')))
         return similar_statements.closest(text, candidates, threshold)
     except Exception as exc:  # noqa: BLE001 - advice only
         # The error's type only: a traceback could carry the draft or statement text.

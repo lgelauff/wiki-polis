@@ -2,9 +2,10 @@
 
 Compares a draft with the statements already in the consultation: a new statement with
 every approved or waiting statement, a rewording with the other rewordings of the same
-original. The best match at or above the threshold is returned with its text, marked when
-it is still waiting for moderation. Showing waiting text is the owner's decision (B9-7,
-2026-12-14), reversing D9-8; rejected statements are never compared. Thresholds are
+original. The best match at or above the threshold is returned with its text only: the
+participant is not told whether it is approved or waiting (owner, 2026-12-16). Showing
+waiting text is the owner's decision (B9-7, 2026-12-14), reversing D9-8; rejected
+statements are never compared. Thresholds are
 site-wide settings, off (0) by default (B9-5); the scorer is the in-process character score,
 so no text leaves the server. A match needs most of the text already: the threshold is what
 keeps this from being a way to read waiting statements by guessing.
@@ -19,14 +20,12 @@ from dataclasses import dataclass
 class Candidate:
     tid: int
     text: str
-    waiting: bool
 
 
 @dataclass(frozen=True)
 class Match:
     tid: int
     text: str
-    waiting: bool
     score: float
 
 
@@ -58,5 +57,5 @@ def closest(draft: str, candidates: Iterable[Candidate], threshold: float) -> Ma
             continue
         score = round(matcher.ratio(), 4)
         if score >= threshold and (best is None or score > best.score):
-            best = Match(candidate.tid, candidate.text, candidate.waiting, score)
+            best = Match(candidate.tid, candidate.text, score)
     return best
