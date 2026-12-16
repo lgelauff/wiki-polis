@@ -38,7 +38,8 @@ const lifecycle: Lifecycle = {
   publicationReadiness: {windowOpen: false, preconditions: []},
   statistics: {upstreamUnavailable: false, groups: [{key: 'submission', label: 'Explore', tiles: []}],
     informedVoting: {participants: 9, statementCount: 4, excludedStatementCount: 0, excludedParticipantCount: 0,
-      largestShift: {text: 'Regional communities should share infrastructure funding.', shift: 12}}},
+      // An open process: the statement is named, its exact shift is withheld.
+      largestShift: {text: 'Regional communities should share infrastructure funding.', shift: null}}},
   counts: {participants: 12, openFlags: 1, featuredStatements: 4},
   capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
   links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
@@ -75,6 +76,20 @@ function serve(payload: Lifecycle, onRead?: () => void) {
     return HttpResponse.json({data: payload});
   }));
 }
+
+test('the largest shift is named without its size before the final report, and with it after', async () => {
+  serve(lifecycle);
+  const open = renderConsole();
+  expect(await screen.findByText(/Regional communities should share infrastructure funding\./, {}, {timeout: 10_000})).toBeVisible();
+  expect(open.container.querySelector('.p6-shift')).toBeNull();
+  open.unmount();
+
+  const informedVoting = {...lifecycle.statistics.informedVoting!, largestShift: {text: 'Regional communities should share infrastructure funding.', shift: 12}};
+  serve({...closedLifecycle, statistics: {...closedLifecycle.statistics, informedVoting}});
+  const closed = renderConsole();
+  expect(await screen.findByText(/Regional communities should share infrastructure funding\./, {}, {timeout: 10_000})).toBeVisible();
+  expect(closed.container.querySelector('.p6-shift')).toHaveTextContent('12');
+});
 
 test('the page renders the console shell, not the legacy header and role bar', async () => {
   serve(lifecycle);
