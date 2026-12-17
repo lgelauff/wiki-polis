@@ -726,6 +726,7 @@
     "admin-moderation-sort-aria": "Sort",
     "admin-moderation-sort-oldest": "Oldest first",
     "admin-moderation-sort-based-on": "Based on",
+    "admin-based-on-original-elsewhere": "Original, not in this list:",
     "admin-moderation-queue-empty": "Nothing to moderate.",
     "admin-moderation-approve-statement": "Approve statement $1",
     "admin-moderation-hide-statement": "Hide statement $1",

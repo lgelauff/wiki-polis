@@ -13,13 +13,13 @@ import {
   putAdminStatementMeta,
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
-import {sortByBasedOn} from './admin-based-on';
+import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
 import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {useRowFocus} from './admin-row-focus';
 import {StatementActions} from './admin-statement-actions';
-import {StatementProvenance} from './admin-provenance';
+import {FamilyContext, StatementProvenance, familyIndent} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
@@ -83,31 +83,33 @@ const MOVED: Record<Status, string> = {
 };
 
 /** "Most responses" is what a reader of the statements wants first; "Oldest first" is the order
- *  they arrived; "Based on" groups a correction under the statement it corrects, with the
- *  same function as the Moderation queue (`sortByBasedOn`). All three sort what is already
- *  loaded. */
+ *  they arrived; "Based on" sorts by family, biggest first, each rewording under the
+ *  statement it rewords, with the same function as the Moderation queue (`sortByFamily`,
+ *  over all three lists). All three sort what is already loaded. */
 type Sort = 'most-responses' | 'oldest' | 'based-on';
 
 function responseTotal(statement: Statement): number {
   return statement.votes.agree + statement.votes.pass + statement.votes.disagree;
 }
 
-function sortStatements(rows: Statement[], sort: Sort): Statement[] {
-  if (sort === 'based-on') return sortByBasedOn(rows);
+function sortStatements(rows: Statement[], all: Statement[], sort: Sort): BasedOnEntry<Statement>[] {
+  if (sort === 'based-on') return sortByFamily(rows, all);
   const byId = [...rows].sort((left, right) => left.id - right.id);
   if (sort === 'most-responses') {
-    return byId.sort((left, right) => responseTotal(right) - responseTotal(left) || left.id - right.id);
+    return flatEntries(byId.sort((left, right) => responseTotal(right) - responseTotal(left) || left.id - right.id));
   }
-  return byId;
+  return flatEntries(byId);
 }
 
 /** One statement as one row: a star when it is featured, the text, its number as a muted
  *  suffix (what "↳ #N", Featured's add by number and "Corrects statement #" refer to),
  *  where it came from, its votes and what can be done to it. The row's id is the target of
  *  "↳ #N" on the rows derived from it. */
-function StatementRow({conversationId, statement, sourceShown, csrfToken, move, onMeta, onError}: {
+function StatementRow({conversationId, statement, depth, context, sourceShown, csrfToken, move, onMeta, onError}: {
   conversationId: number;
   statement: Statement;
+  depth: number;
+  context: Statement | null;
   sourceShown: boolean;
   csrfToken: string;
   move: (statement: Statement, status: Status) => void;
@@ -160,7 +162,8 @@ function StatementRow({conversationId, statement, sourceShown, csrfToken, move, 
   ) : null;
   return (
     <li className="admin-row" id={`statement-${statement.id}`} data-row-id={statement.id}>
-      <div className="admin-row__text">
+      {context && <FamilyContext original={context} />}
+      <div className="admin-row__text" style={familyIndent(depth)}>
         {statement.featured && (
           <span className="admin-row__star" title={msg('conv-arg-featured-label')}>
             <span aria-hidden="true">★ </span>
@@ -405,11 +408,13 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   let empty = msg('admin-content-no-match');
   if (total === 0) empty = msg('admin-content-empty');
   else if (inView.length === 0) empty = emptyPosition[position];
-  const rows = sortStatements(
+  const entries = sortStatements(
     inView.filter((statement) => needle === ''
       || statement.text.toLowerCase().includes(needle)),
+    [...data.statements.approved, ...data.statements.pending, ...data.statements.hidden],
     sort,
   );
+  const rows = entries.map((entry) => entry.row);
 
   const shown = new Set(rows.map((row) => row.id));
   const {listRef, emptyRef, rowRemoved} = useRowFocus(rows.map((row) => row.id));
@@ -466,11 +471,13 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
 
         {rows.length ? (
           <ul className="admin-rows" ref={listRef}>
-            {rows.map((statement) => (
+            {entries.map(({row: statement, depth, context}) => (
               <StatementRow
                 key={statement.id}
                 conversationId={conversationId}
                 statement={statement}
+                depth={depth}
+                context={context}
                 sourceShown={!!statement.provenance
                   && shown.has(statement.provenance.derivedFromId)}
                 csrfToken={csrfToken}
