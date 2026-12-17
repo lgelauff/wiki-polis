@@ -252,7 +252,7 @@ export function AdminSettingsFrame({announcer, children, conversationId, gatingT
  * The moderation policy is not one of the fields the settings endpoint takes, so it is
  * written by its own request -- `{mode}` on `PUT …/statement-moderation-policy` -- but
  * not by its own button: Basics has one Save, which sends this request when, and only when,
- * the checkbox differs from what is stored (see `AdminSettingsPage`). The section is part
+ * the chosen answer differs from what is stored (see `AdminSettingsPage`). The section is part
  * of the settings form and has no form of its own; a nested form is invalid HTML, and its
  * submit would also reach the settings form.
  *
@@ -272,21 +272,24 @@ function ApprovalSection({conversationId, canEdit, strict, onChange}: {
   const msg = useMessage();
   const {data} = useSuspenseQuery(adminStatementWorkspaceQuery(conversationId));
   const stored = data.moderationPolicy.mode === 'moderate';
-  const storedText = data.moderationPolicy.available
-    ? (stored ? msg('admin-settings-value-yes') : msg('admin-settings-value-no')) : '';
+  // Both answers are named, so neither reads as the absence of the other (owner, #252).
+  const choiceLabel = (moderate: boolean) =>
+    msg(moderate ? 'stmts-moderation-moderate' : 'stmts-moderation-auto');
   return (
     <section aria-labelledby="settings-approval">
       <h2 id="settings-approval">{msg('stmts-modsettings-heading')}</h2>
-      {canEdit && data.moderationPolicy.available ? <label className="checkbox-label">
-        <input
-          type="checkbox"
-          name="strict_moderation"
-          value="1"
-          checked={strict ?? stored}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        {msg('stmts-strict-label')}
-      </label> : <SettingValue label={msg('stmts-strict-label')} value={storedText} />}
+      {canEdit && data.moderationPolicy.available ? <fieldset className="access-choices">
+        <legend>{msg('stmts-moderation-legend')}</legend>
+        {[true, false].map((moderate) => (
+          <label className="access-choice" key={String(moderate)}>
+            <input type="radio" name="statement_moderation"
+              value={moderate ? 'moderate' : 'auto_approve'}
+              checked={(strict ?? stored) === moderate} onChange={() => onChange(moderate)} />
+            <span>{choiceLabel(moderate)}</span>
+          </label>
+        ))}
+      </fieldset> : <SettingValue label={msg('stmts-moderation-legend')}
+        value={data.moderationPolicy.available ? choiceLabel(stored) : ''} />}
     </section>
   );
 }

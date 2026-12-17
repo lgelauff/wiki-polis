@@ -317,8 +317,6 @@ TAGS:
     - admin-settings-tab-vouchers
     - admin-settings-tabs-aria
     - admin-settings-unchanged
-    - admin-settings-value-no
-    - admin-settings-value-yes
     - admin-shell-content
     - admin-shell-licence
     - admin-shell-moderation
@@ -651,6 +649,9 @@ TAGS:
     - stmts-meta-mark
     - stmts-meta-unmark
     - stmts-meta-warn-responses
+    - stmts-moderation-auto
+    - stmts-moderation-legend
+    - stmts-moderation-moderate
     - stmts-modsettings-heading
     - stmts-pending-empty
     - stmts-seed-corrects-label
@@ -659,7 +660,6 @@ TAGS:
     - stmts-seed-label
     - stmts-seed-meta-label
     - stmts-seed-submit
-    - stmts-strict-label
     - stmts-vlabel-a
     - stmts-vlabel-d
     - stmts-vlabel-p
