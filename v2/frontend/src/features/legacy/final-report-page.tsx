@@ -4,14 +4,15 @@ import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
-import {useParticipantCountFormat, usePercentFormat} from '../../i18n/numbers';
+import {formatCount, useParticipantCountFormat, usePercentFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
-import {rankOpinionStatements} from './statement-rankings';
+import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
+type GroupCell = components['schemas']['ResultsGroupCell'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
 
 /** Previews report the round's status. Published reports specify when the route skipped it. */
@@ -40,23 +41,28 @@ function truncated(value: string, length: number) {
 }
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
- *  the public view (#233). Percentages are whole numbers, rounded by the server. */
+ *  the public view (#233). Percentages are whole numbers, rounded by the server; in a
+ *  site admin's preview they are bands, and the bar is drawn from their middles. */
 function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
   const {percentages, counts} = tally;
   const msg = useMessage();
-  const format = usePercentFormat();
+  const percentage = useReportedPercentFormat();
+  const participantCount = useParticipantCountFormat();
   if (!percentages) return <span className="p6-bar-label muted">{msg('results-tally-few', floor)}</span>;
-  const percentage = (value: number) => format(value, {digits: 0});
+  const widths = voteBarWidths(percentages);
+  const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
+  // Before the final report a preview carries the number of responses as a range.
+  const label = !counts ? msg('conv-bar-shares', agree, disagree, pass)
+    : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
+    : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
   const title = msg('report-bar-title', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass));
   return <>
     <div className="p6-vote-bar" title={title}>
-      <div className="p6-bar-agree" style={{width: `${percentages.agree}%`}} />
-      <div className="p6-bar-disagree" style={{width: `${percentages.disagree}%`}} />
-      <div className="p6-bar-pass" style={{width: `${percentages.pass}%`}} />
+      <div className="p6-bar-agree" style={{width: `${widths.agree}%`}} />
+      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
+      <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
     </div>
-    <span className="p6-bar-label">{counts
-      ? msg('report-bar-label', percentage(percentages.agree), percentage(percentages.pass), counts.voters)
-      : msg('conv-bar-label', percentage(percentages.agree), percentage(percentages.pass))}</span>
+    <span className="p6-bar-label">{label}</span>
   </>;
 }
 
@@ -191,13 +197,16 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
   </div>;
 }
 
-function OpinionShift({statements, floor}: {statements: Statement[]; floor: number}) {
+/** The two rounds side by side. In the final report each row has its shift and the rows are
+ *  explained as sorted by it. A site admin's preview comes before the final report, where the
+ *  shift is withheld: the shift column and the lines about it are left out, not shown empty. */
+function RoundComparison({statements, floor, preview}: {statements: Statement[]; floor: number; preview: boolean}) {
   const msg = useMessage();
   const percentage = usePercentFormat();
   if (statements.length === 0) return null;
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-shift-heading')} <span className="report-section-sub">{msg('report-shift-sub')}</span></h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}><span dangerouslySetInnerHTML={richHtml(msg('report-shift-intro', `<a href="#methodology" class="report-anchor">${escapeHtml(msg('report-methodology-link'))}</a>`))} /> {msg('report-shift-sorted')}</p>
+    {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}><span dangerouslySetInnerHTML={richHtml(msg('report-shift-intro', `<a href="#methodology" class="report-anchor">${escapeHtml(msg('report-methodology-link'))}</a>`))} /> {msg('report-shift-sorted')}</p>}
     {/* Four columns do not fit a phone: the table scrolls in its own box, not the page. */}
     <div className="report-table-scroll">
     <table className="p6-results-table report-table" aria-label={msg('report-table-aria')}>
@@ -205,16 +214,16 @@ function OpinionShift({statements, floor}: {statements: Statement[]; floor: numb
         <th className="p6-col-stmt">{msg('report-col-statement')}</th>
         <th className="p6-col-phase">{msg('report-col-initial')}</th>
         <th className="p6-col-phase">{msg('report-col-informed')}</th>
-        <th className="p6-col-shift">{msg('report-col-shift')} <span className="report-col-note">{msg('report-col-shift-note')}</span></th>
+        {!preview && <th className="p6-col-shift">{msg('report-col-shift')} <span className="report-col-note">{msg('report-col-shift-note')}</span></th>}
       </tr></thead>
       <tbody>{statements.map((statement) => <tr className="p6-results-row" key={statement.featuredStatementId}>
         <td className="p6-col-stmt">{statement.statement}</td>
         <td className="p6-col-phase">{statement.initial ? <LegacyVoteBar tally={statement.initial} floor={floor} /> : <span className="muted">—</span>}</td>
         <td className="p6-col-phase">{statement.informed && <LegacyVoteBar tally={statement.informed} floor={floor} />}</td>
-        <td className="p6-col-shift">{statement.agreementShift === null
+        {!preview && <td className="p6-col-shift">{statement.agreementShift === null
           ? <span className="muted">—</span>
           : <span className={`p6-shift${statement.agreementShift > 0 ? ' p6-shift--up' : statement.agreementShift < 0 ? ' p6-shift--down' : ''}`}>{percentage(statement.agreementShift, {signed: true, digits: 0})}</span>}
-        </td>
+        </td>}
       </tr>)}</tbody>
     </table>
     </div>
@@ -225,7 +234,7 @@ function OpinionGroups({groups, heading, preview}: {
   groups: Report['opinionGroups']; heading: string; preview: boolean;
 }) {
   const msg = useMessage();
-  const percentage = usePercentFormat();
+  const percentage = useReportedPercentFormat();
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
   return <div className="report-section">
@@ -242,7 +251,7 @@ function OpinionGroups({groups, heading, preview}: {
       </p>
       {group.positions.map((position, index) => <div className="results-row" key={`${position.choice}-${index}`}>
         <span className={`results-badge results-${position.choice}`}>{position.choice === 'agree' ? msg('report-badge-agree') : msg('report-badge-disagree')}</span>
-        {position.percentage !== null && <span className="results-pct">{percentage(position.percentage, {digits: 0})}</span>}
+        {position.percentage !== null && <span className="results-pct">{percentage(position.percentage)}</span>}
         <span className="results-text">{msg('conv-results-quoted', position.statement)}</span>
       </div>)}
     </div>)}
@@ -261,17 +270,89 @@ function ReportOpinionGroups({report}: {report: Report}) {
   </>;
 }
 
-function Methodology({informed}: {informed: InformedRound}) {
+/** The overall answers to the Explore round's meta statements (#322). The server sends
+ *  them with the full view of the report only. */
+function MetaStatements({report}: {report: Report}) {
+  const msg = useMessage();
+  const statements = report.metaStatements ?? [];
+  if (statements.length === 0) return null;
+  return <div className="report-section">
+    <h2 className="report-section-heading">{msg('report-meta-heading')}</h2>
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-intro')}</p>
+    {statements.map((item, index) => <div className="report-stmt-row" key={index}>
+      <p className="report-stmt-text">{item.statement}</p>
+      <LegacyVoteBar tally={item.tally} floor={report.dataAvailability.responseFloor} />
+    </div>)}
+  </div>;
+}
+
+const GROUP_CHOICES = ['agree', 'disagree', 'pass'] as const;
+
+/** One count of a per-group table. The server decides what is shown: a small count and a
+ *  count withheld to protect one arrive without a number. */
+function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: number}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percentage = useReportedPercentFormat();
+  if (cell.display === 'small') return <>{msg('results-count-under', formatCount(locale, smallCountLimit))}</>;
+  if (cell.display === 'withheld' || (cell.count === null && cell.percentage === null)) return <span className="muted">{msg('report-meta-cell-withheld')}</span>;
+  // Before the final report (a site admin's preview) a cell has a band and no count.
+  if (cell.count === null) return <>{percentage(cell.percentage!)}</>;
+  if (cell.percentage === null) return <>{formatCount(locale, cell.count)}</>;
+  return <>{msg('report-meta-cell-count', formatCount(locale, cell.count), percentage(cell.percentage))}</>;
+}
+
+/** Answers to each meta statement per Explore opinion group (#322). Only organizers and
+ *  site admins receive this block; for everyone else the server leaves it out. */
+function MetaStatementsByGroup({report}: {report: Report}) {
+  const msg = useMessage();
+  const block = report.metaStatementsByGroup;
+  if (!block) return null;
+  const heading = <h2 className="report-section-heading">{msg('report-meta-by-group-heading')}</h2>;
+  if (block.status === 'withheld') return <div className="report-section">
+    {heading}
+    <p className="muted">{msg('report-meta-by-group-withheld')}</p>
+  </div>;
+  return <div className="report-section">
+    {heading}
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-by-group-intro')}</p>
+    {block.statements.map((item, index) => item.status === 'withheld'
+      ? <div className="report-stmt-row" key={index}>
+        <p className="report-stmt-text">{item.statement}</p>
+        <p className="muted">{msg('report-meta-by-group-withheld')}</p>
+      </div>
+      : <table className="p6-results-table report-table" style={{marginBottom: '1.25rem'}} key={index}>
+        <caption className="report-stmt-text" style={{textAlign: 'start'}}>{item.statement}</caption>
+        <thead><tr>
+          <td />
+          <th scope="col">{msg('conv-vote-agree')}</th>
+          <th scope="col">{msg('conv-vote-disagree')}</th>
+          <th scope="col">{msg('conv-vote-pass')}</th>
+        </tr></thead>
+        <tbody>{item.groups.map((group, groupIndex) => <tr className="p6-results-row" key={groupIndex}>
+          {/* Explore groups: the published report's other groups are the informed round's. */}
+          <th scope="row">{msg('report-meta-group-label', groupIndex + 1)}</th>
+          {GROUP_CHOICES.map((choice) => <td key={choice}><GroupCell cell={group[choice]} smallCountLimit={block.smallCountLimit} /></td>)}
+        </tr>)}</tbody>
+      </table>)}
+  </div>;
+}
+
+/** A preview comes before the final report, so it states the rule for bands (the sentence
+ *  the preliminary results use) and leaves out the shift column's explanation. */
+function Methodology({informed, preview}: {informed: InformedRound; preview: boolean}) {
   const msg = useMessage();
   return <div className="report-section" id="methodology">
     <h2 className="report-section-heading">{msg('report-methodology-heading')}</h2>
     <h3 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h3>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
-    <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-disclosure')}</p>
+    <p className="muted" style={{fontSize: 13}}>{msg(preview ? 'conv-preliminary-methodology' : 'report-methodology-disclosure')}</p>
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-live-counts')}</p>
     {informed !== 'skipped' && <>
-      <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
-      <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
+      {!preview && <>
+        <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
+        <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
+      </>}
       <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
       <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
@@ -287,10 +368,13 @@ function ResultsBody({report}: {report: Report}) {
     {report.participation.matchedRounds != null && <ParticipationSummary report={report} />}
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
     <ReportOpinionGroups report={report} />
+    <MetaStatements report={report} />
+    <MetaStatementsByGroup report={report} />
   </>;
   // Before the informed opinion round, the results are the Explore round's and the
   // arguments (#598); the sections built on the informed round say it has not happened.
   const informed = informedRound(report);
+  const preview = report.publication === 'preview';
   return <>
     <ParticipationSummary report={report} />
     <div className="report-section">
@@ -300,7 +384,7 @@ function ResultsBody({report}: {report: Report}) {
     </div>
     <InitialOpinions statements={report.statements} floor={report.dataAvailability.responseFloor} />
     <ArgumentMap statements={report.statements} />
-    {informed === 'included' && report.dataAvailability.detailedCounts && <OpinionShift statements={report.statements} floor={report.dataAvailability.responseFloor} />}
+    {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}
@@ -308,7 +392,9 @@ function ResultsBody({report}: {report: Report}) {
       <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
       <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>
     </div>}
-    <Methodology informed={informed} />
+    <MetaStatements report={report} />
+    <MetaStatementsByGroup report={report} />
+    <Methodology informed={informed} preview={preview} />
   </>;
 }
 

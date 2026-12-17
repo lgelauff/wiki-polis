@@ -8,12 +8,14 @@ import io
 import json
 import re
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import pytest
 
 from db import (ACCOUNT_KIND_VOUCHER, AdminRole, AuditEvent, Conversation, ConversationBan,
-                Participant, Participation, ReminderOptIn, db)
+                FeaturedStatement, Participant, Participation, ReminderOptIn, db)
 from services import reminder_settings, updates_download
+from services.informed_voting import build_informed_voting_state
 from services.reminders import PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS
 from tests.conftest import _xid, login
 
@@ -293,8 +295,11 @@ def test_the_counts_are_per_channel_and_carry_no_names(client, world):
 def test_the_csv_holds_this_consultations_opt_ins_per_channel(client, world):
     rows = _csv_rows(_fetch(_admin(client, world), world['here'], 'csv'))
     assert tuple(rows[0]) == updates_download.CSV_COLUMNS == (
-        'username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation', 'made_utc')
-    assert all(len(row) == 5 for row in rows)
+        'username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation', 'made_utc',
+        'statements_left')
+    assert all(len(row) == 6 for row in rows)
+    # No phase with statements to answer is open here: nobody has a count.
+    assert {row[5] for row in rows[1:]} == {''}
     assert {row[0]: (row[1], row[2]) for row in rows[1:]} == EXPECTED
     # In username order: nothing of the order people joined in.
     assert [row[0] for row in rows[1:]] == sorted(EXPECTED, key=str.casefold)
@@ -568,3 +573,148 @@ def test_agreed_means_every_message_type_on_that_channel(app):
         updates_download.Agreed('Person 4', email=True, talk=False),
         updates_download.Agreed('Person 9', email=False, talk=True),
     ]
+
+
+# ── Statements left (#689) ───────────────────────────────────────────────────
+
+class Polis:
+    """Stands in for Polis's database. Subjects are 'subject-<participant id>'."""
+
+    def __init__(self, *, remaining=None, voted=None, down=False):
+        self.remaining = remaining or {}      # participant id -> statements left
+        self.answered = voted or {}           # participant id -> phase-6 statement ids
+        self.down = down
+        self.asked = []                       # (lookup, polis id) per query
+
+    @staticmethod
+    def subject(participant, conversation):
+        return f'subject-{participant.id}'
+
+    def progress(self, polis_id, subjects):
+        self.asked.append(('progress', polis_id))
+        if self.down:
+            return None
+        return {f'subject-{person_id}': {'total': left + 2, 'voted': 2, 'remaining': left}
+                for person_id, left in self.remaining.items()
+                if f'subject-{person_id}' in subjects}
+
+    def voted(self, polis_id, subjects):
+        self.asked.append(('voted', polis_id))
+        if self.down:
+            return None
+        return {f'subject-{person_id}': set(tids) for person_id, tids in self.answered.items()
+                if f'subject-{person_id}' in subjects}
+
+    def left(self, conversation, participants, subject=None):
+        return updates_download.statements_left(
+            conversation, participants, subject=subject or self.subject,
+            progress=self.progress, voted=self.voted)
+
+
+def _featured(conv, n, *, phase6_id, confirmed=True, text='A statement'):
+    item = FeaturedStatement(conversation_id=conv.id, polis_statement_id=n,
+                             statement_text=text, confirmed_by_admin=confirmed,
+                             phase6_polis_statement_id=phase6_id)
+    db.session.add(item)
+    db.session.commit()
+    return item
+
+
+def _informed(slug):
+    conv = _conversation(slug, phase_informed_voting=True,
+                         phase6_polis_conversation_id=f'{slug}-p6')
+    _featured(conv, 1, phase6_id=11)
+    _featured(conv, 2, phase6_id=12)
+    _featured(conv, 3, phase6_id=None)                      # cannot be answered yet
+    _featured(conv, 4, phase6_id=14, confirmed=False)       # not on anyone's screen
+    _featured(conv, 5, phase6_id=15, text='')
+    return conv
+
+
+def test_while_statements_can_be_answered_the_count_is_poliss_count(app):
+    conv = _conversation('open', phase_submission=True)
+    done, busy, no_answer = _person('Done'), _person('Busy'), _person('No Answer')
+    polis = Polis(remaining={done.id: 0, busy.id: 7})
+    assert polis.left(conv, [done, busy, no_answer]) == {done.id: 0, busy.id: 7}
+    assert polis.asked == [('progress', conv.polis_id)]     # one lookup for everyone
+
+
+def test_in_the_informed_phase_the_featured_statements_are_counted(app):
+    conv = _informed('informed')
+    done, half, fresh = _person('Done'), _person('Half'), _person('Fresh')
+    # 99: a vote on a statement that is on nobody's screen takes nothing off the count.
+    polis = Polis(voted={done.id: {11, 12}, half.id: {12, 14, 99}, fresh.id: set()})
+    assert polis.left(conv, [done, half, fresh]) == {done.id: 0, half.id: 1, fresh.id: 2}
+    # That phase's own Polis conversation, not the first round's (#690).
+    assert polis.asked == [('voted', 'informed-p6')]
+
+
+@pytest.mark.parametrize('voted', [set(), {11}, {12, 14}, {11, 12, 15, 99}])
+def test_the_informed_count_is_the_count_on_the_persons_own_screen(app, voted):
+    conv = _informed('screen')
+    person = _person('Someone')
+    joined = _join(conv, person, 'quiet-egret')
+    screen = build_informed_voting_state(
+        conversation_id=conv.id, participation=joined,
+        participant_payload={'votes': sorted(voted)})['progress']
+    assert Polis(voted={person.id: voted}).left(conv, [person]) == {
+        person.id: screen['remaining']}
+
+
+def test_without_an_answer_nobody_gets_a_count(app):
+    closed, open_ = _conversation('closed'), _conversation('down', phase_submission=True)
+    informed = _informed('down-informed')
+    person = _person('Someone')
+    polis = Polis(remaining={person.id: 0}, voted={person.id: {11, 12}})
+    # No phase with statements to answer: nothing is asked, and there is nothing to count.
+    assert polis.left(closed, [person]) is None and polis.asked == []
+    # Nobody Polis could know by name (no trusted-sub binding): nothing is asked.
+    assert polis.left(open_, [person], subject=lambda *_: None) == {} and polis.asked == []
+    down = Polis(down=True)
+    assert down.left(open_, [person]) == {} and down.left(informed, [person]) == {}
+
+
+def test_the_csv_has_the_count_and_the_talk_page_list_does_not_look_it_up(app):
+    conv = _conversation('counted', phase_submission=True)
+    done, busy, no_answer = _person('Done'), _person('Busy'), _person('No Answer')
+    for n, person in enumerate([done, busy, no_answer]):
+        _join(conv, person, f'pseudonym-{n}', ['email', 'talk'])
+    polis = Polis(remaining={done.id: 0, busy.id: 7})
+    made = datetime(2026, 12, 16, tzinfo=timezone.utc)
+    body = updates_download.build(conv, 'csv', made, polis.left).body
+    rows = list(csv.reader(io.StringIO(body.decode('utf-8-sig'), newline='')))
+    # Never a 0 on a guess: who has no number has the word for it.
+    assert {row[0]: row[5] for row in rows[1:]} == {
+        'Done': '0', 'Busy': '7', 'No Answer': updates_download.LEFT_ERROR}
+    down = Polis(down=True)
+    body = updates_download.build(conv, 'csv', made, down.left).body
+    rows = list(csv.reader(io.StringIO(body.decode('utf-8-sig'), newline='')))
+    assert {row[5] for row in rows[1:]} == {updates_download.LEFT_ERROR}
+    conv.phase_submission = False               # nothing to count: empty, no lookup
+    down.asked.clear()
+    body = updates_download.build(conv, 'csv', made, down.left).body
+    rows = list(csv.reader(io.StringIO(body.decode('utf-8-sig'), newline='')))
+    assert {row[5] for row in rows[1:]} == {''} and down.asked == []
+    conv.phase_submission = True
+    polis.asked.clear()
+    updates_download.build(conv, 'talk_list', made, polis.left)
+    assert updates_download.counts(conv) == {'email': 3, 'talk': 3}
+    assert polis.asked == []
+
+
+def test_the_download_asks_polis_with_each_persons_subject(client, world, app):
+    world['here'].phase_submission = True
+    db.session.commit()
+    app.config['PARTICIAPI_SUB_SECRET'] = 'sub-secret'
+    app.config['POLIS_DATABASE_URL'] = 'postgresql://localhost/polis'
+    seen = {}
+
+    def progress(self, polis_id, subjects):
+        seen[polis_id] = list(subjects)
+        return {subject: {'total': 4, 'voted': 4 - n, 'remaining': n}
+                for n, subject in enumerate(sorted(subjects))}
+
+    with patch('app.PolisServerClient.get_statement_progress_for_participants', progress):
+        rows = _csv_rows(_fetch(_admin(client, world), world['here'], 'csv'))
+    assert sorted(row[5] for row in rows[1:]) == [str(n) for n in range(len(EXPECTED))]
+    assert len(set(seen[world['here'].polis_id])) == len(EXPECTED)
