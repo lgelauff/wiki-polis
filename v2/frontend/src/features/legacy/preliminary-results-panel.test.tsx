@@ -32,7 +32,7 @@ function statement(id: number, viewerChoice: Statement['viewerChoice']): Stateme
     featuredStatementId: id, statement: `Statement ${id}`,
     // The preliminary view is one round: no initial tally and no shift.
     initial: null, informed: banded(40, 30, 30),
-    agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    agreementShift: null, consensus: {initial: null, informed: null}, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 

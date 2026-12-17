@@ -33,6 +33,11 @@ function rankValue(value: ReportedPercentage): number {
   return typeof value === 'number' ? value : value.lower;
 }
 
+/** Whether a listed statement is significantly above two thirds (#699). */
+export function consensusSignificant(statement: Statement, round: OpinionRound): boolean {
+  return statement.consensus[round]?.significant ?? false;
+}
+
 function tallyFor(statement: Statement, round: OpinionRound): VoteTally | null {
   return round === 'initial' ? statement.initial : statement.informed;
 }
@@ -43,9 +48,12 @@ export function rankOpinionStatements(statements: Statement[], round: OpinionRou
     const percentages = tallyFor(statement, round)?.percentages;
     return percentages ? [{statement, percentages}] : [];
   });
-  const consensus = [...available]
+  // The consensus list is the server's (#699): at least two thirds of all responses agree,
+  // tested on the exact counts, which the page does not have before the final report. Every
+  // listed statement is shown, highest agree share first.
+  const consensus = available
+    .filter(({statement}) => statement.consensus[round] !== null)
     .sort((left, right) => rankValue(right.percentages.agree) - rankValue(left.percentages.agree))
-    .slice(0, 3)
     .map(({statement}) => statement);
   // Divisive means many people on both sides: rank by the smaller of agree and disagree.
   // A statement nobody agreed or nobody disagreed with is not divisive, whatever its pass share.

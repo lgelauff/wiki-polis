@@ -3545,6 +3545,10 @@ export interface components {
              */
             endedAt: string | null;
         };
+        ConsensusMark: {
+            /** @description Significantly above two thirds after Holm's correction. */
+            significant: boolean;
+        };
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
@@ -3552,6 +3556,11 @@ export interface components {
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
+            /** @description The consensus list (#699), per round: null when the statement is not on it; listed when at least two thirds of all responses to it agree (pass included in the base) and its tally is shown. significant: a one-sided exact binomial test of an agree share above two thirds, Holm-corrected across the listed statements of that round, at 5%. */
+            consensus: {
+                initial: components["schemas"]["ConsensusMark"] | null;
+                informed: components["schemas"]["ConsensusMark"] | null;
+            };
             /** @enum {string|null} */
             viewerChoice: "agree" | "pass" | "disagree" | null;
             /** @enum {string|null} */

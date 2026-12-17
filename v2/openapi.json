@@ -3286,9 +3286,17 @@
           "endedAt": {"type": ["string", "null"], "format": "date-time", "description": "Null when the phase has not ended, or when its end was not recorded."}
         }
       },
+      "ConsensusMark": {
+        "type": "object",
+        "required": ["significant"],
+        "additionalProperties": false,
+        "properties": {
+          "significant": {"type": "boolean", "description": "Significantly above two thirds after Holm's correction."}
+        }
+      },
       "ResultsStatement": {
         "type": "object",
-        "required": ["featuredStatementId", "statement", "initial", "informed", "agreementShift", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
+        "required": ["featuredStatementId", "statement", "initial", "informed", "agreementShift", "consensus", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
         "additionalProperties": false,
         "properties": {
           "featuredStatementId": {"type": "integer", "minimum": 1},
@@ -3296,6 +3304,16 @@
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview)."},
+          "consensus": {
+            "type": "object",
+            "required": ["initial", "informed"],
+            "additionalProperties": false,
+            "description": "The consensus list (#699), per round: null when the statement is not on it; listed when at least two thirds of all responses to it agree (pass included in the base) and its tally is shown. significant: a one-sided exact binomial test of an agree share above two thirds, Holm-corrected across the listed statements of that round, at 5%.",
+            "properties": {
+              "initial": {"oneOf": [{"$ref": "#/components/schemas/ConsensusMark"}, {"type": "null"}]},
+              "informed": {"oneOf": [{"$ref": "#/components/schemas/ConsensusMark"}, {"type": "null"}]}
+            }
+          },
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerMatchesGroup": {"type": ["boolean", "null"]},

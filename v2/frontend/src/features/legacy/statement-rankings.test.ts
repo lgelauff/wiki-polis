@@ -16,9 +16,11 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
       percentages: {agree: share(agree), pass: share(pass), disagree: share(disagree)},
       belowFloor: false,
     };
+  // As the server lists it (#699): at least two thirds of the responses agree.
+  const mark = voters >= 10 && 3 * agree >= 2 * voters ? {significant: false} : null;
   return {
     featuredStatementId: id, statement: `Statement ${id}`, initial: tally, informed: tally,
-    agreementShift: null, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
+    agreementShift: null, consensus: {initial: mark, informed: mark}, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
     personalDelta: null,
   };
 }
@@ -57,7 +59,7 @@ test('divisive ranks by the smaller side, at most three', () => {
 });
 
 // Before the final report the server sends bands (reporting_rules.percent_band).
-function bandedRow(id: number, agree: number, pass: number, disagree: number): Statement {
+function bandedRow(id: number, agree: number, pass: number, disagree: number, listed = false): Statement {
   const band = (percent: number) => {
     const lower = Math.min(Math.floor(percent / 10) * 10, 90);
     return {lower, upper: lower + 10};
@@ -65,16 +67,36 @@ function bandedRow(id: number, agree: number, pass: number, disagree: number): S
   const tally = {
     counts: null, percentages: {agree: band(agree), pass: band(pass), disagree: band(disagree)}, belowFloor: false,
   };
-  return {...row(id, 0, 0, 0), initial: null, informed: tally};
+  return {
+    ...row(id, 0, 0, 0), initial: null, informed: tally,
+    consensus: {initial: null, informed: listed ? {significant: false} : null},
+  };
 }
 
 test('banded statements rank by band; the same band keeps the order the server sent', () => {
   const {consensus} = rankOpinionStatements(
-    [bandedRow(1, 62, 8, 30), bandedRow(2, 91, 4, 5), bandedRow(3, 68, 2, 30), bandedRow(4, 75, 5, 20)],
+    [bandedRow(1, 67, 3, 30, true), bandedRow(2, 91, 4, 5, true), bandedRow(3, 68, 2, 30, true),
+      bandedRow(4, 75, 5, 20, true), bandedRow(5, 62, 8, 30)],
     'informed',
   );
 
-  expect(ids(consensus)).toEqual([2, 4, 1]);
+  expect(ids(consensus)).toEqual([2, 4, 1, 3]);
+});
+
+test('the consensus list is what the server listed: every such statement, nothing else (#699)', () => {
+  // 7 of 10 agree is listed; 6 of 10 is not, however high it ranks; no cap of three.
+  const {consensus} = rankOpinionStatements(
+    [row(1, 6, 0, 4), row(2, 7, 0, 3), row(3, 20, 0, 0), row(4, 9, 1, 0), row(5, 8, 2, 0)],
+    'informed',
+  );
+
+  expect(ids(consensus)).toEqual([3, 4, 5, 2]);
+});
+
+test('no statement qualifies: the consensus list is empty', () => {
+  const {consensus} = rankOpinionStatements([row(1, 6, 0, 4), row(2, 5, 5, 0)], 'informed');
+
+  expect(consensus).toEqual([]);
 });
 
 test('a banded statement with either side in the lowest band is not divisive', () => {

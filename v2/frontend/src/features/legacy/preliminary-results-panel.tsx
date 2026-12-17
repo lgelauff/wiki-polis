@@ -5,6 +5,7 @@ import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
+import {ConsensusMark} from './consensus-mark';
 
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
@@ -29,9 +30,9 @@ function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
 
 // No "Yours" line: a participant's own choice in the results waits for the personal lens
 // (owner, 2026-10-17).
-function OpinionRows({statements, msg}: {statements: Statement[]; msg: Message}) {
+function OpinionRows({statements, msg, marked = false}: {statements: Statement[]; msg: Message; marked?: boolean}) {
   return statements.map((statement) => statement.informed && <div className="report-stmt-row" key={statement.featuredStatementId}>
-    <p className="report-stmt-text">{statement.statement}</p>
+    <p className="report-stmt-text">{statement.statement}{marked && <ConsensusMark statement={statement} round="informed" />}</p>
     <VoteBar tally={statement.informed} msg={msg} />
   </div>);
 }
@@ -65,7 +66,8 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
         <>
           {consensus.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-highest-agreement')}</h3>
-            <OpinionRows statements={consensus} msg={msg} />
+            <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-consensus-rule')}</p>
+            <OpinionRows statements={consensus} msg={msg} marked />
           </section>}
           {divisive.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-most-divisive')}</h3>

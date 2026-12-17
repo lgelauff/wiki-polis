@@ -8,6 +8,7 @@ import {formatCount, useParticipantCountFormat, usePercentFormat, useReportedPer
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
+import {ConsensusMark} from './consensus-mark';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -146,8 +147,9 @@ function InitialOpinions({statements, floor}: {statements: Statement[]; floor: n
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-initial-intro')}</p>
     {consensus.length > 0 && <>
       <h3 className="report-section-sub-heading">{msg('report-highest-agreement')}</h3>
+      <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-consensus-rule')}</p>
       {consensus.map((statement) => <div className="report-stmt-row" key={`consensus-${statement.featuredStatementId}`}>
-        <p className="report-stmt-text">{statement.statement}</p>
+        <p className="report-stmt-text">{statement.statement}<ConsensusMark statement={statement} round="initial" /></p>
         <LegacyVoteBar tally={statement.initial!} floor={floor} />
       </div>)}
     </>}

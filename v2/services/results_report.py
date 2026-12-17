@@ -30,6 +30,10 @@ def _agreement_shift(row: dict) -> int | None:
     )
 
 
+# Which row of the results holds each round's counts.
+ROUND_ROW = {'initial': 'p2', 'informed': 'p6'}
+
+
 def _choice(vote: int | None) -> str | None:
     """The viewer's own vote as a stable identifier, from the raw Polis value.
 
@@ -145,6 +149,8 @@ def build_results_report(
             ),
             # An exact shift would narrow the two bands it sits between.
             'agreementShift': _agreement_shift(row) if detailed and final else None,
+            # Filled in below, once every statement's counts are known (#699).
+            'consensus': {'initial': None, 'informed': None},
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
             'viewerGroupChoice': group_choice,
@@ -160,6 +166,17 @@ def build_results_report(
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
+    # The consensus list (#699), per round, over the statements whose tally is shown.
+    for key, shown in (('initial', detailed and report_shape), ('informed', detailed)):
+        marks = reporting_rules.consensus({
+            index: (int((row.get(ROUND_ROW[key]) or {}).get('n_agree') or 0),
+                    int((row.get(ROUND_ROW[key]) or {}).get('n_voters') or 0))
+            for index, row in enumerate(results.get('statements', []))
+        }) if shown else {}
+        for index, item in enumerate(statements):
+            item['consensus'][key] = (
+                {'significant': marks[index]} if index in marks else None
+            )
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:

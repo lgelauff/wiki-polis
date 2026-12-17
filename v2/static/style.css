@@ -3625,6 +3625,12 @@ a { color: var(--pass); }
   margin: 0 0 .35rem;
 }
 
+/* A consensus statement significantly above two thirds (#699): a check after the text. */
+.report-consensus-mark {
+  color: var(--agree);
+  font-weight: 600;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────────
    Arguments tab redesign — at-* components
    Additive; does not override existing arg-* rules.

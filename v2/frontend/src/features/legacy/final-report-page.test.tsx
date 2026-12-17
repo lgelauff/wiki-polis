@@ -40,7 +40,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
     statement: 'Regional communities should share infrastructure funding.',
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
-    agreementShift: 10,
+    agreementShift: 10, consensus: {initial: null, informed: null},
     viewerChoice: null,
     viewerGroupChoice: null,
     viewerMatchesGroup: null,
@@ -166,6 +166,27 @@ test('the opinion-shift table scrolls inside its own box, so a phone page does n
   expect(table?.parentElement).toHaveClass('report-table-scroll');
 });
 
+test('the consensus list holds what the server listed, a check only on significant ones (#699)', async () => {
+  const first = reportFixture.statements[0]!;
+  const second = {...first, featuredStatementId: first.featuredStatementId + 1, statement: 'A second statement.'};
+  const third = {...first, featuredStatementId: first.featuredStatementId + 2, statement: 'A third statement.'};
+  renderReport({...reportFixture, statements: [
+    {...first, consensus: {initial: {significant: true}, informed: null}},
+    {...second, consensus: {initial: {significant: false}, informed: null}},
+    {...third, consensus: {initial: null, informed: null}},
+  ]});
+
+  const marks = await screen.findAllByTitle(/./, {selector: '.report-consensus-mark'}, {timeout: 5000});
+  // One mark, on the significant statement; it is named for screen readers, not by the glyph.
+  expect(marks).toHaveLength(1);
+  expect(marks[0]!.closest('.report-stmt-text')).toHaveTextContent(first.statement);
+  expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
+  expect(marks[0]!.querySelector('.sr-only')?.textContent).toBe(marks[0]!.getAttribute('title'));
+  const section = marks[0]!.closest('.report-section')!;
+  expect(section.textContent).toContain('A second statement.');
+  expect(section.querySelectorAll('.report-stmt-row').length).toBeGreaterThanOrEqual(2);
+});
+
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
   const first = reportFixture.statements[0]!;
   const withheld = {counts: null, percentages: null, belowFloor: true};
@@ -215,7 +236,7 @@ const previewFixture: components['schemas']['ResultsReport'] = {
     ...reportFixture.statements[0]!,
     initial: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
     informed: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-    agreementShift: null,
+    agreementShift: null, consensus: {initial: null, informed: null},
   }],
   opinionGroups: [{
     label: 'SERVER GROUP', memberCount: {lower: 10, upper: 14},
@@ -375,7 +396,7 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     ...previewFixture.statements[0]!,
     informed: null,
-    agreementShift: null,
+    agreementShift: null, consensus: {initial: null, informed: null},
     arguments: {for: ['Shared costs are lower.'], against: []},
   }],
   opinionGroups: [],
