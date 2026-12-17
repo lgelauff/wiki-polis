@@ -1233,6 +1233,7 @@
     "admin-staff-reminder-type-phase-opened": "Phase opened",
     "admin-staff-reminder-type-phase-closing": "Phase closing soon",
     "admin-staff-reminder-type-results": "Results",
+    "admin-participant-reminder-type-unanswered": "Statements still to respond to",
     "admin-staff-reminder-counts": "Staff who opted in: wiki-mail $1, talk page $2.",
     "admin-staff-reminder-approved": "The bot is approved for automatic sends on $1.",
     "admin-staff-reminder-not-approved": "The bot is not approved for automatic sends on $1.",
