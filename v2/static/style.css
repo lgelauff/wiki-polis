@@ -3308,12 +3308,25 @@ a { color: var(--pass); }
   text-align: left;
   border-bottom: 1px solid var(--hairline);
 }
+/* A row header reads as the row's label, not as a column label (no uppercase: it breaks
+   the dotted and dotless i of Turkish). */
+.p6-results-table th[scope="row"] {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hairline-soft, var(--hairline));
+}
 .p6-results-table td {
   padding: 10px 8px;
   vertical-align: top;
   border-bottom: 1px solid var(--hairline-soft, var(--hairline));
 }
-.p6-results-row:last-child td { border-bottom: none; }
+.p6-results-row:last-child td,
+.p6-results-row:last-child th { border-bottom: none; }
 
 .p6-col-stmt  { width: 40%; min-width: 160px; line-height: 1.4; }
 .p6-col-phase { width: 22%; min-width: 120px; }
