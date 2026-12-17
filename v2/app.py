@@ -4534,7 +4534,8 @@ def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
     The rules are the command line's (`vouchers import`): codes are normalised as at
     entry, invalid lines are listed, duplicates and weak codes are counted and never
     listed (they may be live codes), and nothing is saved when no line is valid. No
-    code goes into the audit row or a log line: only the count and the batch id.
+    code goes into the audit row or a log line: only counts and the batch id. Every
+    import gets an audit row, also one that added nothing.
     """
     # Access codes are access: organizers (and site admins) only, as for invitations.
     conv = _require_organizer_for_conv(conv_id)
@@ -4550,9 +4551,12 @@ def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
         db.session.rollback()
         raise AccessCodeSaveFailed() from None
     batch_id = batch.id if result.added else None
-    if batch_id is not None:
-        record_audit('access_code.import', conv_id=conv.id, target_type='voucher_batch',
-                     target_id=batch_id, count=len(result.added))
+    # Every import is recorded, also one that added nothing: a run of imports that only
+    # find duplicates is how someone would test which codes exist.
+    record_audit('access_code.import', conv_id=conv.id,
+                 target_type='voucher_batch' if batch_id is not None else None,
+                 target_id=batch_id, count=len(result.added),
+                 duplicates=len(result.duplicates), rejected=len(result.rejected))
     return {
         'batchId': batch_id,
         'outcome': {
