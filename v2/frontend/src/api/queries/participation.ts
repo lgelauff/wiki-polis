@@ -163,6 +163,25 @@ export async function createStatement(
   ).data;
 }
 
+/** One check on a draft at the Check step (#559 part a). Nothing is stored. */
+export async function checkStatementDraft(
+  slug: string,
+  criterion: components['schemas']['ExploreState']['statementChecks'][number],
+  text: string,
+  derivedFromStatementId: number | null,
+  csrfToken: string,
+  signal?: AbortSignal,
+) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/statement-checks/{criterion}', {
+      params: {path: {slug, criterion}},
+      body: derivedFromStatementId === null ? {text} : {text, derivedFromStatementId},
+      headers: {'X-CSRFToken': csrfToken},
+      ...(signal ? {signal} : {}),
+    }))
+  ).data;
+}
+
 export const argumentMappingQuery = (slug: string) => queryOptions({
   queryKey: ['argument-mapping', slug],
   queryFn: async () => (

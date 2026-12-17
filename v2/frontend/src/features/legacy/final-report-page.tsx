@@ -4,7 +4,7 @@ import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
-import {useParticipantCountFormat, usePercentFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {formatCount, useParticipantCountFormat, usePercentFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
@@ -14,6 +14,7 @@ import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
+type GroupCell = components['schemas']['ResultsGroupCell'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
 
 /** Previews report the round's status. Published reports specify when the route skipped it. */
@@ -271,6 +272,74 @@ function ReportOpinionGroups({report}: {report: Report}) {
   </>;
 }
 
+/** The overall answers to the Explore round's meta statements (#322). The server sends
+ *  them with the full view of the report only. */
+function MetaStatements({report}: {report: Report}) {
+  const msg = useMessage();
+  const statements = report.metaStatements ?? [];
+  if (statements.length === 0) return null;
+  return <div className="report-section">
+    <h2 className="report-section-heading">{msg('report-meta-heading')}</h2>
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-intro')}</p>
+    {statements.map((item, index) => <div className="report-stmt-row" key={index}>
+      <p className="report-stmt-text">{item.statement}</p>
+      <LegacyVoteBar tally={item.tally} floor={report.dataAvailability.responseFloor} />
+    </div>)}
+  </div>;
+}
+
+const GROUP_CHOICES = ['agree', 'disagree', 'pass'] as const;
+
+/** One count of a per-group table. The server decides what is shown: a small count and a
+ *  count withheld to protect one arrive without a number. */
+function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: number}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percentage = useReportedPercentFormat();
+  if (cell.display === 'small') return <>{msg('results-count-under', formatCount(locale, smallCountLimit))}</>;
+  if (cell.display === 'withheld' || (cell.count === null && cell.percentage === null)) return <span className="muted">{msg('report-meta-cell-withheld')}</span>;
+  // Before the final report (a site admin's preview) a cell has a band and no count.
+  if (cell.count === null) return <>{percentage(cell.percentage!)}</>;
+  if (cell.percentage === null) return <>{formatCount(locale, cell.count)}</>;
+  return <>{msg('report-meta-cell-count', formatCount(locale, cell.count), percentage(cell.percentage))}</>;
+}
+
+/** Answers to each meta statement per Explore opinion group (#322). Only organizers and
+ *  site admins receive this block; for everyone else the server leaves it out. */
+function MetaStatementsByGroup({report}: {report: Report}) {
+  const msg = useMessage();
+  const block = report.metaStatementsByGroup;
+  if (!block) return null;
+  const heading = <h2 className="report-section-heading">{msg('report-meta-by-group-heading')}</h2>;
+  if (block.status === 'withheld') return <div className="report-section">
+    {heading}
+    <p className="muted">{msg('report-meta-by-group-withheld')}</p>
+  </div>;
+  return <div className="report-section">
+    {heading}
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-by-group-intro')}</p>
+    {block.statements.map((item, index) => item.status === 'withheld'
+      ? <div className="report-stmt-row" key={index}>
+        <p className="report-stmt-text">{item.statement}</p>
+        <p className="muted">{msg('report-meta-by-group-withheld')}</p>
+      </div>
+      : <table className="p6-results-table report-table" style={{marginBottom: '1.25rem'}} key={index}>
+        <caption className="report-stmt-text" style={{textAlign: 'start'}}>{item.statement}</caption>
+        <thead><tr>
+          <td />
+          <th scope="col">{msg('conv-vote-agree')}</th>
+          <th scope="col">{msg('conv-vote-disagree')}</th>
+          <th scope="col">{msg('conv-vote-pass')}</th>
+        </tr></thead>
+        <tbody>{item.groups.map((group, groupIndex) => <tr className="p6-results-row" key={groupIndex}>
+          {/* Explore groups: the published report's other groups are the informed round's. */}
+          <th scope="row">{msg('report-meta-group-label', groupIndex + 1)}</th>
+          {GROUP_CHOICES.map((choice) => <td key={choice}><GroupCell cell={group[choice]} smallCountLimit={block.smallCountLimit} /></td>)}
+        </tr>)}</tbody>
+      </table>)}
+  </div>;
+}
+
 /** A preview comes before the final report, so it states the rule for bands (the sentence
  *  the preliminary results use) and leaves out the shift column's explanation. */
 function Methodology({informed, preview}: {informed: InformedRound; preview: boolean}) {
@@ -301,6 +370,8 @@ function ResultsBody({report}: {report: Report}) {
     {report.participation.matchedRounds != null && <ParticipationSummary report={report} />}
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
     <ReportOpinionGroups report={report} />
+    <MetaStatements report={report} />
+    <MetaStatementsByGroup report={report} />
   </>;
   // Before the informed opinion round, the results are the Explore round's and the
   // arguments (#598); the sections built on the informed round say it has not happened.
@@ -327,6 +398,8 @@ function ResultsBody({report}: {report: Report}) {
       <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
       <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>
     </div>}
+    <MetaStatements report={report} />
+    <MetaStatementsByGroup report={report} />
     <Methodology informed={informed} preview={preview} />
   </>;
 }

@@ -214,7 +214,8 @@ def test_no_credentials_never_calls_the_wiki_to_write():
 
 
 @pytest.mark.parametrize('code, reason', [
-    ('nowikiemail', NOT_EMAILABLE), ('noemail', NOT_EMAILABLE), ('ratelimited', THROTTLED),
+    ('nowikiemail', NOT_EMAILABLE), ('nowikiemailtext', NOT_EMAILABLE),
+    ('noemail', NOT_EMAILABLE), ('ratelimited', THROTTLED),
     ('blocked', BLOCKED), ('blockedfrommail', BLOCKED), ('badtoken', API_ERROR),
 ])
 def test_mediawiki_errors_map_to_reason_codes(code, reason):

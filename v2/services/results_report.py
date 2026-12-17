@@ -75,6 +75,8 @@ def build_results_report(
     informed_in_route: bool = True,
     answer_pairs: dict | None = None,
     answer_changes: list | None = None,
+    meta_statements: list[dict] | None = None,
+    meta_statements_by_group: dict | None = None,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
@@ -96,6 +98,11 @@ def build_results_report(
     or None where it is not offered; it goes to the full view only, never to a preview.
     ``answer_changes`` is the built table of Explore against informed answers per
     statement, or None; it goes to the full report after close only.
+
+    ``meta_statements`` holds the overall answers to the Explore round's meta statements
+    (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
+    the per-group table: the caller passes it for organizers and site admins only, and
+    leaves it None for everyone else. Both keys are left out of every other payload.
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -223,6 +230,10 @@ def build_results_report(
         payload['answerPairs'] = answer_pairs
     if changes_shown:
         payload['answerChanges'] = answer_changes
+    if report_shape and full_view and meta_statements is not None:
+        payload['metaStatements'] = meta_statements
+        if meta_statements and meta_statements_by_group is not None:
+            payload['metaStatementsByGroup'] = meta_statements_by_group
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:

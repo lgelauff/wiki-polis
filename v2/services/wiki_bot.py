@@ -35,7 +35,9 @@ LAGGED = 'lagged'                  # the wiki stayed too busy (maxlag) after wai
 OUTCOME_UNKNOWN = 'outcome_unknown'  # a write got no answer: it may or may not have happened
 API_ERROR = 'api_error'
 
-_NOT_EMAILABLE_CODES = {'noemail', 'nowikiemail', 'notarget', 'usermaildisabled'}
+# Newer MediaWiki reports the message key ('nowikiemailtext') instead of the old code.
+_NOT_EMAILABLE_CODES = {'noemail', 'nowikiemail', 'notarget', 'usermaildisabled',
+                        'noemailtext', 'nowikiemailtext', 'usermaildisabledtext'}
 _THROTTLED_CODES = {'ratelimited', 'actionthrottledtext'}
 _BLOCKED_CODES = {'blocked', 'autoblocked', 'blockedfrommail', 'globalblocking-blockedtext'}
 
