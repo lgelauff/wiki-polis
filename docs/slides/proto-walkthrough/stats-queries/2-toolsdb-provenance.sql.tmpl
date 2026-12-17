@@ -1,0 +1,10 @@
+-- Step 2, Proto app database (ToolsDB). Which statements are rewordings of which ("suggest
+-- different wording"), for the conversations @@SLUGS@@. Ids and scores only; text comes
+-- from the Polis per-statement export.
+SELECT c.slug, c.polis_id, p.polis_statement_id AS tid, p.derived_from_tid AS parent_tid,
+       p.provenance_type,
+       (SELECT GROUP_CONCAT(CONCAT(s.model, '=', ROUND(s.value, 3)) SEPARATOR ';')
+          FROM statement_similarity_scores s WHERE s.provenance_id = p.id) AS similarity
+FROM statement_provenance p JOIN conversations c ON c.id = p.conversation_id
+WHERE c.slug IN (@@SLUGS@@)
+ORDER BY c.slug, p.polis_statement_id;
