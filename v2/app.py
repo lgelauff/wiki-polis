@@ -119,7 +119,8 @@ from services.admin_roles import (
 )
 from services.admin_settings import (
     apply_demo_access_settings, build_admin_settings,
-    update_conversation_settings, update_recommendation_tier, update_reminder_channels,
+    update_conversation_settings, update_new_statements_closed, update_recommendation_tier,
+    update_reminder_channels,
 )
 from services import MW_USER_AGENT
 from services.eligibility_policies import POLICY_CACHE, find_policy, public_policy, rules_at
@@ -161,6 +162,7 @@ from services.idempotency import (complete_command, release_reservation,
 from services.statements import (DerivativeSimilarityTooLow,
                                  StatementPreparationUnavailable,
                                  MetaStatementNotRewordable,
+                                 NewStatementsClosed,
                                  StatementQuotaExceeded,
                                  UnknownParentStatement)
 from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
@@ -3158,6 +3160,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         new_statements_used=len(participation.new_stmt_ids or []),
         families=_statement_family_roots(conv.id),
         recent_answers=_explore_recent_answers(conv),
+        new_statements_closed=bool(conv.new_statements_closed),
     )
     links = {
         'self': url_for('api_v1.get_explore_state', slug=conv.slug),
@@ -3914,6 +3917,9 @@ def _statement_api_payload(
     if not fits(text_value):
         abort(400, description='Statement text must contain 1 to 280 characters.')
     derived_from = body.get('derivedFromStatementId')
+    # Closed by hand (#304 part a): a new statement is refused; a rewording is not.
+    if derived_from is None and conv.new_statements_closed:
+        raise NewStatementsClosed()
     config = conv.argument_vote_data or {}
     new_statement_max = int(config.get('new_stmt_max', 3))
     if derived_from is None and len(participation.new_stmt_ids or []) >= new_statement_max:
@@ -5734,6 +5740,16 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
         'changedFields': result.changed_fields,
         'settings': _admin_settings_api_payload(conv.id),
     }
+
+
+def _update_admin_new_statements_closed_api_payload(conv_id: int, body: dict) -> dict:
+    """Close or reopen new participant statements by hand (#304 part a): an organizer's or
+    a site admin's choice, not a moderator's."""
+    conv = _require_organizer_for_conv(conv_id)
+    changed = update_new_statements_closed(
+        conversation=conv, closed=body['closed'], session=db.session, audit=record_audit,
+    )
+    return {'changed': changed, 'settings': _admin_settings_api_payload(conv.id)}
 
 
 def _update_admin_reminder_channels_api_payload(conv_id: int, body: dict) -> dict:
@@ -7971,6 +7987,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,
         update_admin_recommendation_tier=_update_admin_recommendation_tier_api_payload,
         update_admin_reminder_channels=_update_admin_reminder_channels_api_payload,
+        update_admin_new_statements_closed=_update_admin_new_statements_closed_api_payload,
         resolve_admin_termination=_admin_termination_api_payload,
         delete_admin_conversation=_delete_admin_conversation_api_payload,
         resolve_admin_statements=_admin_statements_api_payload,
