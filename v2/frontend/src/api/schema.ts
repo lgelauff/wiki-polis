@@ -788,6 +788,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/statement-checks/{criterion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One check on a draft statement at the Check step (#559 part a)
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.
+         */
+        post: operations["checkStatementDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/statements": {
         parameters: {
             query?: never;
@@ -2453,7 +2476,8 @@ export interface components {
                     statementCount: number;
                     largestShift: null | {
                         text: string;
-                        shift: number;
+                        /** @description Whole points; null before the final report (the statement is named without its exact shift). */
+                        shift: number | null;
                     };
                     excludedStatementCount: number;
                     excludedParticipantCount: number;
@@ -3275,7 +3299,26 @@ export interface components {
         ExploreStateResponse: {
             data: components["schemas"]["ExploreState"];
         };
+        StatementCheckRequest: {
+            text: string;
+            /** @description For a rewording: the similar check compares it with the other rewordings of this statement (#561). */
+            derivedFromStatementId?: number | null;
+        };
+        StatementCheckResponse: {
+            data: {
+                criterion: string;
+                noticed: boolean;
+                /** @description The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one. */
+                existing: null | {
+                    text: string;
+                };
+                /** @description A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark). */
+                suggestion: string | null;
+            };
+        };
         ExploreState: {
+            /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
+            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -3394,6 +3437,13 @@ export interface components {
             lower: number;
             upper: number;
         } | null;
+        /** @description A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). Agree, pass and disagree add up to 100, so when all three shares are multiples of ten the exact shares can be inferred from the three bands. */
+        PercentageBand: {
+            lower: number;
+            upper: number;
+        };
+        /** @description A percentage of responses: a whole percent in the final report, a band before it (preliminary results and a site admin's preview). */
+        ReportedPercentage: number | components["schemas"]["PercentageBand"];
         IntermediateResultsResponse: {
             data: components["schemas"]["IntermediateResults"];
         };
@@ -3415,7 +3465,7 @@ export interface components {
             /** @enum {string} */
             choice: "agree" | "disagree";
             statement: string;
-            percentage: number;
+            percentage: components["schemas"]["PercentageBand"];
         };
         IntermediateResultGroup: {
             label: string;
@@ -3475,6 +3525,9 @@ export interface components {
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
             /** @description Finished Explore groups in the site-admin preview. */
             initialOpinionGroups?: components["schemas"]["ResultsOpinionGroup"][];
+            /** @description Overall answers to the Explore round's meta statements (statements about the participant, not the topic). Present only in the full report after close and in the site-admin preview once Explore has ended; absent from every other view, and when the answers cannot be read. */
+            metaStatements?: components["schemas"]["ResultsMetaStatement"][];
+            metaStatementsByGroup?: components["schemas"]["ResultsMetaStatementsByGroup"];
             viewer: {
                 participating: boolean;
                 pseudonym: string | null;
@@ -3482,6 +3535,45 @@ export interface components {
                 revealState: "pending" | "open" | "revealed" | "expired" | null;
             };
             links: components["schemas"]["ResultsLinks"];
+        };
+        ResultsMetaStatement: {
+            statement: string;
+            tally: components["schemas"]["VoteTally"];
+        };
+        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
+        ResultsMetaStatementsByGroup: {
+            /**
+             * @description Withheld, with no statements, when any Explore opinion group has fewer than 10 members, when moderation excluded a participant, or when the groups cannot be read.
+             * @enum {string}
+             */
+            status: "shown" | "withheld";
+            /** @description A cell with display small holds a count from 1 to one less than this (5). */
+            smallCountLimit: number;
+            statements: {
+                statement: string;
+                /**
+                 * @description Withheld, with no groups, when a group has fewer than 10 responses to this statement or when no safe choice of hidden cells exists.
+                 * @enum {string}
+                 */
+                status: "shown" | "withheld";
+                /** @description One entry per Explore opinion group, in group order. */
+                groups: {
+                    agree: components["schemas"]["ResultsGroupCell"];
+                    disagree: components["schemas"]["ResultsGroupCell"];
+                    pass: components["schemas"]["ResultsGroupCell"];
+                }[];
+            }[];
+        };
+        /** @description One cell of a table that crosses answers with opinion groups. The server hides small counts, and further cells so that no hidden count can be worked out from the totals. */
+        ResultsGroupCell: {
+            /**
+             * @description exact: the percentage is given, and the count too in the final report (before it, in a site admin's preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
+             * @enum {string}
+             */
+            display: "exact" | "small" | "withheld";
+            count: number | null;
+            /** @description Share of the group's responses to the statement: a whole percent in the final report, a band before it; null unless display is exact. */
+            percentage: components["schemas"]["ReportedPercentage"] | null;
         };
         ResultsReportPhase: {
             /** @enum {string} */
@@ -3506,7 +3598,7 @@ export interface components {
             originalStatement: string | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses. */
+            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
             /** @enum {string|null} */
             viewerChoice: "agree" | "pass" | "disagree" | null;
@@ -3530,18 +3622,22 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
             counts: {
-                agree: number;
-                pass: number;
-                disagree: number;
-                voters: number;
+                agree: number | null;
+                pass: number | null;
+                disagree: number | null;
+                /** @description The number of responses: exact in the final report, a range of five before it. */
+                voters: number | {
+                    lower: number;
+                    upper: number;
+                };
             } | null;
-            /** @description Whole percent of all responses, rounded half up once by the server; null below the floor. */
+            /** @description Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band. */
             percentages: {
-                agree: number;
-                pass: number;
-                disagree: number;
+                agree: components["schemas"]["ReportedPercentage"];
+                pass: components["schemas"]["ReportedPercentage"];
+                disagree: components["schemas"]["ReportedPercentage"];
             } | null;
         };
         ResultsOpinionGroup: {
@@ -3555,7 +3651,7 @@ export interface components {
             /** @enum {string} */
             choice: "agree" | "disagree";
             statement: string;
-            percentage: number | null;
+            percentage: components["schemas"]["ReportedPercentage"] | null;
         };
         ResultsLinks: {
             self: string;
@@ -3791,6 +3887,8 @@ export interface components {
             /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromStatementId?: number | null;
+            /** @description The participant confirmed a rewording that is far from its original (#469). Without it, such a rewording answers 409 derivative_similarity_too_low as a question; the server records the confirmation from the score, not from this flag. */
+            confirmedRewording?: boolean;
         };
         StatementCreationResponse: {
             data: components["schemas"]["StatementCreationReceipt"];
@@ -4851,7 +4949,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc; a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
+            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc, statements_left (statements the person has not answered yet in the phase that is open now; empty when no such phase is open; the word error when the number could not be looked up); a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6494,6 +6592,78 @@ export interface operations {
             };
             /** @description Voting service unavailable */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkStatementDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description What the check noticed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementCheckResponse"];
+                };
+            };
+            /** @description Not a text of 1 to 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No access to this consultation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown criterion, or not for this consultation's language */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Join the consultation first */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

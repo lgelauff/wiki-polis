@@ -67,7 +67,7 @@ def _stats_db(buckets):
 
 
 def _read(client, buckets=BUCKETS):
-    with patch('app._statement_buckets', return_value=buckets) as read, \
+    with patch('app._load_statement_buckets', return_value=buckets) as read, \
             patch('app._polis_server_client', return_value=_stats_db(buckets)):
         response = client.get(LOG)
     assert response.status_code == 200
@@ -241,7 +241,7 @@ def test_the_count_on_about_is_the_number_of_listed_rows(
 
     events, _ = _read(client)
     with (
-        patch('app._statement_buckets', return_value=BUCKETS),
+        patch('app._load_statement_buckets', return_value=BUCKETS),
         patch('app.PolisServerClient.get_polis_stats', return_value={'n_participants': 2}),
     ):
         about = client.get(ABOUT).get_json()['data']

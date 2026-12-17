@@ -174,7 +174,7 @@
     "/admin/conversations/{conversationId}/updates-downloads": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "post": {"operationId": "postUpdatesDownload", "summary": "Site admins only (#323): one file of the usernames that agreed to updates for this consultation, built for this request and never stored; every download writes an audit row without usernames", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdatesDownloadRequest"}}}}, "responses": {
-        "200": {"description": "The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc; a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only", "content": {"text/csv": {"schema": {"type": "string"}}, "text/plain": {"schema": {"type": "string"}}}},
+        "200": {"description": "The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc, statements_left (statements the person has not answered yet in the phase that is open now; empty when no such phase is open; the word error when the number could not be looked up); a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only", "content": {"text/csv": {"schema": {"type": "string"}}, "text/plain": {"schema": {"type": "string"}}}},
         "400": {"description": "Invalid request: no such file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Site admin permission required (the database flag; a configured site admin without it is refused)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -872,6 +872,23 @@
             "description": "Voting service unavailable",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           }
+        }
+      }
+    },
+    "/conversations/{slug}/statement-checks/{criterion}": {
+      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
+      "post": {
+        "operationId": "checkStatementDraft",
+        "summary": "One check on a draft statement at the Check step (#559 part a)",
+        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckRequest"}}}},
+        "responses": {
+          "200": {"description": "What the check noticed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckResponse"}}}},
+          "400": {"description": "Not a text of 1 to 280 characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Not signed in", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "No access to this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unknown criterion, or not for this consultation's language", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Join the consultation first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -1708,7 +1725,7 @@
             }}},
             "informedVoting": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["participants", "statementCount", "largestShift", "excludedStatementCount", "excludedParticipantCount"], "additionalProperties": false, "properties": {
               "participants": {"type": ["integer", "null"], "minimum": 0}, "statementCount": {"type": "integer", "minimum": 0},
-              "largestShift": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text", "shift"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "shift": {"type": "number"}}}]},
+              "largestShift": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text", "shift"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "shift": {"type": ["number", "null"], "description": "Whole points; null before the final report (the statement is named without its exact shift)."}}}]},
               "excludedStatementCount": {"type": "integer", "minimum": 0}, "excludedParticipantCount": {"type": "integer", "minimum": 0}
             }}]}
           }},
@@ -2855,11 +2872,14 @@
           "data": {"$ref": "#/components/schemas/ExploreState"}
         }
       },
+      "StatementCheckRequest": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0, "description": "For a rewording: the similar check compares it with the other rewordings of this statement (#561)."}}},
+      "StatementCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["criterion", "noticed", "suggestion", "existing"], "additionalProperties": false, "properties": {"criterion": {"type": "string"}, "noticed": {"type": "boolean"}, "existing": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}}}], "description": "The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one."}, "suggestion": {"type": ["string", "null"], "description": "A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark)."}}}}},
       "ExploreState": {
         "type": "object",
-        "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "capabilities", "links"],
+        "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "statementChecks", "capabilities", "links"],
         "additionalProperties": false,
         "properties": {
+          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "pseudonym": {"type": "string"},
@@ -3074,6 +3094,20 @@
           {"type": "null"}
         ]
       },
+      "PercentageBand": {
+        "type": "object",
+        "description": "A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). Agree, pass and disagree add up to 100, so when all three shares are multiples of ten the exact shares can be inferred from the three bands.",
+        "required": ["lower", "upper"],
+        "additionalProperties": false,
+        "properties": {"lower": {"type": "integer", "minimum": 0, "maximum": 90}, "upper": {"type": "integer", "minimum": 10, "maximum": 100}}
+      },
+      "ReportedPercentage": {
+        "description": "A percentage of responses: a whole percent in the final report, a band before it (preliminary results and a site admin's preview).",
+        "oneOf": [
+          {"type": "integer", "minimum": 0, "maximum": 100},
+          {"$ref": "#/components/schemas/PercentageBand"}
+        ]
+      },
       "IntermediateResultsResponse": {
         "type": "object",
         "required": ["data"],
@@ -3102,7 +3136,7 @@
         "properties": {
           "choice": {"type": "string", "enum": ["agree", "disagree"]},
           "statement": {"type": "string"},
-          "percentage": {"type": "integer", "minimum": 0, "maximum": 100}
+          "percentage": {"$ref": "#/components/schemas/PercentageBand"}
         }
       },
       "IntermediateResultGroup": {
@@ -3191,6 +3225,8 @@
           "statements": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsStatement"}},
           "opinionGroups": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsOpinionGroup"}},
           "initialOpinionGroups": {"type": "array", "description": "Finished Explore groups in the site-admin preview.", "items": {"$ref": "#/components/schemas/ResultsOpinionGroup"}},
+          "metaStatements": {"type": "array", "description": "Overall answers to the Explore round's meta statements (statements about the participant, not the topic). Present only in the full report after close and in the site-admin preview once Explore has ended; absent from every other view, and when the answers cannot be read.", "items": {"$ref": "#/components/schemas/ResultsMetaStatement"}},
+          "metaStatementsByGroup": {"$ref": "#/components/schemas/ResultsMetaStatementsByGroup"},
           "viewer": {
             "type": "object",
             "required": ["participating", "pseudonym", "revealState"],
@@ -3202,6 +3238,62 @@
             }
           },
           "links": {"$ref": "#/components/schemas/ResultsLinks"}
+        }
+      },
+      "ResultsMetaStatement": {
+        "type": "object",
+        "required": ["statement", "tally"],
+        "additionalProperties": false,
+        "properties": {
+          "statement": {"type": "string"},
+          "tally": {"$ref": "#/components/schemas/VoteTally"}
+        }
+      },
+      "ResultsMetaStatementsByGroup": {
+        "type": "object",
+        "description": "Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response.",
+        "required": ["status", "smallCountLimit", "statements"],
+        "additionalProperties": false,
+        "properties": {
+          "status": {"type": "string", "enum": ["shown", "withheld"], "description": "Withheld, with no statements, when any Explore opinion group has fewer than 10 members, when moderation excluded a participant, or when the groups cannot be read."},
+          "smallCountLimit": {"type": "integer", "minimum": 1, "description": "A cell with display small holds a count from 1 to one less than this (5)."},
+          "statements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["statement", "status", "groups"],
+              "additionalProperties": false,
+              "properties": {
+                "statement": {"type": "string"},
+                "status": {"type": "string", "enum": ["shown", "withheld"], "description": "Withheld, with no groups, when a group has fewer than 10 responses to this statement or when no safe choice of hidden cells exists."},
+                "groups": {
+                  "type": "array",
+                  "description": "One entry per Explore opinion group, in group order.",
+                  "items": {
+                    "type": "object",
+                    "required": ["agree", "disagree", "pass"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "agree": {"$ref": "#/components/schemas/ResultsGroupCell"},
+                      "disagree": {"$ref": "#/components/schemas/ResultsGroupCell"},
+                      "pass": {"$ref": "#/components/schemas/ResultsGroupCell"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ResultsGroupCell": {
+        "type": "object",
+        "description": "One cell of a table that crosses answers with opinion groups. The server hides small counts, and further cells so that no hidden count can be worked out from the totals.",
+        "required": ["display", "count", "percentage"],
+        "additionalProperties": false,
+        "properties": {
+          "display": {"type": "string", "enum": ["exact", "small", "withheld"], "description": "exact: the percentage is given, and the count too in the final report (before it, in a site admin's preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell."},
+          "count": {"type": ["integer", "null"], "minimum": 0},
+          "percentage": {"description": "Share of the group's responses to the statement: a whole percent in the final report, a band before it; null unless display is exact.", "oneOf": [{"$ref": "#/components/schemas/ReportedPercentage"}, {"type": "null"}]}
         }
       },
       "ResultsReportPhase": {
@@ -3224,7 +3316,7 @@
           "statement": {"type": "string"}, "originalStatement": {"type": ["string", "null"], "description": "The text before an organizer corrected a typo (#600); null if never corrected, and outside the report."},
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
-          "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses."},
+          "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview)."},
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerMatchesGroup": {"type": ["boolean", "null"]},
@@ -3259,25 +3351,32 @@
           "belowFloor": {"type": "boolean", "description": "Fewer responses than the reporting floor (10): counts and percentages are null."},
           "counts": {
             "type": ["object", "null"],
-            "description": "Exact counts; null below the floor and in the public view.",
+            "description": "Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back.",
             "required": ["agree", "pass", "disagree", "voters"],
             "additionalProperties": false,
             "properties": {
-              "agree": {"type": "integer", "minimum": 0},
-              "pass": {"type": "integer", "minimum": 0},
-              "disagree": {"type": "integer", "minimum": 0},
-              "voters": {"type": "integer", "minimum": 0}
+              "agree": {"type": ["integer", "null"], "minimum": 0},
+              "pass": {"type": ["integer", "null"], "minimum": 0},
+              "disagree": {"type": ["integer", "null"], "minimum": 0},
+              "voters": {
+                "description": "The number of responses: exact in the final report, a range of five before it.",
+                "oneOf": [
+                  {"type": "integer", "minimum": 0},
+                  {"type": "object", "required": ["lower", "upper"], "additionalProperties": false,
+                   "properties": {"lower": {"type": "integer", "minimum": 0}, "upper": {"type": "integer", "minimum": 0}}}
+                ]
+              }
             }
           },
           "percentages": {
             "type": ["object", "null"],
-            "description": "Whole percent of all responses, rounded half up once by the server; null below the floor.",
+            "description": "Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band.",
             "required": ["agree", "pass", "disagree"],
             "additionalProperties": false,
             "properties": {
-              "agree": {"type": "integer", "minimum": 0, "maximum": 100},
-              "pass": {"type": "integer", "minimum": 0, "maximum": 100},
-              "disagree": {"type": "integer", "minimum": 0, "maximum": 100}
+              "agree": {"$ref": "#/components/schemas/ReportedPercentage"},
+              "pass": {"$ref": "#/components/schemas/ReportedPercentage"},
+              "disagree": {"$ref": "#/components/schemas/ReportedPercentage"}
             }
           }
         }
@@ -3300,7 +3399,7 @@
         "properties": {
           "choice": {"type": "string", "enum": ["agree", "disagree"]},
           "statement": {"type": "string"},
-          "percentage": {"type": ["number", "null"], "minimum": 0, "maximum": 100}
+          "percentage": {"oneOf": [{"$ref": "#/components/schemas/ReportedPercentage"}, {"type": "null"}]}
         }
       },
       "ResultsLinks": {
@@ -3686,7 +3785,8 @@
         "additionalProperties": false,
         "properties": {
           "text": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."},
-          "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0}
+          "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0},
+          "confirmedRewording": {"type": "boolean", "description": "The participant confirmed a rewording that is far from its original (#469). Without it, such a rewording answers 409 derivative_similarity_too_low as a question; the server records the confirmation from the score, not from this flag."}
         }
       },
       "StatementCreationResponse": {

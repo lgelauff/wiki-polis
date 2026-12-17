@@ -16,17 +16,29 @@ checking who the bot should reach, and for sending an update by hand. Rules:
   declined to reveal their identity are included, by username, like everyone else.
 - The channels stay apart: a column each in the CSV, and the plain list holds talk-page
   opt-ins only. The file says who agreed, not who can be reached.
+- Statements left (#689): the CSV says per person how many statements of the phase
+  that is open now they have not answered yet, so a mail about voting can leave out
+  people who are done. In the informed opinion phase those are the featured statements,
+  counted as the person's own screen counts them (``services.informed_voting``); else,
+  while statements can be answered, Polis's count for the consultation. The lookups are
+  handed in by the caller, so this module still reads no Polis id; the count is in the
+  file and nowhere else. Someone Polis has no votes of has everything left. The cell is
+  empty when no such phase is open: there is nothing to count. It says ``error`` when
+  the number could not be looked up (Polis's database gave no answer, or the server
+  cannot tell who is who there): never a 0 on a guess, and the file is made all the same.
 - Nothing is kept: the file is built in memory for one request.
 """
 
 import csv
 import io
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
 from db import Participant, Participation, ReminderOptIn
 from services.access import is_demo_conversation
+from services.informed_voting import votable_statement_ids
 from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS, eligible_participations
 
 FILE_CSV = 'csv'
@@ -39,7 +51,9 @@ FILES = (FILE_CSV, FILE_TALK_LIST)
 UPDATE_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
 
 CSV_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
-               'made_utc')
+               'made_utc', 'statements_left')
+# In the statements_left cell of someone whose number could not be looked up (#689).
+LEFT_ERROR = 'error'
 # A spreadsheet program reads a cell that starts with one of these as a formula.
 _FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
 
@@ -53,6 +67,9 @@ class Agreed:
     username: str
     email: bool
     talk: bool
+    # Statements left in the open phase; LEFT_ERROR: could not be looked up; None: no
+    # phase with statements to answer is open.
+    left: int | str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,8 +81,51 @@ class Download:
     counts: dict[str, int]    # of them, per channel the file covers
 
 
-def agreed_accounts(conversation) -> list[Agreed]:
-    """Everyone who agreed to updates on at least one channel, by username."""
+def statements_left(
+    conversation, participants, *,
+    subject: Callable[[Participant, object], str | None],
+    progress: Callable[[str, list], dict | None],
+    voted: Callable[[str, list], dict | None],
+) -> dict[int, int] | None:
+    """Participant id -> statements left to answer in the phase that is open now (#689).
+    None when no phase with statements to answer is open: there is nothing to count.
+
+    ``subject(participant, conversation)`` is the name Polis knows the person by there.
+    In the informed opinion phase ``voted(polis_id, subjects)`` gives the statements each
+    person answered in that phase's own Polis conversation, and what is left is counted
+    over the featured statements as the person's screen does. Otherwise, while
+    statements can be answered, ``progress(polis_id, subjects)`` is Polis's count
+    (``PolisServerClient.get_statement_progress_for_participants``). One lookup for
+    everyone. A person whose number cannot be had (the lookup failed, or the person has
+    no subject) is left out, never given a guess. Someone Polis has no votes of is not
+    such a person: the lookups answer for them with nothing answered.
+    """
+    informed = bool(conversation.phase_informed_voting
+                    and conversation.phase6_polis_conversation_id)
+    if not informed and not conversation.phase_submission:
+        return None
+    subjects = {person.id: subject(person, conversation) for person in participants}
+    known = [name for name in subjects.values() if name]
+    if not known:
+        return {}
+    if informed:
+        answered = voted(conversation.phase6_polis_conversation_id, known)
+        if answered is None:
+            return {}
+        votable = votable_statement_ids(conversation.id)
+        return {person_id: len(votable - answered[name])
+                for person_id, name in subjects.items() if name in answered}
+    counts = progress(conversation.polis_id, known)
+    if counts is None:
+        return {}
+    return {person_id: counts[name]['remaining']
+            for person_id, name in subjects.items() if name in counts}
+
+
+def agreed_accounts(conversation, left=None) -> list[Agreed]:
+    """Everyone who agreed to updates on at least one channel, by username.
+    ``left(conversation, participants)`` is ``statements_left`` with its lookups filled
+    in; without it nobody has a count. Someone it has no number for gets LEFT_ERROR."""
     if is_demo_conversation(conversation):
         return []
     ticks = (
@@ -81,7 +141,7 @@ def agreed_accounts(conversation) -> list[Agreed]:
         names[person_id] = username
         ticked.setdefault((person_id, channel), set()).add(reminder_type)
     every_type = set(UPDATE_TYPES)
-    people = []
+    agreed = []
     for person_id, username in names.items():
         # A name with a line break in it, also at its end, is no wiki username, and
         # would put a line of its own choosing, or an empty one, into the talk-page list.
@@ -90,7 +150,14 @@ def agreed_accounts(conversation) -> list[Agreed]:
         email = ticked.get((person_id, 'email')) == every_type
         talk = ticked.get((person_id, 'talk')) == every_type
         if email or talk:
-            people.append(Agreed(username, email, talk))
+            agreed.append((person_id, username, email, talk))
+    counts: dict[int, int] | None = None
+    if left is not None and agreed:
+        counts = left(conversation, Participant.query.filter(
+            Participant.id.in_([person_id for person_id, *_ in agreed])).all())
+    people = [Agreed(username, email, talk,
+                     None if counts is None else counts.get(person_id, LEFT_ERROR))
+              for person_id, username, email, talk in agreed]
     return sorted(people, key=lambda person: (person.username.casefold(), person.username))
 
 
@@ -123,6 +190,7 @@ def _csv(conversation, people: list[Agreed], made_at: datetime) -> bytes:
             'yes' if person.talk else 'no',
             spreadsheet_safe(conversation.slug),
             made,
+            '' if person.left is None else str(person.left),
         ])
     # With a byte order mark: without it Excel reads the file in the local 8-bit
     # encoding and garbles every username outside ASCII.
@@ -135,11 +203,12 @@ def _talk_list(people: list[Agreed]) -> bytes:
     return ''.join(f'User talk:{person.username}\n' for person in people).encode('utf-8')
 
 
-def build(conversation, file: str | None, made_at: datetime) -> Download:
-    """One file for one consultation, in memory. ``made_at`` is UTC."""
+def build(conversation, file: str | None, made_at: datetime, left=None) -> Download:
+    """One file for one consultation, in memory. ``made_at`` is UTC. ``left`` as in
+    ``agreed_accounts``; only the CSV has the count, so only the CSV looks it up."""
     if file not in FILES:
         raise UnknownFile(file)
-    people = agreed_accounts(conversation)
+    people = agreed_accounts(conversation, left if file == FILE_CSV else None)
     slug = re.sub(r'[^A-Za-z0-9_-]+', '-', conversation.slug or '') or 'consultation'
     stamp = made_at.strftime('%Y%m%dT%H%M%SZ')
     if file == FILE_CSV:
