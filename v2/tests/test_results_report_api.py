@@ -311,7 +311,12 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
     statement = data['statements'][0]
     assert statement['initial'] is None
     assert statement['informed']['counts'] is None
-    assert statement['informed']['percentages']['agree'] == 70
+    # Before the final report: bands, not whole percentages (14, 4 and 2 of 20).
+    assert statement['informed']['percentages'] == {
+        'agree': {'lower': 70, 'upper': 80},
+        'pass': {'lower': 20, 'upper': 30},
+        'disagree': {'lower': 10, 'upper': 20},
+    }
     assert statement['agreementShift'] is None
     assert data['participation']['initialRound'] is None
     assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}
@@ -585,6 +590,45 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
     ]
     assert all(row['initial'] is None and row['agreementShift'] is None
                for row in data['statements'])
+
+
+@pytest.mark.parametrize(('particiapi_members', 'warned'), [
+    (10, False),  # The system account in no group.
+    (11, False),  # Clustered: Postgres leaves it out (Q173), Particiapi does not.
+    (12, True),
+    (9, True),
+])
+def test_the_system_account_alone_is_no_source_divergence(
+    app, conversation, caplog, particiapi_members, warned,
+):
+    from app import _build_phase6_results
+
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    db.session.add(FeaturedStatement(
+        conversation_id=conversation.id, polis_statement_id=11,
+        phase6_polis_statement_id=51, statement_text='A featured statement',
+        confirmed_by_admin=True,
+    ))
+    db.session.commit()
+    polis = MagicMock()
+    polis.get_phase6_vote_counts.return_value = {
+        51: {'n_agree': 5, 'n_disagree': 5, 'n_pass': 0, 'n_voters': 10},
+    }
+    polis.get_phase6_participant_count.return_value = 10
+    with (
+        patch('app._polis_server_client', return_value=polis),
+        patch('app._phase6_agg_cached',
+              side_effect=lambda _key, producer, cacheable=None: producer()),
+        patch('app.PolisParticipantClient') as participant_client,
+        caplog.at_level('WARNING'),
+    ):
+        participant_client.return_value.get_results.return_value = {
+            'majority': {'agree': []},
+            'groups': [{'n_members': particiapi_members - 5}, {'n_members': 5}],
+        }
+        _build_phase6_results(conversation, None, Phase6ResultsFilter.empty())
+
+    assert ('source divergence' in caplog.text) is warned
 
 
 def test_an_archived_consultation_keeps_its_results(admin_client, conversation, admin_participant):

@@ -199,6 +199,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/explore'): PARTICIPANT,
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): PARTICIPANT,
     ('POST', f'{_PART}/statements'): PARTICIPANT,
+    ('POST', f'{_PART}/statement-checks/<criterion>'): PARTICIPANT,
     ('GET', f'{_PART}/arguments'): PARTICIPANT,
     ('POST', f'{_FS}/arguments'): PARTICIPANT,
     ('PUT', f'{_FS}/contributions/<side>/skip'): PARTICIPANT,
@@ -290,6 +291,7 @@ BODIES = {
     ('POST', f'{_PART}/flags'): {'contentType': 'statement', 'targetId': 1, 'category': 'other'},
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): {'choice': 'agree'},
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
+    ('POST', f'{_PART}/statement-checks/<criterion>'): {'text': 'A statement.'},
 }
 # Writes that take no body.
 NO_BODY = {
@@ -513,7 +515,8 @@ def _path(rule, conversation):
     path = (rule.replace('<int:conversation_id>', str(conversation.id))
             .replace('<slug>', conversation.slug))
     path = re.sub(r'<int:[a-z_]+>', '1', path)
-    return path.replace('<side>', 'pro').replace('<output_key>', 'summary')
+    return (path.replace('<side>', 'pro').replace('<output_key>', 'summary')
+            .replace('<criterion>', 'question'))
 
 
 def _call(client, world, caller, key, conversation, *, signed_in=False):

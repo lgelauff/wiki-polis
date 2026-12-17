@@ -187,6 +187,7 @@ def create_api_v1_blueprint(
     submit_content_flag: Callable[[str, dict], tuple[dict, int]],
     submit_explore_vote: Callable[[str, int, str, str | None], dict],
     submit_statement: Callable[[str, dict, str], tuple[dict, int]],
+    check_statement: Callable[..., dict],
     limiter,
 ) -> Blueprint:
     """Build API v1 with explicit dependencies on the current auth context.
@@ -791,6 +792,23 @@ def create_api_v1_blueprint(
             )
         return _no_store(jsonify({'data': data}))
 
+    @bp.post('/conversations/<slug>/statement-checks/<criterion>')
+    # One limit for every criterion together (one endpoint), per client identity: a Check runs
+    # all of them at once, so a single Check cannot throttle itself (#559 part a).
+    @limiter.limit('120 per minute')
+    def check_statement_draft(slug: str, criterion: str):
+        body = request.get_json(silent=True)
+        parent = body.get('derivedFromStatementId') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or 'text' not in body
+                or not set(body) <= {'text', 'derivedFromStatementId'}
+                or not isinstance(body['text'], str)
+                or (parent is not None
+                    and (not isinstance(parent, int) or isinstance(parent, bool)))):
+            return error_response(
+                'validation_failed', 'Send the draft as {"text": "..."}.', 400,
+            )
+        return _no_store(jsonify({'data': check_statement(slug, criterion, body['text'], parent)}))
+
     @bp.post('/conversations/<slug>/statements')
     @limiter.limit('20 per minute')
     def create_statement(slug: str):
@@ -800,7 +818,7 @@ def create_api_v1_blueprint(
             return error_response(
                 'validation_failed', 'A JSON request body is required.', 400,
             )
-        unknown = sorted(set(body) - {'text', 'derivedFromStatementId'})
+        unknown = sorted(set(body) - {'text', 'derivedFromStatementId', 'confirmedRewording'})
         if unknown:
             fields['_request'] = [
                 f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.",
@@ -813,6 +831,8 @@ def create_api_v1_blueprint(
         parent = body.get('derivedFromStatementId')
         if parent is not None and (not isinstance(parent, int) or isinstance(parent, bool)):
             fields['derivedFromStatementId'] = ['Use a statement identifier.']
+        if 'confirmedRewording' in body and not isinstance(body['confirmedRewording'], bool):
+            fields['confirmedRewording'] = ['Use true or false.']
         if fields:
             return error_response(
                 'validation_failed', 'Check the highlighted fields.', 400,
