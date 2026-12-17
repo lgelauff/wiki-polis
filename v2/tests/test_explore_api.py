@@ -1,6 +1,7 @@
 """Explore-phase read and vote API contract tests."""
 
 import json
+import logging
 import re
 import time
 from unittest.mock import MagicMock, patch
@@ -434,6 +435,30 @@ def test_statement_command_creates_once_and_replays_completed_receipt(
     ).one()
     assert decision.target_id == '41'
     assert decision.detail == {'decision': 0, 'policy': 'moderate'}
+
+
+def test_a_submitted_statement_logs_the_paused_checks_by_name_only(
+    auth_client, participant, conversation, caplog,
+):
+    """The paused word-rule checks run on a submitted statement and are logged by name,
+    never with the text (owner, 2026-12-17)."""
+    conversation.language = 'en'
+    db.session.commit()
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    caplog.set_level(logging.INFO)
+    with patch('app.polis_http.post', return_value=_response({'id': 42}, status=201)):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'Wikipedia should be better.'},
+            headers={'Idempotency-Key': 'statement-key-42'},
+        )
+    assert response.status_code == 201
+    lines = [r.getMessage() for r in caplog.records
+             if r.getMessage().startswith('paused statement checks:')]
+    assert lines == [f'paused statement checks: conversation_id={conversation.id} '
+                     'statement_id=42 would_notice=specific']
+    assert 'Wikipedia should be better' not in caplog.text
 
 
 def test_statement_text_is_cleaned_and_counted_as_displayed(
