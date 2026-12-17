@@ -7,6 +7,7 @@ import pytest
 from db import (AdminRole, AuditEvent, Conversation, Participant, Participation, Reminder,
                 ReminderDelivery, db)
 from services.reminder_batch import Outcome, run_batch
+from services import reminder_settings
 from services.reminders import PHASE_OPENED, staff_participant_ids
 from tests.conftest import _xid, login
 
@@ -17,7 +18,9 @@ _ids = iter(range(20000, 30000))
 def conv(app):
     conv = Conversation(slug='staff-run', polis_id='staffrun01', title='Staff run',
                         active=True, access_policy='public', reminder_wiki='nlwiki',
-                        phase_submission=True)
+                        phase_submission=True,
+                        # Both channels: see test_reminder_channels.py.
+                        reminder_channels='both')
     db.session.add(conv)
     db.session.commit()
     return conv
@@ -33,8 +36,11 @@ def _person(**fields):
 
 def _join(conv, person, *, email=True, talk=False):
     joined = Participation(participant_id=person.id, conversation_id=conv.id,
-                           pseudonym=f'p{next(_ids)}', notify_email=email, notify_talk_page=talk)
+                           pseudonym=f'p{next(_ids)}')
     db.session.add(joined)
+    db.session.flush()
+    # The join ticks: a ticked channel is on for every message type (#576 part b).
+    reminder_settings.opt_in(joined, [c for c, on in (('email', email), ('talk', talk)) if on])
     db.session.commit()
     return joined
 
@@ -129,8 +135,11 @@ def test_state_counts_staff_per_channel_and_says_whether_the_wiki_is_approved(
     # Results only go out once the consultation is closed, so it is not offered yet.
     assert data == {
         'wiki': 'nlwiki', 'wikiHost': 'nl.wikipedia.org', 'automatedSendApproved': False,
+        'sendAvailable': False,
         'reminderTypes': ['phase_opened', 'phase_closing'],
-        'counts': {'email': 1, 'talk': 0},
+        # A type that is not due has no count: with one staff member, a count is
+        # that person's choice.
+        'counts': {kind: {'email': 1, 'talk': 0} for kind in ('phase_opened', 'phase_closing')},
     }
 
 

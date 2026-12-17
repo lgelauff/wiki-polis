@@ -58,7 +58,7 @@ def test_an_unknown_answer_is_not_reported_as_lost_access(
     assert decision.viewer == 'refused'
     assert decision.answer.state == 'unknown'
     assert decision.certainty == 'temporary'
-    assert decision.reason == 'access-could-not-confirm'
+    assert decision.reason == 'access-check-not-running'
 
 
 def test_future_gating_type_is_storable_and_fails_closed(

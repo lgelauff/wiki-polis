@@ -1,8 +1,12 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
-import {adminParticipantRosterQuery, putAdminParticipantAccess} from '../../api/queries';
+import {
+  adminParticipantRosterQuery,
+  postAdminParticipantAccessWithdrawal,
+  putAdminParticipantAccess,
+} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import type {LegacyToastMessage} from '../legacy/legacy-toast';
 
@@ -98,5 +102,59 @@ export function PersonAccessControl({conversationId, participant, csrfToken, onF
         {' '}<span className="sr-only">{`— ${name ?? participant.pseudonym}`}</span>
       </button>
     </form>
+  );
+}
+
+/** Withdraw the access code one participant joined with (#544): they are logged out and
+ *  cannot take part any more; what they contributed stays. Content › Participants only,
+ *  for an organizer or a site admin, on the row of an account that joined with a code
+ *  (`canWithdrawAccess`).
+ *
+ *  This is the half of withdrawing that knows the person. It shows the pseudonym and
+ *  never anything about the code, and the server tells it nothing about the code either:
+ *  not its batch, and not whether it had been withdrawn before. The roster therefore has
+ *  no "access withdrawn" state, and the words that take the button's place are this
+ *  page's own memory of what was just done: after a reload the button is back, and
+ *  pressing it again changes nothing.
+ *
+ *  It cannot be undone, so it is red and asks first. */
+export function PersonWithdrawAccess({conversationId, participant, csrfToken, onFeedback, name}: {
+  conversationId: number;
+  participant: Participant;
+  name: string;
+  csrfToken: string;
+  onFeedback: (toast: LegacyToastMessage) => void;
+}) {
+  const msg = useMessage();
+  const [withdrawn, setWithdrawn] = useState(false);
+  // The button leaves with the click that used it; focus goes to the words in its place.
+  const doneRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (withdrawn) doneRef.current?.focus();
+  }, [withdrawn]);
+  const mutation = useMutation({
+    // No code is sent or returned: the participant's id is all this request carries.
+    mutationFn: () => postAdminParticipantAccessWithdrawal(
+      conversationId, participant.participantId, csrfToken,
+    ),
+    onSuccess: () => {
+      setWithdrawn(true);
+      onFeedback({id: Date.now(), category: 'success', message: msg('participants-access-withdrawn')});
+    },
+    onError: () => onFeedback({id: Date.now(), category: 'error', message: msg('adminconv-command-failed')}),
+  });
+  if (!participant.canWithdrawAccess) return null;
+  if (withdrawn) {
+    return <span className="admin-row__suffix" ref={doneRef} tabIndex={-1}>{msg('participants-access-withdrawn')}</span>;
+  }
+  return (
+    <button type="button" className="admin-row__text-button admin-row__text-button--danger"
+      disabled={mutation.isPending}
+      onClick={() => {
+        if (globalThis.confirm(msg('participants-withdraw-access-confirm', name))) mutation.mutate();
+      }}>
+      {msg('participants-btn-withdraw-access')}
+      {' '}<span className="sr-only">{`— ${name}`}</span>
+    </button>
   );
 }

@@ -29,7 +29,9 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {accessPolicyLabel, phaseLabel, routeLabel} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
+import {AdminParticipantReminder} from './admin-participant-reminder';
 import {AdminStaffReminder} from './admin-staff-reminder';
+import {AdminUpdatesDownload} from './admin-updates-download';
 
 type Lifecycle = components['schemas']['AdminLifecycle'];
 type PhaseTransitionReceipt = components['schemas']['AdminPhaseAdvanceReceipt']['transition'];
@@ -141,7 +143,7 @@ function PhaseStatistics({data}: {data: Lifecycle}) {
         {summary.participants !== null ? <div><div className="phase-stat-value">{summary.participants}</div><div className="phase-stat-label">{msg('adminconv-participants-round6')}</div></div> : <div className="muted" style={{fontSize: 12}}>{msg('adminconv-participant-count-unavailable')}</div>}
       </div>
       {summary.statementCount > 0 && <><div><div className="phase-stat-value">{summary.statementCount}</div><div className="phase-stat-label">{msg('adminconv-statements-voted-on')}</div></div>
-        {summary.largestShift && <div style={{gridColumn: '1/-1', marginTop: '.25rem'}}><div className="phase-stat-label" style={{marginBottom: 3}}>{msg('adminconv-largest-shift')}</div><span style={{fontSize: 13}}>“{summary.largestShift.text.length > 65 ? `${summary.largestShift.text.slice(0, 59)}…` : summary.largestShift.text}”</span><span className={`p6-shift ${summary.largestShift.shift > 0 ? 'p6-shift--up' : summary.largestShift.shift < 0 ? 'p6-shift--down' : ''}`} style={{marginLeft: '.4rem'}}>{summary.largestShift.shift > 0 && '+'}{summary.largestShift.shift}%</span></div>}
+        {summary.largestShift && <div style={{gridColumn: '1/-1', marginTop: '.25rem'}}><div className="phase-stat-label" style={{marginBottom: 3}}>{msg('adminconv-largest-shift')}</div><span style={{fontSize: 13}}>“{summary.largestShift.text.length > 65 ? `${summary.largestShift.text.slice(0, 59)}…` : summary.largestShift.text}”</span>{summary.largestShift.shift !== null && <span className={`p6-shift ${summary.largestShift.shift > 0 ? 'p6-shift--up' : summary.largestShift.shift < 0 ? 'p6-shift--down' : ''}`} style={{marginLeft: '.4rem'}}>{summary.largestShift.shift > 0 && '+'}{summary.largestShift.shift}%</span>}</div>}
       </>}
       {(summary.excludedStatementCount > 0 || summary.excludedParticipantCount > 0) && <div style={{gridColumn: '1/-1', fontSize: 11, color: 'var(--muted)'}}>{msg('adminconv-moderation')} {summary.excludedStatementCount > 0 && msg('adminconv-stmt-excluded', summary.excludedStatementCount)} {summary.excludedParticipantCount > 0 && msg('adminconv-participant-excluded', summary.excludedParticipantCount)}</div>}
     </div>}
@@ -384,6 +386,8 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       <RoleSection conversationId={conversationId} csrfToken={csrfToken} roster={roles} refresh={refreshSupporting} fail={fail} />
       {canOrganize && <ConfigurationSection settings={settings} />}
       {isAdmin && <AdminStaffReminder conversationId={conversationId} csrfToken={csrfToken} />}
+      {isAdmin && <AdminParticipantReminder conversationId={conversationId} csrfToken={csrfToken} />}
+      {isAdmin && <AdminUpdatesDownload conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} />}
     </div>
   </AdminShell>;

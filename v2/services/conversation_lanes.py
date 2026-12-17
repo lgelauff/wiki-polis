@@ -7,8 +7,10 @@ from typing import Literal
 
 from sqlalchemy.orm import joinedload
 
-from db import (AdminRole, Conversation, ConversationInvite, Participant,
-                Participation, db)
+from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationInvite,
+                EligibilityVerdict, Participant, Participation, db)
+from services.access import (check_access, conversation_gating_type,
+                             is_gated_conversation)
 
 ConversationBucket = Literal['needs_attention', 'caught_up', 'inactive', 'archived']
 
@@ -184,6 +186,94 @@ class ConversationLane:
         }
 
 
+def _not_gated_sql():
+    """Rows ``is_gated_conversation`` calls not gated (and not practice), as SQL.
+
+    Only a pre-filter: ``_listed`` decides. Too narrow here hides a consultation; it can
+    never list one the rules exclude.
+    """
+    return db.and_(
+        Conversation.gated.is_(False),
+        db.or_(Conversation.gating_type.is_(None), Conversation.gating_type == ''),
+        Conversation.access_policy == 'public',
+    )
+
+
+@dataclass(frozen=True)
+class _StoredLinks:
+    """What is stored about one account that the shared check could admit it from, when it
+    has not joined (#405 part a): invitations by user id and roles (consultation ids), and
+    passing verdicts (policy ids). Read in three queries for the whole overview.
+
+    It only narrows which consultations the shared check is asked about, so the check
+    never runs once per gated consultation. It admits nobody: the check still decides
+    every listing that is not by Announce.
+    """
+
+    conversation_ids: frozenset[int] = frozenset()
+    passed_policies: frozenset[str] = frozenset()
+
+    @classmethod
+    def load(cls, participant: Participant, role_conversation_ids: set[int]) -> '_StoredLinks':
+        conversation_ids = set(role_conversation_ids)
+        if participant.mw_user_id is not None:
+            conversation_ids.update(
+                conversation_id for (conversation_id,) in
+                db.session.query(ConversationInvite.conversation_id)
+                .filter(ConversationInvite.mw_user_id == participant.mw_user_id)
+            )
+        passed_policies = {
+            policy_id for (policy_id,) in
+            db.session.query(EligibilityVerdict.policy_id)
+            .filter(EligibilityVerdict.participant_id == participant.id,
+                    EligibilityVerdict.verdict == 'eligible')
+        }
+        return cls(frozenset(conversation_ids), frozenset(passed_policies))
+
+    def sql(self):
+        clauses = [Conversation.id.in_(self.conversation_ids or [0])]
+        if self.passed_policies:
+            clauses.append(db.and_(
+                Conversation.gating_type == 'wiki_based',
+                db.func.trim(Conversation.eligibility_event_id).in_(self.passed_policies),
+            ))
+        return db.or_(*clauses)
+
+    def names(self, conv: Conversation) -> bool:
+        if conv.id in self.conversation_ids:
+            return True
+        return (conversation_gating_type(conv) == 'wiki_based'
+                and (conv.eligibility_event_id or '').strip() in self.passed_policies)
+
+
+def _listed(conv: Conversation, participant: Participant | None, *,
+            single_consultation_account: bool,
+            joining_open: Callable[[Conversation], bool],
+            stored_links: _StoredLinks) -> bool:
+    """Whether the overview lists ``conv`` as one the viewer could join (#405 part a; owner
+    B5-2/4/5). Only for consultations the viewer has not joined: joined ones are listed
+    from the participation and never checked here.
+
+    Listed when it is not gated; or it is announced and can still be joined (the join
+    page's rule, as Q135: Announce stops listing it once the last participation phase has
+    ended or it is closed); or the shared access check admits the viewer from what is
+    stored. A gated consultation that Announce does not list and the account has no stored
+    link to is not listed, without asking the check: it could only refuse. The check is
+    read with ``live_check=False`` about someone who has not joined, which is the case in
+    which it never asks canivote. An access-code account is listed only what the check
+    admits it to, which is its own consultation: Announce lists it nothing.
+    """
+    still_open = joining_open(conv)
+    if not single_consultation_account and is_gated_conversation(conv):
+        if conv.announce and still_open:
+            return True
+        if not stored_links.names(conv):
+            return False
+    return check_access(
+        conv, participant, live_check=False, participation_ended=not still_open,
+    ).allowed
+
+
 def build_conversation_lane(
     *,
     demo: bool,
@@ -195,14 +285,27 @@ def build_conversation_lane(
     reveal_context: Callable[[Conversation, Participation | None], dict | None],
     polis_client,
     participant_subject: Callable[[Participant, Conversation], str | None],
+    joining_open: Callable[[Conversation], bool],
 ) -> ConversationLane:
     """Load one demo/real lane and compute participant-facing state once."""
-    lane = ConversationLane(space='demo' if demo else 'real', authenticated=bool(username))
-    if not username:
+    # An access-code (voucher) account is signed in without a username (#368). It is listed
+    # only its own consultation (owner B5-4), where it used to get the logged-out list.
+    single_consultation_account = bool(
+        not username and participant is not None
+        and participant.account_kind == ACCOUNT_KIND_VOUCHER and not participant.is_demo
+    )
+    lane = ConversationLane(space='demo' if demo else 'real',
+                            authenticated=bool(username) or single_consultation_account)
+    if not lane.authenticated:
         query = Conversation.query.filter_by(active=True, paused=False)
         query = (query.filter_by(access_policy='demo') if demo else
-                 query.filter(Conversation.access_policy == 'public'))
-        lane.public_conversations = query.order_by(Conversation.created_at.desc()).all()
+                 query.filter(Conversation.access_policy != 'demo',
+                              db.or_(_not_gated_sql(), Conversation.announce.is_(True))))
+        lane.public_conversations = [
+            conv for conv in query.order_by(Conversation.created_at.desc()).all()
+            if demo or _listed(conv, None, single_consultation_account=False,
+                               joining_open=joining_open, stored_links=_StoredLinks())
+        ]
         lane.signals_map = {
             conv.id: {
                 'phases': active_phases(conv),
@@ -226,41 +329,48 @@ def build_conversation_lane(
     ]
     joined_conversations = [part.conversation for part in lane_parts]
 
-    if demo:
-        available_query = (Conversation.query
-                           .filter_by(active=True, paused=False, access_policy='demo'))
+    role_conversation_ids = {
+        role.conversation_id
+        for role in AdminRole.query.filter_by(participant_id=participant.id).all()
+    } if participant else set()
+
+    stored_links = _StoredLinks()
+    available_query = Conversation.query.filter_by(active=True, paused=False)
+    if single_consultation_account:
+        available_query = available_query.filter(
+            Conversation.id == participant.conversation_id,
+            (Conversation.access_policy == 'demo' if demo
+             else Conversation.access_policy != 'demo'),
+        )
+    elif demo:
+        available_query = available_query.filter_by(access_policy='demo')
     else:
-        invited_ids = [
-            invite.conversation_id
-            for invite in ConversationInvite.query.filter_by(mw_username=username).all()
-        ]
-        available_query = (Conversation.query
-                           .filter_by(active=True, paused=False)
-                           .filter(db.or_(
-                               Conversation.access_policy == 'public',
-                               db.and_(
-                                   Conversation.access_policy == 'invite_only',
-                                   Conversation.id.in_(invited_ids or [0]),
-                               ),
-                           )))
+        candidates = [_not_gated_sql(), Conversation.announce.is_(True)]
+        if participant:
+            stored_links = _StoredLinks.load(participant, role_conversation_ids)
+            candidates.append(stored_links.sql())
+        available_query = available_query.filter(
+            Conversation.access_policy != 'demo', db.or_(*candidates))
     # A consultation you moderate but have not joined is deliberately NOT removed from
     # `available`: that is the only place to join it. You moderate it, so its API card also
     # carries the admin link, which the home page shows only under "You moderate". A site admin
     # moderates everything.
-    lane.available = (available_query
-                      .filter(~Conversation.id.in_(joined_ids or [0]))
-                      .order_by(Conversation.created_at.desc()).all())
+    lane.available = [
+        conv for conv in (available_query
+                          .filter(~Conversation.id.in_(joined_ids or [0]))
+                          .order_by(Conversation.created_at.desc()).all())
+        if _listed(conv, participant,
+                   single_consultation_account=single_consultation_account,
+                   joining_open=joining_open, stored_links=stored_links)
+    ]
 
     if participant:
         if global_admin:
             lane.moderating = Conversation.query.order_by(Conversation.created_at.desc()).all()
-        else:
-            roles = AdminRole.query.filter_by(participant_id=participant.id).all()
-            moderated_ids = {role.conversation_id for role in roles}
-            if moderated_ids:
-                lane.moderating = Conversation.query.filter(
-                    Conversation.id.in_(moderated_ids),
-                ).all()
+        elif role_conversation_ids:
+            lane.moderating = Conversation.query.filter(
+                Conversation.id.in_(role_conversation_ids),
+            ).all()
     lane.moderating = [
         conv for conv in lane.moderating
         if (conv.access_policy == 'demo') == demo

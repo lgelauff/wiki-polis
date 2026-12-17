@@ -250,6 +250,12 @@ else
   echo "!!  run 'toolforge jobs load ~/wiki-polis/jobs.yaml' manually and check 'toolforge jobs list'." >&2
 fi
 
+# Warning only, it installs nothing: without v2/ops/uwsgi.ini in place, uWSGI's default
+# request line logs coded links (/c/<slug>/v?v=<code>) in ~/uwsgi.log.
+if ! cmp -s "$HOME/wiki-polis/v2/ops/uwsgi.ini" "$HOME/www/python/uwsgi.ini"; then
+  echo "!!  ~/www/python/uwsgi.ini differs from v2/ops/uwsgi.ini: uWSGI may log access codes. Copy it (guide_deployment.md 'Add uwsgi.ini') before handing out links." >&2
+fi
+
 echo "==> Restarting web service..."
 cd ~
 toolforge webservice --backend=kubernetes python3.13 restart

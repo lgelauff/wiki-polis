@@ -291,7 +291,7 @@ test('the queue names the one thing it cannot show yet', async () => {
   const lines = page().getAllByText(/^Also coming:/);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
-    'Also coming: how long each statement has been waiting — not available yet (#473)',
+    'Also coming: how long each statement has been waiting — not available yet (#664)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
   expect(lines[0]?.closest('a, button')).toBeNull();
@@ -497,13 +497,13 @@ test('a person shows since when and why only while blocked, and an unchanged unb
         {
           participantId: 31, username: 'First editor', pseudonym: 'blue-heron',
           statementProgress: null, arguments: {submitted: 0, prioritized: 0},
-          lastEngagementAt: null,
+          lastEngagementAt: null, canWithdrawAccess: false,
           access: {banned: true, changedAt: '2026-08-10T08:00:00Z', summary: 'Repeated spam.'},
         },
         {
           participantId: 32, username: 'Second editor', pseudonym: 'grey-badger',
           statementProgress: null, arguments: {submitted: 0, prioritized: 0},
-          lastEngagementAt: null,
+          lastEngagementAt: null, canWithdrawAccess: false,
           access: {banned: false, changedAt: '2026-08-11T08:00:00Z', summary: null},
         },
       ],

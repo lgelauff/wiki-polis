@@ -154,3 +154,64 @@ def test_staging_dev_login_not_registered_on_production_tool(tmp_path):
 
     with app.app_context():
         db.session.remove()
+
+
+# ── Switching identity empties the session (#354) ─────────────────────────────
+
+def _seed_upstream_sessions(client):
+    with client.session_transaction() as browser_session:
+        browser_session['particiapi_api_sessions'] = {'1': {'cookie': 'previous'}}
+        browser_session['phase6_api_sessions'] = {'1': {'cookie': 'previous-p6'}}
+
+
+def _assert_no_upstream_sessions(client):
+    with client.session_transaction() as browser_session:
+        assert 'particiapi_api_sessions' not in browser_session
+        assert 'phase6_api_sessions' not in browser_session
+
+
+def test_dev_fake_login_drops_the_previous_identitys_upstream_sessions(fake_login_app):
+    """Staging 2026-09-05: dev-user-2's votes landed under dev-user-1's Polis uids."""
+    client = fake_login_app.test_client()
+    assert client.get('/dev/login/dev-user-1').status_code == 302
+    _seed_upstream_sessions(client)
+
+    assert client.get('/dev/login/dev-user-2').status_code == 302
+
+    _assert_no_upstream_sessions(client)
+    dev_user_2 = Participant.query.filter_by(mw_user_id=-2).first()
+    with client.session_transaction() as browser_session:
+        assert browser_session['xid'] == dev_user_2.xid
+
+
+def test_dev_login_drops_the_previous_identitys_upstream_sessions(tmp_path):
+    session_dir = tmp_path / 'sessions'
+    session_dir.mkdir()
+    env = {
+        'FLASK_DEBUG': '1',
+        'DEV_LOGIN_USER': 'dev-login-user',
+        'DEV_DATABASE_URL': f'sqlite:///{tmp_path}/dev.db',
+        'DEV_FAKE_LOGIN': '',
+        'TOOL_TOOLFORGE_API_URL': '',
+    }
+    with patch.dict(os.environ, env, clear=False):
+        a = create_app({
+            'TESTING': True,
+            'SQLALCHEMY_ENGINE_OPTIONS': {'connect_args': {'check_same_thread': False}},
+            'WTF_CSRF_ENABLED': False,
+            'RATELIMIT_ENABLED': False,
+            'SECRET_KEY': 'test-secret',
+            'SESSION_TYPE': 'cachelib',
+            'SESSION_CACHELIB': FileSystemCache(str(session_dir)),
+            'SESSION_PERMANENT': False,
+        })
+    with a.app_context():
+        db.create_all()
+    client = a.test_client()
+    _seed_upstream_sessions(client)
+
+    assert client.get('/dev-login').status_code == 302
+
+    _assert_no_upstream_sessions(client)
+    with a.app_context():
+        db.session.remove()

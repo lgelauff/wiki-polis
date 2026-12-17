@@ -249,7 +249,7 @@ test('a flag handled after its page has gone moves to the Handled list at once, 
 test('People shows each person by pseudonym, never by username, and names each row\'s controls', async () => {
   const person = (participantId: number, username: string, pseudonym: string) => ({
     participantId, username, pseudonym, statementProgress: null,
-    arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null,
+    arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null, canWithdrawAccess: false,
     access: {banned: false, changedAt: null, summary: null},
   });
   server.use(http.get(PEOPLE_URL, () => HttpResponse.json({data: {

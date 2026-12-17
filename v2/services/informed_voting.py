@@ -13,6 +13,16 @@ from db import Argument, FeaturedStatement, Participation, db
 _POLIS_CHOICES = {-1: 'agree', 1: 'disagree', 0: 'pass'}
 
 
+def votable_statement_ids(conversation_id: int) -> set[int]:
+    """The phase-6 Polis statement ids of the cards a participant can answer: the same
+    cards ``build_informed_voting_state`` counts as its progress total. For counting what
+    is left for many people at once (#689); a test keeps the two the same."""
+    featured = FeaturedStatement.query.filter_by(
+        conversation_id=conversation_id, confirmed_by_admin=True).all()
+    return {item.phase6_polis_statement_id for item in featured
+            if item.statement_text and item.phase6_polis_statement_id is not None}
+
+
 def build_informed_voting_state(
     *, conversation_id: int, participation: Participation,
     participant_payload: dict,
