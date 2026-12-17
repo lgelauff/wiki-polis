@@ -214,7 +214,8 @@ def test_no_credentials_never_calls_the_wiki_to_write():
 
 
 @pytest.mark.parametrize('code, reason', [
-    ('nowikiemail', NOT_EMAILABLE), ('noemail', NOT_EMAILABLE), ('ratelimited', THROTTLED),
+    ('nowikiemail', NOT_EMAILABLE), ('nowikiemailtext', NOT_EMAILABLE),
+    ('noemail', NOT_EMAILABLE), ('ratelimited', THROTTLED),
     ('blocked', BLOCKED), ('blockedfrommail', BLOCKED), ('badtoken', API_ERROR),
 ])
 def test_mediawiki_errors_map_to_reason_codes(code, reason):
@@ -256,3 +257,21 @@ def test_a_plain_account_name_is_refused_before_contacting_the_wiki():
         client.send_email('Tester', subject='S', text='T')
     assert raised.value.code == 'not_a_bot_password'
     assert not [call for call in session.calls if call[0] == 'POST']
+
+
+@pytest.mark.parametrize('answer, status', [
+    ({'query': {'users': [{'userid': 7, 'name': 'Tester', 'emailable': True}]}}, True),
+    ({'query': {'users': [{'userid': 7, 'name': 'Tester'}]}}, False),
+    # No account to speak of: renamed or vanished, an invalid name, or a broken answer.
+    ({'query': {'users': [{'name': 'Tester', 'missing': True}]}}, None),
+    ({'query': {'users': [{'name': 'Tester', 'invalid': True}]}}, None),
+    ({'query': {'users': [{'name': 'Tester'}]}}, None),
+    ({'query': {'users': [{'name': 'Tester', 'emailable': True}]}}, None),
+    ({'query': {'users': []}}, None),
+    ({'query': {'users': ['Tester']}}, None),
+    ({'query': {}}, None),
+    ({'batchcomplete': True}, None),
+])
+def test_mail_status_speaks_only_about_an_account_the_wiki_knows(answer, status):
+    client, _ = make_client(lambda method, params: answer)
+    assert client.mail_status('Tester') is status

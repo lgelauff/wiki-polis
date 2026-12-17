@@ -560,7 +560,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
 
         {/* Arguments are a page in the spec and not one here: there is no admin list endpoint
             for them yet (#473). */}
-        <AdminComing what="the arguments of this consultation as a list of their own" issue={473} />
+        <AdminComing what="the arguments of this consultation as a list of their own" issue={664} />
 
         {/* The Approval control (strict moderation) lives on Settings › Basics (#478): it is a
             setting of the consultation, not of the statement list. */}

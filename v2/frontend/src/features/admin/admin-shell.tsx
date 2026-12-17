@@ -10,6 +10,7 @@ import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {roleLabel} from '../../i18n/server-labels';
 import {MaintenanceBanner} from '../../maintenance';
 import {AnnounceProvider, AnnouncerRegions, useAnnouncer, type Announcer} from './admin-announcer';
+import {AdminComing} from './admin-coming';
 import './console.css';
 
 type Lifecycle = components['schemas']['AdminLifecycle'];
@@ -304,7 +305,7 @@ export function AdminShell({announcer, children, data, gatingType, home, section
               </li>
             </ul>
           )}
-          <p className="admin-shell__coming" lang="en">Also coming: switching between consultations — not available yet (#473)</p>
+          <AdminComing what="switching between consultations" issue={664} />
           {narrow && sections.length > 0 && (
             <button
               type="button"

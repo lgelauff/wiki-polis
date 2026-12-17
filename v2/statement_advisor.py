@@ -149,6 +149,24 @@ def _check_scope(text: str, words: list[str]) -> Flag:
     return Flag(CheckId.SCOPE, Severity.OK, "Scope looks reasonable.")
 
 
+def warns(check: CheckId, text: str) -> bool:
+    """Whether one check warns on a draft, for callers that run checks one at a time
+    (the participant Check step, #559 part a)."""
+    text = (text or "").strip()
+    words = _words(text)
+    if check is CheckId.FORM:
+        flag = _check_form(text, words)
+    elif check is CheckId.ATOMICITY:
+        flag = _check_atomicity(text)
+    elif check is CheckId.NEUTRALITY:
+        flag = _check_neutrality(text, words)
+    elif check is CheckId.CONCRETENESS:
+        flag = _check_concreteness(text, words)
+    else:
+        flag = _check_scope(text, words)
+    return flag.severity is Severity.WARN
+
+
 def advise(text: str) -> Advice:
     """Run all quality checks on a draft statement and return structured advice."""
     text = (text or "").strip()

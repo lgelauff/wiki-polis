@@ -428,7 +428,7 @@ def test_accept_post_eligibility_gate_fails_closed_without_endpoint(
     error = resp.get_json()['error']
     assert error['code'] == 'access_required'
     assert error['details']['certainty'] == 'temporary'
-    assert error['details']['reason'] == 'access-could-not-confirm'
+    assert error['details']['reason'] == 'access-check-not-running'
     upstream.assert_not_called()
     assert Participation.query.filter_by(
         participant_id=participant.id, conversation_id=conv.id).first() is None
@@ -901,7 +901,7 @@ def test_personal_results_renders_clustering_data(auth_client, conv, participati
     assert data['consensus'] == [{
         'choice': 'agree',
         'statement': 'Cats make excellent companions',
-        'percentage': 82,
+        'percentage': {'lower': 80, 'upper': 90},     # 9 of 11, served as a band
     }]
 
 

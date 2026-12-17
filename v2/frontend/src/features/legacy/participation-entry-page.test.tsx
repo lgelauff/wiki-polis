@@ -50,17 +50,6 @@ function serveJoinEntry(overrides: Partial<JoinEntry> = {}, conversation: Partia
   }})));
 }
 
-/** The 403 the participation POST returns when the eligibility check refuses or cannot run.
- *  `displayMessage` carries Proto's own English diagnostic about the checker, which the page
- *  must ignore in favour of the catalogue. */
-function serveEligibilityRefusal(status: 'ineligible' | 'unavailable', displayMessage: string | null = null) {
-  server.use(http.post(PARTICIPATION_URL, () => HttpResponse.json({error: {
-    code: status === 'unavailable' ? 'eligibility_unavailable' : 'eligibility_denied',
-    message: 'Eligibility could not be confirmed.',
-    details: {status, displayMessage},
-  }}, {status: 403})));
-}
-
 /** Resolves once the join form is on screen. Named by element id rather than by copy,
  *  because several tests below serve a catalogue whose values are not the shipped English. */
 function joinForm() {
@@ -71,7 +60,7 @@ function joinForm() {
   });
 }
 
-/** Consents and submits, the only route to the not-eligible page. */
+/** Consents and submits the join form. */
 async function submitJoin() {
   await joinForm();
   fireEvent.click(document.getElementById('consent-check')!);
@@ -212,87 +201,16 @@ test('the submit button puts the pseudonym where the message asks for it', async
   expect(button.querySelector('#chosen-name')!.textContent).toBe(PSEUDONYM);
 });
 
-test('the not-eligible page names the requirement the organizer configured', async () => {
-  serveJoinEntry({}, {eligibilityLabel: 'Extended-confirmed editors'});
-  serveEligibilityRefusal('ineligible');
-  renderJoin();
-  await submitJoin();
-  await screen.findByRole('heading', {name: testMessages['forbidden-elig-heading']!});
-
-  // Catches the organizer's label leaving the sentence or losing its emphasis, and the
-  // catalogue's fallback reason being replaced by the API's own English message.
-  const requirement = screen.getByText(/eligibility requirement/);
-  expect(requirement.textContent).toBe('This consultation has an eligibility requirement: Extended-confirmed editors.');
-  expect(requirement.querySelector('strong')!.textContent).toBe('Extended-confirmed editors');
-  expect(screen.getByText(testMessages['forbidden-elig-criteria']!)).toBeVisible();
-  // Catches a tab title that is left at the shell default, or that drops the consultation.
-  expect(document.title).toBe(`Not eligible — ${TITLE} — Proto`);
-});
-
-test('without a configured label the requirement sentence still ends in a full stop', async () => {
-  serveJoinEntry();
-  serveEligibilityRefusal('ineligible');
-  renderJoin();
-  await submitJoin();
-  await screen.findByRole('heading', {name: testMessages['forbidden-elig-heading']!});
-
-  // Catches the labelled sentence being reused with an empty $1, which ends the line with a
-  // dangling colon. The two sentences are separate messages so each can be punctuated.
-  expect(screen.getByText(/eligibility requirement/).textContent).toBe('This consultation has an eligibility requirement.');
-});
-
-test('a checker that cannot answer says so, rather than refusing the participant', async () => {
-  serveJoinEntry();
-  serveEligibilityRefusal('unavailable');
-  renderJoin();
-  await submitJoin();
-  await screen.findByRole('heading', {name: testMessages['forbidden-elig-heading']!});
-
-  // Catches the unavailable branch falling through to the criteria message, which tells an
-  // eligible participant their account was rejected when the checker was merely down.
-  expect(screen.getByText(testMessages['forbidden-elig-unavailable']!)).toBeVisible();
-  expect(screen.queryByText(testMessages['forbidden-elig-criteria']!)).toBeNull();
-});
-
-test('the not-eligible page takes focus from the form it replaces', async () => {
-  serveJoinEntry();
-  serveEligibilityRefusal('ineligible');
-  renderJoin();
-  await submitJoin();
-  const heading = await screen.findByRole('heading', {name: testMessages['forbidden-elig-heading']!});
-
-  // Catches focus left on a submit button that no longer exists, which drops a keyboard or
-  // screen-reader user at the top of the document with nothing announced.
-  await waitFor(() => expect(heading).toHaveFocus());
-  expect(heading).toHaveAttribute('tabindex', '-1');
-});
-
-test.each([
-  ['ineligible', 'forbidden-elig-criteria'],
-  ['unavailable', 'forbidden-elig-unavailable'],
-] as const)(
-  'a %s refusal ignores the English diagnostic the API sends alongside it',
-  async (status, key) => {
-    renderAsQqx();
-    serveJoinEntry();
-    serveEligibilityRefusal(status, 'The eligibility checker is not configured.');
-    renderJoin();
-    await submitJoin();
-    await screen.findByRole('heading', {name: '(forbidden-elig-heading)'});
-
-    // Catches `displayMessage` coming back: it is Proto's own English about its checker,
-    // which no participant can act on and no translator ever sees.
-    expect(screen.getByText(`(${key})`)).toBeVisible();
-    expect(screen.queryByText(/eligibility checker/)).toBeNull();
-  },
-);
-
 test.each([
   ['pseudonym_unavailable', 409, 'accept-js-taken'],
   ['join_closed', 409, 'accept-err-closed'],
   ['validation_failed', 400, 'accept-err-join'],
   ['conflict', 409, 'accept-err-join'],
   ['rate_limited', 429, 'accept-err-join'],
+  // The join's second look at the access check: the general line while the entry page is
+  // read again (here it still answers with the form).
+  ['eligibility_denied', 403, 'accept-err-join'],
+  ['eligibility_unavailable', 403, 'accept-err-join'],
   ['unauthorized', 401, 'common-err-nologin'],
 ] as const)(
   'a %s from the join form shows catalogue copy, not the server message',
@@ -347,20 +265,14 @@ test('a hostile consultation title stays text on the invite-only page', async ()
   expect(document.querySelector('img')).toBeNull();
 });
 
-test('hostile organizer and participant values stay text on the join and not-eligible pages', async () => {
-  serveJoinEntry({pseudonyms: [HOSTILE]}, {title: HOSTILE, eligibilityLabel: HOSTILE});
-  serveEligibilityRefusal('ineligible');
+test('hostile organizer and participant values stay text on the join page', async () => {
+  serveJoinEntry({pseudonyms: [HOSTILE]}, {title: HOSTILE});
   renderJoin();
   await joinForm();
 
   // Catches escapeHtml going missing from the submit button, whose parameter is the name the
-  // participant picked, and from the eligibility sentence, whose label the organizer typed.
+  // participant picked.
   expect(document.getElementById('submit-btn')!.textContent).toBe(`Join consultation as ${HOSTILE} →`);
-  expect(document.querySelector('img')).toBeNull();
-
-  await submitJoin();
-  await screen.findByRole('heading', {name: testMessages['forbidden-elig-heading']!});
-  expect(screen.getByText(/eligibility requirement/).textContent).toBe(`This consultation has an eligibility requirement: ${HOSTILE}.`);
   expect(document.querySelector('img')).toBeNull();
 });
 
@@ -452,29 +364,6 @@ test('under qqx, nothing on the invite-only page is English', async () => {
   expect(untranslatedCopy([document.querySelector('.container')], [TITLE])).toEqual([]);
   expect(document.title).toBe('(forbidden-invite-doc-title)');
 });
-
-test.each([
-  ['ineligible', 'Extended-confirmed editors'],
-  ['unavailable', 'Extended-confirmed editors'],
-  ['ineligible', null],
-] as const)(
-  'under qqx, nothing on the not-eligible page is English (%s, label: %s)',
-  async (status, eligibilityLabel) => {
-    renderAsQqx();
-    serveJoinEntry({}, {eligibilityLabel});
-    serveEligibilityRefusal(status);
-    renderJoin();
-    await submitJoin();
-    await screen.findByRole('heading', {name: '(forbidden-elig-heading)'});
-
-    // Catches hardcoded copy on the page a refused participant is left on, and the API's own
-    // English message being rendered in place of the catalogue's reason. The unlabelled row
-    // reaches the sentence shown when the organizer configured no label, which is a different
-    // message from the one with the label in it.
-    expect(untranslatedCopy([document.querySelector('.container')], eligibilityLabel ? [eligibilityLabel] : [])).toEqual([]);
-    expect(document.title).toBe(`(forbidden-elig-doc-title: ${TITLE})`);
-  },
-);
 
 function serveVoucherSession() {
   server.use(http.get(url('/api/v1/session'), () => HttpResponse.json({data: {
@@ -593,6 +482,64 @@ test.each([
   expect(document.getElementById('accept-form')).toBeNull();
   expect(screen.queryByText(testMessages['accept-err-join']!)).toBeNull();
 });
+
+test.each([
+  ['access_required', {
+    slug: 'community-strategy', title: TITLE, gatingType: 'wiki_based', viewer: 'refused',
+    certainty: 'known', reason: 'access-wiki-ineligible', loginOptions: [], sharedResults: [],
+  }],
+  // The join's own second look at the access check (a same-request race): no refusal page
+  // of its own, the entry page's refusal is the answer.
+  ['eligibility_denied', {status: 'ineligible', displayMessage: null}],
+  ['eligibility_unavailable', {status: 'unavailable', displayMessage: null}],
+] as const)('after a join refused with %s the entry page is read again and lists the rules not met, focused on the heading', async (code, details) => {
+  renderAsQqx();
+  // The entry read answers "join" until the POST refuses; from then on it is the refusal,
+  // with the rule detail the POST's error does not carry.
+  let refused = false;
+  let posts = 0;
+  const reads: boolean[] = [];
+  server.use(
+    http.get(ENTRY_URL, () => {
+      reads.push(refused);
+      return HttpResponse.json({data: refused ? {
+        state: 'invite_denied', viewer: 'refused', reason: 'access-wiki-ineligible', certainty: 'known',
+        conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+        sharedResults: [], canModerate: false,
+        links: {home: '/', manageInvites: null},
+        eligibility: {outcome: 'not_eligible', rules: [JOIN_REFUSAL_RULE], retryAt: null, checksAgain: true},
+      } : {
+        state: 'join',
+        conversation: {id: 7, slug: 'community-strategy', title: TITLE, descriptionHtml: '', eligibilityLabel: null},
+        pseudonyms: [PSEUDONYM], emailable: true,
+        reveal: {cooldownDays: 30, windowEndDays: 60},
+        links: {home: '/', conversation: '/c/community-strategy'},
+      }});
+    }),
+    http.post(PARTICIPATION_URL, () => {
+      posts += 1;
+      refused = true;
+      return HttpResponse.json({error: {
+        code, message: 'Server-side English that must not reach the page.', details,
+      }}, {status: 403});
+    }),
+  );
+  renderJoin();
+
+  await submitJoin();
+
+  await waitFor(() => expect(document.querySelectorAll('#refusal-rules li')).toHaveLength(1), {timeout: 10_000});
+  expect(reads).toEqual([false, true]);
+  // The re-read is a read: the join itself is not sent again.
+  expect(posts).toBe(1);
+  expect(document.querySelector('.container')!.textContent).toContain('(forbidden-elig-rules-not-met');
+  const heading = screen.getByRole('heading', {name: '(forbidden-access-heading)'});
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(document.getElementById('accept-form')).toBeNull();
+  expect(document.body).not.toHaveTextContent('Server-side English');
+});
+
+const JOIN_REFUSAL_RULE = {metric: 'edit_count', wiki: 'nl.wikipedia.org', operator: 'more_than', value: 100};
 
 // #529: a wiki-based refusal says which rule was not met (or could not be measured), that no
 // account was found, or that the check did not answer, and when it can run again.
@@ -753,8 +700,29 @@ test.each([
   expect(document.querySelector('.container')!.textContent).toContain(`(${body}`);
 });
 
+test('when no check can run, the entry page says so and offers nothing to try (S10)', async () => {
+  renderAsQqx();
+  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
+    state: 'invite_denied', viewer: 'refused', reason: 'access-check-not-running', certainty: 'temporary',
+    conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+    sharedResults: [], canModerate: false,
+    links: {home: '/', manageInvites: null},
+  }})));
+  renderJoin();
+
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'});
+  const container = document.querySelector('.container')!;
+  expect(container.textContent).toContain(`(forbidden-elig-no-check: ${TITLE})`);
+  // Not "did not answer just now" / "try again in a few minutes": no later visit asks.
+  expect(container.textContent).not.toContain('(forbidden-unconfirmed-temporary');
+  expect(container.textContent).not.toContain('(forbidden-elig-no-answer');
+  expect(document.getElementById('refusal-retry-in')).toBeNull();
+  expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+  expect(untranslatedCopy([container], [TITLE])).toEqual([]);
+});
+
 test.each([
-  ['unavailable', null, TEMPORARY, 'forbidden-elig-no-answer'],
   ['indeterminate', [EDITS_RULE], INCONCLUSIVE, 'forbidden-elig-rules-unmeasured'],
   ['not_eligible', [EDITS_RULE], {}, 'forbidden-elig-rules-not-met'],
 ] as const)('when no later visit can run the check, a %s refusal keeps its copy but offers no Try again', async (outcome, rules, overrides, body) => {

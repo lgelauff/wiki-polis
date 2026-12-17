@@ -469,3 +469,29 @@ def test_close_and_hide_conversation_raises_on_polis_error():
     with login_patch:
         with pytest.raises(PolisServerError):
             client.close_and_hide_conversation('abc123')
+
+
+# ── PolisServerClient.get_voted_statements_for_participants (#689) ───────────
+
+def test_voted_statements_for_participants_groups_tids_by_subject():
+    client = PolisServerClient('http://polis', 'a@b.com', 'pw',
+                               db_url='postgresql://localhost/polis')
+    rows = [('subA', 3), ('subA', 5), ('subB', 3)]
+    with patch.object(client, '_pg_query', return_value=rows) as query:
+        result = client.get_voted_statements_for_participants(
+            'abc123', ['subA', None, 'subB', 'subC'])
+    # Every subject asked about is in the answer; no votes is an empty set.
+    assert result == {'subA': {3, 5}, 'subB': {3}, 'subC': set()}
+    query.assert_called_once()      # one query for all participants
+    assert query.call_args.args[1][:2] == ('abc123', ['subA', 'subB', 'subC'])
+
+
+def test_voted_statements_for_participants_guards():
+    no_db = PolisServerClient('http://polis', 'a@b.com', 'pw', db_url='')
+    assert no_db.get_voted_statements_for_participants('abc123', ['x']) is None
+    client = PolisServerClient('http://polis', 'a@b.com', 'pw',
+                               db_url='postgresql://localhost/polis')
+    assert client.get_voted_statements_for_participants('bad zinvite!', ['x']) is None
+    assert client.get_voted_statements_for_participants('abc123', [None]) == {}
+    with patch.object(client, '_pg_query', return_value=None):
+        assert client.get_voted_statements_for_participants('abc123', ['x']) is None

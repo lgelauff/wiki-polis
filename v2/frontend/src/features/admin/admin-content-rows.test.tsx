@@ -3,7 +3,7 @@ import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {AdminParticipantsPage} from './admin-participants-page';
@@ -126,7 +126,7 @@ test('Participants names a person by pseudonym when the roster sends no username
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     participants: [{
       participantId: 31, username: null, pseudonym: 'blue-heron', statementProgress: null,
-      arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null,
+      arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null, canWithdrawAccess: false,
       access: {banned: false, changedAt: null, summary: null},
     }],
     dataAvailability: {statementProgress: true},
@@ -137,6 +137,52 @@ test('Participants names a person by pseudonym when the roster sends no username
 
   const button = await screen.findByRole('button', {name: /— blue-heron$/}, {timeout: 10_000});
   expect(button.closest('li')).toHaveTextContent(/^blue-heron/);
+});
+
+test('withdrawing access asks by pseudonym, sends the participant only, and is not offered twice', async () => {
+  const person = (participantId: number, pseudonym: string, canWithdrawAccess: boolean) => ({
+    participantId, username: null, pseudonym, statementProgress: null,
+    arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null, canWithdrawAccess,
+    access: {banned: false, changedAt: null, summary: null},
+  });
+  server.use(http.get(PEOPLE_URL, () => HttpResponse.json({data: {
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
+    participants: [person(31, 'blue-heron', true), person(32, 'wiki-person', false)],
+    dataAvailability: {statementProgress: true},
+    capabilities: {setParticipantAccess: true},
+    links: {self: PEOPLE_URL, conversation: '/admin/conversations/7'},
+  }})));
+  const sent: Array<{url: string; body: string; csrf: string | null}> = [];
+  server.use(http.post(`${PEOPLE_URL}/:participantId/access-withdrawal`, async ({request}) => {
+    sent.push({url: request.url, body: await request.text(), csrf: request.headers.get('X-CSRFToken')});
+    return HttpResponse.json({data: {participantId: 31, withdrawn: true}});
+  }));
+  const asked: string[] = [];
+  let answer = false;
+  vi.stubGlobal('confirm', (question: string) => { asked.push(question); return answer; });
+  renderPage(<AdminParticipantsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/participants');
+  const label = m('participants-btn-withdraw-access');
+
+  const button = await screen.findByRole('button', {name: `${label} — blue-heron`}, {timeout: 10_000});
+  // Offered only on the row the roster marks; red, because it cannot be undone.
+  expect(screen.getAllByRole('button', {name: new RegExp(`^${label}`)})).toEqual([button]);
+  expect(button).toHaveClass('admin-row__text-button--danger');
+
+  fireEvent.click(button);
+  expect(asked).toEqual([m('participants-withdraw-access-confirm', 'blue-heron')]);
+  expect(sent).toEqual([]);
+  answer = true;
+  fireEvent.click(button);
+
+  const row = button.closest('li')!;
+  await waitFor(() => expect(within(row).queryByRole('button', {name: new RegExp(`^${label}`)})).toBeNull());
+  expect(sent).toEqual([{url: `${PEOPLE_URL}/31/access-withdrawal`, body: '', csrf: 't'}]);
+  // Plain text takes the button's place, and takes the focus the button had.
+  const done = within(row).getByText(m('participants-access-withdrawn'));
+  expect(done.tagName).toBe('SPAN');
+  await waitFor(() => expect(done).toHaveFocus());
+  await waitFor(() => expect(polite()).toHaveTextContent(m('participants-access-withdrawn')));
+  vi.unstubAllGlobals();
 });
 
 test('a link to one statement opens Statements on the list that holds it', async () => {
