@@ -788,6 +788,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/statement-checks/{criterion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One check on a draft statement at the Check step (#559 part a)
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.
+         */
+        post: operations["checkStatementDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/statements": {
         parameters: {
             query?: never;
@@ -3230,7 +3253,26 @@ export interface components {
         ExploreStateResponse: {
             data: components["schemas"]["ExploreState"];
         };
+        StatementCheckRequest: {
+            text: string;
+            /** @description For a rewording: the similar check compares it with the other rewordings of this statement (#561). */
+            derivedFromStatementId?: number | null;
+        };
+        StatementCheckResponse: {
+            data: {
+                criterion: string;
+                noticed: boolean;
+                /** @description The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one. */
+                existing: null | {
+                    text: string;
+                };
+                /** @description A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark). */
+                suggestion: string | null;
+            };
+        };
         ExploreState: {
+            /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
+            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -3797,6 +3839,8 @@ export interface components {
             /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromStatementId?: number | null;
+            /** @description The participant confirmed a rewording that is far from its original (#469). Without it, such a rewording answers 409 derivative_similarity_too_low as a question; the server records the confirmation from the score, not from this flag. */
+            confirmedRewording?: boolean;
         };
         StatementCreationResponse: {
             data: components["schemas"]["StatementCreationReceipt"];
@@ -6500,6 +6544,78 @@ export interface operations {
             };
             /** @description Voting service unavailable */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkStatementDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description What the check noticed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementCheckResponse"];
+                };
+            };
+            /** @description Not a text of 1 to 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No access to this consultation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown criterion, or not for this consultation's language */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Join the consultation first */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
