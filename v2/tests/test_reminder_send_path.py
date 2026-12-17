@@ -15,7 +15,7 @@ import i18n
 from services.reminder_batch import Outcome
 from services.reminder_messages import CONTACT_URL, MessageSettings, build_email, build_talk
 from services.reminder_sender import LiveSender
-from services.reminders import PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS
+from services.reminders import PHASE_CLOSING, PHASE_OPENED, REMINDER_TYPES, RESULTS, UNANSWERED
 from services.wiki_bot import (
     API_ERROR, BLOCKED, LAGGED, NOT_EMAILABLE, OUTCOME_UNKNOWN, WikiBotClient, WikiBotError,
 )
@@ -114,9 +114,36 @@ def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
     # The bot's message texts; reminder-settings-* is the settings page, not a message.
     reminder_keys = [k for k in EN if k.startswith('reminder-')
                      and not k.startswith('reminder-settings-')]
-    assert len(reminder_keys) == 22      # 19 reminder texts and the 3 of the #579 note
+    assert len(reminder_keys) == 23      # 20 reminder texts (with #681's last-round line) and the 3 of the #579 note
     for key in reminder_keys:
         assert not re.search(r'\bvote', EN[key], re.I), key
+
+
+LAST_ROUND = 'This is the last round you can take part in.'
+
+
+@pytest.mark.parametrize('kind', [PHASE_OPENED, PHASE_CLOSING, UNANSWERED])
+def test_reminders_for_informed_opinion_say_it_is_the_last_round(app, kind):
+    rem = _rem(kind, phase='informed_voting', named=True)
+    for message in (build_email([rem], SETTINGS), build_talk([rem], SETTINGS)):
+        line = next(l for l in message.body.splitlines() if 'Library hours' in l)
+        assert line.endswith(LAST_ROUND)
+
+
+@pytest.mark.parametrize('phase', ['submission', 'argument_mapping'])
+def test_reminders_for_earlier_rounds_do_not(app, phase):
+    rem = _rem(PHASE_OPENED, phase=phase, named=True)
+    for message in (build_email([rem], SETTINGS), build_talk([rem], SETTINGS)):
+        assert LAST_ROUND not in message.body
+
+
+def test_a_talk_note_without_the_consultation_name_does_not_say_it_either(app):
+    rem = _rem(PHASE_OPENED, phase='informed_voting', named=False)
+    assert LAST_ROUND not in build_talk([rem], SETTINGS).body
+
+
+def test_a_results_reminder_does_not_say_it(app):
+    assert LAST_ROUND not in build_email([_rem(RESULTS)], SETTINGS).body
 
 
 def test_an_unknown_type_is_refused(app):
