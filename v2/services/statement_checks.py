@@ -70,6 +70,10 @@ class Criterion:
 
 
 ENGLISH = frozenset({'en'})
+# Built but not offered for now (owner, 2026-12-17): the title check calls ordinary short
+# sentences a title ("Dogs have friendly personalities."). It comes back once its rule
+# is better.
+PAUSED = frozenset({'title'})
 CRITERIA: dict[str, Criterion] = {
     'question': Criterion(_question, None),
     'label': Criterion(_label, None),
@@ -88,7 +92,8 @@ def available(language: str | None) -> list[str]:
     """The criteria that run for a consultation in this language, in display order."""
     primary = _primary(language)
     return [name for name, criterion in CRITERIA.items()
-            if criterion.languages is None or primary in criterion.languages]
+            if name not in PAUSED
+            and (criterion.languages is None or primary in criterion.languages)]
 
 
 def run(name: str, text: str, language: str | None) -> Finding | None:

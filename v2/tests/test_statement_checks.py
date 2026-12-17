@@ -39,7 +39,6 @@ def test_a_claim_with_a_time_a_link_or_a_long_bracket_is_no_label(text):
      'Meetings should be shorter.'),
     ('neutral', 'The corrupt committee should resign.', 'The committee should resign.'),
     ('specific', 'Meetings should be better.', 'Meetings should end by 17:00.'),
-    ('title', 'Better meetings', 'Meetings should be shorter.'),
 ])
 def test_each_english_check_flags_its_case_and_passes_a_plain_claim(criterion, flagged, plain):
     assert statement_checks.run(criterion, flagged, 'en').noticed
@@ -50,8 +49,16 @@ def test_english_checks_are_not_offered_for_another_language():
     # Catches a Dutch four-word statement being called a title (facts: false alarm).
     assert statement_checks.available('nl') == ['question', 'label']
     assert statement_checks.run('title', 'Meer bronnen voor artikelen', 'nl') is None
-    assert statement_checks.available('en-GB') == list(statement_checks.CRITERIA)
-    assert statement_checks.available('en_GB') == list(statement_checks.CRITERIA)
+    offered = [name for name in statement_checks.CRITERIA if name not in statement_checks.PAUSED]
+    assert statement_checks.available('en-GB') == offered
+    assert statement_checks.available('en_GB') == offered
+
+
+def test_the_title_check_is_not_offered_while_paused():
+    assert 'title' not in statement_checks.available('en')
+    assert statement_checks.run('title', 'Better meetings', 'en') is None
+    # Still built, for when it comes back.
+    assert statement_checks.CRITERIA['title'].run('Better meetings').noticed
 
 
 def _check(client, criterion, body):
