@@ -172,22 +172,24 @@ test('changed answers get their own column, with the counts the server allowed (
   const third = {...first, featuredStatementId: first.featuredStatementId + 2};
   renderReport({...reportFixture, statements: [
     {...first, answerChanges: {belowFloor: false, base: 20, changed: {count: 6, small: false, percent: 30},
-      directions: [{from: 'agree', to: 'disagree', count: 6, small: false}]}},
+      direction: {toAgree: {count: 0, small: false}, awayFromAgree: {count: 6, small: false}}}},
     {...second, answerChanges: {belowFloor: false, base: 17, changed: {count: null, small: true, percent: null},
-      directions: [{from: 'pass', to: 'agree', count: null, small: true}]}},
-    {...third, answerChanges: {belowFloor: true, base: null, changed: null, directions: null}},
+      direction: {toAgree: {count: null, small: true}, awayFromAgree: {count: null, small: true}}}},
+    {...third, answerChanges: {belowFloor: true, base: null, changed: null, direction: null}},
   ]});
 
   await screen.findAllByRole('table', {}, {timeout: 5000});
   const cells = [...document.querySelectorAll('td.p6-col-changed')];
   expect(cells).toHaveLength(3);
   expect(document.querySelectorAll('th.p6-col-changed')).toHaveLength(1);
-  // Exact: count, base and share, and the direction in a fold.
+  // Exact: count, base and share, and the direction as one muted line, no fold.
   expect(cells[0]!.textContent).toMatch(/6\D+20\D+30%/);
-  expect(cells[0]!.querySelector('details')?.textContent).toContain('6');
-  // Small: no number but the base, and no share.
+  expect(cells[0]!.querySelector('.report-changed-way')?.textContent).toMatch(/0\D+6/);
+  expect(cells[0]!.querySelector('details')).toBeNull();
+  // Small: no number but the base, and no share; both ways small: no number either.
   expect(cells[1]!.textContent).not.toMatch(/%/);
   expect(cells[1]!.textContent).toContain('17');
+  expect(cells[1]!.querySelector('.report-changed-way')?.textContent).not.toMatch(/[0-46-9]/);
   // Below the floor: nothing but a dash.
   expect(cells[2]!.textContent).toBe('—');
 });

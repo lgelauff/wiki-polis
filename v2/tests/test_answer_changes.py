@@ -37,57 +37,62 @@ def test_the_read_says_when_it_cannot_read():
 
 def test_below_the_floor_nothing_is_shown():
     shown = rules.answer_changes({('agree', 'agree'): 5, ('agree', 'disagree'): 4}, floor=10)
-    assert shown == {'belowFloor': True, 'base': None, 'changed': None, 'directions': None}
+    assert shown == {'belowFloor': True, 'base': None, 'changed': None, 'direction': None}
 
 
-def test_changed_counts_every_different_answer_with_its_share():
+def test_changed_counts_every_different_answer_with_its_share_and_two_directions():
     cells = {('agree', 'agree'): 10, ('agree', 'disagree'): 6, ('disagree', 'agree'): 5,
-             ('pass', 'pass'): 3}
+             ('pass', 'agree'): 2, ('disagree', 'pass'): 3, ('pass', 'pass'): 3}
     shown = rules.answer_changes(cells, floor=10)
-    assert shown['base'] == 24
-    assert shown['changed'] == {'count': 11, 'small': False, 'percent': 46}
-    # Largest first; direction counts are not shares.
-    assert shown['directions'] == [
-        {'from': 'agree', 'to': 'disagree', 'count': 6, 'small': False},
-        {'from': 'disagree', 'to': 'agree', 'count': 5, 'small': False},
-    ]
+    assert shown['base'] == 29
+    assert shown['changed'] == {'count': 16, 'small': False, 'percent': 55}
+    # To agree: from disagree or pass (5 + 2). Away from agree: 6. Disagree to pass is a
+    # change in neither direction.
+    assert shown['direction'] == {
+        'toAgree': {'count': 7, 'small': False},
+        'awayFromAgree': {'count': 6, 'small': False},
+    }
 
 
 def test_nobody_changed():
     shown = rules.answer_changes({('agree', 'agree'): 12}, floor=10)
     assert shown['changed'] == {'count': 0, 'small': False, 'percent': 0}
-    assert shown['directions'] == []
+    assert shown['direction'] == {'toAgree': {'count': 0, 'small': False},
+                                  'awayFromAgree': {'count': 0, 'small': False}}
 
 
 def test_a_small_changed_count_shows_no_number_and_no_share():
     shown = rules.answer_changes({('agree', 'agree'): 12, ('pass', 'agree'): 3}, floor=10)
     assert shown['changed'] == {'count': None, 'small': True, 'percent': None}
-    # One direction of 1-4 under a total of "fewer than 5": still 1 to 4.
-    assert shown['directions'] == [{'from': 'pass', 'to': 'agree', 'count': None, 'small': True}]
+    assert shown['direction']['toAgree'] == {'count': None, 'small': True}
 
 
-def test_one_small_direction_beside_an_exact_total_is_not_shown():
-    # 9 changed: 6 one way, 3 another. "fewer than 5" for the 3 would be 9 - 6 = 3.
-    cells = {('agree', 'agree'): 10, ('agree', 'disagree'): 6, ('pass', 'agree'): 3}
+def test_fewer_than_five_each_way_when_that_still_hides_both():
+    # 7 changed: 3 to agree, 4 away. Each is 1-4, together at most 7: many ways.
+    cells = {('agree', 'agree'): 10, ('disagree', 'agree'): 3, ('agree', 'pass'): 4}
     shown = rules.answer_changes(cells, floor=10)
-    assert shown['changed']['count'] == 9
-    assert shown['directions'] is None
+    assert shown['direction'] == {'toAgree': {'count': None, 'small': True},
+                                  'awayFromAgree': {'count': None, 'small': True}}
 
 
-def test_two_small_directions_that_still_hide_each_other_are_shown():
-    # 11 changed: 6, 3 and 2. The hidden two add up to 5: (1,4), (2,3), (3,2), (4,1).
-    cells = {('agree', 'agree'): 10, ('agree', 'disagree'): 6, ('pass', 'agree'): 3,
-             ('disagree', 'pass'): 2}
-    shown = rules.answer_changes(cells, floor=10)
-    assert [d['count'] for d in shown['directions']] == [6, None, None]
-    assert all(d['small'] for d in shown['directions'][1:])
+def test_a_small_direction_that_could_be_worked_out_is_not_shown():
+    # 6 changed: 5 to agree, 1 away. "fewer than 5" away, with at most 6 - 5 = 1 left,
+    # can only be 1.
+    cells = {('agree', 'agree'): 10, ('disagree', 'agree'): 5, ('agree', 'pass'): 1}
+    assert rules.answer_changes(cells, floor=10)['direction'] is None
 
 
-def test_two_small_directions_that_can_only_be_one_and_one_are_not_shown():
-    # 8 changed: 6, 1 and 1. The hidden two add up to 2, so both are 1.
-    cells = {('agree', 'agree'): 10, ('agree', 'disagree'): 6, ('pass', 'agree'): 1,
-             ('disagree', 'pass'): 1}
-    assert rules.answer_changes(cells, floor=10)['directions'] is None
+def test_small_directions_stay_when_the_unshown_changes_leave_room():
+    # 2 changed would be small itself; with 5 or more changed the bound is what decides:
+    # 5 changed = 1 to agree + 1 away + 3 between disagree and pass: 1 and 1 are not
+    # pinned, as the reader does not know the 3.
+    cells = {('agree', 'agree'): 10, ('disagree', 'agree'): 1, ('agree', 'pass'): 1,
+             ('disagree', 'pass'): 3}
+    assert rules.answer_changes(cells, floor=10)['direction'] is not None
+    # 6 changed, 5 to agree and 1 away: see above. 2 changed, 1 and 1: the total is small,
+    # so its 1-4 still leaves (1, 1), (1, 2), (2, 1)...
+    small_total = {('agree', 'agree'): 10, ('disagree', 'agree'): 1, ('agree', 'pass'): 1}
+    assert rules.answer_changes(small_total, floor=10)['direction'] is not None
 
 
 def _close_with_featured(conversation):

@@ -238,10 +238,6 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
 /** reporting_rules.MIN_CELL: a count below it arrives without a number (#233). */
 const SMALL_COUNT = 5;
 
-const ANSWER_LABEL = {agree: 'conv-vote-agree', disagree: 'conv-vote-disagree', pass: 'conv-vote-pass'} as const;
-
-/** How many of those who answered in both rounds changed their answer, and which way
- *  (#700). The server applies the floor and the "fewer than 5" rule; this only says it. */
 function AnswerChangesCell({changes}: {changes: Statement['answerChanges']}) {
   const msg = useMessage();
   const locale = useLocale();
@@ -250,22 +246,21 @@ function AnswerChangesCell({changes}: {changes: Statement['answerChanges']}) {
     return <span className="muted">—</span>;
   }
   const base = formatCount(locale, changes.base);
-  const {changed, directions} = changes;
+  const {changed, direction: directions} = changes;
   const summary = changed.count === null
     ? msg('report-changed-small', formatCount(locale, SMALL_COUNT), base)
     : msg('report-changed-count', formatCount(locale, changed.count), base, percentage(changed.percent ?? 0, {digits: 0}));
   if (changed.count === 0) return <>{summary}</>;
+  // Two directions only (owner, 2026-12-17): to agree, and away from it.
+  const count = (way: {count: number | null}) => (way.count === null
+    ? msg('results-count-under', formatCount(locale, SMALL_COUNT)) : formatCount(locale, way.count));
   return <>
     {summary}
-    <details className="report-changed-directions">
-      <summary>{msg('report-changed-directions')}</summary>
-      {directions === null
-        ? <span className="muted">{msg('report-meta-cell-withheld')}</span>
-        : directions.map((direction) => <div key={`${direction.from}-${direction.to}`}>
-          {msg('report-changed-direction', msg(ANSWER_LABEL[direction.from]), msg(ANSWER_LABEL[direction.to]),
-            direction.count === null ? msg('results-count-under', formatCount(locale, SMALL_COUNT)) : formatCount(locale, direction.count))}
-        </div>)}
-    </details>
+    {directions !== null && <span className="report-changed-way muted">
+      {directions.toAgree.small && directions.awayFromAgree.small
+        ? msg('report-changed-way-small', formatCount(locale, SMALL_COUNT))
+        : msg('report-changed-way', count(directions.toAgree), count(directions.awayFromAgree))}
+    </span>}
   </>;
 }
 

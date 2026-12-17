@@ -3545,6 +3545,12 @@ export interface components {
              */
             endedAt: string | null;
         };
+        ChangeCount: {
+            /** @description Null when small. */
+            count: number | null;
+            /** @description 1 to 4: shown as fewer than 5. */
+            small: boolean;
+        };
         AnswerChanges: {
             /** @description Fewer than 10 people answered in both rounds: everything else is null. */
             belowFloor: boolean;
@@ -3558,15 +3564,11 @@ export interface components {
                 /** @description Share of base, whole percent; null when small. */
                 percent: number | null;
             };
-            /** @description Each change that happened, largest first; null when a small count could be worked out from the others. */
-            directions: {
-                    /** @enum {string} */
-                    from: "agree" | "disagree" | "pass";
-                    /** @enum {string} */
-                    to: "agree" | "disagree" | "pass";
-                    count: number | null;
-                    small: boolean;
-                }[] | null;
+            /** @description How many moved to agree (from disagree or pass) and how many away from agree (to disagree or pass); null when a small count could be worked out from the others. Changes between disagree and pass are in neither. */
+            direction: null | {
+                toAgree: components["schemas"]["ChangeCount"];
+                awayFromAgree: components["schemas"]["ChangeCount"];
+            };
         };
         ResultsStatement: {
             featuredStatementId: number;

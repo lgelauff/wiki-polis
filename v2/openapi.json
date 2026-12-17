@@ -3286,9 +3286,18 @@
           "endedAt": {"type": ["string", "null"], "format": "date-time", "description": "Null when the phase has not ended, or when its end was not recorded."}
         }
       },
+      "ChangeCount": {
+        "type": "object",
+        "required": ["count", "small"],
+        "additionalProperties": false,
+        "properties": {
+          "count": {"type": ["integer", "null"], "minimum": 0, "description": "Null when small."},
+          "small": {"type": "boolean", "description": "1 to 4: shown as fewer than 5."}
+        }
+      },
       "AnswerChanges": {
         "type": "object",
-        "required": ["belowFloor", "base", "changed", "directions"],
+        "required": ["belowFloor", "base", "changed", "direction"],
         "additionalProperties": false,
         "properties": {
           "belowFloor": {"type": "boolean", "description": "Fewer than 10 people answered in both rounds: everything else is null."},
@@ -3305,20 +3314,17 @@
               }
             }]
           },
-          "directions": {
-            "type": ["array", "null"],
-            "description": "Each change that happened, largest first; null when a small count could be worked out from the others.",
-            "items": {
+          "direction": {
+            "description": "How many moved to agree (from disagree or pass) and how many away from agree (to disagree or pass); null when a small count could be worked out from the others. Changes between disagree and pass are in neither.",
+            "oneOf": [{"type": "null"}, {
               "type": "object",
-              "required": ["from", "to", "count", "small"],
+              "required": ["toAgree", "awayFromAgree"],
               "additionalProperties": false,
               "properties": {
-                "from": {"type": "string", "enum": ["agree", "disagree", "pass"]},
-                "to": {"type": "string", "enum": ["agree", "disagree", "pass"]},
-                "count": {"type": ["integer", "null"], "minimum": 1},
-                "small": {"type": "boolean"}
+                "toAgree": {"$ref": "#/components/schemas/ChangeCount"},
+                "awayFromAgree": {"$ref": "#/components/schemas/ChangeCount"}
               }
-            }
+            }]
           }
         }
       },

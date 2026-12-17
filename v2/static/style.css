@@ -3620,6 +3620,12 @@ a { color: var(--pass); }
 .report-stmt-row {
   margin-bottom: 1rem;
 }
+/* Changed answers (#700): the direction as one muted line under the count. */
+.report-changed-way {
+  display: block;
+  font-size: 12px;
+}
+
 .report-stmt-text {
   font-size: 14px;
   margin: 0 0 .35rem;

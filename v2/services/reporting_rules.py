@@ -192,32 +192,33 @@ def agreement(agree: int, disagree: int, *, floor: int | None = None,
     return percent(agree, position), Fraction(agree, position) >= Fraction(str(mark_share))
 
 
-ANSWERS = ('agree', 'disagree', 'pass')
+def _small_counts_hide(changed: int | None, ways: list[int], min_cell: int) -> bool:
+    """Whether each count of ``ways`` shown as "fewer than ``min_cell``" keeps two values.
 
-
-def _small_counts_hide(shown_total: int | None, hidden: list[int], min_cell: int) -> bool:
-    """Whether counts shown as "fewer than ``min_cell``" each keep two possible values.
-
-    The reader knows each hidden count is 1 to ``min_cell`` - 1, and what they add up to:
-    ``shown_total`` (the total minus every count shown), or, when the total is itself
-    shown as small (None), only that the sum is 1 to ``min_cell`` - 1. Enumerates every
-    way to fill them; at most six counts of four values each.
+    ``ways`` are the two direction counts (to agree, away from agree). The reader knows a
+    small one is 1 to ``min_cell`` - 1, a shown one exactly, and that the two add up to at
+    most ``changed`` (changes between disagree and pass are in neither); when ``changed``
+    is itself small (None), only that it is 1 to ``min_cell`` - 1.
     """
+    small = [index for index, n in enumerate(ways) if 0 < n < min_cell]
+    shown = sum(n for index, n in enumerate(ways) if index not in small)
     values = range(1, min_cell)
-    possible = [set() for _ in hidden]
+    possible = {index: set() for index in small}
 
-    def fill(index, chosen):
-        if index == len(hidden):
-            total = sum(chosen)
-            if (total == shown_total) if shown_total is not None else 0 < total < min_cell:
-                for slot, value in enumerate(chosen):
-                    possible[slot].add(value)
+    def fits(total):
+        return total <= changed if changed is not None else 0 < total < min_cell
+
+    def fill(position, chosen):
+        if position == len(small):
+            if fits(shown + sum(chosen)):
+                for index, value in zip(small, chosen):
+                    possible[index].add(value)
             return
         for value in values:
-            fill(index + 1, chosen + [value])
+            fill(position + 1, chosen + [value])
 
     fill(0, [])
-    return all(len(options) >= 2 for options in possible)
+    return all(len(options) >= 2 for options in possible.values())
 
 
 def answer_changes(cells: dict | None, *, floor: int | None = None,
@@ -229,40 +230,36 @@ def answer_changes(cells: dict | None, *, floor: int | None = None,
     Below ``floor`` nothing but ``belowFloor`` is shown. Otherwise:
 
     - ``base`` (people who answered in both rounds) and ``changed`` (gave a different
-      answer), each with ``percent`` of the base; a count from 1 to ``min_cell`` - 1 is
-      ``small`` with no number (shown as "fewer than 5"), and then no percent either;
-    - ``directions``: every change that happened (from, to), largest first, each count
-      under the same rule. When a small direction could be worked out from ``changed``
-      and the other directions, ``directions`` is withheld (None) as a whole.
+      answer), with ``percent`` of the base; a count from 1 to ``min_cell`` - 1 is
+      ``small``, with no number (shown as "fewer than 5") and no percent;
+    - ``direction``: how many moved to agree (from disagree or pass) and how many away
+      from agree (to disagree or pass), each under the same rule (owner, 2026-12-17: two
+      groups, not every pair). Withheld (None) as a whole when a small one could be
+      worked out from ``changed`` and the other.
     """
     if cells is None:
         return None
     floor = min_total() if floor is None else floor
     base = sum(cells.values())
     if base < floor:
-        return {'belowFloor': True, 'base': None, 'changed': None, 'directions': None}
+        return {'belowFloor': True, 'base': None, 'changed': None, 'direction': None}
 
-    def count(n):
+    def shown(n, *, share=False):
         small = 0 < n < min_cell
-        return {'count': None if small else n, 'small': small,
-                'percent': None if small else percent(n, base)}
+        out = {'count': None if small else n, 'small': small}
+        if share:
+            out['percent'] = None if small else percent(n, base)
+        return out
 
-    moves = sorted(
-        ((before, after, n) for (before, after), n in cells.items()
-         if before != after and n > 0),
-        key=lambda move: (-move[2], ANSWERS.index(move[0]), ANSWERS.index(move[1])),
-    )
-    changed = sum(n for _, _, n in moves)
-    hidden = [n for _, _, n in moves if n < min_cell]
-    total_small = 0 < changed < min_cell
-    shown_rest = None if total_small else changed - sum(n for _, _, n in moves if n >= min_cell)
-    directions = [
-        {'from': before, 'to': after, 'count': None if n < min_cell else n, 'small': n < min_cell}
-        for before, after, n in moves
-    ]
-    if hidden and not _small_counts_hide(shown_rest, hidden, min_cell):
-        directions = None
-    return {'belowFloor': False, 'base': base, 'changed': count(changed), 'directions': directions}
+    changed = sum(n for (before, after), n in cells.items() if before != after)
+    to_agree = sum(n for (before, after), n in cells.items() if after == 'agree' and before != 'agree')
+    away = sum(n for (before, after), n in cells.items() if before == 'agree' and after != 'agree')
+    direction = {'toAgree': shown(to_agree), 'awayFromAgree': shown(away)}
+    total_known = None if 0 < changed < min_cell else changed
+    if changed and not _small_counts_hide(total_known, [to_agree, away], min_cell):
+        direction = None
+    return {'belowFloor': False, 'base': base, 'changed': shown(changed, share=True),
+            'direction': direction}
 
 
 def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int] | None:
