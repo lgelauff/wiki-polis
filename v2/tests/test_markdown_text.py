@@ -63,6 +63,7 @@ def test_typed_html_is_removed_and_its_text_kept():
     assert render_markdown('Hello <b>bold</b> world') == '<p>Hello bold world</p>'
     assert render_markdown('Typed <strong>tag</strong> here') == '<p>Typed tag here</p>'
     assert render_markdown('<div>Block text</div>') == 'Block text'
+    assert render_markdown('<p>A <strong>typed</strong> block</p>') == 'A typed block'
     assert render_markdown('<script>secret()</script>') == ''
 
 
