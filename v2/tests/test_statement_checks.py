@@ -21,7 +21,7 @@ def test_a_question_is_noticed_in_any_language(text):
     ('Mijn mening: ijs moet goedkoper.', 'ijs moet goedkoper.'),
 ])
 def test_a_label_or_remark_is_noticed_with_the_text_without_it(text, without):
-    finding = statement_checks.run('label', text, 'en')
+    finding = statement_checks.CRITERIA['label'].run(text)
     assert finding.noticed and finding.suggestion == without
 
 
@@ -31,7 +31,7 @@ def test_a_label_or_remark_is_noticed_with_the_text_without_it(text, without):
     'Cars should be banned (in city centres on weekdays).',
 ])
 def test_a_claim_with_a_time_a_link_or_a_long_bracket_is_no_label(text):
-    assert not statement_checks.run('label', text, 'en').noticed
+    assert not statement_checks.CRITERIA['label'].run(text).noticed
 
 
 @pytest.mark.parametrize(('criterion', 'flagged', 'plain'), [
@@ -41,24 +41,34 @@ def test_a_claim_with_a_time_a_link_or_a_long_bracket_is_no_label(text):
     ('specific', 'Meetings should be better.', 'Meetings should end by 17:00.'),
 ])
 def test_each_english_check_flags_its_case_and_passes_a_plain_claim(criterion, flagged, plain):
-    assert statement_checks.run(criterion, flagged, 'en').noticed
-    assert not statement_checks.run(criterion, plain, 'en').noticed
+    # Paused (not offered), but still built: tested on the rule itself.
+    assert statement_checks.CRITERIA[criterion].run(flagged).noticed
+    assert not statement_checks.CRITERIA[criterion].run(plain).noticed
 
 
 def test_english_checks_are_not_offered_for_another_language():
     # Catches a Dutch four-word statement being called a title (facts: false alarm).
-    assert statement_checks.available('nl') == ['question', 'label']
+    assert statement_checks.available('nl') == ['question']
     assert statement_checks.run('title', 'Meer bronnen voor artikelen', 'nl') is None
     offered = [name for name in statement_checks.CRITERIA if name not in statement_checks.PAUSED]
     assert statement_checks.available('en-GB') == offered
     assert statement_checks.available('en_GB') == offered
 
 
-def test_the_title_check_is_not_offered_while_paused():
-    assert 'title' not in statement_checks.available('en')
-    assert statement_checks.run('title', 'Better meetings', 'en') is None
-    # Still built, for when it comes back.
+def test_only_the_question_check_is_offered_while_the_word_rules_are_paused():
+    assert statement_checks.available('en') == ['question']
+    for name in statement_checks.PAUSED:
+        assert statement_checks.run(name, 'Better meetings', 'en') is None
+    # Still built, for when they come back.
     assert statement_checks.CRITERIA['title'].run('Better meetings').noticed
+
+
+def test_would_notice_names_the_paused_checks_for_the_language():
+    assert statement_checks.would_notice('Wikipedia should be better.', 'en') == ['specific']
+    assert statement_checks.would_notice('Admins should be re-elected every two years.',
+                                         'en') == []
+    # The English-only rules do not run for Dutch; label runs for every language.
+    assert statement_checks.would_notice('Mijn mening: beter overleg', 'nl') == ['label']
 
 
 def _check(client, criterion, body):
@@ -87,6 +97,7 @@ def test_a_check_not_run_for_the_language_is_not_found(auth_client, participant,
     conversation.language = 'nl'
     db.session.commit()
     assert _check(auth_client, 'neutral', {'text': 'Het is schandalig'}).status_code == 404
+    assert _check(auth_client, 'specific', {'text': 'Meetings should be better.'}).status_code == 404
     assert _check(auth_client, 'nonsense', {'text': 'x'}).status_code == 404
     assert _check(auth_client, 'question', {'text': 'Is het?'}).status_code == 200
 

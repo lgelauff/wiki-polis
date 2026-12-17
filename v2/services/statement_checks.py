@@ -70,10 +70,12 @@ class Criterion:
 
 
 ENGLISH = frozenset({'en'})
-# Built but not offered for now (owner, 2026-12-17): the title check calls ordinary short
-# sentences a title ("Dogs have friendly personalities."). It comes back once its rule
-# is better.
-PAUSED = frozenset({'title'})
+# Built but not offered for now (owner, 2026-12-17): these are word rules, and they are
+# too blunt to advise participants ("Dogs have friendly personalities." was called a
+# title; "We need more admins." was called vague). They run in the background instead,
+# on submitted statements only, and the server logs which ones would have spoken
+# (would_notice), so the rules can be improved before they come back.
+PAUSED = frozenset({'label', 'one-claim', 'neutral', 'specific', 'title'})
 CRITERIA: dict[str, Criterion] = {
     'question': Criterion(_question, None),
     'label': Criterion(_label, None),
@@ -101,3 +103,17 @@ def run(name: str, text: str, language: str | None) -> Finding | None:
     if name not in available(language):
         return None
     return CRITERIA[name].run(text)
+
+
+def would_notice(text: str, language: str | None) -> list[str]:
+    """The paused checks that would have spoken on this text, for the server log only
+    (names, never the text). Only checks that support the language are run."""
+    primary = _primary(language)
+    names = []
+    for name in sorted(PAUSED):
+        criterion = CRITERIA[name]
+        if criterion.languages is not None and primary not in criterion.languages:
+            continue
+        if criterion.run(text).noticed:
+            names.append(name)
+    return names
