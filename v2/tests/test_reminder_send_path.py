@@ -119,7 +119,9 @@ def test_no_text_carries_a_vote_count_or_an_exact_number_of_open_items():
         assert not re.search(r'\bvote', EN[key], re.I), key
 
 
-LAST_ROUND = 'This is the last round you can take part in.'
+def _last_round():
+    # The line comes from the message key, so the test holds whatever the wording.
+    return i18n.resolve('reminder-item-last-round', 'en')
 
 
 @pytest.mark.parametrize('kind', [PHASE_OPENED, PHASE_CLOSING, UNANSWERED])
@@ -127,23 +129,23 @@ def test_reminders_for_informed_opinion_say_it_is_the_last_round(app, kind):
     rem = _rem(kind, phase='informed_voting', named=True)
     for message in (build_email([rem], SETTINGS), build_talk([rem], SETTINGS)):
         line = next(l for l in message.body.splitlines() if 'Library hours' in l)
-        assert line.endswith(LAST_ROUND)
+        assert line.endswith(_last_round())
 
 
 @pytest.mark.parametrize('phase', ['submission', 'argument_mapping'])
 def test_reminders_for_earlier_rounds_do_not(app, phase):
     rem = _rem(PHASE_OPENED, phase=phase, named=True)
     for message in (build_email([rem], SETTINGS), build_talk([rem], SETTINGS)):
-        assert LAST_ROUND not in message.body
+        assert _last_round() not in message.body
 
 
 def test_a_talk_note_without_the_consultation_name_does_not_say_it_either(app):
     rem = _rem(PHASE_OPENED, phase='informed_voting', named=False)
-    assert LAST_ROUND not in build_talk([rem], SETTINGS).body
+    assert _last_round() not in build_talk([rem], SETTINGS).body
 
 
 def test_a_results_reminder_does_not_say_it(app):
-    assert LAST_ROUND not in build_email([_rem(RESULTS)], SETTINGS).body
+    assert _last_round() not in build_email([_rem(RESULTS)], SETTINGS).body
 
 
 def test_an_unknown_type_is_refused(app):
