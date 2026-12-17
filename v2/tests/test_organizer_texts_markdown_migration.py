@@ -34,6 +34,10 @@ OLD_TEXTS = [
     '<p>- not a list<br>1. not numbered<br>2) neither; * _ [x] &lt;b&gt; \\ stay text</p>',
     '<p>A <strong> spaced </strong>word.</p>',
     '<p><strong><a href="https://example.org">bold link</a></strong> <a href="/c/test">here</a></p>',
+    '<p>no-break\xa0space</p>',
+    '<p><a href="http://example.org/a\\">back</a> <a href="http://example.org/a\tb">tab</a></p>',
+    '<p><em>a</em><em>b</em></p>',
+    '<p><br>edge<br></p>',
 ]
 
 
@@ -122,3 +126,11 @@ def test_the_check_command_lists_only_texts_that_would_change(app, conversation)
     assert result.output.rstrip().endswith('1 of 2 texts would look different.')
     db.session.refresh(conversation)
     assert conversation.outro_text == '<p>a<br><br>b</p>'
+
+
+def test_the_frozen_renderer_matches_the_page_renderer():
+    migration = _migration()
+    for markdown in [migration.to_markdown(html) for html in OLD_TEXTS] + [
+        '<script>x</script> [a](javascript:x) **b** <b>c</b>', '- a\n- b', '[m](mailto:a@b.org)',
+    ]:
+        assert migration.render(markdown) == render_markdown(markdown), markdown

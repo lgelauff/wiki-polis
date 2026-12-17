@@ -101,24 +101,39 @@ class _Tree(HTMLParser):
 
 
 _SPECIAL = re.compile(r'([\\*_\[\]<>&])')
+# HTML collapses only these; a no-break space (U+00A0) is kept.
+_HTML_SPACE = re.compile(r'[ \t\n\r\f]+')
 _BULLET_START = re.compile(r'^([-+])(?=\s|$)')
 _NUMBER_START = re.compile(r'^(\d+)([.)])(?=\s|$)')
 _BLOCKS = {'p', 'ul', 'ol', 'li'}
 
 
 def _escape(text: str) -> str:
-    return _SPECIAL.sub(r'\\\1', re.sub(r'\s+', ' ', text))
+    return _SPECIAL.sub(r'\\\1', _HTML_SPACE.sub(' ', text))
 
 
 def _destination(href: str) -> str:
-    for char, code in ((' ', '%20'), ('(', '%28'), (')', '%29'), ('<', '%3C'), ('>', '%3E')):
+    for char, code in (('\\', '%5C'), (' ', '%20'), ('\t', '%09'), ('\n', '%0A'), ('\r', '%0D'),
+                       ('(', '%28'), (')', '%29'), ('<', '%3C'), ('>', '%3E')):
         href = href.replace(char, code)
     return href
 
 
+def _merge_marks(nodes) -> list:
+    """Adjacent <em>a</em><em>b</em> as one <em>ab</em>: '*a**b*' would not read back."""
+    merged: list = []
+    for node in nodes:
+        if (not isinstance(node, str) and node[0] in ('strong', 'em') and merged
+                and not isinstance(merged[-1], str) and merged[-1][0] == node[0]):
+            merged[-1] = (node[0], {}, merged[-1][2] + node[2])
+        else:
+            merged.append(node)
+    return merged
+
+
 def _inline(nodes) -> str:
     out = []
-    for node in nodes:
+    for node in _merge_marks(nodes):
         if isinstance(node, str):
             out.append(_escape(node))
             continue
@@ -250,16 +265,23 @@ def visible(html: str | None) -> tuple:
     parser = _Visible()
     parser.feed(html or '')
     parser.close()
-    merged: list = []
+    joined: list = []
     for token in parser.tokens:
+        # </em><em> with nothing between reads as one emphasis.
+        if joined and token in ('strong', 'em') and joined[-1] == '/' + token:
+            joined.pop()
+            continue
+        if (isinstance(token, tuple) and token[0] == 'text' and joined
+                and isinstance(joined[-1], tuple) and joined[-1][0] == 'text'):
+            joined[-1] = ('text', joined[-1][1] + token[1])
+            continue
+        joined.append(token)
+    merged: list = []
+    for token in joined:
         if isinstance(token, tuple) and token[0] == 'text':
-            text = re.sub(r'\s+', ' ', token[1]).strip()
-            if not text:
-                continue
-            if merged and isinstance(merged[-1], tuple) and merged[-1][0] == 'text':
-                merged[-1] = ('text', merged[-1][1] + ' ' + text)
-                continue
-            merged.append(('text', text))
+            text = _HTML_SPACE.sub(' ', token[1]).strip(' ')
+            if text:
+                merged.append(('text', text))
         else:
             merged.append(token)
     out: list = []
@@ -273,7 +295,11 @@ def visible(html: str | None) -> tuple:
         out.append(token)
     while out and out[-1] == 'BLOCK':
         out.pop()
-    return tuple(out)
+    # A line break at the very start or end of a block shows nothing.
+    edges = ('BLOCK', 'ul', 'ol', 'li', '/ul', '/ol', '/li')
+    kept = [token for index, token in enumerate(out) if token != 'BR' or (
+        0 < index < len(out) - 1 and out[index - 1] not in edges and out[index + 1] not in edges)]
+    return tuple(kept)
 
 
 def changes(html: str | None) -> tuple[str, str] | None:
