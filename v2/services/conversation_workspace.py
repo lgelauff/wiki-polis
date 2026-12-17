@@ -3,6 +3,7 @@
 from datetime import timezone
 
 from services.conversation_lanes import participant_can_act, scheduled_transition
+from services.markdown_text import render_markdown
 
 
 TAB_LABELS = {
@@ -111,8 +112,8 @@ def build_conversation_workspace(
         'title': conversation.title,
         'space': 'demo' if conversation.access_policy == 'demo' else 'real',
         'status': status,
-        'descriptionHtml': conversation.intro_text,
-        'outroHtml': conversation.outro_text,
+        'descriptionHtml': render_markdown(conversation.intro_text) or None,
+        'outroHtml': render_markdown(conversation.outro_text) or None,
         'viewer': {
             'state': 'participant' if joined else 'join_required',
             'pseudonym': participation.pseudonym if joined else None,

@@ -153,8 +153,8 @@ TAGS:
     - admin-invitations-unavailable
     - admin-label-access
     - admin-label-elig-label
-    - admin-label-intro
-    - admin-label-outro
+    - admin-label-intro-markdown
+    - admin-label-outro-markdown
     - admin-label-route
     - admin-label-slug
     - admin-label-title

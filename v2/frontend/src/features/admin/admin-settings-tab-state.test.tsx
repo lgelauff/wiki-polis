@@ -28,7 +28,7 @@ const STATEMENTS_URL = new URL(
 const settings: Settings = {
   conversation: {
     id: 7, slug: 'community-strategy', title: 'Community strategy',
-    introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public',
+    introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'public',
     gated: false, gatingType: null, announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
     phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',

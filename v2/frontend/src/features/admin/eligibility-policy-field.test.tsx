@@ -396,7 +396,7 @@ type Settings = components['schemas']['AdminSettings'];
 function settingsFixture(overrides: Partial<Settings['eligibility']>, edit: boolean): Settings {
   return {
     conversation: {
-      id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '', outroHtml: '',
+      id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '', outroHtml: '', introMarkdown: '', outroMarkdown: '',
       // Wiki-based: the one answer under which Settings shows the policy (#406 part b).
       accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false,
       resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7',

@@ -327,7 +327,7 @@ def _wiki_based(conversation):
 
 def _settings_body(conversation, **overrides):
     body = {
-        'title': conversation.title, 'introHtml': '', 'outroHtml': '',
+        'title': conversation.title, 'introMarkdown': '', 'outroMarkdown': '',
         'gated': bool(conversation.gated), 'gatingType': conversation.gating_type,
         'announce': False, 'information': False,
         'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
@@ -533,7 +533,7 @@ def test_the_invitation_list_clears_even_an_unlisted_policy(
 
 def _creation_body(**overrides):
     body = {
-        'slug': 'with-a-policy', 'title': 'With a policy', 'introHtml': '', 'outroHtml': '',
+        'slug': 'with-a-policy', 'title': 'With a policy', 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': 'public', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': 'manual12345',
     }

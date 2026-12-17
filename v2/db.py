@@ -85,8 +85,8 @@ class Conversation(db.Model):
     polis_id     = db.Column(db.String(50), nullable=False, unique=True)  # Polis zinvite
     title        = db.Column(db.String(255), nullable=False)
     language     = db.Column(db.String(10), nullable=False, default='en')  # BCP 47 tag
-    intro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
-    outro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
+    intro_text   = db.Column(db.Text, nullable=True)   # Markdown (#631)
+    outro_text   = db.Column(db.Text, nullable=True)   # Markdown (#631)
     active       = db.Column(db.Boolean, default=True, nullable=False)
     paused       = db.Column(db.Boolean, default=False, nullable=False)  # reversible; does NOT start reveal clock
     # ``access_policy`` is retained as a compatibility alias while the access

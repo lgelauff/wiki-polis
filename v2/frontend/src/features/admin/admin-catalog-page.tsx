@@ -23,7 +23,7 @@ type CreateRequest = components['schemas']['AdminConversationCreateRequest'];
 type Row = Catalog['conversations'][number];
 
 const emptyConversation: CreateRequest = {
-  slug: '', title: '', introHtml: '', outroHtml: '', accessPolicy: 'public',
+  slug: '', title: '', introMarkdown: '', outroMarkdown: '', accessPolicy: 'public',
   phaseRoute: '', eligibilityEventId: '', eligibilityLabel: '', polisId: null,
 };
 
@@ -249,8 +249,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
                 (owner, 2026-12-02, answer 2b), which a new consultation does not have, and the
                 server ignores one sent. It is chosen in Settings, under the wiki-based answer
                 (owner, 2026-12-09, S1). */}
-            <label className="admin-field">{msg('admin-label-intro')}<textarea rows={4} value={draft.introHtml} onChange={(event) => setDraft({...draft, introHtml: event.target.value})} /></label>
-            <label className="admin-field">{msg('admin-label-outro')}<textarea rows={4} value={draft.outroHtml} onChange={(event) => setDraft({...draft, outroHtml: event.target.value})} /></label>
+            <label className="admin-field">{msg('admin-label-intro-markdown')}<textarea rows={4} value={draft.introMarkdown} onChange={(event) => setDraft({...draft, introMarkdown: event.target.value})} /></label>
+            <label className="admin-field">{msg('admin-label-outro-markdown')}<textarea rows={4} value={draft.outroMarkdown} onChange={(event) => setDraft({...draft, outroMarkdown: event.target.value})} /></label>
             <div className="admin-form__actions">
               <button type="submit" className="admin-button admin-button--primary" disabled={creation.isPending}>{msg('admin-btn-create-conv')}</button>
             </div>

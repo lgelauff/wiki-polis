@@ -41,7 +41,7 @@
 
 ### `conversations`
 `id` PK · `slug` unique · `polis_id` unique (Polis zinvite) · `title` · `language`
-str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) ·
+str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; rendered and cleaned when read, #631) ·
 `active` bool=T · `paused` bool=F · `access_policy` str(20)='public' · `created_at` ·
 `closed_at` (nullable).
 - Phase toggles, all bool=F: `phase_submission`, `phase_personal_results`,
