@@ -223,6 +223,22 @@ _FEATURED_CANDIDATES_SQL = """
     LIMIT %s
 """
 
+# The Polis system account (Q173, owner 2026-12-12). Proto creates every Polis
+# conversation with one system account, the conversation's owner (conversations.owner).
+# Seeding a statement through the moderator path casts an author pass from the owner's
+# own pid (ref_polis-data-model.md, "Submitting a statement casts a vote"). Those passes
+# are not responses, so the owner's pid is left out of every reported figure. It is
+# found only by uid = conversations.owner in that zid, never by a fixed pid; when the
+# owner has no participant row nothing is left out. NOT EXISTS, unlike NOT IN or
+# NOT (pid = ANY(...)), stays true when the lookup finds nothing.
+def _not_system_account(pid: str, zid: str) -> str:
+    return (
+        'NOT EXISTS (SELECT 1 FROM conversations sc'
+        ' JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner'
+        f' WHERE sc.zid = {zid} AND sp.pid = {pid})'
+    )
+
+
 # Per-statement vote counts for a Phase 6 (informed voting) conversation.
 # Uses votes_latest_unique (one vote per participant per statement) — the same
 # table Polis math uses — so counts are deduplicated and authoritative.
@@ -230,8 +246,9 @@ _FEATURED_CANDIDATES_SQL = """
 # are excluded by passing only the non-moderated set from the caller.
 # excluded_pids is an array of Polis participant IDs (ints) to exclude from counts
 # (banned participants); pass an empty array when no bans are in effect.
+# The system account's votes are always left out (see _not_system_account).
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
-_PHASE6_VOTE_COUNTS_SQL = """
+_PHASE6_VOTE_COUNTS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT
       v.tid,
@@ -243,22 +260,26 @@ _PHASE6_VOTE_COUNTS_SQL = """
     WHERE v.zid = z.zid
       AND v.tid = ANY(%s)
       AND NOT (v.pid = ANY(%s))
+      AND {_not_system_account('v.pid', 'v.zid')}
     GROUP BY v.tid
 """
 
 # Total distinct participant count for a Phase 6 conversation, optionally
-# excluding banned pids. Used as the denominator for participation rate.
-_PHASE6_PARTICIPANT_COUNT_SQL = """
+# excluding banned pids, and never counting the system account.
+# Used as the denominator for participation rate.
+_PHASE6_PARTICIPANT_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(DISTINCT v.pid)
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
       AND NOT (v.pid = ANY(%s))
+      AND {_not_system_account('v.pid', 'v.zid')}
 """
 
 # A pid is scoped to its zid. Match the shared Polis uid and count only people
 # with a recorded response in both rounds, as in the per-round participant counts.
-_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = """
+# Each round's system account is left out, by that round's own owner.
+_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
     WITH rounds AS (
         SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
         FROM zinvites z2 CROSS JOIN zinvites z6
@@ -271,6 +292,8 @@ _MATCHED_ROUND_PARTICIPANT_COUNT_SQL = """
         WHERE p2.zid = rounds.p2_zid
           AND NOT (p2.pid = ANY(%s))
           AND NOT (p6.pid = ANY(%s))
+          AND {_not_system_account('p2.pid', 'p2.zid')}
+          AND {_not_system_account('p6.pid', 'p6.zid')}
           AND EXISTS (
               SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
           )
@@ -391,6 +414,20 @@ _STATEMENT_PROGRESS_BY_SUBJECT_SQL = """
     LEFT JOIN voted vd USING (subject)
 """
 
+# Which statements each of many participants has answered in one conversation (#689).
+# Every vote counts, a pass too, as in the participant's own list of votes.
+_VOTED_STATEMENTS_BY_SUBJECT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    req AS (SELECT UNNEST(%s::text[]) AS subject)
+    SELECT req.subject, v.tid
+    FROM req
+    JOIN particiapi_users pu ON pu.subject = req.subject
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN z ON TRUE
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+"""
+
 # Personal votes: the logged-in participant's own votes in a given conversation,
 # keyed by statement tid. Used to show "You: Agreed / Disagreed / Passed" on
 # the results surfaces. Requires the participant's Polis pid.
@@ -401,11 +438,16 @@ _PERSONAL_VOTES_SQL = """
     WHERE v.zid = z.zid AND v.pid = %s
 """
 
-_POLIS_STATS_SQL = """
+# The About figures. Participants and votes leave out the system account; the
+# statement counts still count the statements it seeded.
+_POLIS_STATS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     vd AS (
-      SELECT pid, COUNT(*) FILTER (WHERE vote != 0) AS n
-      FROM votes WHERE zid = (SELECT zid FROM z) GROUP BY pid
+      SELECT v.pid, COUNT(*) FILTER (WHERE v.vote != 0) AS n
+      FROM votes v
+      WHERE v.zid = (SELECT zid FROM z)
+        AND {_not_system_account('v.pid', 'v.zid')}
+      GROUP BY v.pid
     ),
     vs AS (
       SELECT
@@ -431,12 +473,71 @@ _VALID_VOTE_COUNT_SQL = """
     WHERE v.zid = z.zid
 """
 
+
+def _jsonb_array(value: str) -> str:
+    """The jsonb value when it is an array, else an empty one: never a failed read."""
+    return f"CASE WHEN jsonb_typeof({value}) = 'array' THEN {value} ELSE '[]'::jsonb END"
+
+
 # Read only the aggregate fields from the same math environment as the Polis server.
-_ROUND_OPINION_MATH_SQL = """
-    SELECT m.data -> 'n', m.data -> 'group-clusters', m.data -> 'group-votes',
-           m.data -> 'repness', m.data -> 'consensus'
-    FROM math_main m JOIN zinvites z ON z.zid = m.zid
-    WHERE z.zinvite = %s AND m.math_env = 'prod'
+# math_main.data is jsonb. Three more columns describe the system account only, so
+# Python can take it out of the figures (services/polis_math.py):
+# - the ids of the group clusters its pid sits in, worked out here from
+#   data -> 'base-clusters' (parallel arrays 'id' and 'members'; members are pids) and
+#   data -> 'group-clusters' (each {id, members}; members are base-cluster ids). No other
+#   pid and no cluster membership leaves Postgres;
+# - whether the saved math counted it: data -> 'user-vote-counts' is an object keyed by
+#   the pid as text, over the same participants as data -> 'n'. Read from the snapshot,
+#   not from the live votes, so a vote cast after the last math run changes nothing;
+# - its votes as the saved math saw them, as [tid, vote] pairs: per statement its last
+#   vote in the history (votes, by created) up to the math's last_vote_timestamp. The math
+#   reads votes by created up to that point, so a vote or re-vote cast after the last math
+#   run is not taken out of numbers that never held it.
+_ROUND_OPINION_MATH_SQL = f"""
+    WITH m AS (
+        SELECT m.zid, m.data, m.last_vote_timestamp,
+               m.data -> 'base-clusters' AS base_clusters,
+               m.data -> 'group-clusters' AS group_clusters,
+               m.data -> 'user-vote-counts' AS vote_counts
+        FROM math_main m JOIN zinvites z ON z.zid = m.zid
+        WHERE z.zinvite = %s AND m.math_env = 'prod'
+    ),
+    system_pid AS (
+        SELECT p.pid
+        FROM m
+        JOIN conversations c ON c.zid = m.zid
+        JOIN participants p ON p.zid = c.zid AND p.uid = c.owner
+    )
+    SELECT m.data -> 'n', m.group_clusters, m.data -> 'group-votes',
+           m.data -> 'repness', m.data -> 'consensus',
+           (SELECT COALESCE(jsonb_agg(DISTINCT g.cluster -> 'id'), '[]'::jsonb)
+            FROM system_pid s
+            CROSS JOIN LATERAL jsonb_array_elements(
+                {_jsonb_array("m.base_clusters -> 'id'")}
+            ) WITH ORDINALITY AS b(id, i)
+            JOIN LATERAL jsonb_array_elements(
+                {_jsonb_array("m.base_clusters -> 'members'")}
+            ) WITH ORDINALITY AS bm(members, i) ON bm.i = b.i
+            CROSS JOIN LATERAL jsonb_array_elements(
+                {_jsonb_array("m.group_clusters")}
+            ) AS g(cluster)
+            WHERE jsonb_typeof(bm.members) = 'array'
+              AND bm.members @> to_jsonb(s.pid)
+              AND jsonb_typeof(g.cluster -> 'members') = 'array'
+              AND (g.cluster -> 'members') @> b.id),
+           EXISTS (SELECT 1 FROM system_pid s
+                   WHERE jsonb_typeof(m.vote_counts) = 'object'
+                     AND m.vote_counts ? s.pid::text),
+           (SELECT COALESCE(jsonb_agg(jsonb_build_array(v.tid, v.vote) ORDER BY v.tid),
+                            '[]'::jsonb)
+            FROM system_pid s
+            CROSS JOIN LATERAL (
+                SELECT DISTINCT ON (h.tid) h.tid, h.vote
+                FROM votes h
+                WHERE h.zid = m.zid AND h.pid = s.pid AND h.created <= m.last_vote_timestamp
+                ORDER BY h.tid, h.created DESC, h.vote
+            ) v)
+    FROM m
 """
 
 
@@ -1194,6 +1295,35 @@ class PolisServerClient:
             r[0]: {'total': int(r[1]), 'voted': int(r[2]), 'remaining': int(r[3])}
             for r in rows
         }
+
+    def get_voted_statements_for_participants(
+        self,
+        zinvite: str,
+        subjects: list[str | None],
+    ) -> dict[str, set[int]] | None:
+        """Return the statement ids (tids) each participant has answered, in one query.
+
+        Same input as get_statement_progress_for_participants. Returns
+        dict[subject -> set of tids], or None if Postgres is unavailable ({} when no
+        subject is left). Every requested subject appears, with an empty set when it has
+        no recorded votes.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        subjects = [subject for subject in subjects if subject]
+        if not subjects:
+            return {}
+        rows = self._pg_query(
+            _VOTED_STATEMENTS_BY_SUBJECT_SQL,
+            (zinvite, subjects, PARTICIAPI_ISSUER),
+            'get_voted_statements_for_participants',
+        )
+        if rows is None:
+            return None
+        voted: dict[str, set[int]] = {subject: set() for subject in subjects}
+        for subject, tid in rows:
+            voted[subject].add(int(tid))
+        return voted
 
     def get_personal_votes(
         self,

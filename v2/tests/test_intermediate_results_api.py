@@ -9,7 +9,8 @@ from db import Participation, db
 def _results():
     return {
         'consensus': [
-            {'statement': 'Shared maintenance matters', 'choice': 'agree', 'percentage': 82},
+            {'statement': 'Shared maintenance matters', 'choice': 'agree',
+             'percentage': {'lower': 80, 'upper': 90}},
         ],
         'groups': [],
         'smallSample': True,
@@ -42,7 +43,7 @@ def test_intermediate_results_api_projects_ready_state(auth_client, conversation
     assert data['smallSample'] is True
     assert data['consensus'][0] == {
         'choice': 'agree', 'statement': 'Shared maintenance matters',
-        'percentage': 82,
+        'percentage': {'lower': 80, 'upper': 90},
     }
     assert data['groups'] == []
     serialized = json.dumps(data)

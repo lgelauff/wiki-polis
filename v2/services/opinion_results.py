@@ -21,24 +21,27 @@ def statement_texts(rows, *, excluded_tids=()) -> dict[int, str]:
     }
 
 
-def _position(text, choice, count, base):
+def _position(text, choice, count, base, *, banded):
     if not text or base < reporting_rules.min_total():
         return None
     return {
         'choice': choice,
         'statement': text,
-        'percentage': reporting_rules.percent(count, base),
+        'percentage': reporting_rules.reported_percent(count, base, banded=banded),
     }
 
 
 def consensus(math, texts):
+    """The intermediate results' consensus list: before the final report, so in bands."""
     return [
         projected for item in math.consensus
-        if (projected := _position(texts.get(item.tid), item.choice, item.count, item.base))
+        if (projected := _position(
+            texts.get(item.tid), item.choice, item.count, item.base, banded=True,
+        ))
     ]
 
 
-def _group_positions(group, texts, *, limit):
+def _group_positions(group, texts, *, limit, banded):
     projected = []
     seen = set()
     for item in group.positions:
@@ -47,6 +50,7 @@ def _group_positions(group, texts, *, limit):
             continue
         position = _position(
             texts.get(item.tid), item.choice, tally['n_' + item.choice], tally['n_voters'],
+            banded=banded,
         )
         if position:
             projected.append(position)
@@ -57,7 +61,10 @@ def _group_positions(group, texts, *, limit):
 
 
 def opinion_groups(math, texts, *, preview=False, intermediate=False):
-    """The preview is rough and capped. The participant view requires all P2 groups."""
+    """The preview is rough and capped. The participant view requires all P2 groups.
+
+    The preview and the intermediate results come before the final report, so their
+    percentages are bands (``reporting_rules.percent_band``)."""
     if math is None:
         return []
     minimum = reporting_rules.MIN_GROUP_MEMBERS
@@ -79,6 +86,7 @@ def opinion_groups(math, texts, *, preview=False, intermediate=False):
             'belowFloor': below_floor,
             'positions': [] if below_floor else _group_positions(
                 group, texts, limit=PREVIEW_POSITIONS if preview else None,
+                banded=preview or intermediate,
             ),
         })
     return projected

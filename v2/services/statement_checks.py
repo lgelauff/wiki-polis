@@ -1,0 +1,98 @@
+"""Checks on a participant's draft statement at the Check step (#559 part a).
+
+One criterion per call, each with the languages it supports; a criterion that cannot run
+for the consultation's language is not offered, so the page never mentions it (owner
+B9-2). Every check is advice: it says whether something was noticed and, where it can,
+offers a text. The draft stays on this server: no third party, no logging.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from statement_advisor import CheckId, warns
+
+
+@dataclass(frozen=True)
+class Finding:
+    noticed: bool
+    suggestion: str | None = None
+
+
+# Question marks of several scripts: Latin, full-width, Arabic, Greek.
+_QUESTION_END = re.compile(r'[?？؟;]\s*$')
+# A short label before the claim: "Suggested rewording: …", "My view: …". One to three
+# words, then a colon and the claim.
+_LEADING_LABEL = re.compile(r'^\s*(?:[^\W\d_][\w\'’-]*\s+){0,2}[^\W\d_][\w\'’-]*\s*:\s+(?P<rest>\S.*)$',
+                            re.DOTALL)
+# A short remark in brackets at the end: "… (I think)", "… [my opinion]". At most three
+# words, so a bracket that carries part of the claim ("… (in city centres)") is left alone
+# more often than not; it is advice either way.
+_TRAILING_REMARK = re.compile(
+    r'^(?P<rest>.*\S)\s*(?:\(\s*\S+(?:\s+\S+){0,2}\s*\)|\[\s*\S+(?:\s+\S+){0,2}\s*\])\s*$',
+    re.DOTALL)
+
+
+def _question(text: str) -> Finding:
+    return Finding(bool(_QUESTION_END.search(text)))
+
+
+def _label(text: str) -> Finding:
+    """A label or a remark around the claim, with the text without it (#559)."""
+    for pattern in (_LEADING_LABEL, _TRAILING_REMARK):
+        match = pattern.match(text)
+        if match:
+            # The participant's own words, unchanged: no capital added (it would be wrong
+            # for some scripts and spellings, and is theirs to decide).
+            rest = match.group('rest').strip()
+            return Finding(True, rest or None)
+    return Finding(False)
+
+
+def _advisor(check: CheckId) -> Callable[[str], Finding]:
+    def run(text: str) -> Finding:
+        return Finding(warns(check, text))
+    return run
+
+
+def _title(text: str) -> Finding:
+    """A topic or title rather than a claim; a question is the question check's."""
+    if _QUESTION_END.search(text):
+        return Finding(False)
+    return Finding(warns(CheckId.FORM, text))
+
+
+@dataclass(frozen=True)
+class Criterion:
+    run: Callable[[str], Finding]
+    # Primary language subtags it supports; None for every language.
+    languages: frozenset[str] | None
+
+
+ENGLISH = frozenset({'en'})
+CRITERIA: dict[str, Criterion] = {
+    'question': Criterion(_question, None),
+    'label': Criterion(_label, None),
+    'one-claim': Criterion(_advisor(CheckId.ATOMICITY), ENGLISH),
+    'neutral': Criterion(_advisor(CheckId.NEUTRALITY), ENGLISH),
+    'specific': Criterion(_advisor(CheckId.CONCRETENESS), ENGLISH),
+    'title': Criterion(_title, ENGLISH),
+}
+
+
+def _primary(language: str | None) -> str:
+    return re.split(r'[-_]', language or '')[0].lower()
+
+
+def available(language: str | None) -> list[str]:
+    """The criteria that run for a consultation in this language, in display order."""
+    primary = _primary(language)
+    return [name for name, criterion in CRITERIA.items()
+            if criterion.languages is None or primary in criterion.languages]
+
+
+def run(name: str, text: str, language: str | None) -> Finding | None:
+    """One criterion's answer, or None when it does not run for this language."""
+    if name not in available(language):
+        return None
+    return CRITERIA[name].run(text)
