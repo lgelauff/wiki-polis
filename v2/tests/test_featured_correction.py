@@ -180,7 +180,7 @@ def test_the_moderation_log_says_who_corrected_which_statement(
     login(client, organizer.mw_username)
     _correct(client, conversation, selection)
 
-    with patch('app._statement_buckets', return_value=None):
+    with patch('app._load_statement_buckets', return_value=None):
         events = client.get('/api/v1/conversations/test-conv/moderation-log').get_json()['data']['events']
 
     assert [(row['action'], row['statementId'], row['actor'], row['statementText'])
