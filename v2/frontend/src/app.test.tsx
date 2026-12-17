@@ -835,7 +835,10 @@ test('renders intermediate results through the typed workspace contract', async 
   expect(screen.getByText(/Small sample:/)).toBeVisible();
   expect(screen.getByText('Areas of broad consensus')).toBeVisible();
   expect(screen.getByText('1 opinion group found')).toBeVisible();
-  expect(screen.getByText('82%')).toBeVisible();
+  // Before the final report a percentage is a band: both edges, never one whole percent.
+  const shares = [...document.querySelectorAll('.results-pct')].map((node) => node.textContent ?? '');
+  expect(shares).toHaveLength(3);
+  expect(shares[0]).toMatch(/80%.*90%/);
 });
 
 test('completes informed voting through the legacy workspace panel', async () => {
@@ -879,7 +882,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
           statement: 'Regional communities should share infrastructure funding.',
           originalStatement: null,
           initial: null,
-          informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
+          informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null,
           viewerChoice: 'agree',
           viewerGroupChoice: null,
@@ -916,7 +919,10 @@ test('opens the preliminary tab from the canonical report link', async () => {
   expect(await screen.findByRole('heading', {name: 'Highest agreement'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Most divisive'})).toBeVisible();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(screen.getAllByText('70% agree · 20% pass')).toHaveLength(2);
+  // One label per ranked row, each with the edges of the agree and the pass band.
+  const labels = [...document.querySelectorAll('.p6-bar-label')].map((node) => node.textContent ?? '');
+  expect(labels).toHaveLength(2);
+  for (const label of labels) expect(label).toMatch(/70%.*80%.*20%.*30%/);
   // No own-vote line until the personal lens (owner, 2026-10-17).
   expect(document.querySelector('.p6-my-vote')).toBeNull();
 });
@@ -955,7 +961,8 @@ test('renders preliminary results from the message catalogue, not from source li
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
         'report-highest-agreement': 'CATALOGUE TOP AGREEMENT',
         'report-most-divisive': 'CATALOGUE CONTENTION',
-        'conv-bar-label': '$1 in favour and $2 abstaining',
+        'conv-bar-shares': '$1 in favour, $2 against and $3 abstaining',
+        'results-percent-band': '$1 UP TO $2',
         'conv-participant-count': '$1 {{PLURAL:$1|voter|voters}}',
       }),
     ),
@@ -974,7 +981,7 @@ test('renders preliminary results from the message catalogue, not from source li
           statement: 'Regional communities should share infrastructure funding.',
           originalStatement: null,
           initial: null,
-          informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
+          informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null,
           viewerChoice: 'agree',
           viewerGroupChoice: null,
@@ -1013,8 +1020,8 @@ test('renders preliminary results from the message catalogue, not from source li
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
   expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
   // $1/$2 substitution, and the original English is gone
-  expect(screen.getAllByText('70% in favour and 20% abstaining')).toHaveLength(2);
-  expect(screen.queryAllByText('70% agree · 20% pass')).toHaveLength(0);
+  expect(screen.getAllByText('70% UP TO 80% in favour, 10% UP TO 20% against and 20% UP TO 30% abstaining')).toHaveLength(2);
+  expect(document.body.textContent).not.toContain(' agree · ');
   // {{PLURAL:}} selects the plural form for 22 participants
   expect(screen.getByText('22 voters')).toBeVisible();
 });
@@ -1053,7 +1060,7 @@ test('submits clearer wording through the idempotent statement contract', async 
   const text = screen.getByRole('textbox', {name: 'Suggest different wording'});
   expect(text).toHaveValue('Our movement should invest more in shared technical infrastructure.');
   fireEvent.change(text, {target: {value: 'Invest together in shared technical infrastructure.'}});
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
 });
@@ -1079,7 +1086,7 @@ test('a rewording identical to an existing statement says it is already in the c
   fireEvent.change(screen.getByRole('textbox', {name: 'Suggest different wording'}), {
     target: {value: 'Invest together in shared technical infrastructure.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   // Catches a duplicate refused upstream reaching the participant as "please try again":
   // resending the same wording can never succeed.
@@ -1105,7 +1112,7 @@ test('submits a new statement from the Explore loop', async () => {
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'Regional communities should share maintenance funding.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
 });
@@ -1137,7 +1144,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'A statement with an uncertain outcome.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   // The catalogue's warning, not the server's developer-facing message (rule 4). It has to
   // say not to start over, since a fresh composer means a fresh key and a possible duplicate.
@@ -1145,7 +1152,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   expect(alert).toHaveTextContent(testMessages['conv-err-outcome-unknown']!);
   expect(alert).not.toHaveTextContent('may have reached the voting service');
   expect(screen.getByRole('textbox', {name: 'Propose a new statement'})).toBeEnabled();
-  expect(screen.getByRole('button', {name: 'Submit & next'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: 'Submit'})).toBeEnabled();
 });
 
 test('renders explicit argument contribution states and submits through the typed API', async () => {

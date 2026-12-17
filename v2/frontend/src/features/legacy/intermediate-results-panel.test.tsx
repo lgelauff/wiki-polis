@@ -17,10 +17,10 @@ const STATEMENTS = ['Shared maintenance matters.', 'Centralize every budget.', '
 function results(overrides: Partial<Results> = {}): Results {
   return {
     slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: {lower: 0, upper: 4}, smallSample: true,
-    consensus: [{choice: 'agree', statement: STATEMENTS[0]!, percentage: 82}, {choice: 'disagree', statement: STATEMENTS[1]!, percentage: 64}],
+    consensus: [{choice: 'agree', statement: STATEMENTS[0]!, percentage: {lower: 80, upper: 90}}, {choice: 'disagree', statement: STATEMENTS[1]!, percentage: {lower: 0, upper: 10}}],
     // The server's own labels, deliberately not what the catalogue says.
     groups: [
-      {label: 'SERVER GROUP A', positions: [{choice: 'agree', statement: STATEMENTS[2]!, percentage: 76}]},
+      {label: 'SERVER GROUP A', positions: [{choice: 'agree', statement: STATEMENTS[2]!, percentage: {lower: 90, upper: 100}}]},
       {label: 'SERVER GROUP B', positions: []},
     ],
     links: {self: '/api/v1/conversations/community-strategy/intermediate-results', conversation: '/c/community-strategy'},
@@ -85,4 +85,24 @@ test('groups are numbered from the catalogue, and the sample warning is one sent
   // Catches the sample warning being split or assembled from more than one message.
   expect(document.querySelector('.notice-low-n')?.textContent).toBe('(results-small-sample-notice)');
   expect(screen.getByText('(conv-results-quoted: Shared maintenance matters.)')).toBeVisible();
+});
+
+test('every percentage is a band, written by one message with both edges', async () => {
+  renderAsQqx();
+  renderResults(results());
+  await openResultsTab('(conv-tab-results)');
+  await screen.findByText('(conv-consensus-label)');
+
+  // Catches a whole percent, a band drawn as a bare dash, and an edge formatted without
+  // its percent sign. The message is plain text, so a screen reader reads what is shown.
+  const shares = [...document.querySelectorAll('.results-pct')].map((node) => node.textContent);
+  expect(shares).toEqual([
+    '(results-percent-band: 80%, 90%)',
+    '(results-percent-band: 0%, 10%)',
+    '(results-percent-band: 90%, 100%)',
+  ]);
+  for (const node of document.querySelectorAll('.results-pct')) {
+    expect(node).not.toHaveAttribute('aria-hidden');
+    expect(node).not.toHaveAttribute('aria-label');
+  }
 });

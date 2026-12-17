@@ -229,7 +229,6 @@ function apiErrorCode(error: unknown) {
 /** `POST /conversations/<slug>/statements`, from the Explore composer. */
 const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   statement_quota_exceeded: 'conv-err-proposal-limit',
-  derivative_similarity_too_low: 'conv-err-similarity',
   unknown_parent_statement: 'conv-err-original-unavailable',
   // Identical text is already in the consultation, so nothing was added and resending the
   // same wording is refused every time. Say it is already there rather than inviting a retry.
