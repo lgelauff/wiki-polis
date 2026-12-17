@@ -880,6 +880,7 @@
     "stmts-meta-warn-responses": "Statement $1 already has responses, given before this change.",
     "stmts-meta-unmark": "Unmark as meta",
     "stmts-meta-mark": "Mark as meta",
+    "stmts-meta-many": "This consultation has $1 {{PLURAL:$1|meta statement|meta statements}}. Each one asks participants about themselves; three or fewer is usually enough.",
     "stmts-import-heading": "Import seed statements from text",
     "stmts-import-label": "Statements (one per line)",
     "stmts-import-imported": "{{PLURAL:$1|$1 statement imported.|$1 statements imported.}}",
