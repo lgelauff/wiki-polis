@@ -542,7 +542,12 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: text}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
-  const heading = await screen.findByRole('heading', {name: '(conv-check-heading)'});
+  // The findings: one line each above the buttons, no heading (#711).
+  const heading = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('.statement-check-findings');
+    if (!found) throw new Error('no findings yet');
+    return found;
+  });
   return {field, heading, posted};
 }
 
@@ -551,9 +556,12 @@ test('Check lists what was noticed as text, moves focus to the step and sends no
 
   // The step moves focus in an effect after it renders, so wait for it.
   await waitFor(() => expect(heading).toHaveFocus());
-  const items = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getAllByRole('listitem');
-  // Catches a failed check being mentioned, and a quiet one listed as a problem.
-  expect(items.map((item) => item.textContent)).toEqual(['(conv-check-neutral)']);
+  const items = [...heading.querySelectorAll('.statement-check-finding')];
+  // Catches a failed check being mentioned, and a quiet one listed as a problem; the last
+  // line ends with "Writing tips", which opens the tips pop-up (#711).
+  expect(items.map((item) => item.firstChild?.textContent)).toEqual(['(conv-check-neutral)']);
+  expect(within(items[0] as HTMLElement).getByRole('button', {name: '(conv-writing-tips)'})).toBeInTheDocument();
+  expect(screen.queryByRole('heading', {name: /conv-check/})).toBeNull();
   expect(field).toHaveValue('Label: meetings should be shorter');
   expect(posted).toEqual([]);
   expect(screen.getByRole('button', {name: '(conv-check-edit)'})).toBeEnabled();
@@ -582,7 +590,7 @@ test('with nothing noticed, Submit sends the text as typed, without a step', asy
 
   await screen.findByRole('alert');
   expect(posted).toEqual(['Meetings should be shorter']);
-  expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
+  expect(document.querySelector('.statement-check-findings')).toBeNull();
 });
 
 test('"Use this text" puts the suggestion in the box and returns to editing', async () => {
@@ -593,7 +601,7 @@ test('"Use this text" puts the suggestion in the box and returns to editing', as
 
   expect(field).toHaveValue('Meetings should be shorter');
   await waitFor(() => expect(field).toHaveFocus());
-  expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
+  expect(document.querySelector('.statement-check-findings')).toBeNull();
   expect(screen.getByRole('button', {name: '(conv-composer-submit-first)'})).toBeEnabled();
 });
 
@@ -699,7 +707,7 @@ test('"Keep editing" returns to the box with the text intact', async () => {
 test('a similar statement is quoted as someone else\'s (#561)', async () => {
   await openCheckStep({similar: {noticed: true, existing: {text: 'Meetings should be short.'}}});
 
-  const item = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getByRole('listitem');
+  const item = document.querySelector<HTMLElement>('.statement-check-finding')!;
   expect(item).toHaveTextContent('(conv-check-similar)');
   // Catches the other statement's text being shown as if it were the participant's draft.
   expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
