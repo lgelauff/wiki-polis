@@ -40,7 +40,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
     statement: 'Regional communities should share infrastructure funding.',
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
-    agreementShift: 10,
+    agreementShift: 10, answerChanges: null,
     viewerChoice: null,
     viewerGroupChoice: null,
     viewerMatchesGroup: null,
@@ -166,6 +166,39 @@ test('the opinion-shift table scrolls inside its own box, so a phone page does n
   expect(table?.parentElement).toHaveClass('report-table-scroll');
 });
 
+test('changed answers get their own column, with the counts the server allowed (#700)', async () => {
+  const first = reportFixture.statements[0]!;
+  const second = {...first, featuredStatementId: first.featuredStatementId + 1};
+  const third = {...first, featuredStatementId: first.featuredStatementId + 2};
+  renderReport({...reportFixture, statements: [
+    {...first, answerChanges: {belowFloor: false, base: 20, changed: {count: 6, small: false, percent: 30},
+      directions: [{from: 'agree', to: 'disagree', count: 6, small: false}]}},
+    {...second, answerChanges: {belowFloor: false, base: 17, changed: {count: null, small: true, percent: null},
+      directions: [{from: 'pass', to: 'agree', count: null, small: true}]}},
+    {...third, answerChanges: {belowFloor: true, base: null, changed: null, directions: null}},
+  ]});
+
+  await screen.findAllByRole('table', {}, {timeout: 5000});
+  const cells = [...document.querySelectorAll('td.p6-col-changed')];
+  expect(cells).toHaveLength(3);
+  expect(document.querySelectorAll('th.p6-col-changed')).toHaveLength(1);
+  // Exact: count, base and share, and the direction in a fold.
+  expect(cells[0]!.textContent).toMatch(/6\D+20\D+30%/);
+  expect(cells[0]!.querySelector('details')?.textContent).toContain('6');
+  // Small: no number but the base, and no share.
+  expect(cells[1]!.textContent).not.toMatch(/%/);
+  expect(cells[1]!.textContent).toContain('17');
+  // Below the floor: nothing but a dash.
+  expect(cells[2]!.textContent).toBe('—');
+});
+
+test('without changed answers from the server there is no Changed column', async () => {
+  renderReport(reportFixture);
+
+  await screen.findAllByRole('table', {}, {timeout: 5000});
+  expect(document.querySelector('.p6-col-changed')).toBeNull();
+});
+
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
   const first = reportFixture.statements[0]!;
   const withheld = {counts: null, percentages: null, belowFloor: true};
@@ -215,7 +248,7 @@ const previewFixture: components['schemas']['ResultsReport'] = {
     ...reportFixture.statements[0]!,
     initial: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
     informed: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-    agreementShift: null,
+    agreementShift: null, answerChanges: null,
   }],
   opinionGroups: [{
     label: 'SERVER GROUP', memberCount: {lower: 10, upper: 14},
@@ -375,7 +408,7 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     ...previewFixture.statements[0]!,
     informed: null,
-    agreementShift: null,
+    agreementShift: null, answerChanges: null,
     arguments: {for: ['Shared costs are lower.'], against: []},
   }],
   opinionGroups: [],

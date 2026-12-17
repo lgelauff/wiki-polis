@@ -192,6 +192,79 @@ def agreement(agree: int, disagree: int, *, floor: int | None = None,
     return percent(agree, position), Fraction(agree, position) >= Fraction(str(mark_share))
 
 
+ANSWERS = ('agree', 'disagree', 'pass')
+
+
+def _small_counts_hide(shown_total: int | None, hidden: list[int], min_cell: int) -> bool:
+    """Whether counts shown as "fewer than ``min_cell``" each keep two possible values.
+
+    The reader knows each hidden count is 1 to ``min_cell`` - 1, and what they add up to:
+    ``shown_total`` (the total minus every count shown), or, when the total is itself
+    shown as small (None), only that the sum is 1 to ``min_cell`` - 1. Enumerates every
+    way to fill them; at most six counts of four values each.
+    """
+    values = range(1, min_cell)
+    possible = [set() for _ in hidden]
+
+    def fill(index, chosen):
+        if index == len(hidden):
+            total = sum(chosen)
+            if (total == shown_total) if shown_total is not None else 0 < total < min_cell:
+                for slot, value in enumerate(chosen):
+                    possible[slot].add(value)
+            return
+        for value in values:
+            fill(index + 1, chosen + [value])
+
+    fill(0, [])
+    return all(len(options) >= 2 for options in possible)
+
+
+def answer_changes(cells: dict | None, *, floor: int | None = None,
+                   min_cell: int = MIN_CELL) -> dict | None:
+    """How many people changed their answer to a statement between the rounds (#700).
+
+    ``cells`` maps (answer in Explore, answer in the informed round) to the number of
+    people who answered it in both rounds that way. The base is everyone in ``cells``.
+    Below ``floor`` nothing but ``belowFloor`` is shown. Otherwise:
+
+    - ``base`` (people who answered in both rounds) and ``changed`` (gave a different
+      answer), each with ``percent`` of the base; a count from 1 to ``min_cell`` - 1 is
+      ``small`` with no number (shown as "fewer than 5"), and then no percent either;
+    - ``directions``: every change that happened (from, to), largest first, each count
+      under the same rule. When a small direction could be worked out from ``changed``
+      and the other directions, ``directions`` is withheld (None) as a whole.
+    """
+    if cells is None:
+        return None
+    floor = min_total() if floor is None else floor
+    base = sum(cells.values())
+    if base < floor:
+        return {'belowFloor': True, 'base': None, 'changed': None, 'directions': None}
+
+    def count(n):
+        small = 0 < n < min_cell
+        return {'count': None if small else n, 'small': small,
+                'percent': None if small else percent(n, base)}
+
+    moves = sorted(
+        ((before, after, n) for (before, after), n in cells.items()
+         if before != after and n > 0),
+        key=lambda move: (-move[2], ANSWERS.index(move[0]), ANSWERS.index(move[1])),
+    )
+    changed = sum(n for _, _, n in moves)
+    hidden = [n for _, _, n in moves if n < min_cell]
+    total_small = 0 < changed < min_cell
+    shown_rest = None if total_small else changed - sum(n for _, _, n in moves if n >= min_cell)
+    directions = [
+        {'from': before, 'to': after, 'count': None if n < min_cell else n, 'small': n < min_cell}
+        for before, after, n in moves
+    ]
+    if hidden and not _small_counts_hide(shown_rest, hidden, min_cell):
+        directions = None
+    return {'belowFloor': False, 'base': base, 'changed': count(changed), 'directions': directions}
+
+
 def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int] | None:
     """D9: counts in live participant views use ranges of five."""
     if count is None or exact:

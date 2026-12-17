@@ -3545,6 +3545,29 @@ export interface components {
              */
             endedAt: string | null;
         };
+        AnswerChanges: {
+            /** @description Fewer than 10 people answered in both rounds: everything else is null. */
+            belowFloor: boolean;
+            /** @description People who answered the statement in both rounds. */
+            base: number | null;
+            changed: null | {
+                /** @description Null when small. */
+                count: number | null;
+                /** @description 1 to 4: shown as fewer than 5, with no share. */
+                small: boolean;
+                /** @description Share of base, whole percent; null when small. */
+                percent: number | null;
+            };
+            /** @description Each change that happened, largest first; null when a small count could be worked out from the others. */
+            directions: {
+                    /** @enum {string} */
+                    from: "agree" | "disagree" | "pass";
+                    /** @enum {string} */
+                    to: "agree" | "disagree" | "pass";
+                    count: number | null;
+                    small: boolean;
+                }[] | null;
+        };
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
@@ -3552,6 +3575,8 @@ export interface components {
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
+            /** @description How many of the people who answered this statement in both rounds gave a different answer (#700). The full view of the published report only; null everywhere else. */
+            answerChanges: components["schemas"]["AnswerChanges"] | null;
             /** @enum {string|null} */
             viewerChoice: "agree" | "pass" | "disagree" | null;
             /** @enum {string|null} */

@@ -3527,6 +3527,7 @@ def _results_report_api_payload(slug: str) -> dict:
     informed_in_route = _route_has_phase(conv, 'informed_voting')
     full_view = participation is not None or _can_organize(conv, participant)
     matched_rounds = None
+    answer_changes = None
     groups = []
     if conv.closed_at and not informed_in_route:
         results = _published_explore_results(conv)
@@ -3544,6 +3545,7 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+            answer_changes = _report_answer_changes(conv, results, result_filter)
     meta_statements = meta_by_group = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins
@@ -3586,11 +3588,36 @@ def _results_report_api_payload(slug: str) -> dict:
         full_view=full_view,
         opinion_groups=groups,
         matched_rounds=matched_rounds,
+        answer_changes=answer_changes,
         phases=phases,
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
     )
+
+
+def _report_answer_changes(conv, results, result_filter) -> dict | None:
+    """{featured statement id: {(Explore answer, informed answer): people}} for the
+    published report's "Changed" column (#700), or None when the counts cannot be read.
+
+    Only featured statements with an Explore statement behind them; people are matched
+    across the rounds as for the "in both rounds" count, with the same exclusions.
+    """
+    fs_ids = [row['fs_id'] for row in (results or {}).get('statements', [])]
+    if not fs_ids:
+        return None
+    tids = {
+        fs.id: (fs.polis_statement_id, fs.phase6_polis_statement_id)
+        for fs in FeaturedStatement.query.filter(FeaturedStatement.id.in_(fs_ids))
+        if fs.polis_statement_id is not None and fs.phase6_polis_statement_id is not None
+    }
+    changes = _polis_server_client().get_answer_changes(
+        conv.polis_id, conv.phase6_polis_conversation_id, list(tids.values()),
+        p6_excluded_pids=sorted(result_filter.excluded_pids),
+    )
+    if changes is None:
+        return None
+    return {fs_id: changes.get(p6_tid, {}) for fs_id, (_, p6_tid) in tids.items()}
 
 
 def _intermediate_results_api_payload(slug: str) -> dict:

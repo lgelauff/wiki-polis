@@ -304,6 +304,35 @@ _MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
     FROM rounds
 """
 
+# Answers given in both rounds to the same featured statement (#700): for each pair
+# (Explore tid, informed-round tid), how many people gave each combination of answers.
+# People are matched across the two rounds by Polis uid, as in the matched count above,
+# with the same exclusions; only latest answers count. Only counts leave Postgres.
+_ANSWER_CHANGES_SQL = f"""
+    WITH rounds AS (
+        SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
+        FROM zinvites z2 CROSS JOIN zinvites z6
+        WHERE z2.zinvite = %s AND z6.zinvite = %s AND z2.zid <> z6.zid
+    ),
+    pairs AS (
+        SELECT * FROM UNNEST(%s::int[], %s::int[]) AS t(p2_tid, p6_tid)
+    )
+    SELECT pairs.p6_tid, v2.vote AS before, v6.vote AS after, COUNT(DISTINCT p2.uid)
+    FROM rounds
+    CROSS JOIN pairs
+    JOIN participants p2 ON p2.zid = rounds.p2_zid
+    JOIN participants p6 ON p6.zid = rounds.p6_zid AND p6.uid = p2.uid
+    JOIN votes_latest_unique v2
+      ON v2.zid = p2.zid AND v2.pid = p2.pid AND v2.tid = pairs.p2_tid
+    JOIN votes_latest_unique v6
+      ON v6.zid = p6.zid AND v6.pid = p6.pid AND v6.tid = pairs.p6_tid
+    WHERE NOT (p2.pid = ANY(%s))
+      AND NOT (p6.pid = ANY(%s))
+      AND {_not_system_account('p2.pid', 'p2.zid')}
+      AND {_not_system_account('p6.pid', 'p6.zid')}
+    GROUP BY pairs.p6_tid, v2.vote, v6.vote
+"""
+
 # Participant identity in Polis Postgres: wiki-polis binds each participant to Particiapi
 # with a per-conversation SUBJECT (``_conversation_subject`` in app.py). Particiapi records
 # that in ``particiapi_users(subject, issid, uid)`` + ``particiapi_issuers(issid, issuer)``,
@@ -1195,6 +1224,44 @@ class PolisServerClient:
             'get_matched_round_participant_count',
         )
         return int(rows[0][0]) if rows else None
+
+    def get_answer_changes(
+        self,
+        p2_zinvite: str,
+        p6_zinvite: str,
+        pairs: list[tuple[int, int]],
+        *,
+        p2_excluded_pids: list[int] | None = None,
+        p6_excluded_pids: list[int] | None = None,
+    ) -> dict[int, dict[tuple[str, str], int]] | None:
+        """How the people who answered a statement in both rounds answered it each time (#700).
+
+        ``pairs`` holds (Explore tid, informed-round tid) for each featured statement.
+        Returns {informed-round tid: {(before, after): count}}, with each answer as
+        'agree', 'disagree' or 'pass'; a statement nobody answered twice is left out.
+        None if either round or Postgres is unavailable.
+        """
+        if (not self._db_url or p2_zinvite == p6_zinvite
+                or not _SAFE_ZINVITE.fullmatch(p2_zinvite or '')
+                or not _SAFE_ZINVITE.fullmatch(p6_zinvite or '')):
+            return None
+        if not pairs:
+            return {}
+        rows = self._pg_query(
+            _ANSWER_CHANGES_SQL,
+            (p2_zinvite, p6_zinvite, [int(p2) for p2, _ in pairs], [int(p6) for _, p6 in pairs],
+             list(p2_excluded_pids or []), list(p6_excluded_pids or [])),
+            'get_answer_changes',
+        )
+        if rows is None:
+            return None
+        answer = {-1: 'agree', 1: 'disagree', 0: 'pass'}
+        changes: dict[int, dict[tuple[str, str], int]] = {}
+        for tid, before, after, count in rows:
+            if before in answer and after in answer:
+                cell = (answer[before], answer[after])
+                changes.setdefault(int(tid), {})[cell] = int(count)
+        return changes
 
     def get_statements_remaining_bulk(
         self,

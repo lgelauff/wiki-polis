@@ -204,9 +204,12 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
   const msg = useMessage();
   const percentage = usePercentFormat();
   if (statements.length === 0) return null;
+  // The server sends changed answers with the full view of the published report only.
+  const changed = !preview && statements.some((statement) => statement.answerChanges !== null);
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-shift-heading')} <span className="report-section-sub">{msg('report-shift-sub')}</span></h2>
     {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}><span dangerouslySetInnerHTML={richHtml(msg('report-shift-intro', `<a href="#methodology" class="report-anchor">${escapeHtml(msg('report-methodology-link'))}</a>`))} /> {msg('report-shift-sorted')}</p>}
+    {changed && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-changed-intro')}</p>}
     {/* Four columns do not fit a phone: the table scrolls in its own box, not the page. */}
     <div className="report-table-scroll">
     <table className="p6-results-table report-table" aria-label={msg('report-table-aria')}>
@@ -215,6 +218,7 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
         <th className="p6-col-phase">{msg('report-col-initial')}</th>
         <th className="p6-col-phase">{msg('report-col-informed')}</th>
         {!preview && <th className="p6-col-shift">{msg('report-col-shift')} <span className="report-col-note">{msg('report-col-shift-note')}</span></th>}
+        {changed && <th className="p6-col-changed">{msg('report-col-changed')}</th>}
       </tr></thead>
       <tbody>{statements.map((statement) => <tr className="p6-results-row" key={statement.featuredStatementId}>
         <td className="p6-col-stmt">{statement.statement}</td>
@@ -224,10 +228,45 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
           ? <span className="muted">—</span>
           : <span className={`p6-shift${statement.agreementShift > 0 ? ' p6-shift--up' : statement.agreementShift < 0 ? ' p6-shift--down' : ''}`}>{percentage(statement.agreementShift, {signed: true, digits: 0})}</span>}
         </td>}
+        {changed && <td className="p6-col-changed"><AnswerChangesCell changes={statement.answerChanges} /></td>}
       </tr>)}</tbody>
     </table>
     </div>
   </div>;
+}
+
+/** reporting_rules.MIN_CELL: a count below it arrives without a number (#233). */
+const SMALL_COUNT = 5;
+
+const ANSWER_LABEL = {agree: 'conv-vote-agree', disagree: 'conv-vote-disagree', pass: 'conv-vote-pass'} as const;
+
+/** How many of those who answered in both rounds changed their answer, and which way
+ *  (#700). The server applies the floor and the "fewer than 5" rule; this only says it. */
+function AnswerChangesCell({changes}: {changes: Statement['answerChanges']}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percentage = usePercentFormat();
+  if (!changes || changes.belowFloor || !changes.changed || changes.base === null) {
+    return <span className="muted">—</span>;
+  }
+  const base = formatCount(locale, changes.base);
+  const {changed, directions} = changes;
+  const summary = changed.count === null
+    ? msg('report-changed-small', formatCount(locale, SMALL_COUNT), base)
+    : msg('report-changed-count', formatCount(locale, changed.count), base, percentage(changed.percent ?? 0, {digits: 0}));
+  if (changed.count === 0) return <>{summary}</>;
+  return <>
+    {summary}
+    <details className="report-changed-directions">
+      <summary>{msg('report-changed-directions')}</summary>
+      {directions === null
+        ? <span className="muted">{msg('report-meta-cell-withheld')}</span>
+        : directions.map((direction) => <div key={`${direction.from}-${direction.to}`}>
+          {msg('report-changed-direction', msg(ANSWER_LABEL[direction.from]), msg(ANSWER_LABEL[direction.to]),
+            direction.count === null ? msg('results-count-under', formatCount(locale, SMALL_COUNT)) : formatCount(locale, direction.count))}
+        </div>)}
+    </details>
+  </>;
 }
 
 function OpinionGroups({groups, heading, preview}: {

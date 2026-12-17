@@ -18,7 +18,7 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
     };
   return {
     featuredStatementId: id, statement: `Statement ${id}`, initial: tally, informed: tally,
-    agreementShift: null, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
+    agreementShift: null, answerChanges: null, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
     personalDelta: null,
   };
 }

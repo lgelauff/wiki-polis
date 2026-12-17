@@ -81,6 +81,7 @@ def build_results_report(
     phases: list[dict],
     opinion_groups: list[dict] | None = None,
     matched_rounds: int | None = None,
+    answer_changes: dict | None = None,
     initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
@@ -103,6 +104,10 @@ def build_results_report(
     Before the final report (preliminary results and a preview) every percentage is a band
     and the shift between rounds is withheld; see services.reporting_rules.
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
+
+    ``answer_changes`` maps a featured statement id to how the people who answered it in
+    both rounds answered each time (#700); the published full report only, beside
+    ``matchedRounds``. A statement it leaves out gets null.
 
     ``meta_statements`` holds the overall answers to the Explore round's meta statements
     (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
@@ -145,6 +150,11 @@ def build_results_report(
             ),
             # An exact shift would narrow the two bands it sits between.
             'agreementShift': _agreement_shift(row) if detailed and final else None,
+            # Counts of people, so the full view of the published report only (#700).
+            'answerChanges': (
+                reporting_rules.answer_changes(answer_changes.get(row['fs_id']))
+                if final and full_view and answer_changes is not None else None
+            ),
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
             'viewerGroupChoice': group_choice,
