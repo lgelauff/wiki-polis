@@ -414,6 +414,20 @@ _STATEMENT_PROGRESS_BY_SUBJECT_SQL = """
     LEFT JOIN voted vd USING (subject)
 """
 
+# Which statements each of many participants has answered in one conversation (#689).
+# Every vote counts, a pass too, as in the participant's own list of votes.
+_VOTED_STATEMENTS_BY_SUBJECT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    req AS (SELECT UNNEST(%s::text[]) AS subject)
+    SELECT req.subject, v.tid
+    FROM req
+    JOIN particiapi_users pu ON pu.subject = req.subject
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN z ON TRUE
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+"""
+
 # Personal votes: the logged-in participant's own votes in a given conversation,
 # keyed by statement tid. Used to show "You: Agreed / Disagreed / Passed" on
 # the results surfaces. Requires the participant's Polis pid.
@@ -1281,6 +1295,35 @@ class PolisServerClient:
             r[0]: {'total': int(r[1]), 'voted': int(r[2]), 'remaining': int(r[3])}
             for r in rows
         }
+
+    def get_voted_statements_for_participants(
+        self,
+        zinvite: str,
+        subjects: list[str | None],
+    ) -> dict[str, set[int]] | None:
+        """Return the statement ids (tids) each participant has answered, in one query.
+
+        Same input as get_statement_progress_for_participants. Returns
+        dict[subject -> set of tids], or None if Postgres is unavailable ({} when no
+        subject is left). Every requested subject appears, with an empty set when it has
+        no recorded votes.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        subjects = [subject for subject in subjects if subject]
+        if not subjects:
+            return {}
+        rows = self._pg_query(
+            _VOTED_STATEMENTS_BY_SUBJECT_SQL,
+            (zinvite, subjects, PARTICIAPI_ISSUER),
+            'get_voted_statements_for_participants',
+        )
+        if rows is None:
+            return None
+        voted: dict[str, set[int]] = {subject: set() for subject in subjects}
+        for subject, tid in rows:
+            voted[subject].add(int(tid))
+        return voted
 
     def get_personal_votes(
         self,
