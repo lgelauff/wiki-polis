@@ -30,6 +30,10 @@ def _agreement_shift(row: dict) -> int | None:
     )
 
 
+# Which row of the results holds each round's counts.
+ROUND_ROW = {'initial': 'p2', 'informed': 'p6'}
+
+
 def _choice(vote: int | None) -> str | None:
     """The viewer's own vote as a stable identifier, from the raw Polis value.
 
@@ -142,6 +146,8 @@ def build_results_report(
             ),
             # An exact shift would narrow the two bands it sits between.
             'agreementShift': _agreement_shift(row) if detailed and final else None,
+            # Filled in below, once every statement's counts are known (#699).
+            'clearMajority': None,
             # The viewer's own informed-round answer, for the support line.
             'viewerChoice': viewer_choice,
             # Opinion groups are not part of the personal view (#229): always None,
@@ -158,6 +164,24 @@ def build_results_report(
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
+    # The clear-majority list (#699): set by the last round whose tally is shown, the
+    # informed opinion round when it was held, else Explore (owner, 2026-12-18).
+    if detailed and informed_held:
+        majority_round = 'informed'
+    elif detailed and report_shape:
+        majority_round = 'initial'
+    else:
+        majority_round = None
+    if majority_round is not None:
+        row_key = ROUND_ROW[majority_round]
+        sides = reporting_rules.clear_majority({
+            index: (int((row.get(row_key) or {}).get('n_agree') or 0),
+                    int((row.get(row_key) or {}).get('n_disagree') or 0),
+                    int((row.get(row_key) or {}).get('n_voters') or 0))
+            for index, row in enumerate(results.get('statements', []))
+        })
+        for index, side in sides.items():
+            statements[index]['clearMajority'] = {'round': majority_round, 'side': side}
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:
