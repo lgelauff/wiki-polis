@@ -14,7 +14,7 @@ type Table = components['schemas']['AnswerTable'];
 
 function statement(id: number, viewerChoice: Statement['viewerChoice'] = null): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}`, initial: null,
+    featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: null,
     informed: {counts: null, percentages: {agree: 50, pass: 10, disagree: 40}, belowFloor: false},
     agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
