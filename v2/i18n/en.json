@@ -1336,5 +1336,16 @@
     "conv-access-lost-kept": "Everything you contributed so far is kept.",
     "conv-access-lost-ask-heading": "How to ask for access",
     "conv-access-lost-refused-invite": "This was not saved: you are no longer on the invite list for this consultation.",
-    "conv-access-lost-refused": "This was not saved: you no longer meet the access conditions of this consultation."
+    "conv-access-lost-refused": "This was not saved: you no longer meet the access conditions of this consultation.",
+    "mdeditor-tab-markdown": "Markdown",
+    "mdeditor-tab-rich": "Rich text",
+    "mdeditor-toolbar": "Formatting",
+    "mdeditor-bold": "Bold",
+    "mdeditor-italic": "Italic",
+    "mdeditor-link": "Link",
+    "mdeditor-bullet-list": "Bulleted list",
+    "mdeditor-numbered-list": "Numbered list",
+    "mdeditor-link-address": "Link address",
+    "mdeditor-link-insert": "Insert link",
+    "mdeditor-link-invalid": "Use an address that starts with https://, http:// or mailto:."
 }

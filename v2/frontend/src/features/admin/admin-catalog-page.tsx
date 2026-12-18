@@ -17,6 +17,7 @@ import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {accessKindLabel, refusedFields} from '../../i18n/server-labels';
+import {MarkdownTextEditor} from './markdown-text-editor';
 
 type Catalog = components['schemas']['AdminCatalog'];
 type CreateRequest = components['schemas']['AdminConversationCreateRequest'];
@@ -249,8 +250,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
                 (owner, 2026-12-02, answer 2b), which a new consultation does not have, and the
                 server ignores one sent. It is chosen in Settings, under the wiki-based answer
                 (owner, 2026-12-09, S1). */}
-            <label className="admin-field">{msg('admin-label-intro-markdown')}<textarea rows={4} value={draft.introMarkdown} onChange={(event) => setDraft({...draft, introMarkdown: event.target.value})} /></label>
-            <label className="admin-field">{msg('admin-label-outro-markdown')}<textarea rows={4} value={draft.outroMarkdown} onChange={(event) => setDraft({...draft, outroMarkdown: event.target.value})} /></label>
+            <MarkdownTextEditor label={msg('admin-label-intro-markdown')} rows={4} value={draft.introMarkdown} onChange={(markdown) => setDraft((current) => ({...current, introMarkdown: markdown}))} />
+            <MarkdownTextEditor label={msg('admin-label-outro-markdown')} rows={4} value={draft.outroMarkdown} onChange={(markdown) => setDraft((current) => ({...current, outroMarkdown: markdown}))} />
             <div className="admin-form__actions">
               <button type="submit" className="admin-button admin-button--primary" disabled={creation.isPending}>{msg('admin-btn-create-conv')}</button>
             </div>

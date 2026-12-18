@@ -584,6 +584,17 @@ TAGS:
     - invites-empty
     - invites-label-usernames
     - invites-th-added
+    - mdeditor-bold
+    - mdeditor-bullet-list
+    - mdeditor-italic
+    - mdeditor-link
+    - mdeditor-link-address
+    - mdeditor-link-insert
+    - mdeditor-link-invalid
+    - mdeditor-numbered-list
+    - mdeditor-tab-markdown
+    - mdeditor-tab-rich
+    - mdeditor-toolbar
     - participants-access-withdrawn
     - participants-ban-reason-ph
     - participants-banned
