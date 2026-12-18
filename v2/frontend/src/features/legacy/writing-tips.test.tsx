@@ -82,8 +82,10 @@ test('the close button and a click outside close it, focus back on "Writing tips
 });
 
 test('a pause in writing offers the tips once; that offer opens the same pop-up', async () => {
+  // The messages load on real timers (findBy polls with setTimeout); the pause timer
+  // starts with the first change, after the switch to fake ones.
+  const box = await renderBox();
   vi.useFakeTimers();
-  const box = await act(async () => renderBox());
   fireEvent.change(box, {target: {value: 'A draft'}});
   expect(screen.queryByText('(conv-tips-nudge)')).toBeNull();
 
@@ -106,8 +108,10 @@ test('a pause in writing offers the tips once; that offer opens the same pop-up'
 });
 
 test('"No, thanks" puts the offer away for good', async () => {
+  // The messages load on real timers (findBy polls with setTimeout); the pause timer
+  // starts with the first change, after the switch to fake ones.
+  const box = await renderBox();
   vi.useFakeTimers();
-  const box = await act(async () => renderBox());
   fireEvent.change(box, {target: {value: 'A draft'}});
   act(() => { vi.advanceTimersByTime(NUDGE_AFTER_MS); });
   fireEvent.click(screen.getByRole('button', {name: '(conv-tips-nudge-dismiss)'}));
