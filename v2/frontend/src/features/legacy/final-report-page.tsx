@@ -10,7 +10,7 @@ import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
-import {ClearMajorityMark} from './clear-majority-mark';
+import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -142,14 +142,15 @@ function ParticipationSummary({report}: {report: Report}) {
 
 /** The clear-majority list (#699), set by the last round (owner, 2026-12-18). When that is
  *  the informed opinion round, each statement's Explore bar is shown under it. */
-function ClearMajority({statements, floor}: {statements: Statement[]; floor: number}) {
+function ClearMajority({statements, floor, publication}: {statements: Statement[]; floor: number; publication: Report['publication']}) {
   const msg = useMessage();
+  const rule = useClearMajorityRule(publication);
   const listed = rankClearMajority(statements);
   if (listed.length === 0) return null;
   const barLabel = {fontSize: 12, margin: '.25rem 0 0'};
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-clear-majority')}</h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-clear-majority-rule')}</p>
+    <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{rule}</p>
     {(['for', 'against'] as const).map((side) => {
       const rows = listed.filter((statement) => statement.clearMajority!.side === side);
       return rows.length > 0 && <div key={side}>
@@ -408,7 +409,7 @@ function ResultsBody({report}: {report: Report}) {
       <p className="report-placeholder"><em>{msg('report-statements-placeholder')}</em></p>
       {informed === 'included' && <p className="muted" style={{fontSize: 13}}>{msg('report-featured-count', report.statements.length)}</p>}
     </div>
-    <ClearMajority statements={report.statements} floor={report.dataAvailability.responseFloor} />
+    <ClearMajority statements={report.statements} floor={report.dataAvailability.responseFloor} publication={report.publication} />
     <InitialOpinions statements={report.statements} floor={report.dataAvailability.responseFloor} />
     <ArgumentMap statements={report.statements} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}

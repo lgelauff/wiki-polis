@@ -101,18 +101,19 @@ test('preliminary results rank the informed-vote clear majority and contention w
 
 test('under qqx, each percentage is a band in the label and the tooltip, and the bar is drawn from the band middles', async () => {
   // 63%, 13% and 25% as the server bands them. Under qqx every message renders as its key
-  // with its values, so this follows the wiring and not the wording.
+  // with its values, so this follows the wiring and not the wording. The server lists at
+  // 70% before the final report, never inside the 60-70% band (#699), so this one is listed
+  // as divisive only.
   renderAsQqx();
-  serveResults([{...statement(1, null), informed: banded(63, 13, 25), clearMajority: {round: 'informed', side: 'for'}}]);
+  serveResults([{...statement(1, null), informed: banded(63, 13, 25)}]);
   renderPanel('qqx');
-  await screen.findByRole('heading', {name: '(report-clear-majority)'});
+  await screen.findByRole('heading', {name: '(report-most-divisive)'});
 
   const agree = '(results-percent-band: 60%, 70%)';
   const pass = '(results-percent-band: 10%, 20%)';
   const disagree = '(results-percent-band: 20%, 30%)';
-  // The clear-majority list and divisive each list the statement once.
-  expect(screen.getAllByText(`(conv-bar-shares: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
-  expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
+  expect(screen.getAllByText(`(conv-bar-shares: ${agree}, ${disagree}, ${pass})`)).toHaveLength(1);
+  expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(1);
   // Middles 65, 25 and 15 add up to 105 and are scaled to fill the bar.
   const widths = (name: string) => Number.parseFloat(document.querySelector<HTMLElement>(`.p6-bar-${name}`)!.style.width);
   expect(widths('agree')).toBeCloseTo(6500 / 105, 3);
@@ -147,4 +148,15 @@ test('the support line marks no own answer when the server sent none', async () 
 
   expect(document.querySelector('.lens-support .lens-mark--plain')).not.toBeNull();
   expect(document.querySelector('.lens-legend')).toBeNull();
+});
+
+test('under qqx, the preliminary list states its 70% rule, not the final report\'s two thirds (#699)', async () => {
+  // Before the final report the server lists at 70%, a band edge (owner, 2026-12-18).
+  renderAsQqx();
+  serveResults([{...statement(1, null), informed: banded(85, 5, 10), clearMajority: {round: 'informed', side: 'for'}}]);
+  renderPanel('qqx');
+  await screen.findByRole('heading', {name: '(report-clear-majority)'});
+
+  expect(screen.getByText('(report-clear-majority-rule-banded: 70%)')).toBeVisible();
+  expect(screen.queryByText('(report-clear-majority-rule)')).not.toBeInTheDocument();
 });
