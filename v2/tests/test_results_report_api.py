@@ -81,6 +81,9 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     }
     assert data['statements'][0]['informed']['counts'] is None
     assert data['statements'][0]['agreementShift'] == 10.0
+    # The clear-majority list (#699) is set by the last round, informed opinion: 14 of 20
+    # (70%) agree there, so it is listed for. Explore's 12 of 20 (60%) would not have listed it.
+    assert data['statements'][0]['clearMajority'] == {'round': 'informed', 'side': 'for'}
     assert data['statements'][0]['viewerChoice'] is None
     assert data['opinionGroups'] == []
     assert data['dataAvailability']['opinionGroups'] is False
@@ -318,6 +321,8 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
         'disagree': {'lower': 10, 'upper': 20},
     }
     assert statement['agreementShift'] is None
+    # Listed on the exact counts, though the page only gets the band (#699).
+    assert statement['clearMajority'] == {'round': 'informed', 'side': 'for'}
     assert data['participation']['initialRound'] is None
     assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}
     assert 'matchedRounds' not in data['participation']

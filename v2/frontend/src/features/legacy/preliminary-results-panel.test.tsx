@@ -9,6 +9,7 @@ import type {components} from '../../api/schema';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
+import {testMessages} from '../../test/handlers';
 import {renderAsQqx} from '../../test/i18n';
 import {server} from '../../test/server';
 
@@ -32,7 +33,7 @@ function statement(id: number, viewerChoice: Statement['viewerChoice']): Stateme
     featuredStatementId: id, statement: `Statement ${id}`,
     // The preliminary view is one round: no initial tally and no shift.
     initial: null, informed: banded(40, 30, 30),
-    agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
@@ -71,20 +72,24 @@ test('no own-vote line on the results, even for a participant with a recorded ch
   expect(document.querySelector('.p6-my-vote')).toBeNull();
 });
 
-test('preliminary results rank informed-vote consensus and contention without phase comparisons', async () => {
+test('preliminary results rank the informed-vote clear majority and contention without phase comparisons', async () => {
   const rows = [
-    {...statement(1, null), informed: banded(10, 10, 80)},
-    {...statement(2, null), informed: banded(85, 5, 10)},
+    {...statement(1, null), informed: banded(10, 10, 80), clearMajority: {round: 'informed' as const, side: 'against' as const}},
+    {...statement(2, null), informed: banded(85, 5, 10), clearMajority: {round: 'informed' as const, side: 'for' as const}},
     {...statement(3, null), informed: banded(45, 10, 45)},
     {...statement(4, null), informed: banded(25, 10, 65)},
   ];
   serveResults(rows);
   renderPanel();
 
-  const highest = await screen.findByRole('heading', {name: 'Highest agreement'});
-  const consensusSection = highest.closest<HTMLElement>('.report-section')!;
-  expect(within(consensusSection).getByText('Statement 2')).toBeVisible();
-  expect(within(consensusSection).queryByText('Statement 1')).not.toBeInTheDocument();
+  const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!});
+  const majoritySection = heading.closest<HTMLElement>('.report-section')!;
+  // Agree first, then disagree, each with its own mark; nothing the server did not list.
+  const listed = Array.from(majoritySection.querySelectorAll('.report-stmt-text'));
+  expect(listed.map((node) => node.firstChild?.textContent)).toEqual(['Statement 2', 'Statement 1']);
+  expect(listed[0]!.querySelector('.report-clear-majority-mark--for')).not.toBeNull();
+  expect(listed[1]!.querySelector('.report-clear-majority-mark--against')).not.toBeNull();
+  expect(within(majoritySection).queryByText('Statement 3')).not.toBeInTheDocument();
 
   const divisive = screen.getByRole('heading', {name: 'Most divisive'});
   const contentionSection = divisive.closest<HTMLElement>('.report-section')!;
@@ -98,14 +103,14 @@ test('under qqx, each percentage is a band in the label and the tooltip, and the
   // 63%, 13% and 25% as the server bands them. Under qqx every message renders as its key
   // with its values, so this follows the wiring and not the wording.
   renderAsQqx();
-  serveResults([{...statement(1, null), informed: banded(63, 13, 25)}]);
+  serveResults([{...statement(1, null), informed: banded(63, 13, 25), clearMajority: {round: 'informed', side: 'for'}}]);
   renderPanel('qqx');
-  await screen.findByRole('heading', {name: '(report-highest-agreement)'});
+  await screen.findByRole('heading', {name: '(report-clear-majority)'});
 
   const agree = '(results-percent-band: 60%, 70%)';
   const pass = '(results-percent-band: 10%, 20%)';
   const disagree = '(results-percent-band: 20%, 30%)';
-  // Consensus and divisive each list the statement once.
+  // The clear-majority list and divisive each list the statement once.
   expect(screen.getAllByText(`(conv-bar-shares: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
   expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
   // Middles 65, 25 and 15 add up to 105 and are scaled to fill the bar.
