@@ -170,9 +170,9 @@ function HighlightPhases({report}: {report: Report}) {
   return <span className="report-hl-phases">{shownRounds(report).map((round) => <PhaseSymbol phase={ROUND_PHASE[round]} key={round} />)}</span>;
 }
 
-function Details({href}: {href: string}) {
+function Details({target}: {target: string}) {
   const msg = useMessage();
-  return <a className="report-hl-details" href={href}>{msg('report-hl-details')} <span className="dir-glyph" aria-hidden="true">→</span></a>;
+  return <a className="report-hl-details" href={`#${target}`}>{msg('report-hl-details')} <span className="dir-glyph" aria-hidden="true">→</span></a>;
 }
 
 /** Fixed sentences filled in from the counts; each points to its section. Only the
@@ -198,7 +198,7 @@ export function ReportHighlights({report}: {report: Report}) {
     <ul className="report-hl-list">
       <li>
         <p className="report-hl-line"><strong>{majorityLine}</strong></p>
-        <p className="report-hl-meta"><HighlightPhases report={report} /><Details href="#report-clear-majority" /></p>
+        <p className="report-hl-meta"><HighlightPhases report={report} /><Details target="report-clear-majority" /></p>
         {agree.length > 0 && <HighlightTable report={report} statements={agree.slice(0, HIGHLIGHT_ROWS)} caption={msg('report-clear-majority-agree-heading')} side="agree" />}
         {more(agree)}
         {disagree.length > 0 && <HighlightTable report={report} statements={disagree.slice(0, HIGHLIGHT_ROWS)} caption={msg('report-clear-majority-disagree-heading')} side="disagree" />}
@@ -207,7 +207,7 @@ export function ReportHighlights({report}: {report: Report}) {
       <li>
         <p className="report-hl-line"><strong>{split.length ? msg('report-hl-split', split.length) : msg('report-hl-split-none')}</strong></p>
         {split.length > 0 && <>
-          <p className="report-hl-meta"><PhaseSymbol phase={ROUND_PHASE[shownRounds(report).at(-1)!]} /><Details href="#report-split" /></p>
+          <p className="report-hl-meta"><PhaseSymbol phase={ROUND_PHASE[shownRounds(report).at(-1)!]} /><Details target="report-split" /></p>
           <SplitTable report={report} statements={split.slice(0, HIGHLIGHT_ROWS)} />
         </>}
       </li>
