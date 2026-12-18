@@ -4112,9 +4112,10 @@ a { color: var(--pass); }
    extra line in a translation, the drawings, lines and boxes below still line up. */
 
 .flow {
-  /* The pale blue of the learn and outcome boxes, mixed from --pass rather than fixed. */
-  --flow-tint: color-mix(in srgb, var(--pass) 9%, var(--surface));
-  --flow-tint-line: color-mix(in srgb, var(--pass) 28%, var(--surface));
+  /* The pale grey of the learn and outcome boxes, mixed from --ink. Neutral on purpose:
+     blue now means agree, so the "what we learn" layer must not be blue. */
+  --flow-tint: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  --flow-tint-line: color-mix(in srgb, var(--ink) 18%, var(--surface));
   max-width: 900px;
   margin: 0 auto 1.5rem;
   padding: 1.5rem 1.75rem 1.75rem;
@@ -4212,7 +4213,7 @@ a { color: var(--pass); }
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: var(--blue-dark);
+  color: var(--ink);
 }
 .flow-learn-row {
   display: flex;
@@ -4264,10 +4265,10 @@ a { color: var(--pass); }
 /* The drawings' colours, from the tokens. Stroke widths and shapes stay in the markup. */
 .flow-svg-surface { fill: var(--surface); stroke: var(--hairline); }
 .flow-svg-copy { fill: none; stroke: #cfcdc6; }
-.flow-svg-pass { fill: var(--pass); }
+.flow-svg-neutral { fill: var(--body); }
 .flow-svg-spot { fill: var(--spot); }
 .flow-svg-ink { fill: var(--ink); }
-.flow-svg-line { fill: none; stroke: var(--pass); }
+.flow-svg-line { fill: none; stroke: var(--body); }
 .flow-svg-agree { fill: none; stroke: var(--agree); }
 .flow-svg-disagree { fill: none; stroke: var(--disagree); }
 .flow-svg-con { fill: none; stroke: var(--muted); }
