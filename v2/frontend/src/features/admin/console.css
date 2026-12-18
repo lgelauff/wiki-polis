@@ -717,6 +717,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The rules a check found not met (Participants), one per line beside their label. */
+.admin-shell .admin-row__facts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .admin-shell .admin-row__star {
   color: var(--accent);
 }

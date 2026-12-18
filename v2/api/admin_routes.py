@@ -6,10 +6,15 @@ authorization, and transaction ownership remain injected by the composition root
 
 import unicodedata
 from collections.abc import Callable
+from datetime import date
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
-from services.invites import InvitationsClosed, InviteBatchSaveError
+from db import REMINDER_CHANNELS
+
+from services.invites import (
+    InvitationsClosed, InvitationsNotInEffect, InviteBatchSaveError,
+)
 from services.admin_lifecycle import (
     Phase6InitializationConflict, Phase6InitializationSaveFailed,
     Phase6InitializationUnavailable,
@@ -53,18 +58,40 @@ from services.eligibility_policies import EligibilityPolicyRefused
 from services.reminder_test import ReminderTestRefused
 from services.reminder_batch import BatchBusy
 from services.reminder_staff_run import (
-    NoRecipients, NotDue, ReminderExists, RemindersPaused, UnknownWiki,
+    REFUSALS as STAFF_REFUSALS, CountsChanged, NoRecipients, NotDue, ReminderExists, RemindersPaused, SendUnavailable,
+    UnknownWiki,
 )
-from services.reminders import REMINDER_TYPES
+from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
+from services.reminders import PARTICIPANT_QUEUE_TYPES, REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
 from services.results_report import ReportPublished
 from services.admin_participants import NotACodeAccount
 from services.vouchers import (
     AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH, is_too_short,
 )
+from services.updates_download import UnknownFile
 
 # One line of an imported list: a code, or a line of the console's own CSV (code,url).
 _CODE_LINE_MAX_LENGTH = 2048
 _LABEL_JOINERS = '\u200c\u200d'
+
+
+# Why a staff reminder run was refused; in each case nothing was recorded or sent.
+_STAFF_REFUSAL_TEXT = {
+    ReminderExists: ('reminder_exists', 'This message was already recorded for today.'),
+    RemindersPaused: ('reminders_paused', 'Reminders are paused.'),
+    UnknownWiki: ('unknown_wiki', "The bot does not know this consultation's wiki."),
+    NotDue: ('not_due', 'This message is not due for this consultation now.'),
+    NoRecipients: ('no_recipients', 'No staff member joined and ticked a channel.'),
+    BatchBusy: ('batch_busy', 'Another reminder run is in progress.'),
+    SendUnavailable: ('send_unavailable', 'Sending is not set up on this server.'),
+    CountsChanged: ('counts_changed', 'The number of recipients changed; confirm again.'),
+}
+
+
+def _valid_counts(counts) -> bool:
+    """Recipients per channel, as the confirm step showed them."""
+    return (isinstance(counts, dict) and set(counts) == set(REMINDER_CHANNELS)
+            and all(type(n) is int and n >= 0 for n in counts.values()))
 
 
 def register_admin_routes(
@@ -82,6 +109,12 @@ def register_admin_routes(
     send_reminder_test: Callable[[dict], dict],
     resolve_staff_reminder: Callable[[int], dict],
     run_staff_reminder: Callable[[int, dict], dict],
+    send_staff_reminder: Callable[[int, dict], dict],
+    resolve_participant_reminders: Callable[[int], dict],
+    queue_participant_reminder: Callable[[int, dict], dict],
+    run_participant_reminder: Callable[[int, int], dict],
+    resolve_updates_download: Callable[[int], dict],
+    make_updates_download: Callable,
     resolve_admin_participants: Callable[[int], dict],
     set_admin_participant_access: Callable[[int, int, dict], dict],
     resolve_admin_flags: Callable[[int], dict],
@@ -102,6 +135,7 @@ def register_admin_routes(
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
     update_admin_recommendation_tier: Callable[[int, dict], dict],
+    update_admin_reminder_channels: Callable[[int, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -126,6 +160,10 @@ def register_admin_routes(
 ) -> None:
     """Register admin-only HTTP adapters on the shared API blueprint."""
     _no_store = no_store
+
+    def _staff_refusal(exc):
+        code, text = _STAFF_REFUSAL_TEXT[type(exc)]
+        return error_response(code, text, 409)
 
     def _policy_refused(exc: EligibilityPolicyRefused):
         return error_response(
@@ -272,13 +310,52 @@ def register_admin_routes(
     def post_staff_reminder(conversation_id: int):
         body = request.get_json(silent=True)
         if (not isinstance(body, dict) or set(body) != {'reminderType'}
-                or body['reminderType'] not in REMINDER_TYPES):
+                or body['reminderType'] not in STAFF_RUN_TYPES):
             return error_response('validation_failed', 'Choose a message type.', 400)
         try:
             data = run_staff_reminder(conversation_id, body)
+        except STAFF_REFUSALS as exc:
+            return _staff_refusal(exc)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/reminder-staff-sends')
+    @limiter.limit('6 per minute')
+    def post_staff_reminder_send(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'reminderType', 'confirmedCounts'}
+                or body['reminderType'] not in STAFF_RUN_TYPES
+                or not _valid_counts(body['confirmedCounts'])):
+            return error_response(
+                'validation_failed', 'Choose a message type and confirm the counts.', 400)
+        try:
+            data = send_staff_reminder(conversation_id, body)
+        except STAFF_REFUSALS as exc:
+            return _staff_refusal(exc)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/participant-reminders')
+    def get_participant_reminders(conversation_id: int):
+        return _no_store(jsonify({'data': resolve_participant_reminders(conversation_id)}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/participant-reminders')
+    @limiter.limit('6 per minute')
+    def post_participant_reminder(conversation_id: int):
+        body = request.get_json(silent=True)
+        send_day = None
+        if (isinstance(body, dict) and set(body) == {'reminderType', 'sendDay'}
+                and isinstance(body['sendDay'], str) and len(body['sendDay']) == 10):
+            try:
+                send_day = date.fromisoformat(body['sendDay'])
+            except ValueError:
+                send_day = None
+        if send_day is None or body['reminderType'] not in PARTICIPANT_QUEUE_TYPES:
+            return error_response('validation_failed', 'Choose a message type and a day.', 400)
+        try:
+            data = queue_participant_reminder(
+                conversation_id, {'reminderType': body['reminderType'], 'sendDay': send_day})
         except ReminderExists:
             return error_response(
-                'reminder_exists', 'This message was already recorded for today.', 409)
+                'reminder_exists', 'This message is already recorded for that day.', 409)
         except RemindersPaused:
             return error_response('reminders_paused', 'Reminders are paused.', 409)
         except UnknownWiki:
@@ -287,12 +364,52 @@ def register_admin_routes(
         except NotDue:
             return error_response(
                 'not_due', 'This message is not due for this consultation now.', 409)
-        except NoRecipients:
+        except DayNotAllowed:
             return error_response(
-                'no_recipients', 'No staff member joined and ticked a channel.', 409)
+                'day_not_allowed', 'Choose today or a day in the coming weeks (UTC).', 409)
+        return _no_store(jsonify({'data': data}))
+
+    @bp.post('/admin/conversations/<int:conversation_id>/participant-reminders'
+             '/<int:reminder_id>/runs')
+    @limiter.limit('6 per minute')
+    def post_participant_reminder_run(conversation_id: int, reminder_id: int):
+        try:
+            data = run_participant_reminder(conversation_id, reminder_id)
+        except QueuedReminderNotFound:
+            return error_response('not_found', 'No such reminder on this consultation.', 404)
+        except RemindersPaused:
+            return error_response('reminders_paused', 'Reminders are paused.', 409)
+        except NotYet:
+            return error_response('not_yet', "This reminder's day has not come yet.", 409)
+        except UnknownWiki:
+            return error_response(
+                'unknown_wiki', "The bot does not know this consultation's wiki.", 409)
         except BatchBusy:
             return error_response('batch_busy', 'Another reminder run is in progress.', 409)
         return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/updates-download')
+    def get_updates_download(conversation_id: int):
+        return _no_store(jsonify({'data': resolve_updates_download(conversation_id)}))
+
+    # A POST, so the CSRF check applies: another site cannot make a site admin's browser
+    # fetch the list or write the audit row. The body is not checked here, unlike the
+    # other writes: `make_updates_download` refuses the caller first and reads it after.
+    @bp.post('/admin/conversations/<int:conversation_id>/updates-downloads')
+    @limiter.limit('6 per minute')
+    def post_updates_download(conversation_id: int):
+        body = request.get_json(silent=True)
+        file = body.get('file') if isinstance(body, dict) and set(body) == {'file'} else None
+        try:
+            download = make_updates_download(
+                conversation_id, file if isinstance(file, str) else None)
+        except UnknownFile:
+            return error_response('validation_failed', 'Choose a file.', 400)
+        response = Response(download.body, mimetype=download.mimetype)
+        response.headers['Content-Disposition'] = (
+            f'attachment; filename="{download.filename}"')
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return _no_store(response)
 
     @bp.get('/admin/conversations/<int:conversation_id>/participants')
     def get_admin_conversation_participants(conversation_id: int):
@@ -371,6 +488,13 @@ def register_admin_routes(
         except InviteBatchSaveError:
             return error_response(
                 'save_failed', 'The invitations could not be saved safely.', 503,
+            )
+        except InvitationsNotInEffect:
+            # Says only what the access setting is not; nothing about the list (B5-6).
+            return error_response(
+                'invitations_not_in_effect',
+                'Invitations can be added only under invite-only or wiki-based access.',
+                409,
             )
         except InvitationsClosed:
             # The join refusal's code: an invitee added now could never join (Q135).
@@ -593,7 +717,8 @@ def register_admin_routes(
         except AccessSettingsLocked as exc:
             return error_response(
                 'access_settings_locked',
-                'Gated access settings cannot change after Explore starts.',
+                'A consultation cannot move into or out of the Practice Environment after its round '
+                'has started.',
                 409,
                 details={'field': exc.field},
             )
@@ -626,6 +751,19 @@ def register_admin_routes(
             )
         return _no_store(jsonify({
             'data': update_admin_recommendation_tier(conversation_id, body),
+        }))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/reminder-channels')
+    def put_admin_conversation_reminder_channels(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'channels'}
+                or body['channels'] not in REMINDER_CHANNEL_CHOICES):
+            return error_response(
+                'validation_failed', 'Choose email, talk, or both.', 400,
+                details={'fields': {'channels': ['Choose email, talk, or both.']}},
+            )
+        return _no_store(jsonify({
+            'data': update_admin_reminder_channels(conversation_id, body),
         }))
 
     @bp.get('/admin/conversations/<int:conversation_id>/termination')

@@ -7,7 +7,8 @@ lineage resolver walks a chain to its root; and the audit detail carries derived
 import logging
 from unittest.mock import MagicMock, patch
 
-from db import Conversation, Participant, Participation, StatementProvenance, db
+from db import (AuditEvent, CommandReceipt, Conversation, Participant, Participation,
+                StatementProvenance, db)
 from tests.conftest import CONSENTED, particiapi_state
 
 
@@ -197,7 +198,8 @@ def _login_participant_for_submission(client, app):
         # Pre-seed the upstream session so a submit makes exactly one Particiapi
         # call, the way the API tests in test_explore_api.py do.
         s['particiapi_api_sessions'] = {
-            str(conv_id): particiapi_state('existing-cookie', 'existing-csrf'),
+            str(conv_id): particiapi_state('existing-cookie', 'existing-csrf',
+                                           owner='b' * 64),
         }
 
 
@@ -238,6 +240,67 @@ def test_participant_derivative_submission_rejects_below_similarity_bound(client
     post.assert_not_called()
     with app.app_context():
         assert StatementProvenance.query.count() == 0
+
+
+def _submit_far_rewording(client, app, body_extra, key):
+    _login_participant_for_submission(client, app)
+    app.config['STATEMENT_DERIVATIVE_MIN_SIMILARITY'] = 0.8
+    stmt_resp = _fake_upstream(status_code=201, content=b'{"id":778}')
+    stmt_resp.json = lambda: {'id': 778}
+    with patch('app._statement_text_and_meta', return_value=({12: 'cats are good'}, set())), \
+         patch('app.polis_http.post', return_value=stmt_resp) as post:
+        resp = client.post('/api/v1/conversations/subderiv/statements',
+                           headers={'Idempotency-Key': key},
+                           json={'text': 'unrelated policy claim',
+                                 'derivedFromStatementId': 12, **body_extra})
+    return resp, post
+
+
+def test_a_confirmed_far_rewording_is_created_linked_and_recorded(client, app):
+    """#469: the participant confirms instead of being refused; the link, the score and the
+    confirmation are kept, and moderation follows the consultation's policy."""
+    resp, post = _submit_far_rewording(client, app, {'confirmedRewording': True}, 'prov-key-far-1')
+
+    assert resp.status_code == 201
+    post.assert_called_once()
+    with app.app_context():
+        row = StatementProvenance.query.filter_by(polis_statement_id=778).one()
+        assert row.derived_from_tid == 12
+        assert {s.model for s in row.scores} == {'char'}
+        event = AuditEvent.query.filter_by(operation='statement.creation_moderation').one()
+        assert event.detail['confirmed_below_threshold'] is True
+
+
+def test_a_confirmation_sent_for_a_close_rewording_records_nothing_special(client, app):
+    # Recorded from the score, not the flag: a client that always sends it changes nothing.
+    _login_participant_for_submission(client, app)
+    app.config['STATEMENT_DERIVATIVE_MIN_SIMILARITY'] = 0.3
+    stmt_resp = _fake_upstream(status_code=201, content=b'{"id":779}')
+    stmt_resp.json = lambda: {'id': 779}
+    with patch('app._statement_text_and_meta', return_value=({12: 'parent statement'}, set())), \
+         patch('app.polis_http.post', return_value=stmt_resp):
+        resp = client.post('/api/v1/conversations/subderiv/statements',
+                           headers={'Idempotency-Key': 'prov-key-close'},
+                           json={'text': 'parent statement improved', 'derivedFromStatementId': 12,
+                                 'confirmedRewording': True})
+    assert resp.status_code == 201
+    with app.app_context():
+        event = AuditEvent.query.filter_by(operation='statement.creation_moderation').one()
+        assert 'confirmed_below_threshold' not in event.detail
+
+
+def test_the_question_reserves_nothing_so_the_confirmation_reuses_the_key(client, app):
+    resp, post = _submit_far_rewording(client, app, {}, 'prov-key-far-2')
+    assert resp.status_code == 409
+    post.assert_not_called()
+    with app.app_context():
+        assert CommandReceipt.query.count() == 0
+
+
+def test_the_confirmation_flag_must_be_a_boolean(client, app):
+    resp, post = _submit_far_rewording(client, app, {'confirmedRewording': 'yes'}, 'prov-key-far-3')
+    assert resp.status_code == 400
+    post.assert_not_called()
 
 
 def test_derivative_submission_scores_similarity_once(client, app):

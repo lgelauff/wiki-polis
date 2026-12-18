@@ -267,6 +267,70 @@ export async function postStaffReminderDryRun(
   }))).data;
 }
 
+export async function postStaffReminderSend(
+  conversationId: number,
+  body: components['schemas']['StaffReminderSendRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/reminder-staff-sends', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export const participantRemindersQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-participant-reminders', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/participant-reminders', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+export async function postParticipantReminder(
+  conversationId: number,
+  body: components['schemas']['ParticipantReminderQueueRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participant-reminders', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function postParticipantReminderRun(conversationId: number, reminderId: number, csrfToken: string) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs', {
+    params: {path: {conversationId, reminderId}}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export const updatesDownloadQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-updates-download', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/updates-download', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+/** One file of who agreed to updates (#323). A POST with the CSRF token, so the file is
+ *  read into memory here. The caller hands it to the browser at once and must not put it
+ *  in query or mutation state, where it would stay. The name comes from the server: it
+ *  carries the consultation and the UTC time the file was made. */
+export async function postUpdatesDownload(
+  conversationId: number,
+  file: components['schemas']['UpdatesDownloadRequest']['file'],
+  csrfToken: string,
+): Promise<{blob: Blob; filename: string}> {
+  const result = await api.POST('/admin/conversations/{conversationId}/updates-downloads', {
+    params: {path: {conversationId}}, body: {file}, headers: {'X-CSRFToken': csrfToken},
+    parseAs: 'blob',
+  });
+  const blob = await requireApiData<Blob>(Promise.resolve(result));
+  const named = /filename="([^"]+)"/.exec(result.response.headers.get('Content-Disposition') ?? '');
+  return {blob, filename: named?.[1] ?? (file === 'csv' ? 'updates-agreed.csv' : 'updates-talk-pages.txt')};
+}
+
 export const adminLifecycleQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-lifecycle', conversationId],
   queryFn: async () => (
@@ -382,6 +446,18 @@ export async function putAdminRecommendationTier(
 ) {
   return (await requireApiData(api.PUT(
     '/admin/conversations/{conversationId}/recommendation-tier',
+    {params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
+/** Which channels this consultation's reminders may use (owner Q161, Q162). */
+export async function putAdminReminderChannels(
+  conversationId: number,
+  body: components['schemas']['AdminReminderChannelsRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/reminder-channels',
     {params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken}},
   ))).data;
 }

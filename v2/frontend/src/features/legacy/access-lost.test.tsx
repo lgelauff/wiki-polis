@@ -57,6 +57,7 @@ const explore = {
   currentStatement: {id: 7, text: 'A statement to read.', isMeta: false, isSeed: false},
   progress: {completed: 12, total: 13, remaining: 1, allDone: false},
   newStatement: {unlocked: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  statementChecks: [],
   capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
   links: {self: '/api/v1/conversations/lost-access/explore', about: '/c/lost-access/about', conversation: '/c/lost-access'},
 } as Explore;
@@ -131,7 +132,7 @@ test('a statement refused for lost access keeps the typed text and says why', as
   fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'A new angle I typed.'}});
-  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit)'}));
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 
   const alert = await screen.findByText('(conv-access-lost-refused-invite)');
   expect(alert).toHaveAttribute('role', 'alert');

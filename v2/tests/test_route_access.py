@@ -17,6 +17,11 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
+  - The three own-account routes (OWN_ACCOUNT) are called like participant routes:
+    signed out, a practice session and an access-code account are refused (401, 403
+    ``forbidden``), and the joined participant is let through on A. That another person's
+    settings are never found is in tests/test_reminder_settings.py, and that "check
+    again" acts on the caller's own pause only is in tests/test_reminder_mail_check.py.
   - Participant routes are called on gated consultation G (access-code gate) by the
     callers who may not enter it: signed out, practice session, logged in without a
     role, access-code account of B, site admin. The two SIGNED_IN routes are called on
@@ -75,6 +80,7 @@ PARTICIPANT = 'participant'        # signed in, and the consultation's access po
 SIGNED_IN = 'signed in'            # signed in; access is reported in the answer, not refused
 READER = 'reader'                  # the consultation's access policy; no sign-in needed
 LOGIN_REQUIRED = 'login required'  # `@login_required` (non-API)
+OWN_ACCOUNT = 'own account'        # signed in with a Wikimedia account; own rows only
 
 _ADMIN = '/api/v1/admin'
 _CONV = f'{_ADMIN}/conversations/<int:conversation_id>'
@@ -120,10 +126,17 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/report-preview'): SITE_ADMIN,
     ('GET', f'{_CONV}/reminder-dry-run'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-dry-runs'): SITE_ADMIN,
+    ('POST', f'{_CONV}/reminder-staff-sends'): SITE_ADMIN,
+    ('GET', f'{_CONV}/participant-reminders'): SITE_ADMIN,
+    ('POST', f'{_CONV}/participant-reminders'): SITE_ADMIN,
+    ('POST', f'{_CONV}/participant-reminders/<int:reminder_id>/runs'): SITE_ADMIN,
+    ('GET', f'{_CONV}/updates-download'): SITE_ADMIN,
+    ('POST', f'{_CONV}/updates-downloads'): SITE_ADMIN,
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): SITE_ADMIN,
     ('PUT', f'{_CONV}/schedule'): ORGANIZER,
     ('PUT', f'{_CONV}/phase'): ORGANIZER,
     ('PUT', f'{_CONV}/recommendation-tier'): ORGANIZER,
+    ('PUT', f'{_CONV}/reminder-channels'): ORGANIZER,
     ('PUT', f'{_CONV}/settings'): ORGANIZER,
     ('PUT', f'{_CONV}/statement-moderation-policy'): ORGANIZER,
     ('PUT', f'{_CONV}/invitations'): ORGANIZER,
@@ -153,6 +166,13 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/flags'): MODERATOR,
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): MODERATOR,
 
+    # A person's own reminder settings (#576 part b): no consultation access rule, since
+    # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
+    ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
+    ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
+    # "Check again" for the caller's own paused wiki-mail (#580): no id in the URL or body.
+    ('POST', '/api/v1/reminder-mail-check'): OWN_ACCOUNT,
+
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
     # The three results routes, before close (every consultation here is open): the
@@ -178,6 +198,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/explore'): PARTICIPANT,
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): PARTICIPANT,
     ('POST', f'{_PART}/statements'): PARTICIPANT,
+    ('POST', f'{_PART}/statement-checks/<criterion>'): PARTICIPANT,
     ('GET', f'{_PART}/arguments'): PARTICIPANT,
     ('POST', f'{_FS}/arguments'): PARTICIPANT,
     ('PUT', f'{_FS}/contributions/<side>/skip'): PARTICIPANT,
@@ -222,6 +243,11 @@ BODIES = {
     ('POST', f'{_ADMIN}/reminder-test-sends'): {
         'wiki': 'metawiki', 'channel': 'email', 'recipient': 'someone'},
     ('POST', f'{_CONV}/reminder-dry-runs'): {'reminderType': 'phase_opened'},
+    ('POST', f'{_CONV}/reminder-staff-sends'): {
+        'reminderType': 'phase_opened', 'confirmedCounts': {'email': 0, 'talk': 0}},
+    ('POST', f'{_CONV}/participant-reminders'): {
+        'reminderType': 'phase_opened', 'sendDay': '2999-01-01'},
+    ('POST', f'{_CONV}/updates-downloads'): {'file': 'csv'},
     ('PUT', f'{_CONV}/participants/<int:participant_id>/access'): {'banned': False},
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): {'resolved': True},
     ('PUT', f'{_CONV}/invitations'): {'usernames': ['someone']},
@@ -236,6 +262,7 @@ BODIES = {
         'eligibilityEventId': '', 'eligibilityLabel': '', 'recommendationTier': 'simple',
     },
     ('PUT', f'{_CONV}/recommendation-tier'): {'tier': 'simple'},
+    ('PUT', f'{_CONV}/reminder-channels'): {'channels': 'both'},
     ('POST', f'{_CONV}/statements'): {'text': 'A seed.', 'derivedFromId': None},
     ('PUT', f'{_CONV}/statement-moderation-policy'): {'mode': 'moderate'},
     ('PUT', f'{_CONV}/statements/<int:statement_id>/meta'): {'meta': False},
@@ -250,6 +277,10 @@ BODIES = {
     ('PUT', f'{_CONV}/schedule'): {'scheduledAt': None, 'frozen': False},
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
+    ('PUT', '/api/v1/reminder-settings/<slug>'): {'settings': {
+        channel: {'phase_opened': False, 'phase_closing': False, 'results': False,
+                  'unanswered': False}
+        for channel in ('email', 'talk')}},
     ('POST', f'{_PART}/participation'): {'pseudonym': 'blue-fox', 'consent': True},
     ('POST', f'{_PART}/practice-consent'): {'consent': True},
     ('PUT', f'{_FS}/informed-vote'): {'choice': 'agree'},
@@ -258,12 +289,16 @@ BODIES = {
     ('POST', f'{_PART}/flags'): {'contentType': 'statement', 'targetId': 1, 'category': 'other'},
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): {'choice': 'agree'},
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
+    ('POST', f'{_PART}/statement-checks/<criterion>'): {'text': 'A statement.'},
 }
 # Writes that take no body.
 NO_BODY = {
-    ('POST', f'{_CONV}/phase6-initialization'), ('PUT', f'{_FS}/contributions/<side>/skip'),
+    ('POST', f'{_CONV}/phase6-initialization'),
+    ('POST', f'{_CONV}/participant-reminders/<int:reminder_id>/runs'),
+    ('PUT', f'{_FS}/contributions/<side>/skip'),
     ('POST', f'{_CONV}/access-code-batches/<int:batch_id>/withdrawal'),
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'),
+    ('POST', '/api/v1/reminder-mail-check'),
 }
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 
@@ -304,12 +339,16 @@ _PARTICIPANT_REFUSED = {
     SIGNED_IN: {SIGNED_OUT: UNAUTHORIZED},
     READER: {SIGNED_OUT: ACCESS_REQUIRED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
              CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
+    # An access-code or practice account gets no reminders, so it has no settings.
+    OWN_ACCOUNT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: FORBIDDEN, CODE_OTHER: FORBIDDEN},
 }
-_PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT}
+_PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT,
+                        OWN_ACCOUNT: JOINED}
 
 # A practice session on public consultation A: recorded as answered today; open
 # question (#551). The session is bound to its practice consultation (`access-demo-scope`).
-PRACTICE_ON_PUBLIC = {PARTICIPANT: ACCESS_REQUIRED, SIGNED_IN: ALLOW, READER: ACCESS_REQUIRED}
+PRACTICE_ON_PUBLIC = {PARTICIPANT: ACCESS_REQUIRED, SIGNED_IN: ALLOW, READER: ACCESS_REQUIRED,
+                      OWN_ACCOUNT: FORBIDDEN}
 
 # Where today's answer differs from the route's rule, per (caller, consultation slug).
 OVERRIDES = {
@@ -474,7 +513,8 @@ def _path(rule, conversation):
     path = (rule.replace('<int:conversation_id>', str(conversation.id))
             .replace('<slug>', conversation.slug))
     path = re.sub(r'<int:[a-z_]+>', '1', path)
-    return path.replace('<side>', 'pro').replace('<output_key>', 'summary')
+    return (path.replace('<side>', 'pro').replace('<output_key>', 'summary')
+            .replace('<criterion>', 'question'))
 
 
 def _call(client, world, caller, key, conversation, *, signed_in=False):

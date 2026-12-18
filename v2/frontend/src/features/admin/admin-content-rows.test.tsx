@@ -11,6 +11,7 @@ import {AdminStatementsPage} from './admin-statements-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {testMessages} from '../../test/handlers';
+import {createMessage} from '../../i18n/messages';
 import {server} from '../../test/server';
 
 /** Content rows (pr-check #524 items): the statement number on every row, a moderation
@@ -348,4 +349,58 @@ test('the seed form can add a meta statement, and says when the mark failed', as
     {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true},
   ]));
   expect(await screen.findByText(m('flash-seed-added-meta-failed', 42))).toBeVisible();
+});
+
+/** A quiet note from the fourth meta statement (#322, decision 2026-11-07): counted over the
+ *  statements that are not hidden, plain text rather than an alert, and nothing is blocked. */
+// The message has {{PLURAL}}, so it is rendered the way the page renders it.
+const metaNote = (count: number) => screen.queryByText(createMessage('en', testMessages)('stmts-meta-many', count));
+
+test('three meta statements get no note; a fourth, approved or waiting, does', async () => {
+  serveWorkspace({
+    approved: [seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3)],
+    pending: [{...statement(4, 'pending'), meta: true}],
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
+  expect(document.querySelector('.admin-note')).toBeNull();
+});
+
+test('the fourth meta statement brings the note, as text and not as an alert', async () => {
+  serveWorkspace({
+    approved: [seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3, {meta: true})],
+    pending: [{...statement(4, 'pending'), meta: true}],
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
+  const note = metaNote(4)!;
+  expect(note).toBeVisible();
+  expect(note).not.toHaveAttribute('role');
+  expect(note.closest('[role="alert"], [aria-live]')).toBeNull();
+  // Advice only: the seed form and the toggles still work.
+  expect(toggleOf(1)).toBeEnabled();
+});
+
+test('hidden meta statements are not counted', async () => {
+  serveWorkspace({
+    approved: [seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3, {meta: true})],
+    hidden: [{...seedRow(5, {meta: true}), moderation: 'hidden'}],
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
+  expect(document.querySelector('.admin-note')).toBeNull();
+});
+
+test('marking the fourth meta statement shows the note without a reload', async () => {
+  serveWorkspace({approved: [
+    seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3, {meta: true}), seedRow(12),
+  ]});
+  serveMeta(() => HttpResponse.json({data: {
+    statementId: 12, meta: true, changed: true, links: {statements: STATEMENTS_URL},
+  }}));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  expect(document.querySelector('.admin-note')).toBeNull();
+  fireEvent.click(toggleOf(12));
+  await waitFor(() => expect(metaNote(4)).toBeVisible());
 });

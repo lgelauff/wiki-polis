@@ -200,3 +200,82 @@ def test_openapi_documents_admin_participant_contract(client):
     )
     access = spec['components']['schemas']['AdminParticipant']['properties']['access']
     assert access['$ref'] == '#/components/schemas/AdminParticipantAccess'
+
+
+# ── Roster flag matrix (Batch 7 merge, T1) ────────────────────────────────────
+# Batch 5/6 (eligibility labels) and #544 (withdraw access) both add to a roster row. A
+# merge that drops one of them stays green elsewhere, so the matrix is pinned here.
+
+
+def _flag_matrix_staff(app, conversation, role, uid):
+    from tests.conftest import _xid
+    person = Participant(mw_user_id=uid, mw_username=f'{role}-{uid}', xid=_xid(uid))
+    db.session.add(person)
+    db.session.flush()
+    db.session.add(AdminRole(participant_id=person.id, conversation_id=conversation.id,
+                             role=role))
+    db.session.commit()
+    browser = app.test_client()
+    login(browser, person.mw_username)
+    return browser
+
+
+def _flag_matrix_rows(browser, conversation):
+    response = browser.get(f'/api/v1/admin/conversations/{conversation.id}/participants')
+    assert response.status_code == 200
+    return response.get_json()['data']['participants']
+
+
+def test_roster_flag_matrix_withdraw_and_eligibility(app):
+    from flask import g
+
+    from db import ACCOUNT_KIND_VOUCHER, EligibilityVerdict
+    from tests.conftest import _xid
+
+    # Each request below comes from its own browser: forget a caller cached in `g`.
+    def forget_the_caller():
+        g.pop('participant', None)
+
+    app.before_request_funcs.setdefault(None, []).insert(0, forget_the_caller)
+
+    room = Conversation(slug='flag-room', polis_id='flagroom01', title='Codes', active=True,
+                        gated=True, gating_type='voucher')
+    wiki = Conversation(slug='flag-wiki', polis_id='flagwiki01', title='Wiki', active=True,
+                        access_policy='invite_only', gated=True, gating_type='wiki_based',
+                        eligibility_event_id='flag-policy')
+    db.session.add_all([room, wiki])
+    db.session.commit()
+    code_account = Participant(mw_user_id=None, mw_username=None, xid=_xid(81001),
+                               account_kind=ACCOUNT_KIND_VOUCHER, conversation_id=room.id)
+    wiki_person = Participant(mw_user_id=81002, mw_username='Wiki Person', xid=_xid(81002))
+    db.session.add_all([code_account, wiki_person])
+    db.session.flush()
+    db.session.add_all([
+        Participation(conversation_id=room.id, participant_id=code_account.id,
+                      pseudonym='coded-otter'),
+        Participation(conversation_id=wiki.id, participant_id=wiki_person.id,
+                      pseudonym='wiki-heron'),
+        EligibilityVerdict(participant_id=wiki_person.id, policy_id='flag-policy',
+                           verdict='eligible', failed_rules=[], unmeasured_rules=[],
+                           checked_at=datetime.now(timezone.utc),
+                           attempted_at=datetime.now(timezone.utc)),
+    ])
+    db.session.commit()
+
+    # Organizer, code account: may withdraw, and no eligibility key.
+    [row] = _flag_matrix_rows(_flag_matrix_staff(app, room, 'organizer', 81010), room)
+    assert row['canWithdrawAccess'] is True
+    assert 'eligibility' not in row
+
+    # Organizer, wiki-based account: the labels, and nothing to withdraw.
+    [row] = _flag_matrix_rows(_flag_matrix_staff(app, wiki, 'organizer', 81011), wiki)
+    assert row['canWithdrawAccess'] is False
+    assert row['eligibility']['labels'] == ['eligible']
+
+    # Moderator: neither, on either consultation.
+    for conversation, uid in ((room, 81012), (wiki, 81013)):
+        [row] = _flag_matrix_rows(_flag_matrix_staff(app, conversation, 'moderator', uid),
+                                  conversation)
+        assert row['canWithdrawAccess'] is False
+        assert 'eligibility' not in row
+        assert row['username'] is None

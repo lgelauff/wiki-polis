@@ -17,10 +17,10 @@ import i18n
 import maintenance
 from error_pages import render_error_page
 from api.admin_routes import register_admin_routes
-from db import ACCOUNT_KIND_VOUCHER, Conversation, Participant, db
+from db import ACCOUNT_KIND_VOUCHER, REMINDER_CHANNELS, Conversation, Participant, db
 from services.participations import (EligibilityDenied, InvalidPseudonym,
                                      JoinClosed, PracticeConsentRequired,
-                                     PseudonymUnavailable)
+                                     PseudonymSuggestionsUnavailable, PseudonymUnavailable)
 from services.explore import ExploreUpstreamError, StatementAlreadyExists
 from services.idempotency import (CommandOutcomeUnknown, IdempotencyConflict,
                                   InvalidIdempotencyKey,
@@ -37,6 +37,7 @@ from services.argument_commands import (
 from services.content_flags import InvalidFlag
 from services.text_rules import clean_text, fits
 from services.identity_reveal import RevealUnavailable
+from services.reminders import REMINDER_TYPES
 from services.access import AccessRequired
 from services.vouchers import AccessCodeRefused
 
@@ -104,6 +105,9 @@ def create_api_v1_blueprint(
     resolve_conversation_output: Callable[[str, str], dict],
     resolve_identity_reveal: Callable[[str], dict],
     reveal_identity: Callable[[str], tuple[dict, int]],
+    resolve_reminder_settings: Callable[[], dict],
+    set_reminder_settings: Callable[[str, dict], dict],
+    check_reminder_mail: Callable[[], dict],
     resolve_participation_entry: Callable[[str], dict],
     join_conversation: Callable[[str, dict], tuple[dict, int]],
     record_practice_consent: Callable[[str], dict],
@@ -127,6 +131,12 @@ def create_api_v1_blueprint(
     send_reminder_test: Callable[[dict], dict],
     resolve_staff_reminder: Callable[[int], dict],
     run_staff_reminder: Callable[[int, dict], dict],
+    send_staff_reminder: Callable[[int, dict], dict],
+    resolve_participant_reminders: Callable[[int], dict],
+    queue_participant_reminder: Callable[[int, dict], dict],
+    run_participant_reminder: Callable[[int, int], dict],
+    resolve_updates_download: Callable[[int], dict],
+    make_updates_download: Callable,
     resolve_admin_participants: Callable[[int], dict],
     set_admin_participant_access: Callable[[int, int, dict], dict],
     resolve_admin_flags: Callable[[int], dict],
@@ -147,6 +157,7 @@ def create_api_v1_blueprint(
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
     update_admin_recommendation_tier: Callable[[int, dict], dict],
+    update_admin_reminder_channels: Callable[[int, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
@@ -174,6 +185,7 @@ def create_api_v1_blueprint(
     submit_content_flag: Callable[[str, dict], tuple[dict, int]],
     submit_explore_vote: Callable[[str, int, str, str | None], dict],
     submit_statement: Callable[[str, dict, str], tuple[dict, int]],
+    check_statement: Callable[..., dict],
     limiter,
 ) -> Blueprint:
     """Build API v1 with explicit dependencies on the current auth context.
@@ -288,6 +300,12 @@ def create_api_v1_blueprint(
         send_reminder_test=send_reminder_test,
         resolve_staff_reminder=resolve_staff_reminder,
         run_staff_reminder=run_staff_reminder,
+        send_staff_reminder=send_staff_reminder,
+        resolve_participant_reminders=resolve_participant_reminders,
+        queue_participant_reminder=queue_participant_reminder,
+        run_participant_reminder=run_participant_reminder,
+        resolve_updates_download=resolve_updates_download,
+        make_updates_download=make_updates_download,
         resolve_admin_participants=resolve_admin_participants,
         set_admin_participant_access=set_admin_participant_access,
         resolve_admin_flags=resolve_admin_flags,
@@ -308,6 +326,7 @@ def create_api_v1_blueprint(
         update_admin_settings=update_admin_settings,
         resolve_admin_eligibility_policies=resolve_admin_eligibility_policies,
         update_admin_recommendation_tier=update_admin_recommendation_tier,
+        update_admin_reminder_channels=update_admin_reminder_channels,
         resolve_admin_termination=resolve_admin_termination,
         delete_admin_conversation=delete_admin_conversation,
         resolve_admin_statements=resolve_admin_statements,
@@ -400,6 +419,45 @@ def create_api_v1_blueprint(
                 details={'state': exc.state},
             )
         return _no_store(jsonify({'data': data})), status
+
+    # A person's own reminder settings (#576 part b). Not under /conversations/<slug>:
+    # the page lists every consultation the caller joined, and both routes work on the
+    # caller's own participations only.
+    @bp.get('/reminder-settings')
+    @limiter.limit('120 per minute')
+    def get_reminder_settings():
+        return _no_store(jsonify({'data': resolve_reminder_settings()}))
+
+    @bp.put('/reminder-settings/<slug>')
+    @limiter.limit('30 per minute')
+    def put_reminder_settings(slug: str):
+        body = request.get_json(silent=True)
+        settings = body.get('settings') if isinstance(body, dict) else None
+        # Every channel and every message type, each true or false: the stored choices
+        # are replaced as a whole, so nothing is left to guess.
+        valid = (
+            isinstance(body, dict) and set(body) == {'settings'}
+            and isinstance(settings, dict) and set(settings) == set(REMINDER_CHANNELS)
+            and all(isinstance(types, dict) and set(types) == set(REMINDER_TYPES)
+                    and all(isinstance(on, bool) for on in types.values())
+                    for types in settings.values())
+        )
+        if not valid:
+            return error_response(
+                'validation_failed', 'Check the highlighted fields.', 400,
+                details={'fields': {'settings': [
+                    'Give true or false for every channel and message type.',
+                ]}},
+            )
+        return _no_store(jsonify({'data': set_reminder_settings(slug, body)}))
+
+    # "Check again" for the caller's own paused wiki-mail (#580). No id, no name and no
+    # body: the person checked is the signed-in caller. It can ask two wikis, so the
+    # limit is tight.
+    @bp.post('/reminder-mail-check')
+    @limiter.limit('3 per minute')
+    def post_reminder_mail_check():
+        return _no_store(jsonify({'data': check_reminder_mail()}))
 
     @bp.get('/conversations/<slug>/participation-entry')
     # It may ask canivote for a signed-in account that has not joined (#406 part b), so
@@ -731,6 +789,23 @@ def create_api_v1_blueprint(
             )
         return _no_store(jsonify({'data': data}))
 
+    @bp.post('/conversations/<slug>/statement-checks/<criterion>')
+    # One limit for every criterion together (one endpoint), per client identity: a Check runs
+    # all of them at once, so a single Check cannot throttle itself (#559 part a).
+    @limiter.limit('120 per minute')
+    def check_statement_draft(slug: str, criterion: str):
+        body = request.get_json(silent=True)
+        parent = body.get('derivedFromStatementId') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or 'text' not in body
+                or not set(body) <= {'text', 'derivedFromStatementId'}
+                or not isinstance(body['text'], str)
+                or (parent is not None
+                    and (not isinstance(parent, int) or isinstance(parent, bool)))):
+            return error_response(
+                'validation_failed', 'Send the draft as {"text": "..."}.', 400,
+            )
+        return _no_store(jsonify({'data': check_statement(slug, criterion, body['text'], parent)}))
+
     @bp.post('/conversations/<slug>/statements')
     @limiter.limit('20 per minute')
     def create_statement(slug: str):
@@ -740,7 +815,7 @@ def create_api_v1_blueprint(
             return error_response(
                 'validation_failed', 'A JSON request body is required.', 400,
             )
-        unknown = sorted(set(body) - {'text', 'derivedFromStatementId'})
+        unknown = sorted(set(body) - {'text', 'derivedFromStatementId', 'confirmedRewording'})
         if unknown:
             fields['_request'] = [
                 f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.",
@@ -753,6 +828,8 @@ def create_api_v1_blueprint(
         parent = body.get('derivedFromStatementId')
         if parent is not None and (not isinstance(parent, int) or isinstance(parent, bool)):
             fields['derivedFromStatementId'] = ['Use a statement identifier.']
+        if 'confirmedRewording' in body and not isinstance(body['confirmedRewording'], bool):
+            fields['confirmedRewording'] = ['Use true or false.']
         if fields:
             return error_response(
                 'validation_failed', 'Check the highlighted fields.', 400,
@@ -907,6 +984,16 @@ def register_api_error_handlers(app: Flask) -> None:
             'consent_required',
             'Tick the consent box before you take part.',
             409,
+        )
+
+    @app.errorhandler(PseudonymSuggestionsUnavailable)
+    def handle_pseudonym_suggestions_unavailable(exc):
+        # The join form and its reroll get five suggestions or this, never a short list
+        # (#560). Only those two API reads raise it; the counts stay in the log.
+        return error_response(
+            'pseudonyms_unavailable',
+            'Could not generate pseudonym suggestions. Try again.',
+            503,
         )
 
     @app.errorhandler(HTTPException)

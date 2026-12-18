@@ -82,7 +82,7 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 ### `participations` — one row per (participant, conversation)
 `id` PK · `participant_id` FK→participants (**RESTRICT**) · `conversation_id`
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
-bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
+bool=F (deprecated) · `notify_talk_page` bool=F (deprecated) · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
 JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
 `eligibility_checked_at` nullable (deprecated) · `eligibility_detail` JSON nullable
@@ -341,7 +341,7 @@ name/version, e.g. `char`, `semantic-v1`) · `value` float (similarity in `[0, 1
 
 ### `reminders` — one row per send action (#577)
 `id` PK · `conversation_id` FK→conversations (CASCADE) · `reminder_type` str(32)
-(`phase_opened`|`phase_closing`|`results`; a string so a new type needs no migration) ·
+(`phase_opened`|`phase_closing`|`results`|`unanswered`; a string so a new type needs no migration) ·
 `phase_key` str(32)='' (the phase it is about; '' for the final message) ·
 `send_day` date (UTC, no time) · `created_by_id` FK→participants (**SET NULL**, nullable) ·
 `created_at` · `triggered_by_id` FK→participants (**SET NULL**, nullable) / `triggered_at`
@@ -354,7 +354,7 @@ nullable (when the batch recorded its deliveries). Unique
 ### `reminder_deliveries` — one row per (reminder, participation, channel) (#577)
 `id` PK · `reminder_id` FK→reminders (CASCADE) · `participation_id` FK→participations
 (**SET NULL**, nullable) · `channel` (`email`|`talk`) · `status`
-(`pending`|`sent`|`dry_run`|`combined`|`skipped_expired`|`skipped_optout`|`not_sent_limit`|`failed`) ·
+(str(32): `pending`|`sent`|`dry_run`|`combined`|`skipped_expired`|`skipped_optout`|`not_sent_limit`|`failed`|`delayed_not_emailable`) ·
 `reason` (only on `failed`, then required: `not_emailable`|`refused`|`nobots`|`throttled`|`blocked`|`lagged`|`outcome_unknown`|`api_error`,
 the reasons the bot client raises) · `error_code` str(64) nullable, only on `failed` (the wiki's code) · `sent_via` str(32) nullable (the wiki that
 sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, participation_id, channel)`.
@@ -365,6 +365,61 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   `attempted_at` cleared) and kept, so the totals stay. Removing a participation clears
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
+- `unanswered` reminders (#602): a row exists only for a person who had more statements
+  left to answer than the site-wide number when the reminder was recorded. How many they
+  had left is never stored, here or anywhere. These rows are unlinked from the person
+  earlier than the others: by the next reminder run on a later day than the one they were
+  handled on (they stay linked that one day for the daily cap and the one-message-a-day
+  rule). A row still waiting unclaimed from an earlier day is first settled as
+  `skipped_expired`; a claimed row with no outcome is settled by the stale-claim rule and
+  unlinked by the run after that. A paused run unlinks too. The limit: it is a run that
+  unlinks, at its end (or at its start when paused), so with no run nothing is unlinked,
+  and a run that loses its lock or breaks off leaves it to the next one.
+- A staff dry run does not count an `unanswered` row as the person's message of the day:
+  its result is shown by username, and "held back" would give the row away.
+
+- `delayed_not_emailable` (#579): a wiki-mail the account could not receive, held back one
+  day. It has no `reason`. The next day's run tries it once more (it becomes `pending`
+  again when claimed); if no run does, or the consultation has ended and the row is
+  unlinked, it is dropped as `skipped_expired`. A miss pauses wiki-mail only on a later
+  UTC day than the note and at least 20 hours after it.
+
+### `reminder_mail_states` — one row per person whose account could not receive wiki-mail (#579)
+`id` PK · `participant_id` FK→participants (CASCADE), unique · `note_claimed_at` (the first
+miss: when the person's one talk-page note was claimed) · `note_wiki` str(32) (the wiki whose
+talk page it went to) · `note_status` nullable (`sent`|`dry_run`|`failed`; empty while the
+note is being posted) · `note_reason` nullable (only on `failed`, then required; the same
+reasons as `reminder_deliveries.reason`) · `paused_at` nullable (set on a miss on a later
+day: wiki-mail is paused for the person, for every consultation).
+- The row is written and committed before the note is posted and is never removed, so a
+  person gets the note once, ever. Clearing `paused_at` ends the pause; the row stays.
+- The pause ends in one way: the person presses "check again" on their reminder settings
+  page and a wiki answers that the account can receive wiki-mail (#580). Only `paused_at`
+  changes then; the date the pause ended is not kept.
+- Per person, not per consultation: it names no consultation and holds no username and no
+  message text. It is not unlinked by the reminder retention rule (it is what keeps the
+  note to one) and goes only with the participant. Nothing shows it to organizers or admins;
+  the person sees on their own settings page whether their wiki-mail is paused.
+
+### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
+`id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·
+`reminder_type` str(32) (`phase_opened`|`phase_closing`|`results`|`unanswered`; a string, so
+a new type needs no migration). Unique `(participation_id, channel, reminder_type)`.
+- A row means yes, no row means no. The join ticks create rows for `phase_opened`,
+  `phase_closing` and `results` of a ticked channel, never for `unanswered` (#602: only the
+  person's own tick on the settings page switches that on, per channel); the person changes
+  them on their reminder settings page (`/reminders`).
+  The send path reads them when a reminder is recorded and again just before it is sent.
+- Replaces `participations.notify_email` / `notify_talk_page`, which the application no
+  longer reads or writes (kept until this table is proven in production). They still hold
+  their values from the upgrade: rolling the code back needs the migration's downgrade
+  first, which writes the choices back (a tick only when all three types are on).
+- Nothing else is stored: not who changed a choice or when, and not whether a talk-page
+  note names the consultation (the organizer's setting, read when the note is sent).
+  Nobody but the person sees these rows, with one exception: the super-admin staff dry
+  run shows staff members' own choices for the message type it is run for.
+- A practice consultation never has recipients, whatever rows exist (a consultation can
+  be switched to practice after people opted in, and the settings page does not list it).
 
 ## Foreign-key delete behaviour
 
@@ -374,6 +429,7 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   participant or conversation).
 - `reminders.created_by_id` → **SET NULL** (a reminder outlives the account that made it).
 - `reminder_deliveries.participation_id` → **SET NULL** (the row keeps counting in the totals).
+- `reminder_mail_states.participant_id` → **CASCADE** (the row is about the person only).
 - `voucher_codes.participant_id` → **SET NULL** (the code row outlives a deleted account,
   and stays unusable).
 - `arguments.proposer_pseudonym` has **no FK** (see `arguments` above).
@@ -389,7 +445,7 @@ proposer_pseudonym)`, `argument_votes(argument_id, participant_id)`,
 `voucher_codes(batch_id)` / `voucher_codes(status)` (`voucher_codes.participant_id` is
 covered by its unique constraint), `reminders(conversation_id)` / `reminders(send_day)`,
 `reminder_deliveries(status)` / `reminder_deliveries(participation_id)`
-(`reminder_id` columns are covered by their unique constraints). (See also the `audit_events` indexes noted in
+(`reminder_id` columns and `reminder_optins.participation_id` are covered by their unique constraints). (See also the `audit_events` indexes noted in
 its own section above.)
 
 ## Known discrepancies

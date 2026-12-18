@@ -76,6 +76,14 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
 | GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
+## Own account — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
+
+| Method | Route | Limit | What a call costs |
+|---|---|---|---|
+| GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
+| PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |
+| POST | `/api/v1/reminder-mail-check` | limit: 3 per minute | the "check again" button for the caller's own paused wiki-mail (#580): for a paused person, one read at the MediaWiki API of each wiki they joined a consultation on, then Meta (two wikis today, up to 10 s each); for anyone else a local read and no upstream call |
+
 ## Participant — `/api/v1/conversations/<slug>/*`
 
 | Method | Route | Limit | What a call costs |
@@ -94,12 +102,13 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
 | PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | limit: 180 per minute | two Particiapi calls (statement list, then the vote) |
+| POST | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | limit: 120 per minute | local check of a draft; one limit for every criterion together, per client identity (account or session) (#559 part a) |
 | POST | `/api/v1/conversations/<slug>/statements` | limit: 20 per minute | Particiapi write; may call Polis moderation |
 | GET | `/api/v1/conversations/<slug>/arguments` | limit: 120 per minute | Particiapi read |
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/contributions/<side>/skip` | no limit, because it is a local write of one state row per featured statement and side, and repeating it changes nothing | local write |
 | PUT | `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | no limit, because it is a local toggle bounded by the participant's priority budget, with no upstream call | local write |
-| GET | `/api/v1/conversations/<slug>/informed-voting` | limit: 120 per minute | local |
+| GET | `/api/v1/conversations/<slug>/informed-voting` | limit: 120 per minute | local; Particiapi read; one Polis Postgres read of the participant's own answers when a card is answered (2 second statement limit, 5 second connect limit, no retry, not stored; a Polis database that stops answering on an open connection holds the request about 10 seconds, up to about a minute if it stops after receiving the query) |
 | PUT | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | limit: 30 per minute | Phase 6 vote through Particiapi |
 | GET | `/api/v1/conversations/<slug>/results` | limit: 120 per minute | Polis and Particiapi reads; public once results are published |
 | GET | `/api/v1/conversations/<slug>/intermediate-results` | limit: 120 per minute | Polis and Particiapi reads; may queue a Polis math recompute |
@@ -134,11 +143,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/publication` | no limit, because staff only (site admin), and it publishes one report | local write, plus a lifecycle read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/report-preview` | limit: 60 per minute | Polis and Particiapi reads |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | no limit, because staff only (organizer), and it stores one value | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (organizer), and it stores settings | local write; canivote list on a cache miss |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/roles` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/roles/<int:participant_id>` | no limit, because staff only (site admin), and it replaces one person's roles | local write |
-| GET | `/api/v1/admin/conversations/<int:conversation_id>/participants` | no limit, because staff only (moderator) | local; Polis Postgres progress per participant |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/participants` | no limit, because staff only (moderator) | local; Polis Postgres progress per participant; never a request to canivote (the wiki-based labels read stored checks, and name a rule only from an already cached policy list) |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access` | no limit, because staff only (moderator), and it sets one participant's ban state | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/invitations` | no limit, because staff only (organizer), and it adds invitations to the local list | local write |
@@ -164,6 +174,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/flags/<int:flag_id>/resolution` | no limit, because staff only (moderator), and it resolves one flag | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-run` | no limit, because staff only, and it is a local read | local |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-runs` | limit: 6 per minute | builds reminder messages |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/reminder-staff-sends` | limit: 6 per minute | sends messages to a wiki |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | no limit, because staff only (site admin), and it is a local read | local; counts only |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | limit: 6 per minute | local write: queues one reminder for a day |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | limit: 6 per minute | runs the reminder batch for one reminder, in dry run; takes the run lock |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/updates-download` | no limit, because staff only (site admin), and it is a local read of two counts | local |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/updates-downloads` | limit: 6 per minute | local read; hands out usernames and writes an audit row per download (#323) |
 | POST | `/api/v1/admin/global-admin-grants` | no limit, because staff only (site admin), and it grants one person | local write |
 | PUT | `/api/v1/admin/global-admins/<int:participant_id>` | no limit, because staff only (site admin), and it sets one person | local write |
 | GET | `/api/v1/admin/reminder-test` | no limit, because staff only (site admin), and it is a local read | local |

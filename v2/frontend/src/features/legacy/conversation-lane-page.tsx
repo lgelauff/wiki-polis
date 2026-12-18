@@ -436,6 +436,11 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
             <AvailableSection conversations={groups.available} onPending={openPending} />
           </div>
           <ModeratingSection conversations={groups.moderating} />
+          {/* A single-consultation (access-code) account is listed only its own consultation
+              (#405 part a): the way to more is another login, which replaces this one. */}
+          {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
+            <InternalLink href={login}>{msg('home-single-account-login-more')}</InternalLink>
+          </p>}
         </>}
       </div>
 

@@ -21,7 +21,7 @@ const CATALOG_URL = new URL('/api/v1/admin', globalThis.location.origin).toStrin
 function row(id: number, overrides: Partial<Row> = {}): Row {
   return {
     id, slug: `consultation-${id}`, title: `Consultation ${id}`,
-    accessPolicy: 'public', status: 'active', createdAt: '2026-08-01T10:00:00Z',
+    accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z',
     links: {participant: `/c/consultation-${id}`, manage: `/admin/conversations/${id}`},
     ...overrides,
   };
@@ -265,8 +265,8 @@ test('the two "Also coming" lines are muted English and nothing else', async () 
   expect(lines).toHaveLength(2);
   expect(lines.map((line) => line.textContent)).toEqual([
     'Also coming: phase, participation counts, organizers, last action, and following or hiding'
-    + ' a consultation — not available yet (#473)',
-    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#473)',
+    + ' a consultation — not available yet (#664)',
+    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#664)',
   ]);
   for (const line of lines) {
     // The one "Also coming" component and class of the whole console, outside its frame too.
@@ -295,8 +295,8 @@ test('under a key-id catalogue the page is all keys and the two coming lines', a
     // The fixture's own words: participant data is never keyed.
     'Consultation 1', 'consultation-1', 'Config admin', 'adminuser', '— adminuser', 'Full consultation',
     'Also coming: phase, participation counts, organizers, last action, and following or hiding'
-    + ' a consultation — not available yet (#473)',
-    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#473)',
+    + ' a consultation — not available yet (#664)',
+    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#664)',
   ])).toEqual([]);
 });
 test('the dashboard sits in the console frame, with no consultation sections in it', async () => {
@@ -461,4 +461,28 @@ test('a 409 already_configured_site_admin on Grant is said at the field in keyed
     'This person is already a site admin through the server configuration.',
   );
   expect(screen.getByLabelText('Wikimedia username')).toHaveValue('Config admin');
+});
+
+test('the Access column names the kind of restriction from the gating type', async () => {
+  // Structural: which message each row shows, read as keys, never as words.
+  renderAsQqx();
+  serve([
+    row(1),
+    row(2, {accessPolicy: 'invite_only', gatingType: 'invite_only'}),
+    row(3, {accessPolicy: 'invite_only', gatingType: 'voucher'}),
+    row(4, {accessPolicy: 'invite_only', gatingType: 'wiki_based'}),
+    // No gating type beside the gated policy: the access-policy words stay.
+    row(6, {accessPolicy: 'invite_only', gatingType: null}),
+  ]);
+  renderPage('provider');
+  await screen.findByRole('heading', {name: '(admin-site-dashboard)', level: 1});
+
+  const rows = within(conversationsTable()).getAllByRole('row').slice(1);
+  expect(rows.map((item) => item.querySelectorAll('td')[1]?.textContent)).toEqual([
+    '(admin-common-policy-open)',
+    '(admin-access-admission-invited)',
+    '(admin-access-admission-voucher)',
+    '(admin-access-admission-wiki)',
+    '(admin-common-policy-invited)',
+  ]);
 });
