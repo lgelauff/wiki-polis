@@ -5,6 +5,7 @@ import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
 import {Schema, type Mark, type Node as PMNode} from 'prosemirror-model';
 import {MarkdownParser, MarkdownSerializer, type MarkdownSerializerState} from 'prosemirror-markdown';
+import type {Command} from 'prosemirror-state';
 
 export const textSchema = new Schema({
   nodes: {
@@ -59,22 +60,28 @@ const parser = new MarkdownParser(textSchema, subsetMarkdownIt(), {
   link: {mark: 'link', getAttrs: (token) => ({href: token.attrGet('href'), title: token.attrGet('title') || null})},
 });
 
-function listItems(state: MarkdownSerializerState, node: PMNode, marker: (index: number) => string) {
-  state.renderList(node, '  ', marker);
+// The lines of an item are indented as far as its marker is wide, so a list nested in a
+// numbered item ("1. " is three wide, "10. " four) stays nested.
+function listItems(state: MarkdownSerializerState, node: PMNode, width: number, marker: (index: number) => string) {
+  state.renderList(node, ' '.repeat(width), marker);
 }
 
 const serializer = new MarkdownSerializer({
   doc: (state, node) => state.renderContent(node),
   paragraph: (state, node) => { state.renderInline(node); state.closeBlock(node); },
-  bullet_list: (state, node) => listItems(state, node, () => '- '),
+  bullet_list: (state, node) => listItems(state, node, 2, () => '- '),
   ordered_list: (state, node) => {
     const start = node.attrs.order as number;
-    listItems(state, node, (index) => `${start + index}. `);
+    const widest = String(start + node.childCount - 1).length;
+    listItems(state, node, widest + 2, (index) => `${String(start + index).padStart(widest)}. `);
   },
   list_item: (state, node) => state.renderContent(node),
   text: (state, node) => state.text(node.text ?? ''),
   // A single line break is a line break in this subset (breaks: true), so no backslash is needed.
+  // Breaks in a row are written as one: a blank line would start a new paragraph. The editor
+  // does not make two in a row; Shift-Enter after a break starts a paragraph instead.
   hard_break: (state, node, parent, index) => {
+    if (index + 1 < parent.childCount && parent.child(index + 1).type === node.type) return;
     for (let i = index + 1; i < parent.childCount; i++) {
       if (parent.child(i).type !== node.type) { state.write('\n'); return; }
     }
@@ -104,10 +111,26 @@ export function docToMarkdown(doc: PMNode): string {
   return serializer.serialize(doc).trim();
 }
 
-// Only addresses the server keeps (services/markdown_text.py): http, https, mailto, relative.
+// Addresses the server keeps (services/markdown_text.py): http, https and mailto, and a path on
+// this site, written from "/" or "#". "example.org" without https:// would be read as a path
+// on this site, so it is refused, and the message asks for the full address.
 export function isAllowedLink(href: string): boolean {
   const trimmed = href.trim();
-  if (trimmed === '') return false;
+  if (/^[/#]/.test(trimmed)) return !trimmed.startsWith('//');
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed);
-  return scheme === null || ['http', 'https', 'mailto'].includes((scheme[1] ?? '').toLowerCase());
+  return scheme !== null && ['http', 'https', 'mailto'].includes((scheme[1] ?? '').toLowerCase()) && trimmed.length > scheme[0].length;
 }
+
+// Shift-Enter makes a line break. A second one right after a break starts a new paragraph (or
+// list item) instead: Markdown has no way to write two line breaks in a row.
+export const insertBreak: Command = (state, dispatch) => {
+  const {$from, empty} = state.selection;
+  if (empty && $from.nodeBefore?.type === textSchema.nodes.hard_break) {
+    const inItem = $from.depth > 1 && $from.node(-1).type === textSchema.nodes.list_item;
+    const transaction = state.tr.delete($from.pos - 1, $from.pos);
+    dispatch?.(transaction.split($from.pos - 1, inItem ? 2 : 1).scrollIntoView());
+    return true;
+  }
+  dispatch?.(state.tr.replaceSelectionWith(textSchema.nodes.hard_break.create()).scrollIntoView());
+  return true;
+};

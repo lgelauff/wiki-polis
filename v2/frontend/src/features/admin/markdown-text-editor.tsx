@@ -10,7 +10,7 @@ import {liftListItem, sinkListItem, splitListItem, wrapInList} from 'prosemirror
 import {EditorState, TextSelection, type Command} from 'prosemirror-state';
 import {EditorView} from 'prosemirror-view';
 import {useMessage} from '../../i18n/messages';
-import {docToMarkdown, isAllowedLink, markdownToDoc, textSchema} from './markdown-text';
+import {docToMarkdown, insertBreak, isAllowedLink, markdownToDoc, textSchema} from './markdown-text';
 
 type Mode = 'markdown' | 'rich';
 
@@ -86,11 +86,6 @@ function toggleList(type: NodeType): Command {
   };
 }
 
-const insertBreak: Command = (state, dispatch) => {
-  dispatch?.(state.tr.replaceSelectionWith(textSchema.nodes.hard_break.create()).scrollIntoView());
-  return true;
-};
-
 function linkRange(state: EditorState): {from: number; to: number} | null {
   const type = textSchema.marks.link;
   const {$from, from, to, empty} = state.selection;
@@ -129,6 +124,8 @@ function RichTextEditor({labelId, value, onChange}: {labelId: string; value: str
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
   changed.current = onChange;
+  // The Markdown this editor last wrote, or read when it opened.
+  const written = useRef(value);
   const [, setTick] = useState(0);
   const [linkForm, setLinkForm] = useState<{address: string; invalid: boolean} | null>(null);
   const id = useId();
@@ -154,15 +151,28 @@ function RichTextEditor({labelId, value, onChange}: {labelId: string; value: str
         const next = created.state.apply(transaction);
         created.updateState(next);
         // Only a real edit rewrites the stored Markdown; opening the tab leaves it as typed.
-        if (transaction.docChanged) changed.current(docToMarkdown(next.doc));
+        if (transaction.docChanged) {
+          written.current = docToMarkdown(next.doc);
+          changed.current(written.current);
+        }
         setTick((tick) => tick + 1);
       },
     });
     view.current = created;
     return () => { created.destroy(); view.current = null; };
-    // The editor reads the Markdown once, when the tab opens; afterwards it is the source.
+    // The editor reads the Markdown when the tab opens; the effect below follows later changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [labelId]);
+
+  // A text replaced from outside while the tab is open (a reset, or the saved text coming
+  // back from the server) is read again, so the next keystroke does not overwrite it.
+  useEffect(() => {
+    const current = view.current;
+    if (!current || value === written.current) return;
+    written.current = value;
+    current.updateState(EditorState.create({doc: markdownToDoc(value), plugins: current.state.plugins}));
+    setTick((tick) => tick + 1);
+  }, [value]);
 
   const run = (command: Command) => {
     const current = view.current;

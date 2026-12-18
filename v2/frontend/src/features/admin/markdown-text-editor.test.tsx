@@ -14,7 +14,10 @@ Object.assign(Range.prototype, {getClientRects: noRects, getBoundingClientRect: 
 
 function Harness({initial, onChange}: {initial: string; onChange: (markdown: string) => void}) {
   const [value, setValue] = useState(initial);
-  return <MarkdownTextEditor label="Introduction" rows={4} value={value} onChange={(markdown) => { setValue(markdown); onChange(markdown); }} />;
+  return <>
+    <MarkdownTextEditor label="Introduction" rows={4} value={value} onChange={(markdown) => { setValue(markdown); onChange(markdown); }} />
+    <button type="button" onClick={() => setValue('Replaced from outside')}>Replace</button>
+  </>;
 }
 
 async function renderEditor(initial: string) {
@@ -54,6 +57,9 @@ test('opening Rich text shows the text formatted and leaves the stored Markdown 
   const box = screen.getByRole('textbox', {name: 'Introduction'});
   expect(box.querySelector('strong')?.textContent).toBe('there');
   expect(box.querySelector('ul li')?.textContent).toBe('one');
+  // Turning bold on with nothing selected changes no text, so the Markdown is not rewritten.
+  fireEvent.click(screen.getByRole('button', {name: 'Bold'}));
+  expect(screen.getByRole('button', {name: 'Bold'})).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('tab', {name: 'Markdown'}));
   expect(onChange).not.toHaveBeenCalled();
   expect(screen.getByRole('textbox', {name: 'Introduction'})).toHaveValue('Hello **there**\n\n-  one');
@@ -97,4 +103,13 @@ test('the toolbar is a labelled group of buttons that say whether they are on', 
     expect(toolbar).toContainElement(screen.getByRole('button', {name}));
     expect(screen.getByRole('button', {name})).toHaveAttribute('aria-pressed');
   }
+});
+
+test('a text replaced from outside while Rich text is open is shown, and the next edit builds on it', async () => {
+  const onChange = await renderEditor('Hello');
+  openRich();
+  fireEvent.click(screen.getByRole('button', {name: 'Replace'}));
+  expect(screen.getByRole('textbox', {name: 'Introduction'})).toHaveTextContent('Replaced from outside');
+  fireEvent.click(screen.getByRole('button', {name: 'Bulleted list'}));
+  expect(onChange).toHaveBeenLastCalledWith('- Replaced from outside');
 });
