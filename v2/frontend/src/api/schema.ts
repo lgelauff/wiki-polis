@@ -1205,6 +1205,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/new-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Close or reopen new participant statements
+         * @description Organizers and site admins only (#304 part a). While closed, a new statement is refused with new_statements_closed; rewordings, votes and staff seeding are not affected.
+         */
+        put: operations["putAdminConversationNewStatements"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/recommendation-tier": {
         parameters: {
             query?: never;
@@ -2204,6 +2226,15 @@ export interface components {
         AdminReminderChannelsRequest: {
             channels: components["schemas"]["ReminderChannels"];
         };
+        AdminNewStatementsRequest: {
+            closed: boolean;
+        };
+        AdminNewStatementsResponse: {
+            data: {
+                changed: boolean;
+                settings: components["schemas"]["AdminSettings"];
+            };
+        };
         AdminReminderChannelsResponse: {
             data: {
                 changed: boolean;
@@ -2270,6 +2301,7 @@ export interface components {
                 phaseRouteLabel: string;
                 polisId: string;
                 reminderChannels: components["schemas"]["ReminderChannels"];
+                newStatementsClosed: boolean;
             };
             recommendations: components["schemas"]["AdminRecommendations"];
             eligibility: {
@@ -3302,6 +3334,8 @@ export interface components {
         };
         NewStatementAvailability: {
             unlocked: boolean;
+            /** @description The organizer closed new statements by hand (#304 part a). Rewordings are still accepted. */
+            closed: boolean;
             unlockAfter: number;
             quota: number;
             used: number;
@@ -6742,7 +6776,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Quota, derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome */
+            /** @description Quota, new statements closed by the organizer (new_statements_closed), derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7990,6 +8024,59 @@ export interface operations {
                 };
             };
             /** @description Not one of the three choices */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationNewStatements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNewStatementsRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNewStatementsResponse"];
+                };
+            };
+            /** @description closed is not a boolean */
             400: {
                 headers: {
                     [name: string]: unknown;

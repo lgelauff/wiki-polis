@@ -941,7 +941,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           },
           "409": {
-            "description": "Quota, derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome",
+            "description": "Quota, new statements closed by the organizer (new_statements_closed), derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           },
           "502": {
@@ -1299,6 +1299,15 @@
         "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/new-statements": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "put": {"operationId": "putAdminConversationNewStatements", "summary": "Close or reopen new participant statements", "description": "Organizers and site admins only (#304 part a). While closed, a new statement is refused with new_statements_closed; rewordings, votes and staff seeding are not affected.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminNewStatementsRequest"}}}}, "responses": {
+        "200": {"description": "Update receipt and refreshed settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminNewStatementsResponse"}}}},
+        "400": {"description": "closed is not a boolean", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/admin/conversations/{conversationId}/recommendation-tier": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "put": {"operationId": "putAdminConversationRecommendationTier", "summary": "Set the advisory recommendation tier", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminRecommendationTierRequest"}}}}, "responses": {
@@ -1631,6 +1640,8 @@
       "AdminSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "changedFields", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "changedFields": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "ReminderChannels": {"type": "string", "enum": ["email", "talk", "both"], "description": "Which channels reminders may use: wiki-mail only, talk page only, or both."},
       "AdminReminderChannelsRequest": {"type": "object", "required": ["channels"], "additionalProperties": false, "properties": {"channels": {"$ref": "#/components/schemas/ReminderChannels"}}},
+      "AdminNewStatementsRequest": {"type": "object", "required": ["closed"], "additionalProperties": false, "properties": {"closed": {"type": "boolean"}}},
+      "AdminNewStatementsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "AdminReminderChannelsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "AdminRecommendationTierRequest": {"type": "object", "required": ["tier"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}}},
       "AdminRecommendationTierResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "recommendations"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"}}}}},
@@ -1639,7 +1650,7 @@
       "EligibilityPolicyRule": {"type": "object", "required": ["metric", "operator", "value"], "additionalProperties": false, "properties": {"metric": {"type": "string"}, "operator": {"type": "string"}, "value": {}, "wiki": {"type": "string"}, "namespace": {"type": "string"}, "within": {"$ref": "#/components/schemas/EligibilityPolicySpan"}}},
       "EligibilityPolicySpan": {"type": "object", "required": ["amount", "unit"], "properties": {"amount": {"type": "number"}, "unit": {"type": "string"}}},
       "AdminSettings": {"type": "object", "required": ["conversation", "recommendations", "eligibility", "capabilities", "accessChange", "links"], "additionalProperties": false, "properties": {
-        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string"}, "outroHtml": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}}},
+        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels", "newStatementsClosed"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string"}, "outroHtml": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}, "newStatementsClosed": {"type": "boolean"}}},
         "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"},
         "eligibility": {"type": "object", "required": ["configured", "eventId", "label", "policy"], "additionalProperties": false, "properties": {"configured": {"type": "boolean"}, "eventId": {"type": "string"}, "label": {"type": ["string", "null"]}, "policy": {"oneOf": [{"$ref": "#/components/schemas/EligibilityPolicy"}, {"type": "null"}], "description": "The stored policy, when it is on canivote's list; filled only for a viewer who may not edit the settings (an editor reads GET /admin/eligibility-policies)."}}},
         "capabilities": {"type": "object", "required": ["edit", "switchDemo"], "additionalProperties": false, "properties": {"edit": {"type": "boolean"}, "switchDemo": {"type": "boolean", "description": "Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started)."}}},
@@ -2899,10 +2910,11 @@
       },
       "NewStatementAvailability": {
         "type": "object",
-        "required": ["unlocked", "unlockAfter", "quota", "used", "remaining"],
+        "required": ["unlocked", "closed", "unlockAfter", "quota", "used", "remaining"],
         "additionalProperties": false,
         "properties": {
           "unlocked": {"type": "boolean"},
+          "closed": {"type": "boolean", "description": "The organizer closed new statements by hand (#304 part a). Rewordings are still accepted."},
           "unlockAfter": {"type": "integer", "minimum": 0},
           "quota": {"type": "integer", "minimum": 0},
           "used": {"type": "integer", "minimum": 0},

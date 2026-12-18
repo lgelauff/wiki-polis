@@ -8,6 +8,7 @@ import {
   adminLifecycleQuery,
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
+  putAdminNewStatements,
   putAdminReminderChannels,
   putAdminSettings,
   putAdminStatementModerationPolicy,
@@ -121,6 +122,7 @@ type Draft = {
   tier?: Tier;
   strictModeration?: boolean;
   reminderChannels?: ReminderChannels;
+  newStatementsClosed?: boolean;
   admission?: Admission;
   announce?: boolean;
   eligibilityEventId?: string;
@@ -262,12 +264,17 @@ export function AdminSettingsFrame({announcer, children, conversationId, gatingT
  *
  * Only a viewer who may edit the settings (an organizer or a site admin, the settings
  * endpoint's `capabilities.edit`) may change the policy; the server refuses anyone else.
- * A moderator sees the stored answer as text. */
-function ApprovalSection({conversationId, canEdit, strict, onChange}: {
+ * A moderator sees the stored answer as text.
+ *
+ * "New statements closed" (#304 part a) sits in the same section: it is the settings
+ * endpoint's `newStatementsClosed`, written by its own request on the same Save. */
+function ApprovalSection({conversationId, canEdit, strict, onChange, closed, onClosedChange}: {
   conversationId: number;
   canEdit: boolean;
   strict: boolean | null;
   onChange: (strict: boolean) => void;
+  closed: boolean;
+  onClosedChange: (closed: boolean) => void;
 }) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(adminStatementWorkspaceQuery(conversationId));
@@ -290,6 +297,16 @@ function ApprovalSection({conversationId, canEdit, strict, onChange}: {
         ))}
       </fieldset> : <SettingValue label={msg('stmts-moderation-legend')}
         value={data.moderationPolicy.available ? choiceLabel(stored) : ''} />}
+      {canEdit ? <label className="checkbox-label">
+        <input
+          type="checkbox"
+          name="new_statements_closed"
+          checked={closed}
+          onChange={(event) => onClosedChange(event.target.checked)}
+        />
+        {msg('stmts-new-closed-label')}
+      </label> : <SettingValue label={msg('stmts-new-closed-label')}
+        value={closed ? msg('admin-settings-value-yes') : msg('admin-settings-value-no')} />}
     </section>
   );
 }
@@ -393,6 +410,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // again after a save, when the checkbox shows what is stored.
   const strictModeration = draft.strictModeration ?? null;
   const reminderChannels = draft.reminderChannels ?? data.conversation.reminderChannels;
+  const newStatementsClosed = draft.newStatementsClosed ?? data.conversation.newStatementsClosed;
   const workspaceOptions = adminStatementWorkspaceQuery(conversationId);
   // Who may change anything here, strict moderation included: an organizer or a site admin
   // (the server's `_can_organize`). A moderator sees every answer as text.
@@ -474,8 +492,10 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         && storedStrict !== null && strictModeration !== storedStrict;
       const channelsChanged = tab === 'basics' && draft.reminderChannels !== undefined
         && draft.reminderChannels !== data.conversation.reminderChannels;
+      const closedChanged = tab === 'basics' && draft.newStatementsClosed !== undefined
+        && draft.newStatementsClosed !== data.conversation.newStatementsClosed;
       const sendSettings = canEdit
-        && (tab !== 'basics' || settingsChanged() || !(policyChanged || channelsChanged));
+        && (tab !== 'basics' || settingsChanged() || !(policyChanged || channelsChanged || closedChanged));
       let changed = false;
       let settingsReceiptChanged: boolean | null = null;
       if (sendSettings) {
@@ -524,6 +544,20 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
         setDraft((current) => {
           const next = {...current};
           if (next.reminderChannels === sentChannels) delete next.reminderChannels;
+          return next;
+        });
+        changed = changed || receipt.changed;
+      }
+      if (closedChanged && draft.newStatementsClosed !== undefined) {
+        // Its own endpoint too (#304 part a). A refusal is said beside Save.
+        const sentClosed = draft.newStatementsClosed;
+        const receipt = await putAdminNewStatements(
+          conversationId, {closed: sentClosed}, csrfToken,
+        );
+        queryClient.setQueryData<Settings>(options.queryKey, receipt.settings);
+        setDraft((current) => {
+          const next = {...current};
+          if (next.newStatementsClosed === sentClosed) delete next.newStatementsClosed;
           return next;
         });
         changed = changed || receipt.changed;
@@ -678,7 +712,6 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [
     {what: 'the language the consultation is written in', issue: 513},
-    {what: 'keeping the submission form open while new statements are no longer shown', issue: 304},
     {what: 'publishing the moderation log', issue: 549},
   ] : practice ? [] : [
     ...(gated ? [COMING_VISIBILITY, COMING_REVEAL] : []),
@@ -745,7 +778,9 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               </select></label>}
             </section>}
             <ApprovalSection conversationId={conversationId} canEdit={canEdit}
-              strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})} />
+              strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})}
+              closed={newStatementsClosed}
+              onClosedChange={(closed) => edit({newStatementsClosed: closed})} />
             <RemindersSection canEdit={canEdit} value={reminderChannels}
               onChange={(channels) => edit({reminderChannels: channels})} />
           </> : <section aria-label={msg('admin-access-heading')}>
