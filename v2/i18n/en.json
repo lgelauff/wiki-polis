@@ -271,6 +271,8 @@
     "report-initial-intro": "Based on the responses given during the Explore phase, before participants saw any arguments.",
     "report-clear-majority": "Clear majority",
     "report-clear-majority-rule": "Statements that at least two thirds of those who answered agreed with, then statements that at least two thirds disagreed with. A check mark means clearly more than two thirds, beyond what chance would explain.",
+    "report-clear-majority-agree-heading": "Majority agree",
+    "report-clear-majority-disagree-heading": "Majority disagree",
     "report-clear-majority-for-mark": "clearly more than two thirds agree",
     "report-clear-majority-against-mark": "clearly more than two thirds disagree",
     "report-bar-title": "Agree $1 · Disagree $2 · Pass $3",

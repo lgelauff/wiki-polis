@@ -68,7 +68,15 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
           {clearMajority.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-clear-majority')}</h3>
             <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-clear-majority-rule')}</p>
-            <OpinionRows statements={clearMajority} msg={msg} marked />
+            {(['for', 'against'] as const).map((side) => {
+              const rows = clearMajority.filter((statement) => statement.clearMajority!.side === side);
+              return rows.length > 0 && <div key={side}>
+                <h4 className="report-section-sub-heading">{side === 'for'
+                  ? msg('report-clear-majority-agree-heading')
+                  : msg('report-clear-majority-disagree-heading')}</h4>
+                <OpinionRows statements={rows} msg={msg} marked />
+              </div>;
+            })}
           </section>}
           {divisive.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-most-divisive')}</h3>

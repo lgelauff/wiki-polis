@@ -3626,12 +3626,13 @@ a { color: var(--pass); }
 }
 
 /* A clear-majority statement significantly above two thirds (#699): a check after the
-   text, green for a majority for, orange (AA on white) for a majority against. */
+   text, in the colour of the vote bar's segment for its side (.p6-bar-agree,
+   .p6-bar-disagree), through the same variables so the two cannot drift (owner, 2026-12-18). */
 .report-clear-majority-mark {
   font-weight: 600;
 }
 .report-clear-majority-mark--for { color: var(--agree); }
-.report-clear-majority-mark--against { color: #b45309; }
+.report-clear-majority-mark--against { color: var(--disagree); }
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Arguments tab redesign — at-* components

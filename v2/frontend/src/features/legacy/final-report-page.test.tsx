@@ -192,6 +192,10 @@ test('the clear-majority list holds what the server listed: For then Against, a 
   expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
   for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(mark.getAttribute('title'));
   expect(marks[0]!.getAttribute('title')).not.toBe(marks[1]!.getAttribute('title'));
+  // Each side under its own subheading, agree first.
+  const subheadings = Array.from(section.querySelectorAll('h3')).map((node) => node.textContent);
+  expect(subheadings).toEqual([testMessages['report-clear-majority-agree-heading'], testMessages['report-clear-majority-disagree-heading']]);
+  expect(section.querySelectorAll('h3')[1]!.nextElementSibling).toHaveTextContent('Against, marked.');
   // The informed round set the list: each row also shows its Explore bar.
   expect(section.querySelectorAll('.report-stmt-row')[0]!.querySelectorAll('.p6-vote-bar')).toHaveLength(2);
 });
@@ -205,6 +209,9 @@ test('with no informed round, the Explore round sets the list and each row has o
   const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!}, {timeout: 5000});
   const row = heading.closest<HTMLElement>('.report-section')!.querySelector('.report-stmt-row')!;
   expect(row.querySelectorAll('.p6-vote-bar')).toHaveLength(1);
+  // No Against rows, so no subheading for them.
+  expect(screen.getByRole('heading', {name: testMessages['report-clear-majority-agree-heading']!})).toBeVisible();
+  expect(screen.queryByRole('heading', {name: testMessages['report-clear-majority-disagree-heading']!})).toBeNull();
 });
 
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {

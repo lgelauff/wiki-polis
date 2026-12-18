@@ -4,7 +4,7 @@ import {useMessage} from '../../i18n/messages';
 type Statement = components['schemas']['ResultsStatement'];
 
 /** The mark on a clear-majority statement whose side is significantly above two thirds
- *  (#699): a check after the text, green on the For side and orange on the Against side,
+ *  (#699): a check after the text, in the colour of its side's vote-bar segment,
  *  its meaning in the tooltip and for screen readers. A listed statement without it is
  *  shown the same way, unmarked. */
 export function ClearMajorityMark({statement}: {statement: Statement}) {

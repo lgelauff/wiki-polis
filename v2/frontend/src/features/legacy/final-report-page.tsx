@@ -148,17 +148,25 @@ function ClearMajority({statements, floor}: {statements: Statement[]; floor: num
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-clear-majority')}</h2>
     <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-clear-majority-rule')}</p>
-    {listed.map((statement) => <div className="report-stmt-row" key={`clear-majority-${statement.featuredStatementId}`}>
-      <p className="report-stmt-text">{statement.statement}<ClearMajorityMark statement={statement} /></p>
-      {statement.clearMajority!.round === 'informed' && statement.initial
-        ? <>
-          <p className="muted" style={barLabel}>{msg('report-col-informed')}</p>
-          <LegacyVoteBar tally={statement.informed!} floor={floor} />
-          <p className="muted" style={barLabel}>{msg('report-col-initial')}</p>
-          <LegacyVoteBar tally={statement.initial} floor={floor} />
-        </>
-        : <LegacyVoteBar tally={(statement.clearMajority!.round === 'informed' ? statement.informed : statement.initial)!} floor={floor} />}
-    </div>)}
+    {(['for', 'against'] as const).map((side) => {
+      const rows = listed.filter((statement) => statement.clearMajority!.side === side);
+      return rows.length > 0 && <div key={side}>
+        <h3 className="report-section-sub-heading">{side === 'for'
+          ? msg('report-clear-majority-agree-heading')
+          : msg('report-clear-majority-disagree-heading')}</h3>
+        {rows.map((statement) => <div className="report-stmt-row" key={`clear-majority-${statement.featuredStatementId}`}>
+          <p className="report-stmt-text">{statement.statement}<ClearMajorityMark statement={statement} /></p>
+          {statement.clearMajority!.round === 'informed' && statement.initial
+            ? <>
+              <p className="muted" style={barLabel}>{msg('report-col-informed')}</p>
+              <LegacyVoteBar tally={statement.informed!} floor={floor} />
+              <p className="muted" style={barLabel}>{msg('report-col-initial')}</p>
+              <LegacyVoteBar tally={statement.initial} floor={floor} />
+            </>
+            : <LegacyVoteBar tally={(statement.clearMajority!.round === 'informed' ? statement.informed : statement.initial)!} floor={floor} />}
+        </div>)}
+      </div>;
+    })}
   </div>;
 }
 
