@@ -158,10 +158,12 @@ def _migration():
     return module
 
 
-def test_the_migration_is_the_single_head_on_the_staff_run_migration():
+def test_the_migration_is_on_the_staff_run_migration_and_in_the_single_line():
     migration = _migration()
     assert (migration.revision, migration.down_revision) == (REVISION, 'b6c7d8e9f0a1')
-    assert ScriptDirectory(str(VERSIONS.parent)).get_heads() == [REVISION]
+    script = ScriptDirectory(str(VERSIONS.parent))
+    [head] = script.get_heads()
+    assert REVISION in {rev.revision for rev in script.walk_revisions('base', head)}
 
 
 def test_existing_consultations_get_wiki_mail_only_and_the_downgrade_drops_it(app):

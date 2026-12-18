@@ -7,7 +7,7 @@ import {participantRemindersQuery, postParticipantReminder, postParticipantRemin
 import {useMessage, type Message} from '../../i18n/messages';
 import {useAnnounce} from './admin-announcer';
 
-type ReminderType = components['schemas']['StaffReminderType'];
+type ReminderType = components['schemas']['ParticipantReminderType'];
 type Queued = components['schemas']['ParticipantReminder'];
 type Outcome = components['schemas']['ParticipantReminderOutcome'];
 
@@ -15,6 +15,7 @@ const TYPE_LABEL = {
   phase_opened: 'admin-staff-reminder-type-phase-opened',
   phase_closing: 'admin-staff-reminder-type-phase-closing',
   results: 'admin-staff-reminder-type-results',
+  unanswered: 'admin-participant-reminder-type-unanswered',
 } as const;
 
 function statusLabel(msg: Message, status: Outcome['status']): string {

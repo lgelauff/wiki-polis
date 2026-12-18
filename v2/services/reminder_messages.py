@@ -61,6 +61,11 @@ class MessageSettings:
     unanswered_threshold: int
 
 
+# The last round participants take part in; its reminders say so (#681). Reminders
+# that leave out the consultation's name leave out the phase too, so they do not.
+LAST_ROUND_PHASE = 'informed_voting'
+
+
 def _one_line(text) -> str:
     """Organizer-written text on one line, so it cannot fake lines of its own."""
     return ' '.join(str(text).split())
@@ -107,11 +112,15 @@ def _named_item(reminder, settings, locale, *, wikitext: bool = False) -> str:
     if kind == RESULTS:
         return i18n.resolve('reminder-item-results', locale, (title, _link(settings, conv)))
     if kind == UNANSWERED:
-        return i18n.resolve('reminder-item-unanswered', locale, (
+        line = i18n.resolve('reminder-item-unanswered', locale, (
             title, _phase(reminder, locale), _link(settings, conv),
             settings.unanswered_threshold))
-    return i18n.resolve(f'reminder-item-{kind}', locale,
-                        (title, _phase(reminder, locale), _link(settings, conv)))
+    else:
+        line = i18n.resolve(f'reminder-item-{kind}', locale,
+                            (title, _phase(reminder, locale), _link(settings, conv)))
+    if reminder.phase_key == LAST_ROUND_PHASE:
+        line = f"{line} {i18n.resolve('reminder-item-last-round', locale)}"
+    return line
 
 
 def _unnamed_item(reminder, settings, locale) -> str:
