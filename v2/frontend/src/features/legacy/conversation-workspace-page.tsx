@@ -17,11 +17,13 @@ import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
+import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
+import {WritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
@@ -251,9 +253,12 @@ function Progress({progress}: {progress: Explore['progress']}) {
   );
 }
 
-function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
+function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, onSubmitted}: {
   mode: Exclude<ComposerMode, null>;
   data: Explore;
+  /** Whether the New statement card is unlocked, by the page's own count of responses:
+   *  the vote that unlocks it is not yet in `data` (#469). */
+  newStatementUnlocked: boolean;
   slug: string;
   csrfToken: string;
   onCancel: () => void;
@@ -262,16 +267,43 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   const original = mode === 'suggest' ? data.currentStatement?.text ?? '' : '';
   const [text, setText] = useState(original);
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
+  // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
+  // statement goes straight in. Something noticed: the step shows, with its own Submit.
+  const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
+    mode === 'suggest' ? data.currentStatement?.id ?? null : null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // How the draft goes in: as typed (a rewording or a new statement), as a far rewording
+  // the participant confirmed, or as a new statement instead of the rewording (#469).
   const mutation = useMutation({
-    mutationFn: () => createStatement(slug, {
+    mutationFn: (how: 'as-typed' | 'confirmed' | 'as-new' = 'as-typed') => createStatement(slug, {
       text: text.trim(),
-      ...(mode === 'suggest' && data.currentStatement
+      ...(mode === 'suggest' && data.currentStatement && how !== 'as-new'
         ? {derivedFromStatementId: data.currentStatement.id}
         : {}),
-    }, csrfToken, idempotencyKey),
+      ...(how === 'confirmed' ? {confirmedRewording: true} : {}),
+    }, csrfToken, how === 'as-new' ? `${idempotencyKey}-new` : idempotencyKey),
     onSuccess: onSubmitted,
+    // A refusal closes the step, so the text can be edited again next to the error. An
+    // unknown outcome keeps it: Submit then retries the same attempt. A far rewording keeps
+    // it too: its question takes the step's place (#469).
+    onError: (failure) => {
+      if (failure instanceof ApiContractError
+        && (failure.code === 'command_outcome_unknown' || failure.code === 'idempotency_conflict'
+          || failure.code === 'derivative_similarity_too_low')) return;
+      checks.reset();
+      textareaRef.current?.focus();
+    },
   });
   useClearedByConsent(mutation.error, mutation.reset);
+  // After an unknown outcome the text stays as it was, and Submit retries the same attempt
+  // without checking again, so the same statement is not sent twice.
+  const unknownOutcome = mutation.error instanceof ApiContractError
+    && (mutation.error.code === 'command_outcome_unknown' || mutation.error.code === 'idempotency_conflict');
+  async function submit() {
+    if (unknownOutcome) { mutation.mutate('as-typed'); return; }
+    const findings = await checks.run(text);
+    if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
+  }
   const msg = useMessage();
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
@@ -280,9 +312,11 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   // Only a rejection of the text itself marks the field invalid: a rewording that strayed
   // too far, or a text identical to an existing statement. The other failures say nothing
   // about what was typed.
+  // A rewording far from its original is a question, not an error (#469).
+  const farRewording = mutation.error instanceof ApiContractError
+    && mutation.error.code === 'derivative_similarity_too_low';
   const textRejected = mutation.error instanceof ApiContractError
-    && (mutation.error.code === 'derivative_similarity_too_low'
-      || mutation.error.code === 'statement_exists');
+    && mutation.error.code === 'statement_exists';
   // Text over the limit is kept as typed, never cut (#558): the counter says how much to
   // remove and Submit waits until it fits. The server's 1–280 check stays the backstop.
   const countId = suggest ? 'composer-suggest-count' : 'composer-newstmt-count';
@@ -291,7 +325,10 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
   const fits = fitsLimit(text, STATEMENT_MAX_CHARACTERS);
   const tooBig = !fits && overLimit === 0 && characters > 0;
-  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, mutation.error && errorId].filter(Boolean).join(' ');
+  // While the Check step (or the far-rewording question) shows, the box is read-only and
+  // points at it, which says why.
+  const stepId = suggest ? 'composer-suggest-step' : 'composer-newstmt-step';
+  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, checks.step !== null && stepId, mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
   return (
     <div id={suggest ? 'composer-suggest' : 'composer-newstmt'} className="v2-composer">
       <div className="v2-composer-header">
@@ -301,15 +338,31 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
         </div>
         <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
       </div>
-      <textarea className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+      <WritingTips text={text} />
+      <textarea ref={textareaRef} readOnly={checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording} className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
           <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
-          <button type="button" className="propose-submit-btn" disabled={mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => mutation.mutate()}>{msg('conv-composer-submit')}</button>
+          {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
+          {/* The button's own text changes too; this says it to a screen reader. */}
+          <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
         </div>
       </div>
-      {mutation.error && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
+      {checks.step !== null && !farRewording && (
+        <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending}
+          onUse={(suggestion) => { setText(suggestion); mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
+          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
+          onSubmit={() => mutation.mutate('as-typed')} />
+      )}
+      {farRewording && (
+        <FarRewordingQuestion id={stepId} submitting={mutation.isPending}
+          canSubmitAsNew={newStatementUnlocked && data.newStatement.remaining > 0}
+          onConfirm={() => mutation.mutate('confirmed')}
+          onSubmitAsNew={() => mutation.mutate('as-new')}
+          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }} />
+      )}
+      {mutation.error && !farRewording && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
   );
 }
@@ -480,7 +533,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {!composer && !submitted && (
           <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
         )}
-        {composer && <Composer mode={composer} data={data} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
+        {composer && <Composer mode={composer} data={data} newStatementUnlocked={thresholdUnlocked || data.newStatement.unlocked} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>

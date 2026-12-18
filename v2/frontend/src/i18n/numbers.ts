@@ -31,12 +31,32 @@ export function formatPercent(locale: string, value: number, {digits = 1, signed
   }).format(value / 100);
 }
 
+/** A whole count in the reader's interface language. */
+export function formatCount(locale: string, value: number): string {
+  return formatter(locale, {maximumFractionDigits: 0}).format(value);
+}
+
 export function usePercentFormat() {
   const locale = useLocale();
   return useMemo(() => (value: number, options?: {digits?: number; signed?: boolean}) =>
     formatPercent(locale, value, options), [locale]);
 }
 
+type ReportedPercentage = components['schemas']['ReportedPercentage'];
+
+/** A percentage of responses as the server reports it: a whole percent in the final report,
+ *  a band before it (preliminary and intermediate results, a site admin's preview). The band
+ *  is written in words ("10% to 20%"), so a screen reader reads it as a range. */
+export function useReportedPercentFormat() {
+  const format = usePercentFormat();
+  const msg = useMessage();
+  return (value: ReportedPercentage) => {
+    const whole = (percent: number) => format(percent, {digits: 0});
+    return typeof value === 'number'
+      ? whole(value)
+      : msg('results-percent-band', whole(value.lower), whole(value.upper));
+  };
+}
 
 export function useParticipantCountFormat() {
   const locale = useLocale();

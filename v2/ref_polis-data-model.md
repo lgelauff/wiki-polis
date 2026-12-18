@@ -90,6 +90,14 @@ lands 155 rows in `votes`, not 150.
 The moderator half was confirmed on production the same day: the one Phase 6 round there
 carried exactly 11 author rows, one per seeded statement, every one `pid=0, vote=0`.
 
+Proto seeds through the moderator path with its one Polis system account, the owner of
+every conversation it creates, so each seeded statement adds one pass from the owner's
+`pid`. Proto's reports leave that account out entirely (owner decision Q173, 2026-12-12;
+see spec_results-access.md, "The system account"). It is found by
+`participants.uid = conversations.owner` for the round's `zid`, never by assuming `pid=0`.
+Polis's math still counts and clusters it, so `math_main` figures are corrected after the
+read (`services/polis_math.py`); the clustering and repness cannot be.
+
 **This is a live divergence between the simulator and production.**
 `simulate_cats_vs_dogs.py` seeds **both** rounds through the *participant* endpoint — it
 has no Polis admin credentials — so every locally seeded statement, Phase 2 as well as
@@ -153,6 +161,12 @@ wiki-polis result queries (`get_phase6_vote_counts`, `get_phase6_participant_cou
 `get_personal_votes`) query `votes_latest_unique` to get one-vote-per-participant-per-statement,
 consistent with what Polis math uses. Filtering to confirmed featured statement tids and
 optionally excluding banned pids happens in the SQL `WHERE` clause — never post-hoc in Python.
+
+The informed-voting deck reads the participant's own answers the same way
+(`get_own_votes`, #327): by the participant's own subject for that consultation
+(`particiapi_users` → `participants` → `votes_latest_unique`), for one request, with a
+2 second limit on the statement and no retry. The answers go into that response and are
+not stored or logged; a failed read logs the exception class only, never the error text.
 
 ### `participants` (keyed by `(zid, pid)`)
 
