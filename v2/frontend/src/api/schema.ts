@@ -1794,6 +1794,11 @@ export interface components {
         };
         /** @enum {string} */
         StaffReminderType: "phase_opened" | "phase_closing" | "results";
+        /**
+         * @description A message a super admin can queue for participants: the staff run's three, and the unanswered-items reminder (#602)
+         * @enum {string}
+         */
+        ParticipantReminderType: "phase_opened" | "phase_closing" | "results" | "unanswered";
         StaffReminderDryRunRequest: {
             reminderType: components["schemas"]["StaffReminderType"];
         };
@@ -1830,12 +1835,13 @@ export interface components {
                 today: string;
                 /** @description The last day a reminder can be queued for, as YYYY-MM-DD (UTC) */
                 lastDay: string;
-                reminderTypes: components["schemas"]["StaffReminderType"][];
+                reminderTypes: components["schemas"]["ParticipantReminderType"][];
                 /** @description Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only */
                 counts: {
                     phase_opened?: components["schemas"]["StaffReminderCounts"];
                     phase_closing?: components["schemas"]["StaffReminderCounts"];
                     results?: components["schemas"]["StaffReminderCounts"];
+                    unanswered?: components["schemas"]["StaffReminderCounts"];
                 };
                 /** @description The daily wiki-mail cap, shared by all consultations */
                 emailCap: number;
@@ -1847,7 +1853,7 @@ export interface components {
         };
         ParticipantReminder: {
             reminderId: number;
-            reminderType: components["schemas"]["StaffReminderType"];
+            reminderType: components["schemas"]["ParticipantReminderType"];
             /** @description YYYY-MM-DD (UTC) */
             sendDay: string;
             /** @description Whether a run has recorded who gets it */
@@ -1862,21 +1868,21 @@ export interface components {
             count: number;
         };
         ParticipantReminderQueueRequest: {
-            reminderType: components["schemas"]["StaffReminderType"];
+            reminderType: components["schemas"]["ParticipantReminderType"];
             /** @description YYYY-MM-DD (UTC): today up to 31 days ahead */
             sendDay: string;
         };
         ParticipantReminderQueueResponse: {
             data: {
                 reminderId: number;
-                reminderType: components["schemas"]["StaffReminderType"];
+                reminderType: components["schemas"]["ParticipantReminderType"];
                 sendDay: string;
             };
         };
         ParticipantReminderRunResponse: {
             data: {
                 reminderId: number;
-                reminderType: components["schemas"]["StaffReminderType"];
+                reminderType: components["schemas"]["ParticipantReminderType"];
                 sendDay: string;
                 outcomes: components["schemas"]["ParticipantReminderOutcome"][];
             };
@@ -3387,6 +3393,11 @@ export interface components {
             statement: string;
             canVote: boolean;
             voted: boolean;
+            /**
+             * @description The participant's own answer to this card, read from the voting service's database for this request and not stored. Null when the card is not answered, or when the answer cannot be read.
+             * @enum {string|null}
+             */
+            choice: "agree" | "pass" | "disagree" | null;
             arguments: {
                 for: components["schemas"]["InformedVotingArgument"][];
                 against: components["schemas"]["InformedVotingArgument"][];

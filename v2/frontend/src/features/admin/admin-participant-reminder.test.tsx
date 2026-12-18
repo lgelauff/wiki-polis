@@ -116,6 +116,20 @@ test('the counts follow the message type, and the cap follows the day', async ()
   expect(warning(container, 'over-cap')).toBeNull();
 });
 
+test('offers the unanswered-items reminder when it is due, under its own label', async () => {
+  serve({...state, reminderTypes: ['phase_opened', 'unanswered'],
+    counts: {phase_opened: {email: 2, talk: 1}, unanswered: {email: 0, talk: 1}}});
+  const container = await renderOpen();
+  const [type] = screen.getAllByRole('combobox');
+  const options = within(type!).getAllByRole('option') as HTMLOptionElement[];
+  expect(options.map((option) => [option.value, option.textContent])).toEqual([
+    ['phase_opened', '(admin-staff-reminder-type-phase-opened)'],
+    ['unanswered', '(admin-participant-reminder-type-unanswered)'],
+  ]);
+  fireEvent.change(type!, {target: {value: 'unanswered'}});
+  expect(warning(container, 'counts')).toBe('(admin-participant-reminder-counts: 0, 1)');
+});
+
 test('says so when the bot is approved on the wiki', async () => {
   serve({...state, automatedSendApproved: true});
   const container = await renderOpen();

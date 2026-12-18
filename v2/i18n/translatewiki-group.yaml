@@ -288,6 +288,7 @@ TAGS:
     - admin-participant-reminder-run-btn
     - admin-participant-reminder-run-done
     - admin-participant-reminder-not-yet
+    - admin-participant-reminder-type-unanswered
     - admin-updates-download-heading
     - admin-updates-download-summary
     - admin-updates-download-purpose
@@ -648,6 +649,7 @@ TAGS:
     - stmts-import-skipped
     - stmts-import-submit
     - stmts-import-too-long
+    - stmts-meta-many
     - stmts-meta-mark
     - stmts-meta-unmark
     - stmts-meta-warn-responses
