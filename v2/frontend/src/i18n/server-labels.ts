@@ -228,6 +228,9 @@ function apiErrorCode(error: unknown) {
 /** `POST /conversations/<slug>/statements`, from the Explore composer. */
 const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   statement_quota_exceeded: 'conv-err-proposal-limit',
+  // Closed by the organizer while the composer was open (#304 part a): the text stays in
+  // the box, and a rewording is still possible.
+  new_statements_closed: 'conv-err-new-statements-closed',
   unknown_parent_statement: 'conv-err-original-unavailable',
   // Identical text is already in the consultation, so nothing was added and resending the
   // same wording is refused every time. Say it is already there rather than inviting a retry.

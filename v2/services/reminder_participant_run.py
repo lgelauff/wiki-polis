@@ -36,7 +36,7 @@ from services.reminder_batch import (
 from services.reminder_staff_run import (
     NotDue, ReminderExists, RemindersPaused, UnknownWiki,
 )
-from services.reminders import RESULTS, STAFF_RUN_TYPES, is_expired, recipients
+from services.reminders import PARTICIPANT_QUEUE_TYPES, RESULTS, is_expired, recipients
 from services.wiki_bot import WIKI_HOSTS
 
 # A reminder can be queued for today or up to this many days ahead (UTC).
@@ -132,9 +132,10 @@ def state(conversation, *, phase_key: str, active_phases: Callable, now: datetim
     phases = active_phases(conversation)
     wiki = conversation.reminder_wiki
     today = now.date()
-    # The types a super admin can queue by hand: the same three as a staff run. The
-    # "unanswered items" type (#602) is not queued from here.
-    due = [kind for kind in STAFF_RUN_TYPES
+    # The types a super admin can queue by hand: the staff run's three and "unanswered
+    # items" (#602). For that one the counts are who switched it on; a run then hands it
+    # only to those over the threshold.
+    due = [kind for kind in PARTICIPANT_QUEUE_TYPES
            if not is_expired(kind, _phase_for(kind, phase_key), phases)]
     listed = (
         Reminder.query
@@ -171,7 +172,7 @@ def queue(conversation, reminder_type: str, send_day: date, *, phase_key: str,
           paused: bool) -> Reminder:
     """Store one reminder for ``send_day``. Nothing is recorded per person and
     nothing is handed out: a run does that, on or after the day."""
-    if reminder_type not in STAFF_RUN_TYPES:
+    if reminder_type not in PARTICIPANT_QUEUE_TYPES:
         raise ValueError(reminder_type)
     if paused:
         raise RemindersPaused()

@@ -324,7 +324,7 @@ def test_import_stores_the_hmac_and_an_audit_row_without_a_code(app, room):
         voucher_code_hmac(code, room.id) for code in CODES[:2]}
     event = AuditEvent.query.filter_by(operation='access_code.import').one()
     assert (event.conversation_id, event.target_type, event.target_id, event.detail) == (
-        room.id, 'voucher_batch', str(data['batchId']), {'count': 2})
+        room.id, 'voucher_batch', str(data['batchId']), {'count': 2, 'duplicates': 0, 'rejected': 0})
 
 
 def test_import_saves_nothing_when_no_line_is_a_new_code(app, room):
@@ -339,7 +339,10 @@ def test_import_saves_nothing_when_no_line_is_a_new_code(app, room):
     assert data['outcome'] == {'added': 0, 'duplicates': 1, 'weak': 0, 'rejected': ['AB1']}
     assert [batch.label for batch in VoucherBatch.query.all()] == ['Earlier']
     assert VoucherCode.query.count() == 1
-    assert AuditEvent.query.filter_by(operation='access_code.import').count() == 0
+    # Still recorded: a run of imports that add nothing is how codes would be probed.
+    event = AuditEvent.query.filter_by(operation='access_code.import').one()
+    assert (event.conversation_id, event.target_type, event.target_id, event.detail) == (
+        room.id, None, None, {'count': 0, 'duplicates': 1, 'rejected': 1})
 
 
 def test_import_takes_the_consoles_own_csv_as_it_is(app, room):
