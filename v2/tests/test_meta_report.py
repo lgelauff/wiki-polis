@@ -525,3 +525,89 @@ def test_openapi_documents_the_meta_statements(client):
     assert 'metaStatementsByGroup' not in report['required']
     cell = schemas['ResultsGroupCell']['properties']
     assert cell['display']['enum'] == ['exact', 'small', 'withheld']
+
+
+# ── Saved at publication (B3-P20 a) ───────────────────────────────────────────
+
+def _publish(conversation, server):
+    with patch('app._polis_server_client', return_value=server):
+        app_module._publish_final_report(conversation)
+    db.session.commit()
+    # Through JSON, as the column stores it.
+    return json.loads(json.dumps(conversation.report_filter_snapshot['explore_meta']))
+
+
+def _moved(server):
+    """Polis after publication: the meta statement hidden, the groups rebuilt."""
+    server.get_statements.return_value = ([], [
+        {'tid': 3, 'txt': OPINION_TEXT, 'is_meta': False},
+    ], [{'tid': 7, 'txt': META_TEXT, 'is_meta': True},
+        {'tid': 9, 'txt': 'A hidden meta statement.', 'is_meta': True}])
+    server.get_round_opinion_math.return_value = _math(
+        {7: _tally(30, 1, 1)}, {7: _tally(1, 30, 1)}, {7: _tally(1, 1, 30)},
+    )
+    return server
+
+
+def test_the_published_report_keeps_the_meta_statements_saved_at_publication(app, conversation):
+    _viewers(conversation)
+    saved = _publish(conversation, _server())
+    assert [item['tid'] for item in saved['statements']] == [7]
+    published = _get(_as(app, 'organizer'), _server())
+    assert published['metaStatementsByGroup']['status'] == 'shown'
+
+    joined = _get(_as(app, 'joined'), _server())
+
+    # A moderator hides the meta statement and Polis regroups after publication.
+    server = _moved(_server())
+    assert _get(_as(app, 'organizer'), server) == published
+    assert _get(_as(app, 'joined'), server) == joined
+    assert not server.get_round_opinion_math.called
+    assert not server.get_phase6_vote_counts.called
+
+
+def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversation):
+    _viewers(conversation)
+    _close(conversation)
+    # Polis regrouped after publication: three groups, no small cell.
+    server = _server(math=_math(
+        {7: _tally(20, 10, 10)}, {7: _tally(10, 20, 10)}, {7: _tally(10, 10, 20)}))
+    server.get_phase6_vote_counts.side_effect = (
+        lambda _zinvite, tids, _pids: {tid: _tally(40, 40, 40) for tid in tids})
+    data = _get(_as(app, 'organizer'), server)
+    assert len(data['metaStatementsByGroup']['statements'][0]['groups']) == 3
+
+
+def test_a_failed_read_at_publication_saves_nothing(app, conversation):
+    server = _server()
+    server.get_phase6_vote_counts.side_effect = None
+    server.get_phase6_vote_counts.return_value = None
+    with patch('app._polis_server_client', return_value=server):
+        app_module._publish_final_report(conversation)
+    assert 'explore_meta' not in (conversation.report_filter_snapshot or {})
+    assert conversation.closed_at is not None
+
+
+def test_unreadable_groups_are_saved_as_unreadable(app, conversation):
+    server = _server(math=None)
+    saved = _publish(conversation, server)
+    assert saved['groups'] is None
+    assert meta_report.from_snapshot(saved)['math'] is None
+
+
+def test_the_saved_inputs_build_the_same_tables_as_the_live_read():
+    saved = json.loads(json.dumps(meta_report.to_snapshot(STATEMENTS, COUNTS, MATH)))
+    inputs = meta_report.from_snapshot(saved)
+    assert inputs['statements'] == STATEMENTS and inputs['counts'] == COUNTS
+    for banded in (False, True):
+        assert meta_report.by_group(
+            inputs['statements'], inputs['math'], inputs['counts'],
+            participants_excluded=False, banded=banded,
+        ) == meta_report.by_group(STATEMENTS, MATH, COUNTS, participants_excluded=False,
+                                  banded=banded)
+
+
+def test_only_the_meta_statements_answers_per_group_are_saved():
+    math = _math({7: _tally(8, 10, 2), 3: _tally(5, 5, 5)}, {7: _tally(9, 20, 6)})
+    saved = meta_report.to_snapshot(STATEMENTS, _counts(math), math)
+    assert [[row['tid'] for row in group['votes']] for group in saved['groups']] == [[7], [7]]

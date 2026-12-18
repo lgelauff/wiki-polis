@@ -315,8 +315,10 @@ def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
         )
     assert response.status_code == 201
     db.session.refresh(conversation)
+    # No meta statement in this process: an empty list of them is saved with the filter.
     assert conversation.report_filter_snapshot == {
         'round': 'submission', 'excluded_tids': [3], 'excluded_pids': [],
+        'explore_meta': {'statements': [], 'counts': [], 'groups': None},
     }
     assert conversation.closed_at is not None
     server.get_statements.assert_any_call(conversation.polis_id)
