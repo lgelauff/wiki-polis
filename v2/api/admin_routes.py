@@ -62,7 +62,7 @@ from services.reminder_staff_run import (
     UnknownWiki,
 )
 from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
-from services.reminders import REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
+from services.reminders import PARTICIPANT_QUEUE_TYPES, REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
 from services.results_report import ReportPublished
 from services.admin_participants import NotACodeAccount
 from services.vouchers import (
@@ -348,7 +348,7 @@ def register_admin_routes(
                 send_day = date.fromisoformat(body['sendDay'])
             except ValueError:
                 send_day = None
-        if send_day is None or body['reminderType'] not in STAFF_RUN_TYPES:
+        if send_day is None or body['reminderType'] not in PARTICIPANT_QUEUE_TYPES:
             return error_response('validation_failed', 'Choose a message type and a day.', 400)
         try:
             data = queue_participant_reminder(
