@@ -318,7 +318,7 @@ test('moderates statements and imports approved seeds through typed commands', a
   // No help card or explanation on the page: labels, values and controls (#473 B5).
   expect(screen.queryByText(/How statement management works|seed-marked/)).toBeNull();
   // #478: the Approval control moved to Settings > Basics, so this page no longer owns it.
-  expect(screen.queryByRole('checkbox', {name: /Strict moderation/})).toBeNull();
+  expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: /^Approve statement/}));
   // Approving takes the row out of the waiting list and into the approved one.
   await waitFor(() => expect(screen.queryByText('A participant proposal awaiting review.')).toBeNull());
