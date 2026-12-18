@@ -9,19 +9,12 @@ import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
-import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
-import {ClearMajorityMark} from './clear-majority-mark';
+import {informedRound, LegacyVoteBar, ReadingGuide, ReportHighlights, ReportResponses, ReportTimeline} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
-type Tally = components['schemas']['VoteTally'];
 type GroupCell = components['schemas']['ResultsGroupCell'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
-
-/** Previews report the round's status. Published reports specify when the route skipped it. */
-function informedRound(report: Report): InformedRound {
-  return report.dataAvailability.informedRound ?? 'included';
-}
 
 /** The method line of a site admin's preview, chosen from the rounds the preview uses
  *  (`context.sources`), so it never names a round the page does not show (#598). The
@@ -43,84 +36,14 @@ function truncated(value: string, length: number) {
   return value.length > length ? `${value.slice(0, length - 1)}…` : value;
 }
 
-/** A tally as the server sends it: withheld below `floor` responses, and without counts in
- *  the public view (#233). Percentages are whole numbers, rounded by the server; in a
- *  site admin's preview they are bands, and the bar is drawn from their middles. */
-function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
-  const {percentages, counts} = tally;
-  const msg = useMessage();
-  const percentage = useReportedPercentFormat();
-  const participantCount = useParticipantCountFormat();
-  if (!percentages) return <span className="p6-bar-label muted">{msg('results-tally-few', floor)}</span>;
-  const widths = voteBarWidths(percentages);
-  const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
-  // Before the final report a preview carries the number of responses as a range.
-  const label = !counts ? msg('conv-bar-shares', agree, disagree, pass)
-    : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
-    : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
-  const title = msg('report-bar-title', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass));
-  return <>
-    <div className="p6-vote-bar" title={title}>
-      <div className="p6-bar-agree" style={{width: `${widths.agree}%`}} />
-      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
-      <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
-    </div>
-    <span className="p6-bar-label">{label}</span>
-  </>;
-}
-
-function PlaceholderSections() {
-  const msg = useMessage();
-  return <>
-    <div className="report-section">
-      <h2 className="report-section-heading">{msg('report-intro-heading')}</h2>
-      <p className="report-placeholder"><em>{msg('report-intro-placeholder')}</em></p>
-    </div>
-  </>;
-}
-
-function ProcessTimeline({report}: {report: Report}) {
-  const dates = useDateFormat();
-  const msg = useMessage();
-  return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-process-heading')}</h2>
-    <div className="report-timeline">
-      <div className="report-timeline-item">
-        <span className="report-timeline-label">{msg('report-process-opened')}</span>
-        <span className="report-timeline-value">{dates.date(report.openedAt)}</span>
-      </div>
-      {/* A bundle newer than the server (served before a backend restart) gets no phases. */}
-      {(report.phases ?? []).map((phase) => {
-        // A phase reached before phase changes were recorded has no dates (#599).
-        const undated = phase.state === 'ended' && !(phase.startedAt && phase.endedAt);
-        const value = phase.state === 'not_started' ? msg('report-process-not-started')
-          : phase.state === 'running' ? (phase.startedAt
-            ? msg('report-process-running-since', dates.date(phase.startedAt))
-            : msg('report-process-running'))
-          : undated ? msg('report-process-dates-tbd')
-          : msg('report-process-dates', dates.date(phase.startedAt!), dates.date(phase.endedAt!));
-        const muted = phase.state === 'not_started' || undated;
-        return <div className={`report-timeline-item${muted ? ' report-timeline-item--placeholder' : ''}`} key={phase.key}>
-          <span className="report-timeline-label">{phaseLabel(msg, phase.key)}</span>
-          <span className={`report-timeline-value${muted ? ' report-placeholder-inline' : ''}`}>{value}</span>
-        </div>;
-      })}
-      {report.closedAt && <div className="report-timeline-item">
-        <span className="report-timeline-label">{msg('report-process-closed')}</span>
-        <span className="report-timeline-value">{dates.date(report.closedAt)}</span>
-      </div>}
-    </div>
-  </div>;
-}
-
 function ParticipationSummary({report}: {report: Report}) {
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
   const statements = report.moderation.excludedStatements ?? 0;
   const participants = report.moderation.excludedParticipants ?? 0;
   const moderationSummary = `${msg('report-moderation-applied')} ${statements > 0 ? msg('report-moderation-stmts', statements) : ''}${participants > 0 ? ` ${msg('report-moderation-parts', participants)}` : ''}`;
-  return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-participation-heading')}</h2>
+  return <>
+    <h3 className="report-section-sub-heading">{msg('report-participation-heading')}</h3>
     <div className="report-stats-row">
       {report.participation.initialRound !== null && <div className="report-stat">
         <span className="report-stat-value">{formatCount(report.participation.initialRound)}</span>
@@ -135,57 +58,9 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
-    {(statements > 0 || participants > 0) && <p className="report-moderation-note muted">{moderationSummary}</p>}
+    {(statements > 0 || participants > 0) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
     {!report.dataAvailability.detailedCounts && <p className="muted" style={{fontSize: 13, marginTop: '.5rem'}}>{msg('report-participation-unavailable')}</p>}
-  </div>;
-}
-
-/** The clear-majority list (#699), set by the last round (owner, 2026-12-18). When that is
- *  the informed opinion round, each statement's Explore bar is shown under it. */
-function ClearMajority({statements, floor}: {statements: Statement[]; floor: number}) {
-  const msg = useMessage();
-  const listed = rankClearMajority(statements);
-  if (listed.length === 0) return null;
-  const barLabel = {fontSize: 12, margin: '.25rem 0 0'};
-  return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-clear-majority')}</h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-clear-majority-rule')}</p>
-    {(['for', 'against'] as const).map((side) => {
-      const rows = listed.filter((statement) => statement.clearMajority!.side === side);
-      return rows.length > 0 && <div key={side}>
-        <h3 className="report-section-sub-heading">{side === 'for'
-          ? msg('report-clear-majority-agree-heading')
-          : msg('report-clear-majority-disagree-heading')}</h3>
-        {rows.map((statement) => <div className="report-stmt-row" key={`clear-majority-${statement.featuredStatementId}`}>
-          <p className="report-stmt-text">{statement.statement}<ClearMajorityMark statement={statement} /></p>
-          {statement.clearMajority!.round === 'informed' && statement.initial
-            ? <>
-              <p className="muted" style={barLabel}>{msg('report-col-informed')}</p>
-              <LegacyVoteBar tally={statement.informed!} floor={floor} />
-              <p className="muted" style={barLabel}>{msg('report-col-initial')}</p>
-              <LegacyVoteBar tally={statement.initial} floor={floor} />
-            </>
-            : <LegacyVoteBar tally={(statement.clearMajority!.round === 'informed' ? statement.informed : statement.initial)!} floor={floor} />}
-        </div>)}
-      </div>;
-    })}
-  </div>;
-}
-
-function InitialOpinions({statements, floor}: {statements: Statement[]; floor: number}) {
-  const msg = useMessage();
-  const {divisive} = rankOpinionStatements(statements, 'initial');
-  if (divisive.length === 0) return null;
-  return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-initial-heading')} <span className="report-section-sub">{msg('report-initial-sub')}</span></h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-initial-intro')}</p>
-    <h3 className="report-section-sub-heading">{msg('report-most-divisive')}</h3>
-    <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-divisive-intro')}</p>
-    {divisive.map((statement) => <div className="report-stmt-row" key={`divisive-${statement.featuredStatementId}`}>
-      <p className="report-stmt-text">{statement.statement}</p>
-      <LegacyVoteBar tally={statement.initial!} floor={floor} />
-    </div>)}
-  </div>;
+  </>;
 }
 
 /** A section that needs the informed opinion round, before that round has taken place. */
@@ -368,30 +243,31 @@ function MetaStatementsByGroup({report}: {report: Report}) {
  *  the preliminary results use) and leaves out the shift column's explanation. */
 function Methodology({informed, preview}: {informed: InformedRound; preview: boolean}) {
   const msg = useMessage();
-  return <div className="report-section" id="methodology">
-    <h2 className="report-section-heading">{msg('report-methodology-heading')}</h2>
-    <h3 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h3>
+  return <div id="methodology">
+    <h3 className="report-section-sub-heading">{msg('report-methodology-heading')}</h3>
+    <h4 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
     <p className="muted" style={{fontSize: 13}}>{msg(preview ? 'conv-preliminary-methodology' : 'report-methodology-disclosure')}</p>
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-live-counts')}</p>
     {informed !== 'skipped' && <>
       {!preview && <>
-        <h3 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h3>
+        <h4 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h4>
         <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
       </>}
-      <h3 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h3>
+      <h4 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h4>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
       <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
     </>}
-    <h3 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h3>
+    <h4 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
   </div>;
 }
 
+/** The sections in their fixed order (#724): Highlights, Responses, then the parts later
+ *  issues rebuild (arguments, opinion landscape, participant questions), as they are. */
 function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
-    {report.participation.matchedRounds != null && <ParticipationSummary report={report} />}
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
     <ReportOpinionGroups report={report} />
     <MetaStatements report={report} />
@@ -402,21 +278,15 @@ function ResultsBody({report}: {report: Report}) {
   const informed = informedRound(report);
   const preview = report.publication === 'preview';
   return <>
-    <ParticipationSummary report={report} />
-    <div className="report-section">
-      <h2 className="report-section-heading">{msg('report-statements-heading')}</h2>
-      <p className="report-placeholder"><em>{msg('report-statements-placeholder')}</em></p>
-      {informed === 'included' && <p className="muted" style={{fontSize: 13}}>{msg('report-featured-count', report.statements.length)}</p>}
-    </div>
-    <ClearMajority statements={report.statements} floor={report.dataAvailability.responseFloor} />
-    <InitialOpinions statements={report.statements} floor={report.dataAvailability.responseFloor} />
-    <ArgumentMap statements={report.statements} />
+    <ReportHighlights report={report} />
+    <ReportResponses report={report} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
       personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
     {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
     {informed === 'included' && <ResultsAnswerChanges report={report} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
+    <ArgumentMap statements={report.statements} />
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}
     {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">
@@ -425,8 +295,41 @@ function ResultsBody({report}: {report: Report}) {
     </div>}
     <MetaStatements report={report} />
     <MetaStatementsByGroup report={report} />
-    <Methodology informed={informed} preview={preview} />
   </>;
+}
+
+/** The last section: the legend and examples, how the figures were counted, participation. */
+function HowToRead({report}: {report: Report}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const preview = report.publication === 'preview';
+  const informed = informedRound(report);
+  const exploreOnly = report.publication === 'final' && informed === 'skipped';
+  // A preview has the report's full shape, so it is read as the report is.
+  const contextOutput = preview || report.publication === 'final' ? 'report' : 'preliminary-results';
+  // A preview is made from the rounds held so far, not in the Publish step (#598).
+  const sources = (report.context.sources ?? []).map((phase) => phaseLabel(msg, phase));
+  return <section className="report-section" aria-labelledby="report-how-to-read">
+    <h2 className="report-section-heading" id="report-how-to-read">{msg('report-howto-heading')}</h2>
+    {report.resultsAvailable && <ReadingGuide report={report} />}
+    <div className="output-context">
+      <h3 className="report-section-sub-heading">{msg('report-counting-heading')}</h3>
+      <dl className="output-context-grid">
+        {/* The server takes this context from the output definition: "report" once the
+            consultation is closed, "preliminary-results" before. */}
+        {preview
+          ? sources.length > 0 && <div><dt>{msg('output-produced-from')}</dt><dd>{listOf(locale, sources)}</dd></div>
+          : <div><dt>{msg('output-produced-from')}</dt><dd>{outputPhase(msg, contextOutput, report.context.phase)}</dd></div>}
+        <div><dt>{msg('output-status-label')}</dt><dd>{msg(preview ? 'report-status-preview' : 'report-status-final')}</dd></div>
+        <div><dt>{msg('output-method-label')}</dt><dd>{preview
+          ? previewMethod(msg, report)
+          : exploreOnly ? msg('report-method-final-explore')
+          : outputMethod(msg, contextOutput, report.context.method)}</dd></div>
+      </dl>
+    </div>
+    {report.resultsAvailable && <Methodology informed={informed} preview={preview} />}
+    {(report.resultsAvailable || report.participation.matchedRounds != null) && <ParticipationSummary report={report} />}
+  </section>;
 }
 
 export function FinalReportLegacyPage({report}: {report: Report}) {
@@ -435,14 +338,8 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
   // A site admin's preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
-  const exploreOnly = report.publication === 'final' && informedRound(report) === 'skipped';
-  // A preview has the report's full shape, so it is read as the report is.
-  const contextOutput = preview || report.publication === 'final' ? 'report' : 'preliminary-results';
   // The preview's tab title says it is a preview; the published report keeps the shell's.
   const shellTitle = preview ? {title: msg('output-doc-title', msg('report-subtitle-preview'), report.title)} : {};
-  const locale = useLocale();
-  // A preview is made from the rounds held so far, not in the Publish step (#598).
-  const sources = (report.context.sources ?? []).map((phase) => phaseLabel(msg, phase));
   return <LegacyShell {...shellTitle} headerCrumb={<span className="header-crumb">
     <span className="header-crumb-sep">/</span>
     <span>{truncated(report.title, 40)}</span>
@@ -461,24 +358,9 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
-      <div className="report-section output-context">
-        <h2 className="report-section-heading">{msg('output-howto-heading')}</h2>
-        <dl className="output-context-grid">
-          {/* The server takes this context from the output definition: "report" once the
-              consultation is closed, "preliminary-results" before. */}
-          {preview
-            ? sources.length > 0 && <div><dt>{msg('output-produced-from')}</dt><dd>{listOf(locale, sources)}</dd></div>
-            : <div><dt>{msg('output-produced-from')}</dt><dd>{outputPhase(msg, contextOutput, report.context.phase)}</dd></div>}
-          <div><dt>{msg('output-status-label')}</dt><dd>{msg(preview ? 'report-status-preview' : 'report-status-final')}</dd></div>
-          <div><dt>{msg('output-method-label')}</dt><dd>{preview
-            ? previewMethod(msg, report)
-            : exploreOnly ? msg('report-method-final-explore')
-            : outputMethod(msg, contextOutput, report.context.method)}</dd></div>
-        </dl>
-      </div>
-      <PlaceholderSections />
-      <ProcessTimeline report={report} />
+      <ReportTimeline report={report} />
       <ResultsBody report={report} />
+      <HowToRead report={report} />
       {report.viewer.revealState === 'open' && report.viewer.participating && <div className="reveal-callout" style={{marginTop: '2rem'}}>
         <p className="reveal-callout-text" dangerouslySetInnerHTML={richHtml(msg('reveal-callout-open-text', escapeHtml(report.viewer.pseudonym ?? '')))} />
         <InternalLink className="reveal-callout-link" href={report.links.identityReveal}>{msg('reveal-callout-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink>
