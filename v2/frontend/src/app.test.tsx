@@ -930,6 +930,17 @@ test('opens the preliminary tab from the canonical report link', async () => {
   expect(document.querySelector('.lens-mark--plain')).not.toBeNull();
 });
 
+test('a signed-in visitor who has not joined sees why the report is withheld, not a blank page', async () => {
+  server.use(http.get(
+    new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'forbidden', message: 'Server-side English that must not reach the page.'}}, {status: 403}),
+  ));
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/report']}><App /></MemoryRouter></QueryClientProvider>);
+
+  expect(await screen.findByText(testMessages['results-join-required']!)).toBeVisible();
+  expect(document.body.textContent).not.toContain('Server-side English');
+});
+
 test('stays usable when the message catalogue is unavailable', async () => {
   // The catalogue wraps every route. If a failure there could block, a rate-limited or
   // briefly-broken endpoint would take the whole product down rather than degrade it.
