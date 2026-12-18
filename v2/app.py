@@ -3475,9 +3475,10 @@ def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
     when there is one; it then decides which statements are left out, not today's
     moderation.
 
-    Returns {'statements', 'counts', 'math'}, or None when the statements or their counts
-    cannot be read. 'math' is read only ``with_groups`` and is None when the opinion groups
-    cannot be read: the overall answers do not depend on it.
+    Returns {'statements', 'counts', 'math', 'math_failed'}, or None when the statements or
+    their counts cannot be read. 'math' is read only ``with_groups`` and is None when the
+    opinion groups cannot be read: the overall answers do not depend on it. 'math_failed'
+    tells a failed read (worth trying again) from Polis having no groups.
     """
     zinvite = conv.polis_id
     if not zinvite:
@@ -3489,7 +3490,7 @@ def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
             return None
         statements = meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
         if not statements:
-            return {'statements': statements, 'counts': {}, 'math': None}
+            return {'statements': statements, 'counts': {}, 'math': None, 'math_failed': False}
         counts = client.get_phase6_vote_counts(
             zinvite, [item['tid'] for item in statements], sorted(excluded_pids),
         )
@@ -3498,13 +3499,14 @@ def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
     except Exception:
         current_app.logger.exception('Could not read the meta statements for %s', conv.slug)
         return None
-    math = None
+    math, math_failed = None, False
     if with_groups:
         try:
             math = client.get_round_opinion_math(zinvite)
         except Exception:
             current_app.logger.exception('Could not read the opinion groups for %s', conv.slug)
-    return {'statements': statements, 'counts': counts, 'math': math}
+            math_failed = True
+    return {'statements': statements, 'counts': counts, 'math': math, 'math_failed': math_failed}
 
 
 def _meta_report_from_inputs(inputs, *, participants_excluded: bool, by_group: bool,
@@ -3564,8 +3566,9 @@ def _snapshot_meta_report(conv) -> None:
     The published report then no longer moves when a meta statement is moderated or Polis
     regroups the Explore round later. The answers per group are saved for the meta
     statements only, and only as counts per group, as the table is built from them.
-    A failed read saves nothing: the report then reads Polis live, as reports published
-    before this did.
+    A failed read saves nothing, the groups' included: the report then reads Polis live, as
+    reports published before this did, and a later view tries again. Polis having no groups
+    is saved as such. Nothing here blocks publication.
     """
     snapshot = conv.report_filter_snapshot
     explore_filter = _explore_report_filter(snapshot)
@@ -3575,13 +3578,17 @@ def _snapshot_meta_report(conv) -> None:
         with_groups=True,
         frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
     )
-    if inputs is None:
+    if inputs is None or inputs['math_failed']:
+        return
+    try:
+        saved = meta_report.to_snapshot(inputs['statements'], inputs['counts'], inputs['math'])
+    except Exception:
+        current_app.logger.exception('Could not save the meta statements for %s', conv.slug)
         return
     # A new dict: the JSON column notices a reassignment, not a change inside it.
     conv.report_filter_snapshot = {
         **(snapshot if isinstance(snapshot, dict) else {}),
-        'explore_meta': meta_report.to_snapshot(inputs['statements'], inputs['counts'],
-                                                inputs['math']),
+        'explore_meta': saved,
     }
 
 
@@ -3625,15 +3632,23 @@ def _results_report_api_payload(slug: str) -> dict:
         excluded_pids = explore_filter.excluded_pids if explore_filter else frozenset()
         by_group = _can_organize(conv, participant)
         saved = snapshot.get('explore_meta') if isinstance(snapshot, dict) else None
+        inputs = None
         if saved is not None:
+            try:
+                inputs = meta_report.from_snapshot(saved)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                current_app.logger.exception(
+                    'The saved meta statements of %s cannot be read; reading Polis', conv.slug)
+        if inputs is not None:
             # Saved at publication: later moderation and regrouping in Polis leave it as
             # published.
             meta_statements, meta_by_group = _meta_report_from_inputs(
-                meta_report.from_snapshot(saved), participants_excluded=bool(excluded_pids),
+                inputs, participants_excluded=bool(excluded_pids),
                 by_group=by_group, banded=False,
             )
         else:
-            # Published before the inputs were saved, or their read failed at publication.
+            # Published before the inputs were saved, their read failed at publication, or
+            # the saved copy cannot be read.
             meta_statements, meta_by_group = _report_meta_statements(
                 conv, excluded_pids=excluded_pids, by_group=by_group, banded=False,
                 frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,

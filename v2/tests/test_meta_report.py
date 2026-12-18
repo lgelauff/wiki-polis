@@ -549,21 +549,62 @@ def _moved(server):
     return server
 
 
+def _reopen(conversation):
+    conversation.active = True
+    conversation.closed_at = None
+    db.session.commit()
+
+
 def test_the_published_report_keeps_the_meta_statements_saved_at_publication(app, conversation):
     _viewers(conversation)
+    # The live read, as reports published without a saved copy show it.
+    _close(conversation)
+    live = {name: _get(_as(app, name), _server()) for name in ('organizer', 'joined')}
+    assert live['organizer']['metaStatementsByGroup']['status'] == 'shown'
+    _reopen(conversation)
+
     saved = _publish(conversation, _server())
     assert [item['tid'] for item in saved['statements']] == [7]
-    published = _get(_as(app, 'organizer'), _server())
-    assert published['metaStatementsByGroup']['status'] == 'shown'
-
-    joined = _get(_as(app, 'joined'), _server())
+    # Built from the saved copy, the report is what the live read gave.
+    for name, expected in live.items():
+        data = _get(_as(app, name), _server())
+        assert data['metaStatements'] == expected['metaStatements'], name
+        assert data.get('metaStatementsByGroup') == expected.get('metaStatementsByGroup'), name
 
     # A moderator hides the meta statement and Polis regroups after publication.
     server = _moved(_server())
-    assert _get(_as(app, 'organizer'), server) == published
-    assert _get(_as(app, 'joined'), server) == joined
+    for name, expected in live.items():
+        data = _get(_as(app, name), server)
+        assert data['metaStatements'] == expected['metaStatements'], name
+        assert data.get('metaStatementsByGroup') == expected.get('metaStatementsByGroup'), name
     assert not server.get_round_opinion_math.called
     assert not server.get_phase6_vote_counts.called
+
+
+def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table(
+    app, conversation,
+):
+    _viewers(conversation)
+    _close(conversation, {
+        'round': 'submission', 'excluded_tids': [], 'excluded_pids': [5],
+        'explore_meta': meta_report.to_snapshot(STATEMENTS, COUNTS, MATH),
+    })
+    conversation.phase_route = 'no_informed_vote'
+    db.session.commit()
+    server = _server()
+    data = _get(_as(app, 'organizer'), server)
+    assert data['metaStatementsByGroup'] == WITHHELD
+    assert data['metaStatements'][0]['statement'] == META_TEXT
+    assert not server.get_phase6_vote_counts.called
+
+
+def test_a_saved_copy_that_cannot_be_read_falls_back_to_polis(app, conversation):
+    _viewers(conversation)
+    _close(conversation, {'explore_meta': {'statements': [{'tid': 7}]}})
+    server = _server()
+    data = _get(_as(app, 'organizer'), server)
+    assert data['metaStatements'][0]['statement'] == META_TEXT
+    assert server.get_phase6_vote_counts.called
 
 
 def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversation):
@@ -588,7 +629,16 @@ def test_a_failed_read_at_publication_saves_nothing(app, conversation):
     assert conversation.closed_at is not None
 
 
-def test_unreadable_groups_are_saved_as_unreadable(app, conversation):
+def test_a_failed_group_read_at_publication_saves_nothing(app, conversation):
+    server = _server()
+    server.get_round_opinion_math.side_effect = RuntimeError('math read failed')
+    with patch('app._polis_server_client', return_value=server):
+        app_module._publish_final_report(conversation)
+    assert 'explore_meta' not in (conversation.report_filter_snapshot or {})
+    assert conversation.closed_at is not None
+
+
+def test_polis_without_groups_is_saved_as_no_groups(app, conversation):
     server = _server(math=None)
     saved = _publish(conversation, server)
     assert saved['groups'] is None
