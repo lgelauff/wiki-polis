@@ -625,7 +625,7 @@ export const handlers = [
             counts: {agree: 14, pass: 4, disagree: 2, voters: 20},
             percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false,
           },
-          agreementShift: 10, consensus: {initial: null, informed: null},
+          agreementShift: 10, clearMajority: null,
           viewerChoice: null,
           viewerGroupChoice: null,
           viewerMatchesGroup: null,

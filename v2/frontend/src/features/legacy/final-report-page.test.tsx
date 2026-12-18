@@ -40,7 +40,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
     statement: 'Regional communities should share infrastructure funding.',
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
-    agreementShift: 10, consensus: {initial: null, informed: null},
+    agreementShift: 10, clearMajority: null,
     viewerChoice: null,
     viewerGroupChoice: null,
     viewerMatchesGroup: null,
@@ -166,26 +166,45 @@ test('the opinion-shift table scrolls inside its own box, so a phone page does n
   expect(table?.parentElement).toHaveClass('report-table-scroll');
 });
 
-test('the consensus list holds what the server listed, a check only on significant ones (#699)', async () => {
+test('the clear-majority list holds what the server listed: For then Against, a mark only on significant ones (#699)', async () => {
   const first = reportFixture.statements[0]!;
-  const second = {...first, featuredStatementId: first.featuredStatementId + 1, statement: 'A second statement.'};
-  const third = {...first, featuredStatementId: first.featuredStatementId + 2, statement: 'A third statement.'};
+  const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text});
+  const listed = (side: 'for' | 'against', significant: boolean) => ({round: 'informed' as const, side, significant});
+  const against = {counts: {agree: 1, pass: 1, disagree: 18, voters: 20}, percentages: {agree: 5, pass: 5, disagree: 90}, belowFloor: false};
   renderReport({...reportFixture, statements: [
-    {...first, consensus: {initial: {significant: true}, informed: null}},
-    {...second, consensus: {initial: {significant: false}, informed: null}},
-    {...third, consensus: {initial: null, informed: null}},
+    {...statementAt(0, 'Against, marked.'), informed: against, clearMajority: listed('against', true)},
+    {...statementAt(1, 'For, marked.'), clearMajority: listed('for', true)},
+    {...statementAt(2, 'For, not marked.'), clearMajority: listed('for', false)},
+    {...statementAt(3, 'Not listed.'), clearMajority: null},
   ]});
 
-  await screen.findAllByText('A second statement.', {}, {timeout: 5000});
-  const marks = Array.from(document.querySelectorAll<HTMLElement>('.report-consensus-mark'));
-  // One mark, on the significant statement; it is named for screen readers, not by the glyph.
-  expect(marks).toHaveLength(1);
-  expect(marks[0]!.closest('.report-stmt-text')).toHaveTextContent(first.statement);
+  const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!}, {timeout: 5000});
+  const section = heading.closest<HTMLElement>('.report-section')!;
+  const rows = Array.from(section.querySelectorAll<HTMLElement>('.report-stmt-text'));
+  // For first (70% each: ties in statement order), then Against; nothing the server did not list.
+  expect(rows.map((row) => row.firstChild?.textContent)).toEqual(['For, marked.', 'For, not marked.', 'Against, marked.']);
+  const marks = Array.from(section.querySelectorAll<HTMLElement>('.report-clear-majority-mark'));
+  expect(marks.map((mark) => mark.className)).toEqual([
+    'report-clear-majority-mark report-clear-majority-mark--for',
+    'report-clear-majority-mark report-clear-majority-mark--against',
+  ]);
+  // Named for screen readers, not by the glyph; each side has its own name.
   expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
-  expect(marks[0]!.querySelector('.sr-only')?.textContent).toBe(marks[0]!.getAttribute('title'));
-  const section = marks[0]!.closest('.report-section')!;
-  expect(section.textContent).toContain('A second statement.');
-  expect(section.querySelectorAll('.report-stmt-row').length).toBeGreaterThanOrEqual(2);
+  for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(mark.getAttribute('title'));
+  expect(marks[0]!.getAttribute('title')).not.toBe(marks[1]!.getAttribute('title'));
+  // The informed round set the list: each row also shows its Explore bar.
+  expect(section.querySelectorAll('.report-stmt-row')[0]!.querySelectorAll('.p6-vote-bar')).toHaveLength(2);
+});
+
+test('with no informed round, the Explore round sets the list and each row has one bar (#699)', async () => {
+  const first = reportFixture.statements[0]!;
+  renderReport({...reportFixture, statements: [
+    {...first, informed: null, agreementShift: null, clearMajority: {round: 'initial', side: 'for', significant: false}},
+  ]});
+
+  const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!}, {timeout: 5000});
+  const row = heading.closest<HTMLElement>('.report-section')!.querySelector('.report-stmt-row')!;
+  expect(row.querySelectorAll('.p6-vote-bar')).toHaveLength(1);
 });
 
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
@@ -237,7 +256,7 @@ const previewFixture: components['schemas']['ResultsReport'] = {
     ...reportFixture.statements[0]!,
     initial: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
     informed: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-    agreementShift: null, consensus: {initial: null, informed: null},
+    agreementShift: null, clearMajority: null,
   }],
   opinionGroups: [{
     label: 'SERVER GROUP', memberCount: {lower: 10, upper: 14},
@@ -270,7 +289,7 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
 
   const table = await screen.findByRole('table', {}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
-  // The Explore tally (most divisive and in the table; below the 2/3 line, so not in consensus)
+  // The Explore tally (most divisive and in the table; below the 2/3 line, so not in the clear-majority list)
   // and the informed one (in the table).
   // The number of responses is a range before close, and the disagree share is in the label.
   const responses = '(results-count-range: 20, 24)';
@@ -398,7 +417,7 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     ...previewFixture.statements[0]!,
     informed: null,
-    agreementShift: null, consensus: {initial: null, informed: null},
+    agreementShift: null, clearMajority: null,
     arguments: {for: ['Shared costs are lower.'], against: []},
   }],
   opinionGroups: [],

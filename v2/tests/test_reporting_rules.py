@@ -167,8 +167,9 @@ def test_live_participant_counts_use_five_person_ranges():
     assert rules.participant_count(12, exact=True) == 12
 
 
-# The consensus list (#699): at least two thirds of all responses agree; each listed
-# statement tested (one-sided exact binomial, agree share > 2/3), Holm across the list.
+# The clear-majority list (#699): at least two thirds of all responses agree (for) or
+# disagree (against); each listed statement tested (one-sided exact binomial, side share
+# > 2/3), Holm across both lists together.
 
 def test_binomial_tail_is_exact():
     # 3 of 3 at p = 2/3: (2/3)^3. At least 0: certain. More than n: impossible.
@@ -179,55 +180,87 @@ def test_binomial_tail_is_exact():
     assert rules.binomial_tail(2, 3) == Fraction(20, 27)
 
 
-def test_consensus_lists_exactly_two_thirds_and_not_just_under():
-    marks = rules.consensus({'at': (20, 30), 'under': (19, 30), 'above': (21, 30)}, floor=10)
-    assert set(marks) == {'at', 'above'}
+def _sides(marks):
+    return {key: mark['side'] for key, mark in marks.items()}
+
+
+def _significant(marks):
+    return {key: mark['significant'] for key, mark in marks.items()}
+
+
+def test_clear_majority_lists_exactly_two_thirds_and_not_just_under():
+    marks = rules.clear_majority({
+        'at': (20, 5, 30), 'under': (19, 5, 30), 'above': (21, 5, 30),
+    }, floor=10)
+    assert _sides(marks) == {'at': 'for', 'above': 'for'}
     # Exactly two thirds is listed but never significant: its p-value is about one half.
-    assert marks['at'] is False
+    assert marks['at']['significant'] is False
 
 
-def test_consensus_base_includes_pass():
+def test_clear_majority_lists_against_on_disagree():
+    marks = rules.clear_majority({
+        'no': (2, 25, 30), 'just-no': (5, 20, 30), 'not-quite': (5, 19, 30),
+    }, floor=10)
+    assert _sides(marks) == {'no': 'against', 'just-no': 'against'}
+
+
+def test_clear_majority_base_includes_pass():
     # 7 agree, 0 disagree, 4 pass: 7 of 11 is under two thirds, though no one disagreed.
-    assert rules.consensus({'s': (7, 11)}, floor=10) == {}
+    assert rules.clear_majority({'s': (7, 0, 11)}, floor=10) == {}
+    assert rules.clear_majority({'s': (0, 7, 11)}, floor=10) == {}
 
 
-def test_consensus_respects_the_floor():
-    assert rules.consensus({'s': (9, 9)}, floor=10) == {}
+def test_clear_majority_respects_the_floor():
+    assert rules.clear_majority({'s': (9, 0, 9)}, floor=10) == {}
     # 10 of 10: listed, and (2/3)^10 = 0.017 is below 0.05, so marked.
-    assert rules.consensus({'s': (10, 10)}, floor=10) == {'s': True}
+    assert rules.clear_majority({'s': (10, 0, 10)}, floor=10) == {
+        's': {'side': 'for', 'significant': True},
+    }
 
 
-def test_consensus_none_qualifies():
-    assert rules.consensus({'a': (5, 10), 'b': (60, 100)}, floor=10) == {}
+def test_clear_majority_none_qualifies():
+    assert rules.clear_majority({'a': (5, 5, 10), 'b': (60, 30, 100)}, floor=10) == {}
 
 
-def test_consensus_marks_a_clear_majority_and_not_a_borderline_one():
-    marks = rules.consensus({'clear': (95, 100), 'borderline': (70, 100)}, floor=10)
-    assert marks == {'clear': True, 'borderline': False}
+def test_clear_majority_marks_a_clear_one_and_not_a_borderline_one():
+    marks = rules.clear_majority({
+        'clear': (95, 0, 100), 'borderline': (70, 10, 100), 'clear-no': (3, 95, 100),
+    }, floor=10)
+    assert _significant(marks) == {'clear': True, 'borderline': False, 'clear-no': True}
 
 
-def test_consensus_holm_tests_in_order_of_p_and_stops_at_the_first_failure():
+def test_clear_majority_holm_tests_in_order_of_p_and_stops_at_the_first_failure():
     # p-values: 'a' tiny, 'b' about 0.02, 'c' tiny. Holm with m = 3: the smallest must be
     # <= 0.05/3, the next <= 0.05/2, the last <= 0.05.
-    counts = {'b': (25, 30), 'a': (60, 60), 'c': (58, 60)}
-    p = {key: rules.binomial_tail(*value) for key, value in counts.items()}
+    counts = {'b': (25, 0, 30), 'a': (60, 0, 60), 'c': (58, 0, 60)}
+    p = {key: rules.binomial_tail(agree, n) for key, (agree, _, n) in counts.items()}
     assert p['a'] < p['c'] < Fraction(5, 100) / 2 < p['b'] < Fraction(5, 100)
-    # 'b' alone would pass at 0.05, but it is third in Holm's order only when nothing
-    # failed before it; here both before it pass, so it is tested at 0.05 and passes.
-    assert rules.consensus(counts, floor=10) == {'a': True, 'b': True, 'c': True}
-    # Add a fourth listed statement that fails: 'b' is then tested at 0.05/2 and fails,
-    # and the statement after it is not tested at all.
-    counts['d'] = (20, 30)
-    marks = rules.consensus(counts, floor=10)
-    assert marks == {'a': True, 'c': True, 'b': False, 'd': False}
+    assert _significant(rules.clear_majority(counts, floor=10)) == {
+        'a': True, 'b': True, 'c': True,
+    }
+    # A fourth listed statement that fails: 'b' is then tested at 0.05/2 and fails, and
+    # the statement after it is not tested at all.
+    counts['d'] = (20, 0, 30)
+    assert _significant(rules.clear_majority(counts, floor=10)) == {
+        'a': True, 'c': True, 'b': False, 'd': False,
+    }
 
 
-def test_consensus_holm_is_stricter_than_testing_each_alone():
-    # The same statement, alone and among many clear ones that come first in Holm's order:
-    # with m listed, the first is tested at 0.05/m.
-    alone = rules.consensus({'s': (26, 30)}, floor=10)
+def test_clear_majority_holm_runs_across_both_lists():
+    # 'b' (for) passes at 0.05 when listed alone with 'a' and 'c'; a failing AGAINST
+    # statement counts in the same correction and makes 'b' fail, as a fourth FOR one does.
+    counts = {'b': (25, 0, 30), 'a': (60, 0, 60), 'c': (58, 0, 60), 'd': (0, 20, 30)}
+    marks = rules.clear_majority(counts, floor=10)
+    assert _sides(marks)['d'] == 'against'
+    assert _significant(marks) == {'a': True, 'c': True, 'b': False, 'd': False}
+
+
+def test_clear_majority_holm_is_stricter_than_testing_each_alone():
+    # The same statement, alone and among many like it: with m listed, the first is tested
+    # at 0.05/m.
+    alone = rules.clear_majority({'s': (26, 0, 30)}, floor=10)
     p = rules.binomial_tail(26, 30)
     assert p < Fraction(5, 100) / 2 and p > Fraction(5, 100) / 20
-    assert alone == {'s': True}
-    many = {f'w{i}': (26, 30) for i in range(20)}
-    assert set(rules.consensus(many, floor=10).values()) == {False}
+    assert _significant(alone) == {'s': True}
+    many = {f'w{i}': (26, 0, 30) for i in range(10)} | {f'x{i}': (0, 26, 30) for i in range(10)}
+    assert set(_significant(rules.clear_majority(many, floor=10)).values()) == {False}

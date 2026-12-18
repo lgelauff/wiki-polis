@@ -3286,17 +3286,19 @@
           "endedAt": {"type": ["string", "null"], "format": "date-time", "description": "Null when the phase has not ended, or when its end was not recorded."}
         }
       },
-      "ConsensusMark": {
+      "ClearMajority": {
         "type": "object",
-        "required": ["significant"],
+        "required": ["round", "side", "significant"],
         "additionalProperties": false,
         "properties": {
-          "significant": {"type": "boolean", "description": "Significantly above two thirds after Holm's correction."}
+          "round": {"type": "string", "enum": ["initial", "informed"], "description": "The round that sets the list: the last round whose tally is shown."},
+          "side": {"type": "string", "enum": ["for", "against"], "description": "for: at least two thirds of the responses agree; against: at least two thirds disagree."},
+          "significant": {"type": "boolean", "description": "The side's share is significantly above two thirds after Holm's correction across both lists."}
         }
       },
       "ResultsStatement": {
         "type": "object",
-        "required": ["featuredStatementId", "statement", "initial", "informed", "agreementShift", "consensus", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
+        "required": ["featuredStatementId", "statement", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
         "additionalProperties": false,
         "properties": {
           "featuredStatementId": {"type": "integer", "minimum": 1},
@@ -3304,16 +3306,7 @@
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview)."},
-          "consensus": {
-            "type": "object",
-            "required": ["initial", "informed"],
-            "additionalProperties": false,
-            "description": "The consensus list (#699), per round: null when the statement is not on it; listed when at least two thirds of all responses to it agree (pass included in the base) and its tally is shown. significant: a one-sided exact binomial test of an agree share above two thirds, Holm-corrected across the listed statements of that round, at 5%.",
-            "properties": {
-              "initial": {"oneOf": [{"$ref": "#/components/schemas/ConsensusMark"}, {"type": "null"}]},
-              "informed": {"oneOf": [{"$ref": "#/components/schemas/ConsensusMark"}, {"type": "null"}]}
-            }
-          },
+          "clearMajority": {"oneOf": [{"$ref": "#/components/schemas/ClearMajority"}, {"type": "null"}], "description": "The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (pass included) agree or disagree. significant: a one-sided exact binomial test of that side's share above two thirds, Holm-corrected across both lists, at 5%."},
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
           "viewerMatchesGroup": {"type": ["boolean", "null"]},

@@ -220,7 +220,7 @@ _PUBLIC_AVAILABILITY = {'detailedCounts', 'opinionGroups', 'personalLens', 'resp
 _PUBLIC_STATEMENT = {
     'featuredStatementId', 'statement', 'initial', 'informed', 'agreementShift',
     'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
-    'consensus',                                     # #699: the server's consensus listing per round
+    'clearMajority',                                 # #699: the server's clear-majority listing
 }
 
 

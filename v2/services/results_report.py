@@ -150,7 +150,7 @@ def build_results_report(
             # An exact shift would narrow the two bands it sits between.
             'agreementShift': _agreement_shift(row) if detailed and final else None,
             # Filled in below, once every statement's counts are known (#699).
-            'consensus': {'initial': None, 'informed': None},
+            'clearMajority': None,
             # A participant's own round delta and group comparison stay private and live.
             'viewerChoice': viewer_choice,
             'viewerGroupChoice': group_choice,
@@ -166,17 +166,24 @@ def build_results_report(
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
-    # The consensus list (#699), per round, over the statements whose tally is shown.
-    for key, shown in (('initial', detailed and report_shape), ('informed', detailed)):
-        marks = reporting_rules.consensus({
-            index: (int((row.get(ROUND_ROW[key]) or {}).get('n_agree') or 0),
-                    int((row.get(ROUND_ROW[key]) or {}).get('n_voters') or 0))
+    # The clear-majority list (#699): set by the last round whose tally is shown, the
+    # informed opinion round when it was held, else Explore (owner, 2026-12-18).
+    if detailed and informed_held:
+        majority_round = 'informed'
+    elif detailed and report_shape:
+        majority_round = 'initial'
+    else:
+        majority_round = None
+    if majority_round is not None:
+        row_key = ROUND_ROW[majority_round]
+        marks = reporting_rules.clear_majority({
+            index: (int((row.get(row_key) or {}).get('n_agree') or 0),
+                    int((row.get(row_key) or {}).get('n_disagree') or 0),
+                    int((row.get(row_key) or {}).get('n_voters') or 0))
             for index, row in enumerate(results.get('statements', []))
-        }) if shown else {}
-        for index, item in enumerate(statements):
-            item['consensus'][key] = (
-                {'significant': marks[index]} if index in marks else None
-            )
+        })
+        for index, mark in marks.items():
+            statements[index]['clearMajority'] = {'round': majority_round, **mark}
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:
