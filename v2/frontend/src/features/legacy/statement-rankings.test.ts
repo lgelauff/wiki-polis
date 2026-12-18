@@ -1,7 +1,7 @@
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
-import {percentMidpoint, rankOpinionStatements, voteBarWidths} from './statement-rankings';
+import {percentMidpoint, rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
 
 type Statement = components['schemas']['ResultsStatement'];
 
@@ -16,9 +16,12 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
       percentages: {agree: share(agree), pass: share(pass), disagree: share(disagree)},
       belowFloor: false,
     };
+  // As the server lists it (#699): at least two thirds of the responses agree or disagree.
+  const side = voters < 10 ? null : 3 * agree >= 2 * voters ? 'for' as const : 3 * disagree >= 2 * voters ? 'against' as const : null;
+  const mark = side && {round: 'informed' as const, side};
   return {
     featuredStatementId: id, statement: `Statement ${id}`, initial: tally, informed: tally,
-    agreementShift: null, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
+    agreementShift: null, clearMajority: mark, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
     personalDelta: null,
   };
 }
@@ -26,12 +29,10 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
 const ids = (statements: Statement[]) => statements.map((s) => s.featuredStatementId);
 
 test('a tally the server withheld is never ranked', () => {
-  const {consensus, divisive} = rankOpinionStatements(
-    [row(1, 9, 0, 0), row(2, 4, 0, 5), row(3, 7, 0, 3)],
-    'informed',
-  );
+  const statements = [row(1, 9, 0, 0), row(2, 4, 0, 5), row(3, 7, 0, 3)];
+  const {divisive} = rankOpinionStatements(statements, 'informed');
 
-  expect(ids(consensus)).toEqual([3]);
+  expect(ids(rankClearMajority(statements))).toEqual([3]);
   expect(ids(divisive)).toEqual([3]);
 });
 
@@ -57,7 +58,7 @@ test('divisive ranks by the smaller side, at most three', () => {
 });
 
 // Before the final report the server sends bands (reporting_rules.percent_band).
-function bandedRow(id: number, agree: number, pass: number, disagree: number): Statement {
+function bandedRow(id: number, agree: number, pass: number, disagree: number, listed?: 'for' | 'against'): Statement {
   const band = (percent: number) => {
     const lower = Math.min(Math.floor(percent / 10) * 10, 90);
     return {lower, upper: lower + 10};
@@ -65,16 +66,50 @@ function bandedRow(id: number, agree: number, pass: number, disagree: number): S
   const tally = {
     counts: null, percentages: {agree: band(agree), pass: band(pass), disagree: band(disagree)}, belowFloor: false,
   };
-  return {...row(id, 0, 0, 0), initial: null, informed: tally};
+  return {
+    ...row(id, 0, 0, 0), initial: null, informed: tally,
+    clearMajority: listed ? {round: 'informed', side: listed} : null,
+  };
 }
 
-test('banded statements rank by band; the same band keeps the order the server sent', () => {
-  const {consensus} = rankOpinionStatements(
-    [bandedRow(1, 62, 8, 30), bandedRow(2, 91, 4, 5), bandedRow(3, 68, 2, 30), bandedRow(4, 75, 5, 20)],
-    'informed',
+test('banded statements rank by band; the same band keeps statement order', () => {
+  const listed = rankClearMajority(
+    [bandedRow(1, 67, 3, 30, 'for'), bandedRow(2, 91, 4, 5, 'for'), bandedRow(3, 68, 2, 30, 'for'),
+      bandedRow(4, 75, 5, 20, 'for'), bandedRow(5, 62, 8, 30)],
   );
 
-  expect(ids(consensus)).toEqual([2, 4, 1]);
+  expect(ids(listed)).toEqual([2, 4, 1, 3]);
+});
+
+test('the clear-majority list is what the server listed: every such statement, nothing else (#699)', () => {
+  // 7 of 10 agree is listed; 6 of 10 is not, however high it ranks; no cap of three.
+  const listed = rankClearMajority(
+    [row(1, 6, 0, 4), row(2, 7, 0, 3), row(3, 20, 0, 0), row(4, 9, 1, 0), row(5, 8, 2, 0)],
+  );
+
+  expect(ids(listed)).toEqual([3, 4, 5, 2]);
+});
+
+test('For comes first, then Against, each by its own share, ties in statement order (#699)', () => {
+  const listed = rankClearMajority(
+    [row(1, 1, 1, 8), row(2, 7, 0, 3), row(3, 0, 0, 10), row(4, 8, 2, 0), row(5, 8, 0, 2), row(6, 2, 0, 8)],
+  );
+
+  expect(ids(listed)).toEqual([4, 5, 2, 3, 1, 6]);
+});
+
+test('no statement qualifies: the clear-majority list is empty', () => {
+  expect(rankClearMajority([row(1, 6, 0, 4), row(2, 5, 5, 0)])).toEqual([]);
+});
+
+test('the list is drawn from the round the server named', () => {
+  // Listed on the Explore round (no informed round): ranked on the initial tally.
+  const explore = (id: number, agree: number): Statement => ({
+    ...row(id, agree, 0, 10 - agree), informed: null,
+    clearMajority: {round: 'initial', side: 'for'},
+  });
+
+  expect(ids(rankClearMajority([explore(1, 7), explore(2, 9)]))).toEqual([2, 1]);
 });
 
 test('a banded statement with either side in the lowest band is not divisive', () => {
