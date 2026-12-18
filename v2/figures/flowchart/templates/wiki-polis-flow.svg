@@ -12,8 +12,8 @@
 <line x1="42" y1="31" x2="120" y2="31" stroke="#cfcdc6" stroke-width="3.2" stroke-linecap="round"></line>
 <line x1="42" y1="43" x2="96" y2="43" stroke="#cfcdc6" stroke-width="3.2" stroke-linecap="round"></line>
 <g transform="rotate(38 150 44)"><rect x="120" y="38" width="40" height="12" rx="2" fill="#3d6dba"></rect><rect x="116" y="38" width="8" height="12" fill="#b45309"></rect><path d="M160 38 L170 44 L160 50 Z" fill="#0c0c0e"></path></g>
-<g transform="translate(58 78)"><rect width="30" height="30" rx="7" fill="#15734a" fill-opacity="0.122" stroke="#15734a" stroke-width="1.5"></rect><path d="M9 15 L13 19 L21 10" stroke="#15734a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></g>
-<g transform="translate(102 78)"><rect width="30" height="30" rx="7" fill="#b23a3a" fill-opacity="0.102" stroke="#b23a3a" stroke-width="1.5"></rect><path d="M10 10 L20 20 M20 10 L10 20" stroke="#b23a3a" stroke-width="2.6" stroke-linecap="round"></path></g></g>
+<g transform="translate(58 78)"><rect width="30" height="30" rx="7" fill="#1f5fa8" fill-opacity="0.122" stroke="#1f5fa8" stroke-width="1.5"></rect><path d="M9 15 L13 19 L21 10" stroke="#1f5fa8" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></g>
+<g transform="translate(102 78)"><rect width="30" height="30" rx="7" fill="#a85206" fill-opacity="0.102" stroke="#a85206" stroke-width="1.5"></rect><path d="M10 10 L20 20 M20 10 L10 20" stroke="#a85206" stroke-width="2.6" stroke-linecap="round"></path></g></g>
   <text data-slot="flow-explore-body" data-chars="46" data-y="222|214,230" x="174" text-anchor="middle" font-family="&#39;Inter Tight&#39;,sans-serif" font-size="12.5" font-style="italic" fill="#5f5f68"></text>
   <rect x="22" y="240" width="304" height="66" rx="10" fill="#eef3fb" stroke="#c9d6ef"></rect>
   <text data-slot="flow-learn-label" data-chars="34" data-y="262" data-upper="1" x="38" font-family="&#39;JetBrains Mono&#39;,monospace" font-size="10.5" font-weight="700" letter-spacing="1.3" fill="#3d6dba"></text>
@@ -27,8 +27,8 @@
   <g transform="translate(79,84)"><rect x="26" y="6" width="138" height="34" rx="8" fill="#ffffff" stroke="#e5e5e6" stroke-width="1.5"></rect>
 <line x1="40" y1="18" x2="118" y2="18" stroke="#cfcdc6" stroke-width="3.2" stroke-linecap="round"></line>
 <line x1="40" y1="28" x2="94" y2="28" stroke="#cfcdc6" stroke-width="3.2" stroke-linecap="round"></line>
-<rect x="30" y="52" width="118" height="24" rx="7" fill="#15734a" fill-opacity="0.059" stroke="#15734a" stroke-width="1.5" stroke-dasharray="4 3"></rect>
-<path d="M40 64 h10 M45 59 v10" stroke="#15734a" stroke-width="2.4" stroke-linecap="round"></path>
+<rect x="30" y="52" width="118" height="24" rx="7" fill="#1f5fa8" fill-opacity="0.059" stroke="#1f5fa8" stroke-width="1.5" stroke-dasharray="4 3"></rect>
+<path d="M40 64 h10 M45 59 v10" stroke="#1f5fa8" stroke-width="2.4" stroke-linecap="round"></path>
 <g transform="rotate(34 150 64)"><rect x="120" y="59" width="30" height="9" rx="1.5" fill="#3d6dba"></rect><rect x="117" y="59" width="6" height="9" fill="#b45309"></rect><path d="M150 59 L158 63.5 L150 68 Z" fill="#0c0c0e"></path></g>
 <rect x="30" y="84" width="118" height="24" rx="7" fill="#f4f4f3" stroke="#5f5f68" stroke-width="1.5" stroke-dasharray="4 3"></rect>
 <path d="M40 96 h10" stroke="#5f5f68" stroke-width="2.4" stroke-linecap="round"></path>
@@ -36,7 +36,7 @@
   <text data-slot="flow-arguments-body" data-chars="46" data-y="222|214,230" x="174" text-anchor="middle" font-family="&#39;Inter Tight&#39;,sans-serif" font-size="12.5" font-style="italic" fill="#5f5f68"></text>
   <rect x="22" y="240" width="304" height="66" rx="10" fill="#eef3fb" stroke="#c9d6ef"></rect>
   <text data-slot="flow-learn-label" data-chars="34" data-y="262" data-upper="1" x="38" font-family="&#39;JetBrains Mono&#39;,monospace" font-size="10.5" font-weight="700" letter-spacing="1.3" fill="#3d6dba"></text>
-  <g transform="translate(38,270)"><rect x="4" y="5" width="14" height="10" rx="2.5" fill="#15734a" fill-opacity="0.141" stroke="#15734a" stroke-width="1.3"></rect><path d="M8 10 h6 M11 7 v6" stroke="#15734a" stroke-width="1.6" stroke-linecap="round"></path><rect x="22" y="6" width="14" height="8" rx="2.5" fill="#15734a" fill-opacity="0.071"></rect><rect x="4" y="20" width="14" height="10" rx="2.5" fill="#f4f4f3" stroke="#5f5f68" stroke-width="1.3"></rect><path d="M8 25 h6" stroke="#5f5f68" stroke-width="1.6" stroke-linecap="round"></path><rect x="22" y="21" width="14" height="8" rx="2.5" fill="#f4f4f3"></rect></g>
+  <g transform="translate(38,270)"><rect x="4" y="5" width="14" height="10" rx="2.5" fill="#1f5fa8" fill-opacity="0.141" stroke="#1f5fa8" stroke-width="1.3"></rect><path d="M8 10 h6 M11 7 v6" stroke="#1f5fa8" stroke-width="1.6" stroke-linecap="round"></path><rect x="22" y="6" width="14" height="8" rx="2.5" fill="#1f5fa8" fill-opacity="0.071"></rect><rect x="4" y="20" width="14" height="10" rx="2.5" fill="#f4f4f3" stroke="#5f5f68" stroke-width="1.3"></rect><path d="M8 25 h6" stroke="#5f5f68" stroke-width="1.6" stroke-linecap="round"></path><rect x="22" y="21" width="14" height="8" rx="2.5" fill="#f4f4f3"></rect></g>
   <text data-slot="flow-arguments-learn" data-chars="33" data-y="288|280,297" x="88" font-family="&#39;Inter Tight&#39;,sans-serif" font-size="13" fill="#3f3f43"></text>
   </g>
 <g transform="translate(804,124)">
@@ -46,10 +46,10 @@
   <g transform="translate(79,84)"><rect x="26" y="4" width="138" height="30" rx="8" fill="#ffffff" stroke="#e5e5e6" stroke-width="1.5"></rect>
 <line x1="40" y1="14" x2="118" y2="14" stroke="#cfcdc6" stroke-width="3.2" stroke-linecap="round"></line>
 <line x1="40" y1="24" x2="94" y2="24" stroke="#cfcdc6" stroke-width="3.2" stroke-linecap="round"></line>
-<g transform="translate(34 44)"><rect width="56" height="20" rx="6" fill="#15734a" fill-opacity="0.122" stroke="#15734a" stroke-width="1.3"></rect><path d="M12 10 h9 M16.5 5.5 v9" stroke="#15734a" stroke-width="2.2" stroke-linecap="round"></path><line x1="30" y1="10" x2="48" y2="10" stroke="#15734a" stroke-width="2.6" stroke-linecap="round" opacity="0.6"></line></g>
+<g transform="translate(34 44)"><rect width="56" height="20" rx="6" fill="#1f5fa8" fill-opacity="0.122" stroke="#1f5fa8" stroke-width="1.3"></rect><path d="M12 10 h9 M16.5 5.5 v9" stroke="#1f5fa8" stroke-width="2.2" stroke-linecap="round"></path><line x1="30" y1="10" x2="48" y2="10" stroke="#1f5fa8" stroke-width="2.6" stroke-linecap="round" opacity="0.6"></line></g>
 <g transform="translate(100 44)"><rect width="56" height="20" rx="6" fill="#f4f4f3" stroke="#5f5f68" stroke-width="1.3"></rect><path d="M12 10 h9" stroke="#5f5f68" stroke-width="2.2" stroke-linecap="round"></path><line x1="30" y1="10" x2="48" y2="10" stroke="#5f5f68" stroke-width="2.6" stroke-linecap="round" opacity="0.6"></line></g>
-<g transform="translate(58 78)"><rect width="30" height="30" rx="7" fill="#15734a" fill-opacity="0.122" stroke="#15734a" stroke-width="1.5"></rect><path d="M9 15 L13 19 L21 10" stroke="#15734a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></g>
-<g transform="translate(102 78)"><rect width="30" height="30" rx="7" fill="#b23a3a" fill-opacity="0.102" stroke="#b23a3a" stroke-width="1.5"></rect><path d="M10 10 L20 20 M20 10 L10 20" stroke="#b23a3a" stroke-width="2.6" stroke-linecap="round"></path></g></g>
+<g transform="translate(58 78)"><rect width="30" height="30" rx="7" fill="#1f5fa8" fill-opacity="0.122" stroke="#1f5fa8" stroke-width="1.5"></rect><path d="M9 15 L13 19 L21 10" stroke="#1f5fa8" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></g>
+<g transform="translate(102 78)"><rect width="30" height="30" rx="7" fill="#a85206" fill-opacity="0.102" stroke="#a85206" stroke-width="1.5"></rect><path d="M10 10 L20 20 M20 10 L10 20" stroke="#a85206" stroke-width="2.6" stroke-linecap="round"></path></g></g>
   <text data-slot="flow-informed-body" data-chars="46" data-y="222|214,230" x="174" text-anchor="middle" font-family="&#39;Inter Tight&#39;,sans-serif" font-size="12.5" font-style="italic" fill="#5f5f68"></text>
   <rect x="22" y="240" width="304" height="66" rx="10" fill="#eef3fb" stroke="#c9d6ef"></rect>
   <text data-slot="flow-learn-label" data-chars="34" data-y="262" data-upper="1" x="38" font-family="&#39;JetBrains Mono&#39;,monospace" font-size="10.5" font-weight="700" letter-spacing="1.3" fill="#3d6dba"></text>
@@ -69,7 +69,7 @@
 <rect x="48" y="506" width="1104" height="64" rx="14" fill="#eef3fb" stroke="#c9d6ef"></rect>
 <rect x="68" y="520" width="36" height="36" rx="9" fill="#ffffff" stroke="#c9d6ef"></rect>
 <g transform="translate(75,527)" fill="none" stroke="#3d6dba" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M5 2h9l5 5v15H5z"></path><path d="M14 2v5h5"></path><path d="M9 14l2 2 4-4" stroke="#15734a"></path>
+  <path d="M5 2h9l5 5v15H5z"></path><path d="M14 2v5h5"></path><path d="M9 14l2 2 4-4" stroke="#1f5fa8"></path>
 </g>
 <text data-slot="flow-outcome" data-chars="85" data-y="544" x="124" font-family="&#39;Inter Tight&#39;,sans-serif" font-size="19" font-weight="700" letter-spacing="-0.4" fill="#0c0c0e"></text>
 </svg>
