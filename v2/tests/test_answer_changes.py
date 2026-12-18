@@ -38,6 +38,9 @@ def test_the_read_says_when_it_cannot_read():
 def test_below_the_floor_nothing_is_shown():
     shown = rules.answer_changes({('agree', 'agree'): 5, ('agree', 'disagree'): 4}, floor=10)
     assert shown == {'belowFloor': True, 'base': None, 'changed': None, 'direction': None}
+    # The floor itself is enough.
+    at_floor = rules.answer_changes({('agree', 'agree'): 6, ('agree', 'disagree'): 4}, floor=10)
+    assert at_floor['belowFloor'] is False and at_floor['base'] == 10
 
 
 def test_changed_counts_every_different_answer_with_its_share_and_two_directions():
@@ -80,6 +83,11 @@ def test_a_small_direction_that_could_be_worked_out_is_not_shown():
     # can only be 1.
     cells = {('agree', 'agree'): 10, ('disagree', 'agree'): 5, ('agree', 'pass'): 1}
     assert rules.answer_changes(cells, floor=10)['direction'] is None
+    # 7 changed (5 to agree, 1 away, 1 disagree to pass): away can be 1 or 2, so it stays.
+    roomy = {**cells, ('disagree', 'pass'): 1}
+    assert rules.answer_changes(roomy, floor=10)['direction'] == {
+        'toAgree': {'count': 5, 'small': False}, 'awayFromAgree': {'count': None, 'small': True},
+    }
 
 
 def test_small_directions_stay_when_the_unshown_changes_leave_room():
