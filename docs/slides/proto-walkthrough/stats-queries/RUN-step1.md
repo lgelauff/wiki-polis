@@ -2,10 +2,10 @@
 
 Two read-only queries. They return counts per conversation and each conversation's own settings: no usernames, pseudonyms, xids, pids or statement text. Paste each block whole, then paste the output back into the Claude session (or copy it to the exchange folder).
 
-## A. Polis database: on the VPS (prompt `wiki-polis-backend`), production container
+## A. Polis database: on the VPS (`<prod-host>`), production container `<db-container>`
 
 ```bash
-docker exec -i particiapp-docker_postgres_1 psql -U polis -d polis -v ON_ERROR_STOP=1 <<'SQL'
+docker exec -i <db-container> psql -U polis -d polis -v ON_ERROR_STOP=1 <<'SQL'
 -- Step 1, Polis Postgres (VPS, production container). One row per Polis conversation.
 -- Aggregates only: no statement text, no pid, no xid. Votes: -1 agree, 1 disagree, 0 pass.
 COPY (
