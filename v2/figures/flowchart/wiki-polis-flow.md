@@ -84,7 +84,8 @@ the community, not a verdict. (That closing line is documentation caption text a
 
 ## Colour meaning
 
-Blue `#1f5fa8` = pro / yes · Orange `#a85206` = no · Accent blue `#3d6dba` = the "what we learn" info layer ·
+Blue `#1f5fa8` = pro / yes · Orange `#a85206` = no · Neutral grey = the "what we learn" info layer
+(drawings and lines `#3f3f43`, label `#0c0c0e`, box fill `#f3f3f3` with border `#d3d3d4`) ·
 Amber `#b45309` = pencil accent only. The opinion pair is blue/orange, not green/red, so people with
 red-green colour blindness can tell them apart; these are the app's `--agree` / `--disagree` tokens.
 Opinion blue and orange are reserved to mean agreement and disagreement, never decoration.
