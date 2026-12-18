@@ -37,6 +37,10 @@ JOIN_TICK_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
 # items" that would tell a super admin who has many statements left, so the staff
 # run leaves the type out.
 STAFF_RUN_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
+# What a super admin can queue for participants (#576 c): the staff run's three, and the
+# "unanswered items" reminder (#602), which goes only to those over the threshold when
+# a run hands it out.
+PARTICIPANT_QUEUE_TYPES = (*STAFF_RUN_TYPES, UNANSWERED)
 
 # "Unanswered items" (#602): sent to people with MORE than this many statements left
 # to answer. One site-wide number (REMINDERS_UNANSWERED_THRESHOLD), 5 for now (Q69).

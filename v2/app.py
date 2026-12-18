@@ -4281,6 +4281,7 @@ def _statement_api_payload(
             # flag skips the question, never the record (#469).
             **({'confirmed_below_threshold': True} if below_threshold else {}),
         )
+        _log_paused_statement_checks(conv, statement_id, text_value)
         return response, 201
     except ExploreUpstreamError as exc:
         db.session.rollback()
@@ -4300,6 +4301,24 @@ def _statement_api_payload(
         raise StatementPreparationUnavailable() from exc
     finally:
         _save_explore_gateway_state(conv, gateway, states)
+
+
+def _log_paused_statement_checks(conv: 'Conversation', statement_id: int, text: str) -> None:
+    """Log which paused word-rule checks would have spoken on a submitted statement, so
+    they can be judged against the stored statements before they are offered again.
+
+    Names only: no statement text and no participant identifier. A failure here never
+    touches the submission, which is already committed."""
+    try:
+        names = statement_checks.would_notice(text, conv.language)
+    except Exception:  # noqa: BLE001 - advice only; the statement is already saved
+        current_app.logger.exception('paused statement checks failed: conversation_id=%s',
+                                     conv.id)
+        return
+    current_app.logger.info(
+        'paused statement checks: conversation_id=%s statement_id=%s would_notice=%s',
+        conv.id, statement_id, ','.join(names) or '-',
+    )
 
 
 def _log_statement_post_failure(
