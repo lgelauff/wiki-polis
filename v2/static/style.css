@@ -184,6 +184,14 @@ header {
   color: var(--muted);
 }
 
+/* The title is the part that gives way: without min-width: 0 a nowrap span keeps its full
+   width and the crumb's overflow: hidden clips the About and Manage links after it. */
+.header-crumb > span:not(.header-crumb-sep) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .header-manage-link {
   flex-shrink: 0;
   font-size: 12px;
@@ -990,6 +998,24 @@ h3.conv-card-title-wrap {
 .vote-dot--agree    { background: var(--agree); }
 .vote-dot--pass     { background: var(--pass); }
 .vote-dot--disagree { background: var(--disagree); }
+
+/* Phone: a flex item does not shrink below its min-content width, so with the desktop
+   padding the three vote buttons pushed the card past a 390px screen and clipped
+   Disagree. Same fix as the Phase 6 card (#355). */
+@media (max-width: 640px) {
+  .statement-card { padding: 36px 18px 24px; }
+  .statement-card-header { padding-right: 24px; }  /* clear of the corner flag */
+  .vote-choice-row { gap: 6px; }
+  .vote-choice {
+    min-width: 0;
+    gap: 6px;
+    padding: 12px 4px;
+  }
+}
+/* Below 360px three labels and their dots no longer fit side by side: dot above label. */
+@media (max-width: 360px) {
+  .vote-choice { flex-direction: column; gap: 4px; }
+}
 
 /* ── Propose affordance (3 states) ── */
 
@@ -4903,6 +4929,11 @@ body[data-demo] {
     max-width: 140px;
     line-height: 1.25;
   }
+}
+/* Below 360px the account would leave the crumb too little room for its About link:
+   logo and crumb get the first row to themselves. */
+@media (max-width: 360px) {
+  .header-left { flex-basis: 100%; }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
