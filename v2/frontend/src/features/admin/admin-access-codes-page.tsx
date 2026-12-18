@@ -84,9 +84,28 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
   // of Settings is another page) unmounts this component and the codes are gone.
   const [newCodes, setNewCodes] = useState<NewCodes[]>([]);
   const addNewCodes = useCallback((made: NewCodes) => setNewCodes((lists) => [made, ...lists]), []);
+  // Lists that were downloaded or sent to the printer. While one is neither, closing or
+  // reloading the tab asks first: the codes cannot be shown again. The browser writes
+  // that question itself. Moving to another console page is not caught: the router here
+  // cannot hold a navigation.
+  const [saved, setSaved] = useState<ReadonlySet<number>>(() => new Set());
+  const markSaved = useCallback((batchId: number) => {
+    setSaved((ids) => new Set(ids).add(batchId));
+  }, []);
+  const unsaved = newCodes.some((made) => !saved.has(made.batchId));
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    globalThis.addEventListener('beforeunload', ask);
+    return () => globalThis.removeEventListener('beforeunload', ask);
+  }, [unsaved]);
   // Which list the print stylesheet shows: set just before the print dialog opens.
   const [printing, setPrinting] = useState<number | null>(null);
   const print = useCallback((batchId: number) => {
+    markSaved(batchId);
     flushSync(() => setPrinting(batchId));
     // The mark comes off when the browser says printing is over, so that printing the
     // page later prints the page. Not straight after print(): in some browsers that
@@ -96,7 +115,7 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
     globalThis.print();
     // A browser that never says so: there print() has to be trusted to wait.
     if (!told) setPrinting(null);
-  }, []);
+  }, [markSaved]);
   // Organizers and site admins make and withdraw codes; a moderator reads the counts.
   // New codes are only offered while access is by code: otherwise they let nobody in.
   const canAdd = data.capabilities.manage && inEffect;
@@ -145,7 +164,8 @@ export function AdminAccessCodesPage({conversationId, csrfToken}: {
         {newCodes.map((made) => <NewCodesSheet key={made.batchId} made={made}
           title={data.conversation.title} slug={data.conversation.slug}
           entryPath={data.links.entry}
-          printing={printing === made.batchId} onPrint={() => print(made.batchId)} />)}
+          printing={printing === made.batchId} onPrint={() => print(made.batchId)}
+          onDownloaded={() => markSaved(made.batchId)} />)}
         {canAdd && <ImportForm conversationId={conversationId} csrfToken={csrfToken}
           limits={data.limits} onBatches={showBatches} />}
         {/* One row per batch: its label, the day it was made and three counts. Not a
@@ -399,13 +419,14 @@ function download(filename: string, text: string) {
  *  The list is text. The links are written out and are not anchors: following one would
  *  use the code up in the organizer's own browser. Printing prints this section alone
  *  (see `.admin-codes__sheet--printing` in console.css). */
-function NewCodesSheet({made, title, slug, entryPath, printing, onPrint}: {
+function NewCodesSheet({made, title, slug, entryPath, printing, onPrint, onDownloaded}: {
   made: NewCodes;
   title: string;
   slug: string;
   entryPath: string;
   printing: boolean;
   onPrint: () => void;
+  onDownloaded: () => void;
 }) {
   const msg = useMessage();
   const headingId = useId();
@@ -420,7 +441,10 @@ function NewCodesSheet({made, title, slug, entryPath, printing, onPrint}: {
       </div>
       <div className="admin-form__actions admin-codes__screen-only">
         <button type="button" className="admin-button"
-          onClick={() => download(`access-codes-${slug}.csv`, codesCsv(made.codes, link))}>
+          onClick={() => {
+            download(`access-codes-${slug}.csv`, codesCsv(made.codes, link));
+            onDownloaded();
+          }}>
           {msg('admin-codes-new-download')}
         </button>
         <button type="button" className="admin-button" onClick={onPrint}>
