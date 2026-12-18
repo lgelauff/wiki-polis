@@ -334,9 +334,10 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
     assert statement['personalDelta'] is None
 
 
-def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True):
+def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True, participant=None):
     """The clearMajority of one statement whose Explore and informed tallies are
-    (agree, disagree, responses), in the final report or the live preliminary view."""
+    (agree, disagree, responses), in the final report or the live preliminary view. The
+    live view is for joined participants: pass ``participant`` with its logged-in client."""
     def tally(counts):
         agree, disagree, voters = counts
         return {'n_agree': agree, 'n_disagree': disagree,
@@ -350,6 +351,9 @@ def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True)
     if final:
         conversation.active = False
         conversation.closed_at = datetime.now(timezone.utc)
+    if participant is not None:
+        db.session.add(Participation(conversation_id=conversation.id,
+                                     participant_id=participant.id, pseudonym='steady-otter'))
     db.session.commit()
     with patch('app._build_phase6_results', return_value=results):
         data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
@@ -362,18 +366,22 @@ def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True)
     (False, None),
 ])
 def test_clear_majority_at_two_thirds_is_listed_in_the_final_report_only(
-    client, conversation, final, expected,
+    client, auth_client, participant, conversation, final, expected,
 ):
     # 14 of 21 is two thirds, inside the 60-70% band. Listing it live would place the
     # share exactly within that band; the live view lists at the 70% edge (owner, 2026-12-18).
-    assert _clear_majority(client, conversation, p2=(0, 0, 20), p6=(14, 2, 21),
-                           final=final) == expected
+    reader = {'client': client} if final else {'client': auth_client, 'participant': participant}
+    assert _clear_majority(conversation=conversation, p2=(0, 0, 20), p6=(14, 2, 21),
+                           final=final, **reader) == expected
 
 
 @pytest.mark.parametrize('final', [True, False])
-def test_clear_majority_lists_a_disagreeing_majority_against(client, conversation, final):
-    assert _clear_majority(client, conversation, p2=(10, 5, 20), p6=(2, 15, 20),
-                           final=final) == {'round': 'informed', 'side': 'against'}
+def test_clear_majority_lists_a_disagreeing_majority_against(
+    client, auth_client, participant, conversation, final,
+):
+    reader = {'client': client} if final else {'client': auth_client, 'participant': participant}
+    assert _clear_majority(conversation=conversation, p2=(10, 5, 20), p6=(2, 15, 20),
+                           final=final, **reader) == {'round': 'informed', 'side': 'against'}
 
 
 def test_clear_majority_comes_from_explore_on_an_explore_only_route(client, conversation):
