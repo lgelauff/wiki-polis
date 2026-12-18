@@ -14,6 +14,10 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
   has at least this many members (D10). Outside the site-admin preview the groups are
   shown only if every group has at least this many members; if any group is smaller,
   all groups are withheld.
+- ``MIN_OWN_RESPONSES`` (10, the base minimum ``MIN_TOTAL``): a participant sees the
+  tables that cross two answers (#229) only if they themself gave at least this many
+  responses in the consultation, every response counting, passes included, over all its
+  rounds (owner, B3-P30). Organizers and site admins who did not join are not held to it.
 - ``MIN_INTERMEDIATE_PARTICIPANTS`` (25): intermediate results show opinion groups only once
   the round has at least this many participants (D10).
 - ``MIN_CELL`` (5): a table that crosses answers with a subgroup (opinion group, role
@@ -57,6 +61,7 @@ MIN_TOTAL = 10
 LABEL_SHARE = 0.7
 MIN_GROUP_MEMBERS = 10
 MIN_INTERMEDIATE_PARTICIPANTS = 25
+MIN_OWN_RESPONSES = MIN_TOTAL
 MIN_CELL = 5
 PERCENT_BAND_WIDTH = 10
 
