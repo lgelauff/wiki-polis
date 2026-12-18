@@ -8,6 +8,8 @@ import {useDateFormat} from '../../i18n/dates';
 import {formatCount, useParticipantCountFormat, usePercentFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
+import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
+import {ResultsSupportLine} from './results-support-line';
 import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
 
 type Report = components['schemas']['ResultsReport'];
@@ -405,6 +407,10 @@ function ResultsBody({report}: {report: Report}) {
     <InitialOpinions statements={report.statements} floor={report.dataAvailability.responseFloor} />
     <ArgumentMap statements={report.statements} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
+    {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
+      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
+    {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
+    {informed === 'included' && <ResultsAnswerChanges report={report} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}

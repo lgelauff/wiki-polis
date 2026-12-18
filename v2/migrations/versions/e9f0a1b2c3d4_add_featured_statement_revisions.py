@@ -1,7 +1,7 @@
 """featured statements can be corrected between the voting rounds (#600)
 
 Revision ID: e9f0a1b2c3d4
-Revises: c7d8e9f0a1b2
+Revises: d8e9f0a1b2c3
 Create Date: 2026-12-14 03:00:00.000000
 
 Adds ``featured_statements.original_text`` (NULL until the first correction) and the
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision = 'e9f0a1b2c3d4'
-down_revision = 'c7d8e9f0a1b2'
+down_revision = 'd8e9f0a1b2c3'
 branch_labels = None
 depends_on = None
 
