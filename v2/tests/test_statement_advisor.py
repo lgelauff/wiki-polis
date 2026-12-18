@@ -3,6 +3,8 @@
 The examples are drawn directly from the issue's good/bad cases so the heuristics
 stay anchored to the documented intent.
 """
+import pytest
+
 from statement_advisor import CheckId, Severity, advise
 
 
@@ -51,6 +53,54 @@ def test_question_form_flagged():
 def test_title_fragment_flagged():
     advice = advise("Editor retention")
     assert _warned(advice, CheckId.FORM)
+
+
+# The example table for the title rule (#712). Real claims must pass, with or without a
+# claim word the old list knew; titles must be flagged. The old rule (at most four words
+# and none of about twenty claim words) flagged every one of these.
+REAL_CLAIMS = [
+    "Dogs have friendly personalities.",
+    "Cats sleep a lot.",
+    "Meetings run too long.",
+    "Admins need more support.",
+    "Volunteers deserve thanks.",
+    "Dogs bark at night!",
+    "The library opens late.",
+    "Bikes help cities.",
+    "Rents keep rising.",
+    "We need more admins.",
+]
+TITLES = [
+    "Dog personalities",
+    "The future of pets",
+    "Policy on remote work",
+    "About the budget",
+    "Community Health",
+    "Remote Work Policy",
+    "Thoughts on moderation",
+    "Pet ownership",
+]
+
+
+@pytest.mark.parametrize("text", REAL_CLAIMS)
+def test_a_short_sentence_with_any_verb_is_not_a_title(text):
+    assert not _warned(advise(text), CheckId.FORM)
+
+
+@pytest.mark.parametrize("text", TITLES)
+def test_title_signs_are_flagged(text):
+    assert _warned(advise(text), CheckId.FORM)
+
+
+def test_a_sentence_ending_is_enough_even_in_title_case():
+    # "." or "!" makes it a sentence, whatever its capitals or opener.
+    assert not _warned(advise("Community Health Matters."), CheckId.FORM)
+    assert not _warned(advise("About time we met in person!"), CheckId.FORM)
+
+
+def test_without_an_ending_a_longer_plain_sentence_still_passes():
+    # No title sign: not Title Case, no opener, more than three words.
+    assert not _warned(advise("Dogs have friendly personalities"), CheckId.FORM)
 
 
 # ── Neutrality (loaded language) ────────────────────────────────────────────
