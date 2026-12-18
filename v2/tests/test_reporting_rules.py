@@ -163,3 +163,8 @@ def test_live_participant_counts_use_five_person_ranges():
     assert rules.participant_count(5, exact=False) == {'lower': 5, 'upper': 9}
     assert rules.participant_count(12, exact=False) == {'lower': 10, 'upper': 14}
     assert rules.participant_count(12, exact=True) == 12
+
+
+def test_a_participants_own_minimum_for_the_answer_tables_is_the_base_minimum():
+    # B3-P30: the same 10 as the reporting floor, not a separate number to keep in step.
+    assert rules.MIN_OWN_RESPONSES == rules.MIN_TOTAL == 10

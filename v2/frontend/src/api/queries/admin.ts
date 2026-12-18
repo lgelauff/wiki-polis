@@ -450,6 +450,18 @@ export async function putAdminRecommendationTier(
   ))).data;
 }
 
+/** Close or reopen new participant statements by hand (#304 part a). */
+export async function putAdminNewStatements(
+  conversationId: number,
+  body: components['schemas']['AdminNewStatementsRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/new-statements',
+    {params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
 /** Which channels this consultation's reminders may use (owner Q161, Q162). */
 export async function putAdminReminderChannels(
   conversationId: number,

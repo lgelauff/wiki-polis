@@ -29,7 +29,7 @@ const settings: Settings = {
     introHtml: '', outroHtml: '', introMarkdown: '', outroMarkdown: '', accessPolicy: 'invite_only',
     gated: true, gatingType: 'invite_only', announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
-    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',
+    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,
     polisId: 'polis-community-strategy',
   },
   recommendations: {tier: 'medium', tiers: [

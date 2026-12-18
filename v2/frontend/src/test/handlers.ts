@@ -178,7 +178,7 @@ export const handlers = [
     conversationId: 7, deleted: true, links: {admin: '/site-admin'},
   }})),
   http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
     recommendations: {tier: 'medium', tiers: [
       {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
       {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
@@ -190,7 +190,7 @@ export const handlers = [
   http.put(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), async ({request}) => {
     const body = await request.json() as {title: string; introMarkdown: string; outroMarkdown: string; accessPolicy: 'public' | 'invite_only' | 'demo'; gated: boolean; gatingType: 'invite_only' | 'voucher' | 'wiki_based' | null; announce: boolean; information: boolean; resultsShared: boolean; showUsernames: boolean; accessRequestText: string | null; eligibilityEventId: string; eligibilityLabel: string; recommendationTier: 'simple' | 'medium' | 'complex'};
     return HttpResponse.json({data: {changed: true, changedFields: ['title'], settings: {
-      conversation: {id: 7, slug: 'community-strategy', title: body.title.trim(), introHtml: body.introMarkdown ? `<p>${body.introMarkdown}</p>` : '', outroHtml: body.outroMarkdown ? `<p>${body.outroMarkdown}</p>` : '', introMarkdown: body.introMarkdown, outroMarkdown: body.outroMarkdown, accessPolicy: body.accessPolicy, gated: body.gated, gatingType: body.gatingType, announce: body.announce, information: body.information, resultsShared: body.resultsShared, showUsernames: body.showUsernames, accessRequestText: body.accessRequestText, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
+      conversation: {id: 7, slug: 'community-strategy', title: body.title.trim(), introHtml: body.introMarkdown ? `<p>${body.introMarkdown}</p>` : '', outroHtml: body.outroMarkdown ? `<p>${body.outroMarkdown}</p>` : '', introMarkdown: body.introMarkdown, outroMarkdown: body.outroMarkdown, accessPolicy: body.accessPolicy, gated: body.gated, gatingType: body.gatingType, announce: body.announce, information: body.information, resultsShared: body.resultsShared, showUsernames: body.showUsernames, accessRequestText: body.accessRequestText, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
       recommendations: {tier: body.recommendationTier, tiers: [{key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5}}, {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8}}, {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12}}]},
       eligibility: {configured: Boolean(body.eligibilityEventId), eventId: body.eligibilityEventId, label: body.eligibilityLabel || null, policy: null}, capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
     }}});
@@ -663,6 +663,7 @@ export const handlers = [
           statement: 'Regional communities should share infrastructure funding.',
           canVote: true,
           voted: false,
+          choice: null,
           arguments: {
             for: [{id: 81, body: 'Shared funding reduces duplicated maintenance.', helpfulVotes: 7}],
             against: [{id: 82, body: 'Regional priorities may require independent budgets.', helpfulVotes: 4}],
@@ -797,7 +798,7 @@ export const handlers = [
           isSeed: true,
         },
         progress: {completed: 3, total: 12, remaining: 9, allDone: false},
-        newStatement: {unlocked: true, unlockAfter: 0, quota: 3, used: 0, remaining: 3},
+        newStatement: {unlocked: true, closed: false, unlockAfter: 0, quota: 3, used: 0, remaining: 3},
         statementChecks: [],
         capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
         links: {
