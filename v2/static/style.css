@@ -14,9 +14,17 @@
   --surface3:      #eeece6;
   --hairline:      #e5e5e6;
   --hairline-soft: #efefef;
-  --agree:         #15734a;  /* darkened for WCAG AA as text/badges (see --green for the brighter legacy tone) */
-  --pass:          #3d6dba;
-  --disagree:      #b23a3a;  /* darkened for WCAG AA as text/badges */
+  /* Opinion colours: blue/orange/grey, colour-blind safe (was green/red).
+     Agree 6.4:1 and disagree 5.4:1 on white; tinted backgrounds behind
+     opinion text stay at or below 12% so the text keeps AA. */
+  --agree:         #1f5fa8;
+  --disagree:      #a85206;
+  --opinion-pass:      #d5d9de;  /* pass fill: always with --opinion-pass-edge around it */
+  --opinion-pass-edge: #72777d;  /* 3:1+ against the page, for dots, outlines and segment edges */
+  /* Status colours (success / error), not opinions */
+  --success:       #15734a;
+  --danger:        #b23a3a;
+  --pass:          #3d6dba;  /* historical name: the interface accent blue (focus, links), not the pass vote */
   --spot:          #b45309;  /* deepened amber: was #f59e0b (2.15:1 as text); now AA as text and white-on-spot */
   --accent:        #2d2d31;
   /* Legacy aliases used by admin UI */
@@ -381,7 +389,7 @@ header {
 }
 
 .content-flag[open] .content-flag-trigger {
-  color: var(--disagree);
+  color: var(--danger);
   background: var(--hairline);
 }
 
@@ -516,7 +524,7 @@ header {
   flex-shrink: 0;
 }
 
-.conv-dot--active   { background: var(--agree); }
+.conv-dot--active   { background: var(--success); }
 .conv-dot--available { background: var(--pass); }
 .conv-dot--closed   { background: var(--muted); }
 
@@ -909,13 +917,13 @@ h3.conv-card-title-wrap {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  background: rgba(31,138,91,0.1);
+  background: color-mix(in srgb, var(--agree) 10%, transparent);
   color: var(--agree);
   text-transform: uppercase;
 }
 
-.voted-badge[data-type="neutral"]  { background: rgba(61,109,186,0.1); color: var(--pass); }
-.voted-badge[data-type="disagree"] { background: rgba(196,74,74,0.1);  color: var(--disagree); }
+.voted-badge[data-type="neutral"]  { background: var(--surface2); color: var(--muted); }
+.voted-badge[data-type="disagree"] { background: color-mix(in srgb, var(--disagree) 10%, transparent);  color: var(--disagree); }
 
 .voted-badge-check {
   width: 14px;
@@ -928,7 +936,7 @@ h3.conv-card-title-wrap {
   flex-shrink: 0;
 }
 
-.voted-badge[data-type="neutral"]  .voted-badge-check { background: var(--pass); }
+.voted-badge[data-type="neutral"]  .voted-badge-check { background: var(--opinion-pass-edge); }
 .voted-badge[data-type="disagree"] .voted-badge-check { background: var(--disagree); }
 
 .change-vote-btn {
@@ -988,7 +996,7 @@ h3.conv-card-title-wrap {
   display: inline-block;
 }
 .vote-dot--agree    { background: var(--agree); }
-.vote-dot--pass     { background: var(--pass); }
+.vote-dot--pass     { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge); }
 .vote-dot--disagree { background: var(--disagree); }
 
 /* ── Propose affordance (3 states) ── */
@@ -2066,8 +2074,8 @@ a { color: var(--pass); }
   border-radius: 4px;
 }
 
-.results-agree    { background: rgba(31,138,91,0.12); color: var(--agree); }
-.results-disagree { background: rgba(196,74,74,0.12); color: var(--disagree); }
+.results-agree    { background: color-mix(in srgb, var(--agree) 12%, transparent); color: var(--agree); }
+.results-disagree { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 
 .results-text { flex: 1; color: var(--body); }
 
@@ -2147,7 +2155,7 @@ a { color: var(--pass); }
 }
 
 .badge-active-inline {
-  color: var(--agree);
+  color: var(--success);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2261,10 +2269,10 @@ a { color: var(--pass); }
 
 .phase-step--done {
   color: var(--body);
-  border-color: var(--agree);
+  border-color: var(--success);
 }
 .phase-step--done .phase-step-num {
-  background: var(--agree);
+  background: var(--success);
   color: var(--white);
 }
 
@@ -2322,7 +2330,7 @@ a { color: var(--pass); }
   flex-direction: column;
   gap: 3px;
 }
-.phase-move-warn { color: var(--disagree); }
+.phase-move-warn { color: var(--danger); }
 
 .phase-move-checklist {
   list-style: none;
@@ -2347,8 +2355,8 @@ a { color: var(--pass); }
 }
 .phase-move-checklist input { margin-top: 3px; flex-shrink: 0; }
 
-.phase-check-met   { color: var(--agree); font-weight: 600; }
-.phase-check-unmet { color: var(--disagree); font-weight: 600; font-size: 12px; }
+.phase-check-met   { color: var(--success); font-weight: 600; }
+.phase-check-unmet { color: var(--danger); font-weight: 600; font-size: 12px; }
 .phase-check-note  { color: var(--muted); font-size: 12px; }
 
 .phase-move-submit[disabled] { opacity: .5; cursor: not-allowed; }
@@ -2602,8 +2610,8 @@ a { color: var(--pass); }
   background: var(--surface);
 }
 
-.arg-chip--pro.arg-chip--done  { color: var(--agree);    border-color: rgba(31,138,91,0.35); background: rgba(31,138,91,0.06); }
-.arg-chip--con.arg-chip--done  { color: var(--disagree); border-color: rgba(196,74,74,0.35); background: rgba(196,74,74,0.06); }
+.arg-chip--pro.arg-chip--done  { color: var(--agree);    border-color: color-mix(in srgb, var(--agree) 35%, transparent); background: color-mix(in srgb, var(--agree) 6%, transparent); }
+.arg-chip--con.arg-chip--done  { color: var(--disagree); border-color: color-mix(in srgb, var(--disagree) 35%, transparent); background: color-mix(in srgb, var(--disagree) 6%, transparent); }
 
 /* Column grid */
 .arg-columns {
@@ -2636,8 +2644,8 @@ a { color: var(--pass); }
   flex-shrink: 0;
 }
 
-.arg-col--pro .arg-col-sign { background: rgba(31,138,91,0.1); color: var(--agree); }
-.arg-col--con .arg-col-sign { background: rgba(196,74,74,0.1); color: var(--disagree); }
+.arg-col--pro .arg-col-sign { background: color-mix(in srgb, var(--agree) 10%, transparent); color: var(--agree); }
+.arg-col--con .arg-col-sign { background: color-mix(in srgb, var(--disagree) 10%, transparent); color: var(--disagree); }
 
 .arg-col-heading {
   font-size: 15px;
@@ -2678,8 +2686,8 @@ a { color: var(--pass); }
   justify-content: center;
 }
 
-.arg-col--pro .contribute-glyph { background: rgba(31,138,91,0.15); color: var(--agree); }
-.arg-col--con .contribute-glyph { background: rgba(196,74,74,0.15); color: var(--disagree); }
+.arg-col--pro .contribute-glyph { background: color-mix(in srgb, var(--agree) 12%, transparent); color: var(--agree); }
+.arg-col--con .contribute-glyph { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 .contribute-glyph.filled        { background: var(--agree); color: #fff; }
 .arg-col--con .contribute-glyph.filled { background: var(--disagree); }
 
@@ -2700,8 +2708,8 @@ a { color: var(--pass); }
   background: var(--surface);
 }
 
-.arg-col--pro .contribute-composer { border-color: var(--agree); box-shadow: 0 0 0 3px rgba(31,138,91,0.07); }
-.arg-col--con .contribute-composer { border-color: var(--disagree); box-shadow: 0 0 0 3px rgba(196,74,74,0.07); }
+.arg-col--pro .contribute-composer { border-color: var(--agree); box-shadow: 0 0 0 3px color-mix(in srgb, var(--agree) 7%, transparent); }
+.arg-col--con .contribute-composer { border-color: var(--disagree); box-shadow: 0 0 0 3px color-mix(in srgb, var(--disagree) 7%, transparent); }
 
 .contribute-composer-header {
   display: flex;
@@ -2805,8 +2813,8 @@ a { color: var(--pass); }
   margin-bottom: 8px;
 }
 
-.contribute-submitted--pro { background: rgba(31,138,91,0.08); color: var(--agree); }
-.contribute-submitted--con { background: rgba(196,74,74,0.08); color: var(--disagree); }
+.contribute-submitted--pro { background: color-mix(in srgb, var(--agree) 8%, transparent); color: var(--agree); }
+.contribute-submitted--con { background: color-mix(in srgb, var(--disagree) 8%, transparent); color: var(--disagree); }
 
 .contribute-skipped {
   align-items: center;
@@ -3160,8 +3168,8 @@ a { color: var(--pass); }
   background: var(--surface2);
   color: var(--muted);
 }
-.p6-voted-badge--agree    { color: var(--agree);    background: rgba(31,138,91,0.08); }
-.p6-voted-badge--disagree { color: var(--disagree); background: rgba(196,74,74,0.08); }
+.p6-voted-badge--agree    { color: var(--agree);    background: color-mix(in srgb, var(--agree) 8%, transparent); }
+.p6-voted-badge--disagree { color: var(--disagree); background: color-mix(in srgb, var(--disagree) 8%, transparent); }
 .p6-voted-badge--pass     { color: var(--pass);     background: rgba(61,109,186,0.08); }
 
 /* Voted state: dim statement text; voted button stays full opacity */
@@ -3396,7 +3404,7 @@ a { color: var(--pass); }
 }
 .p6-bar-agree    { background: var(--agree);    transition: width .2s; }
 .p6-bar-disagree { background: var(--disagree); transition: width .2s; }
-.p6-bar-pass     { background: var(--pass);     transition: width .2s; }
+.p6-bar-pass     { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge);     transition: width .2s; }
 
 .p6-bar-label {
   font-size: 11px;
@@ -3426,8 +3434,8 @@ a { color: var(--pass); }
   background: var(--surface2);
   color: var(--muted);
 }
-.p6-my-vote--agreed    { color: var(--agree);    background: rgba(31,138,91,.09); }
-.p6-my-vote--disagreed { color: var(--disagree); background: rgba(196,74,74,.09); }
+.p6-my-vote--agreed    { color: var(--agree);    background: color-mix(in srgb, var(--agree) 9%, transparent); }
+.p6-my-vote--disagreed { color: var(--disagree); background: color-mix(in srgb, var(--disagree) 9%, transparent); }
 .p6-my-vote--passed    { color: #3563ad;         background: rgba(61,109,186,.09); }  /* --pass is 4.36:1 on --bg at this size */
 
 /* Mobile: collapse phase columns */
@@ -3476,7 +3484,7 @@ a { color: var(--pass); }
   text-transform: uppercase;
   padding: 3px 10px;
   border-radius: 4px;
-  color: var(--agree);
+  color: var(--success);
   background: rgba(31,138,91,.09);
   border: 1px solid rgba(31,138,91,.2);
 }
@@ -3797,8 +3805,8 @@ a { color: var(--pass); }
   font-weight: 700;
   flex-shrink: 0;
 }
-.at-col--for   .at-col-sign { background: rgba(21,115,74,.12);  color: var(--agree); }
-.at-col--against .at-col-sign { background: rgba(178,58,58,.12); color: var(--disagree); }
+.at-col--for   .at-col-sign { background: color-mix(in srgb, var(--agree) 12%, transparent);  color: var(--agree); }
+.at-col--against .at-col-sign { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 .at-col-label { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
 .at-col-count { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
 
@@ -4113,9 +4121,10 @@ a { color: var(--pass); }
    extra line in a translation, the drawings, lines and boxes below still line up. */
 
 .flow {
-  /* The pale blue of the learn and outcome boxes, mixed from --pass rather than fixed. */
-  --flow-tint: color-mix(in srgb, var(--pass) 9%, var(--surface));
-  --flow-tint-line: color-mix(in srgb, var(--pass) 28%, var(--surface));
+  /* The pale grey of the learn and outcome boxes, mixed from --ink. Neutral on purpose:
+     blue now means agree, so the "what we learn" layer must not be blue. */
+  --flow-tint: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  --flow-tint-line: color-mix(in srgb, var(--ink) 18%, var(--surface));
   max-width: 900px;
   margin: 0 auto 1.5rem;
   padding: 1.5rem 1.75rem 1.75rem;
@@ -4213,7 +4222,7 @@ a { color: var(--pass); }
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: var(--blue-dark);
+  color: var(--ink);
 }
 .flow-learn-row {
   display: flex;
@@ -4265,10 +4274,10 @@ a { color: var(--pass); }
 /* The drawings' colours, from the tokens. Stroke widths and shapes stay in the markup. */
 .flow-svg-surface { fill: var(--surface); stroke: var(--hairline); }
 .flow-svg-copy { fill: none; stroke: #cfcdc6; }
-.flow-svg-pass { fill: var(--pass); }
+.flow-svg-neutral { fill: var(--body); }
 .flow-svg-spot { fill: var(--spot); }
 .flow-svg-ink { fill: var(--ink); }
-.flow-svg-line { fill: none; stroke: var(--pass); }
+.flow-svg-line { fill: none; stroke: var(--body); }
 .flow-svg-agree { fill: none; stroke: var(--agree); }
 .flow-svg-disagree { fill: none; stroke: var(--disagree); }
 .flow-svg-con { fill: none; stroke: var(--muted); }

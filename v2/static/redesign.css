@@ -225,8 +225,8 @@
 }
 .status-pill-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 
-.status-pill--active    { background: rgba(31,138,91,0.12);  color: var(--agree); }
-.status-pill--active    .status-pill-dot { background: var(--agree); }
+.status-pill--active    { background: rgba(31,138,91,0.12);  color: var(--success); }
+.status-pill--active    .status-pill-dot { background: var(--success); }
 .status-pill--paused    { background: rgba(180,83,9,0.12);   color: var(--spot); }
 .status-pill--paused    .status-pill-dot { background: var(--spot); }
 .status-pill--closed    { background: var(--surface2);       color: var(--muted); }
@@ -326,8 +326,8 @@
   margin-top: 3px;
 }
 .phase-stat-delta { font-size: 11px; font-weight: 600; font-family: var(--mono); }
-.phase-stat-delta--up   { color: var(--agree); }
-.phase-stat-delta--down { color: var(--disagree); }
+.phase-stat-delta--up   { color: var(--success); }
+.phase-stat-delta--down { color: var(--danger); }
 .phase-stat-note {
   font-family: var(--mono);
   font-size: 10px;
@@ -375,7 +375,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.phase-foot-ready--go   .phase-foot-ready-icon { background: var(--agree); color: #fff; }
+.phase-foot-ready--go   .phase-foot-ready-icon { background: var(--success); color: #fff; }
 .phase-foot-ready--wait .phase-foot-ready-icon { background: var(--spot);  color: #fff; }
 
 /* the primary "Move on" button — emphasis depends on rhythm direction.
@@ -517,9 +517,9 @@
   min-width: 58px;
   text-align: center;
 }
-.consequence-tag--opens   { background: rgba(31,138,91,0.12);  color: var(--agree); }
+.consequence-tag--opens   { background: rgba(31,138,91,0.12);  color: var(--success); }
 .consequence-tag--closes  { background: var(--surface2);       color: var(--muted); }
-.consequence-tag--final   { background: rgba(196,74,74,0.12);  color: var(--disagree); }
+.consequence-tag--final   { background: rgba(196,74,74,0.12);  color: var(--danger); }
 
 /* readiness checklist (machine-checked + manual) */
 .readiness {
@@ -546,8 +546,8 @@
   display: inline-flex; align-items: center; justify-content: center;
   margin-top: 1px;
 }
-.readiness-state--met    { background: var(--agree); color: #fff; }
-.readiness-state--unmet  { background: rgba(196,74,74,0.12); color: var(--disagree); border: 1px solid rgba(196,74,74,0.4); }
+.readiness-state--met    { background: var(--success); color: #fff; }
+.readiness-state--unmet  { background: rgba(196,74,74,0.12); color: var(--danger); border: 1px solid rgba(196,74,74,0.4); }
 .readiness-label { flex: 1; color: var(--body); }
 .readiness-note { color: var(--muted); font-size: 12px; }
 
@@ -683,8 +683,8 @@
 
 .btn-danger-solid {
   background: var(--surface);
-  border: 1px solid var(--disagree);
-  color: var(--disagree);
+  border: 1px solid var(--danger);
+  color: var(--danger);
   border-radius: 8px;
   padding: 8px 16px;
   font-family: var(--sans);
@@ -692,7 +692,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.btn-danger-solid:hover { background: var(--disagree); color: #fff; }
+.btn-danger-solid:hover { background: var(--danger); color: #fff; }
 .btn-danger-solid:disabled {
   opacity: 0.5; cursor: not-allowed; border-color: var(--hairline); color: var(--muted);
 }

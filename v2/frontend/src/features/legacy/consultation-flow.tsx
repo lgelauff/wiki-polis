@@ -17,7 +17,7 @@ function ExploreGlyph() {
       <line x1="42" y1="31" x2="120" y2="31" className="flow-svg-copy" strokeWidth="3.2" strokeLinecap="round" />
       <line x1="42" y1="43" x2="96" y2="43" className="flow-svg-copy" strokeWidth="3.2" strokeLinecap="round" />
       <g transform="rotate(38 150 44)">
-        <rect x="120" y="38" width="40" height="12" rx="2" className="flow-svg-pass" />
+        <rect x="120" y="38" width="40" height="12" rx="2" className="flow-svg-neutral" />
         <rect x="116" y="38" width="8" height="12" className="flow-svg-spot" />
         <path d="M160 38 L170 44 L160 50 Z" className="flow-svg-ink" />
       </g>
@@ -86,7 +86,7 @@ function DisagreeTile({x, y}: {x: number; y: number}) {
 function Pencil({x, y}: {x: number; y: number}) {
   return (
     <g transform={`rotate(34 ${x + 30} ${y + 5})`}>
-      <rect x={x} y={y} width="30" height="9" rx="1.5" className="flow-svg-pass" />
+      <rect x={x} y={y} width="30" height="9" rx="1.5" className="flow-svg-neutral" />
       <rect x={x - 3} y={y} width="6" height="9" className="flow-svg-spot" />
       <path d={`M${x + 30} ${y} L${x + 38} ${y + 4.5} L${x + 30} ${y + 9} Z`} className="flow-svg-ink" />
     </g>
@@ -96,12 +96,12 @@ function Pencil({x, y}: {x: number; y: number}) {
 function ClustersIcon() {
   return (
     <svg className="flow-learn-icon" viewBox="0 0 40 32" aria-hidden="true" focusable="false">
-      <circle cx="9" cy="11" r="3.2" className="flow-svg-pass" />
-      <circle cx="20" cy="7" r="3.2" className="flow-svg-pass" />
-      <circle cx="16" cy="19" r="3.2" className="flow-svg-pass" />
-      <circle cx="28" cy="15" r="3.2" className="flow-svg-pass" opacity="0.55" />
-      <circle cx="11" cy="25" r="3.2" className="flow-svg-pass" opacity="0.55" />
-      <circle cx="30" cy="26" r="3.2" className="flow-svg-pass" opacity="0.55" />
+      <circle cx="9" cy="11" r="3.2" className="flow-svg-neutral" />
+      <circle cx="20" cy="7" r="3.2" className="flow-svg-neutral" />
+      <circle cx="16" cy="19" r="3.2" className="flow-svg-neutral" />
+      <circle cx="28" cy="15" r="3.2" className="flow-svg-neutral" opacity="0.55" />
+      <circle cx="11" cy="25" r="3.2" className="flow-svg-neutral" opacity="0.55" />
+      <circle cx="30" cy="26" r="3.2" className="flow-svg-neutral" opacity="0.55" />
     </svg>
   );
 }
@@ -122,9 +122,9 @@ function ArgumentMapIcon() {
 function BarsIcon() {
   return (
     <svg className="flow-learn-icon" viewBox="0 0 40 32" aria-hidden="true" focusable="false">
-      <rect x="5" y="16" width="8" height="14" rx="2" className="flow-svg-pass" />
-      <rect x="16" y="8" width="8" height="22" rx="2" className="flow-svg-pass" />
-      <rect x="27" y="20" width="8" height="10" rx="2" className="flow-svg-pass" opacity="0.55" />
+      <rect x="5" y="16" width="8" height="14" rx="2" className="flow-svg-neutral" />
+      <rect x="16" y="8" width="8" height="22" rx="2" className="flow-svg-neutral" />
+      <rect x="27" y="20" width="8" height="10" rx="2" className="flow-svg-neutral" opacity="0.55" />
     </svg>
   );
 }
