@@ -267,6 +267,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const original = mode === 'suggest' ? data.currentStatement?.text ?? '' : '';
   const [text, setText] = useState(original);
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
+  const queryClient = useQueryClient();
   // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
   // statement goes straight in. Something noticed: the step shows, with its own Submit.
   const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
@@ -290,6 +291,11 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
       if (failure instanceof ApiContractError
         && (failure.code === 'command_outcome_unknown' || failure.code === 'idempotency_conflict'
           || failure.code === 'derivative_similarity_too_low')) return;
+      // Closed while the composer was open (#304 part a): reload the explore state so the New
+      // statement card locks behind it. The typed text and the refusal stay as they are.
+      if (failure instanceof ApiContractError && failure.code === 'new_statements_closed') {
+        void queryClient.invalidateQueries({queryKey: exploreStateQuery(slug).queryKey});
+      }
       checks.reset();
       textareaRef.current?.focus();
     },
@@ -367,10 +373,12 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   );
 }
 
-function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
+function OptionTriad({active, allDone, thresholdUnlocked, closed, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   active: boolean;
   allDone: boolean;
   thresholdUnlocked: boolean;
+  /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
+  closed: boolean;
   quota: number;
   quotaRemaining: number;
   votesUntilUnlock: number;
@@ -382,8 +390,11 @@ function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining,
 }) {
   const msg = useMessage();
   const disabled = !active || allDone;
-  const newStatementUnlocked = thresholdUnlocked && quotaRemaining > 0;
-  const availability = !thresholdUnlocked
+  const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
+  // Said as text on the locked card, like the other reasons it is locked.
+  const availability = closed
+    ? msg('conv-newstmt-closed')
+    : !thresholdUnlocked
     ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
     : quotaRemaining === 0
       ? msg('conv-newstmt-limit-reached')
@@ -531,9 +542,9 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         )}
 
         {!composer && !submitted && (
-          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
+          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
         )}
-        {composer && <Composer mode={composer} data={data} newStatementUnlocked={thresholdUnlocked || data.newStatement.unlocked} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
+        {composer && <Composer mode={composer} data={data} newStatementUnlocked={!data.newStatement.closed && (thresholdUnlocked || data.newStatement.unlocked)} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>

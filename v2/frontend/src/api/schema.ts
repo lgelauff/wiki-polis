@@ -1205,6 +1205,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/new-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Close or reopen new participant statements
+         * @description Organizers and site admins only (#304 part a). While closed, a new statement is refused with new_statements_closed; rewordings, votes and staff seeding are not affected.
+         */
+        put: operations["putAdminConversationNewStatements"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/recommendation-tier": {
         parameters: {
             query?: never;
@@ -1772,6 +1794,11 @@ export interface components {
         };
         /** @enum {string} */
         StaffReminderType: "phase_opened" | "phase_closing" | "results";
+        /**
+         * @description A message a super admin can queue for participants: the staff run's three, and the unanswered-items reminder (#602)
+         * @enum {string}
+         */
+        ParticipantReminderType: "phase_opened" | "phase_closing" | "results" | "unanswered";
         StaffReminderDryRunRequest: {
             reminderType: components["schemas"]["StaffReminderType"];
         };
@@ -1808,12 +1835,13 @@ export interface components {
                 today: string;
                 /** @description The last day a reminder can be queued for, as YYYY-MM-DD (UTC) */
                 lastDay: string;
-                reminderTypes: components["schemas"]["StaffReminderType"][];
+                reminderTypes: components["schemas"]["ParticipantReminderType"][];
                 /** @description Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only */
                 counts: {
                     phase_opened?: components["schemas"]["StaffReminderCounts"];
                     phase_closing?: components["schemas"]["StaffReminderCounts"];
                     results?: components["schemas"]["StaffReminderCounts"];
+                    unanswered?: components["schemas"]["StaffReminderCounts"];
                 };
                 /** @description The daily wiki-mail cap, shared by all consultations */
                 emailCap: number;
@@ -1825,7 +1853,7 @@ export interface components {
         };
         ParticipantReminder: {
             reminderId: number;
-            reminderType: components["schemas"]["StaffReminderType"];
+            reminderType: components["schemas"]["ParticipantReminderType"];
             /** @description YYYY-MM-DD (UTC) */
             sendDay: string;
             /** @description Whether a run has recorded who gets it */
@@ -1840,21 +1868,21 @@ export interface components {
             count: number;
         };
         ParticipantReminderQueueRequest: {
-            reminderType: components["schemas"]["StaffReminderType"];
+            reminderType: components["schemas"]["ParticipantReminderType"];
             /** @description YYYY-MM-DD (UTC): today up to 31 days ahead */
             sendDay: string;
         };
         ParticipantReminderQueueResponse: {
             data: {
                 reminderId: number;
-                reminderType: components["schemas"]["StaffReminderType"];
+                reminderType: components["schemas"]["ParticipantReminderType"];
                 sendDay: string;
             };
         };
         ParticipantReminderRunResponse: {
             data: {
                 reminderId: number;
-                reminderType: components["schemas"]["StaffReminderType"];
+                reminderType: components["schemas"]["ParticipantReminderType"];
                 sendDay: string;
                 outcomes: components["schemas"]["ParticipantReminderOutcome"][];
             };
@@ -2198,6 +2226,15 @@ export interface components {
         AdminReminderChannelsRequest: {
             channels: components["schemas"]["ReminderChannels"];
         };
+        AdminNewStatementsRequest: {
+            closed: boolean;
+        };
+        AdminNewStatementsResponse: {
+            data: {
+                changed: boolean;
+                settings: components["schemas"]["AdminSettings"];
+            };
+        };
         AdminReminderChannelsResponse: {
             data: {
                 changed: boolean;
@@ -2264,6 +2301,7 @@ export interface components {
                 phaseRouteLabel: string;
                 polisId: string;
                 reminderChannels: components["schemas"]["ReminderChannels"];
+                newStatementsClosed: boolean;
             };
             recommendations: components["schemas"]["AdminRecommendations"];
             eligibility: {
@@ -3296,6 +3334,8 @@ export interface components {
         };
         NewStatementAvailability: {
             unlocked: boolean;
+            /** @description The organizer closed new statements by hand (#304 part a). Rewordings are still accepted. */
+            closed: boolean;
             unlockAfter: number;
             quota: number;
             used: number;
@@ -3353,6 +3393,11 @@ export interface components {
             statement: string;
             canVote: boolean;
             voted: boolean;
+            /**
+             * @description The participant's own answer to this card, read from the voting service's database for this request and not stored. Null when the card is not answered, or when the answer cannot be read.
+             * @enum {string|null}
+             */
+            choice: "agree" | "pass" | "disagree" | null;
             arguments: {
                 for: components["schemas"]["InformedVotingArgument"][];
                 against: components["schemas"]["InformedVotingArgument"][];
@@ -3462,6 +3507,7 @@ export interface components {
             dataAvailability: {
                 detailedCounts: boolean;
                 opinionGroups: boolean;
+                /** @description True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement. */
                 personalLens: boolean;
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
@@ -3489,6 +3535,12 @@ export interface components {
                 revealState: "pending" | "open" | "revealed" | "expired" | null;
             };
             links: components["schemas"]["ResultsLinks"];
+            answerPairs?: components["schemas"]["AnswerPairs"];
+            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            answerChanges?: {
+                featuredStatementId: number;
+                table: components["schemas"]["AnswerTable"];
+            }[];
         };
         ResultsMetaStatement: {
             statement: string;
@@ -3566,17 +3618,54 @@ export interface components {
             agreementShift: number | null;
             /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
-            /** @enum {string|null} */
+            /**
+             * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
+             * @enum {string|null}
+             */
             viewerChoice: "agree" | "pass" | "disagree" | null;
-            /** @enum {string|null} */
+            /**
+             * @description Not used: always null. Opinion groups are not part of the personal view.
+             * @enum {string|null}
+             */
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
+            /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
             /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
             arguments?: {
                 for: string[];
                 against: string[];
             };
+        };
+        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor). No single cell is suppressed: a table is shown whole or not at all. */
+        AnswerTable: {
+            /** @description Fewer people in the table than the reporting floor (10): base, percentages and counts are null. */
+            belowFloor: boolean;
+            /** @description How many people the table counts: exact after close, a range of five before. */
+            base: components["schemas"]["ReportedParticipantCount"];
+            /** @description Each cell as a percentage of the base: a whole percent, rounded once by the server, after close; a band of ten points before close, as every percentage before the final report. */
+            percentages: components["schemas"]["ReportedPercentage"][][] | null;
+            /** @description Each cell as an exact number of people; null before close, where the results show no exact counts. */
+            counts: number[][] | null;
+        };
+        /** @description How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from viewerChoice on the two statements. */
+        AnswerPairs: {
+            pairs: {
+                /** @description Featured statement id of the rows. */
+                a: number;
+                /** @description Featured statement id of the columns. */
+                b: number;
+                /** @description Three by three, in the order agree, pass, disagree, over everyone who answered both statements. */
+                grid: components["schemas"]["AnswerTable"];
+                /** @description Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements. */
+                quadrants: components["schemas"]["AnswerTable"];
+            }[];
+            /** @description The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Always a pair whose tables are shown; null when no pair is shown. */
+            default: {
+                a: number;
+                b: number;
+            } | null;
         };
         PersonalDelta: {
             /** @enum {string} */
@@ -6701,7 +6790,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Quota, derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome */
+            /** @description Quota, new statements closed by the organizer (new_statements_closed), derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7949,6 +8038,59 @@ export interface operations {
                 };
             };
             /** @description Not one of the three choices */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationNewStatements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNewStatementsRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNewStatementsResponse"];
+                };
+            };
+            /** @description closed is not a boolean */
             400: {
                 headers: {
                     [name: string]: unknown;

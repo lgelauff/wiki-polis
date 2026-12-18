@@ -288,6 +288,7 @@ TAGS:
     - admin-participant-reminder-run-btn
     - admin-participant-reminder-run-done
     - admin-participant-reminder-not-yet
+    - admin-participant-reminder-type-unanswered
     - admin-updates-download-heading
     - admin-updates-download-summary
     - admin-updates-download-purpose
@@ -648,10 +649,15 @@ TAGS:
     - stmts-import-skipped
     - stmts-import-submit
     - stmts-import-too-long
+    - stmts-meta-many
     - stmts-meta-mark
     - stmts-meta-unmark
     - stmts-meta-warn-responses
+    - stmts-moderation-auto
+    - stmts-moderation-legend
+    - stmts-moderation-moderate
     - stmts-modsettings-heading
+    - stmts-new-closed-label
     - stmts-pending-empty
     - stmts-seed-corrects-label
     - stmts-seed-corrects-not-found
@@ -659,7 +665,6 @@ TAGS:
     - stmts-seed-label
     - stmts-seed-meta-label
     - stmts-seed-submit
-    - stmts-strict-label
     - stmts-vlabel-a
     - stmts-vlabel-d
     - stmts-vlabel-p

@@ -195,3 +195,8 @@ def test_clear_majority_respects_the_floor():
 
 def test_clear_majority_none_qualifies():
     assert rules.clear_majority({'a': (5, 5, 10), 'b': (60, 30, 100)}, floor=10) == {}
+
+
+def test_a_participants_own_minimum_for_the_answer_tables_is_the_base_minimum():
+    # B3-P30: the same 10 as the reporting floor, not a separate number to keep in step.
+    assert rules.MIN_OWN_RESPONSES == rules.MIN_TOTAL == 10

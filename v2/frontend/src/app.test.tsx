@@ -248,7 +248,7 @@ test('edits settings and legacy eligibility through one typed command', async ()
   // The eligibility fields show only under wiki-based access (#406 part b), so the stored
   // row here is wiki-based.
   server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
     recommendations: {tier: 'medium', tiers: [
       {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
       {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
@@ -318,7 +318,7 @@ test('moderates statements and imports approved seeds through typed commands', a
   // No help card or explanation on the page: labels, values and controls (#473 B5).
   expect(screen.queryByText(/How statement management works|seed-marked/)).toBeNull();
   // #478: the Approval control moved to Settings > Basics, so this page no longer owns it.
-  expect(screen.queryByRole('checkbox', {name: /Strict moderation/})).toBeNull();
+  expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: /^Approve statement/}));
   // Approving takes the row out of the waiting list and into the approved one.
   await waitFor(() => expect(screen.queryByText('A participant proposal awaiting review.')).toBeNull());
@@ -424,7 +424,7 @@ function serveInvitationListSettings() {
   server.use(http.get(
     new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(),
     () => HttpResponse.json({data: {
-      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email'},
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
       recommendations: {tier: 'medium', tiers: [
         {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
       ]},
@@ -917,13 +917,17 @@ test('opens the preliminary tab from the canonical report link', async () => {
   expect(await screen.findByRole('tab', {name: 'Preliminary results'})).toHaveAttribute('aria-selected', 'true');
   expect(await screen.findByRole('heading', {name: testMessages['report-clear-majority']!})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Most divisive'})).toBeVisible();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  // No cross-round comparison table before close. The support line's own table (#229)
+  // is the text form of that line, for the informed round alone.
+  expect(document.querySelector('.report-table')).toBeNull();
   // One label per ranked row, each with the edges of the agree and the pass band.
   const labels = [...document.querySelectorAll('.p6-bar-label')].map((node) => node.textContent ?? '');
   expect(labels).toHaveLength(2);
   for (const label of labels) expect(label).toMatch(/70%.*80%.*20%.*30%/);
-  // No own-vote line until the personal lens (owner, 2026-10-17).
+  // No "Yours" line in the ranked rows; own answers are on the support line, and only
+  // when the server says it sent them (personalLens).
   expect(document.querySelector('.p6-my-vote')).toBeNull();
+  expect(document.querySelector('.lens-mark--plain')).not.toBeNull();
 });
 
 test('stays usable when the message catalogue is unavailable', async () => {

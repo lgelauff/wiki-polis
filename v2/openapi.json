@@ -941,7 +941,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           },
           "409": {
-            "description": "Quota, derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome",
+            "description": "Quota, new statements closed by the organizer (new_statements_closed), derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
           },
           "502": {
@@ -1299,6 +1299,15 @@
         "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/new-statements": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "put": {"operationId": "putAdminConversationNewStatements", "summary": "Close or reopen new participant statements", "description": "Organizers and site admins only (#304 part a). While closed, a new statement is refused with new_statements_closed; rewordings, votes and staff seeding are not affected.", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminNewStatementsRequest"}}}}, "responses": {
+        "200": {"description": "Update receipt and refreshed settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminNewStatementsResponse"}}}},
+        "400": {"description": "closed is not a boolean", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/admin/conversations/{conversationId}/recommendation-tier": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "put": {"operationId": "putAdminConversationRecommendationTier", "summary": "Set the advisory recommendation tier", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminRecommendationTierRequest"}}}}, "responses": {
@@ -1548,15 +1557,16 @@
       "StaffReminderResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "sendAvailable", "reminderTypes", "counts"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS"}, "sendAvailable": {"type": "boolean", "description": "Whether a real send is set up on this server: both bot logins and Proto's public address"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count)", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}}}}}}},
       "StaffReminderCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}},
       "StaffReminderType": {"type": "string", "enum": ["phase_opened", "phase_closing", "results"]},
+      "ParticipantReminderType": {"type": "string", "enum": ["phase_opened", "phase_closing", "results", "unanswered"], "description": "A message a super admin can queue for participants: the staff run's three, and the unanswered-items reminder (#602)"},
       "StaffReminderDryRunRequest": {"type": "object", "required": ["reminderType"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}}},
       "StaffReminderSendRequest": {"type": "object", "required": ["reminderType", "confirmedCounts"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "confirmedCounts": {"type": "object", "required": ["email", "talk"], "additionalProperties": false, "description": "The recipients per channel the super admin saw in the confirm step; the send is refused if they changed", "properties": {"email": {"type": "integer", "minimum": 0}, "talk": {"type": "integer", "minimum": 0}}}}},
       "StaffReminderDryRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "rows"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "rows": {"type": "array", "items": {"type": "object", "required": ["username", "channel", "status", "reason", "errorCode"], "additionalProperties": false, "properties": {"username": {"type": ["string", "null"]}, "channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed"]}, "reason": {"type": ["string", "null"], "enum": ["not_emailable", "refused", "nobots", "throttled", "blocked", "lagged", "outcome_unknown", "api_error", null]}, "errorCode": {"type": ["string", "null"]}}}}}}}},
-      "ParticipantRemindersResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "today", "lastDay", "reminderTypes", "counts", "emailCap", "emailRoomToday", "reminders"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not"}, "today": {"type": "string", "description": "Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for"}, "lastDay": {"type": "string", "description": "The last day a reminder can be queued for, as YYYY-MM-DD (UTC)"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/StaffReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}}}, "emailCap": {"type": "integer", "minimum": 0, "description": "The daily wiki-mail cap, shared by all consultations"}, "emailRoomToday": {"type": "integer", "minimum": 0, "description": "How many more wiki-mails fit under the cap today (UTC)"}, "reminders": {"type": "array", "description": "This consultation's reminders that are for today or later, or still waiting to be handed out", "items": {"$ref": "#/components/schemas/ParticipantReminder"}}}}}},
-      "ParticipantReminder": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "handled", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC)"}, "handled": {"type": "boolean", "description": "Whether a run has recorded who gets it"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}},
+      "ParticipantRemindersResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["wiki", "wikiHost", "automatedSendApproved", "today", "lastDay", "reminderTypes", "counts", "emailCap", "emailRoomToday", "reminders"], "additionalProperties": false, "properties": {"wiki": {"type": "string"}, "wikiHost": {"type": ["string", "null"]}, "automatedSendApproved": {"type": "boolean", "description": "Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not"}, "today": {"type": "string", "description": "Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for"}, "lastDay": {"type": "string", "description": "The last day a reminder can be queued for, as YYYY-MM-DD (UTC)"}, "reminderTypes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderType"}}, "counts": {"type": "object", "additionalProperties": false, "description": "Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only", "properties": {"phase_opened": {"$ref": "#/components/schemas/StaffReminderCounts"}, "phase_closing": {"$ref": "#/components/schemas/StaffReminderCounts"}, "results": {"$ref": "#/components/schemas/StaffReminderCounts"}, "unanswered": {"$ref": "#/components/schemas/StaffReminderCounts"}}}, "emailCap": {"type": "integer", "minimum": 0, "description": "The daily wiki-mail cap, shared by all consultations"}, "emailRoomToday": {"type": "integer", "minimum": 0, "description": "How many more wiki-mails fit under the cap today (UTC)"}, "reminders": {"type": "array", "description": "This consultation's reminders that are for today or later, or still waiting to be handed out", "items": {"$ref": "#/components/schemas/ParticipantReminder"}}}}}},
+      "ParticipantReminder": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "handled", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/ParticipantReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC)"}, "handled": {"type": "boolean", "description": "Whether a run has recorded who gets it"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}},
       "ParticipantReminderOutcome": {"type": "object", "required": ["channel", "status", "count"], "additionalProperties": false, "properties": {"channel": {"type": "string", "enum": ["email", "talk"]}, "status": {"type": "string", "enum": ["pending", "sent", "dry_run", "combined", "skipped_expired", "skipped_optout", "not_sent_limit", "failed"]}, "count": {"type": "integer", "minimum": 1}}},
-      "ParticipantReminderQueueRequest": {"type": "object", "required": ["reminderType", "sendDay"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC): today up to 31 days ahead"}}},
-      "ParticipantReminderQueueResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "reminderType", "sendDay"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string"}}}}},
-      "ParticipantReminderRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/StaffReminderType"}, "sendDay": {"type": "string"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}}}},
+      "ParticipantReminderQueueRequest": {"type": "object", "required": ["reminderType", "sendDay"], "additionalProperties": false, "properties": {"reminderType": {"$ref": "#/components/schemas/ParticipantReminderType"}, "sendDay": {"type": "string", "description": "YYYY-MM-DD (UTC): today up to 31 days ahead"}}},
+      "ParticipantReminderQueueResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "reminderType", "sendDay"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/ParticipantReminderType"}, "sendDay": {"type": "string"}}}}},
+      "ParticipantReminderRunResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["reminderId", "reminderType", "sendDay", "outcomes"], "additionalProperties": false, "properties": {"reminderId": {"type": "integer"}, "reminderType": {"$ref": "#/components/schemas/ParticipantReminderType"}, "sendDay": {"type": "string"}, "outcomes": {"type": "array", "items": {"$ref": "#/components/schemas/ParticipantReminderOutcome"}}}}}},
       "ReminderTestSendResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["outcome", "reason", "code", "sentVia"], "additionalProperties": false, "properties": {"outcome": {"type": "string", "enum": ["sent", "dry_run", "failed", "unknown"]}, "reason": {"type": ["string", "null"], "enum": ["no_credentials", "not_emailable", "nobots", "throttled", "blocked", "lagged", "outcome_unknown", "api_error", null]}, "code": {"type": ["string", "null"]}, "sentVia": {"type": ["string", "null"]}}}}},
       "AdminTerminationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminTermination"}}},
       "AdminTermination": {"type": "object", "required": ["conversation", "deletion", "links"], "additionalProperties": false, "properties": {
@@ -1630,6 +1640,8 @@
       "AdminSettingsUpdateResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "changedFields", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "changedFields": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "ReminderChannels": {"type": "string", "enum": ["email", "talk", "both"], "description": "Which channels reminders may use: wiki-mail only, talk page only, or both."},
       "AdminReminderChannelsRequest": {"type": "object", "required": ["channels"], "additionalProperties": false, "properties": {"channels": {"$ref": "#/components/schemas/ReminderChannels"}}},
+      "AdminNewStatementsRequest": {"type": "object", "required": ["closed"], "additionalProperties": false, "properties": {"closed": {"type": "boolean"}}},
+      "AdminNewStatementsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "AdminReminderChannelsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "settings"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "settings": {"$ref": "#/components/schemas/AdminSettings"}}}}},
       "AdminRecommendationTierRequest": {"type": "object", "required": ["tier"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}}},
       "AdminRecommendationTierResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "recommendations"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"}}}}},
@@ -1638,7 +1650,7 @@
       "EligibilityPolicyRule": {"type": "object", "required": ["metric", "operator", "value"], "additionalProperties": false, "properties": {"metric": {"type": "string"}, "operator": {"type": "string"}, "value": {}, "wiki": {"type": "string"}, "namespace": {"type": "string"}, "within": {"$ref": "#/components/schemas/EligibilityPolicySpan"}}},
       "EligibilityPolicySpan": {"type": "object", "required": ["amount", "unit"], "properties": {"amount": {"type": "number"}, "unit": {"type": "string"}}},
       "AdminSettings": {"type": "object", "required": ["conversation", "recommendations", "eligibility", "capabilities", "accessChange", "links"], "additionalProperties": false, "properties": {
-        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string"}, "outroHtml": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}}},
+        "conversation": {"type": "object", "required": ["id", "slug", "title", "introHtml", "outroHtml", "accessPolicy", "gated", "gatingType", "announce", "information", "resultsShared", "showUsernames", "accessRequestText", "phaseRoute", "phaseRouteLabel", "polisId", "reminderChannels", "newStatementsClosed"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "introHtml": {"type": "string"}, "outroHtml": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gated": {"type": "boolean"}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "announce": {"type": "boolean"}, "information": {"type": "boolean"}, "resultsShared": {"type": "boolean"}, "showUsernames": {"type": "boolean"}, "accessRequestText": {"type": ["string", "null"]}, "phaseRoute": {"type": "string"}, "phaseRouteLabel": {"type": "string"}, "polisId": {"type": "string"}, "reminderChannels": {"$ref": "#/components/schemas/ReminderChannels"}, "newStatementsClosed": {"type": "boolean"}}},
         "recommendations": {"$ref": "#/components/schemas/AdminRecommendations"},
         "eligibility": {"type": "object", "required": ["configured", "eventId", "label", "policy"], "additionalProperties": false, "properties": {"configured": {"type": "boolean"}, "eventId": {"type": "string"}, "label": {"type": ["string", "null"]}, "policy": {"oneOf": [{"$ref": "#/components/schemas/EligibilityPolicy"}, {"type": "null"}], "description": "The stored policy, when it is on canivote's list; filled only for a viewer who may not edit the settings (an editor reads GET /admin/eligibility-policies)."}}},
         "capabilities": {"type": "object", "required": ["edit", "switchDemo"], "additionalProperties": false, "properties": {"edit": {"type": "boolean"}, "switchDemo": {"type": "boolean", "description": "Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started)."}}},
@@ -2898,10 +2910,11 @@
       },
       "NewStatementAvailability": {
         "type": "object",
-        "required": ["unlocked", "unlockAfter", "quota", "used", "remaining"],
+        "required": ["unlocked", "closed", "unlockAfter", "quota", "used", "remaining"],
         "additionalProperties": false,
         "properties": {
           "unlocked": {"type": "boolean"},
+          "closed": {"type": "boolean", "description": "The organizer closed new statements by hand (#304 part a). Rewordings are still accepted."},
           "unlockAfter": {"type": "integer", "minimum": 0},
           "quota": {"type": "integer", "minimum": 0},
           "used": {"type": "integer", "minimum": 0},
@@ -2996,13 +3009,14 @@
       },
       "InformedVotingCard": {
         "type": "object",
-        "required": ["featuredStatementId", "statement", "canVote", "voted", "arguments"],
+        "required": ["featuredStatementId", "statement", "canVote", "voted", "choice", "arguments"],
         "additionalProperties": false,
         "properties": {
           "featuredStatementId": {"type": "integer", "minimum": 1},
           "statement": {"type": "string", "minLength": 1},
           "canVote": {"type": "boolean"},
           "voted": {"type": "boolean"},
+          "choice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The participant's own answer to this card, read from the voting service's database for this request and not stored. Null when the card is not answered, or when the answer cannot be read."},
           "arguments": {
             "type": "object",
             "required": ["for", "against"],
@@ -3187,7 +3201,7 @@
             "properties": {
               "detailedCounts": {"type": "boolean"},
               "opinionGroups": {"type": "boolean"},
-              "personalLens": {"type": "boolean"},
+              "personalLens": {"type": "boolean", "description": "True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement."},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
               "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."}
             }
@@ -3216,7 +3230,21 @@
               "revealState": {"type": ["string", "null"], "enum": ["pending", "open", "revealed", "expired", null]}
             }
           },
-          "links": {"$ref": "#/components/schemas/ResultsLinks"}
+          "links": {"$ref": "#/components/schemas/ResultsLinks"},
+          "answerPairs": {"$ref": "#/components/schemas/AnswerPairs"},
+          "answerChanges": {
+            "type": "array",
+            "description": "Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement.",
+            "items": {
+              "type": "object",
+              "required": ["featuredStatementId", "table"],
+              "additionalProperties": false,
+              "properties": {
+                "featuredStatementId": {"type": "integer", "minimum": 1},
+                "table": {"$ref": "#/components/schemas/AnswerTable"}
+              }
+            }
+          }
         }
       },
       "ResultsMetaStatement": {
@@ -3306,10 +3334,10 @@
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview)."},
           "clearMajority": {"oneOf": [{"$ref": "#/components/schemas/ClearMajority"}, {"type": "null"}], "description": "The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test."},
-          "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
-          "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null]},
-          "viewerMatchesGroup": {"type": ["boolean", "null"]},
-          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}]},
+          "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
+          "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Not used: always null. Opinion groups are not part of the personal view."},
+          "viewerMatchesGroup": {"type": ["boolean", "null"], "description": "Not used: always null."},
+          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}], "description": "The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise."},
           "arguments": {
             "type": "object",
             "required": ["for", "against"],
@@ -3319,6 +3347,55 @@
               "for": {"type": "array", "items": {"type": "string"}},
               "against": {"type": "array", "items": {"type": "string"}}
             }
+          }
+        }
+      },
+      "AnswerTable": {
+        "type": "object",
+        "description": "A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor). No single cell is suppressed: a table is shown whole or not at all.",
+        "required": ["belowFloor", "base", "percentages", "counts"],
+        "additionalProperties": false,
+        "properties": {
+          "belowFloor": {"type": "boolean", "description": "Fewer people in the table than the reporting floor (10): base, percentages and counts are null."},
+          "base": {"$ref": "#/components/schemas/ReportedParticipantCount", "description": "How many people the table counts: exact after close, a range of five before."},
+          "percentages": {
+            "type": ["array", "null"],
+            "description": "Each cell as a percentage of the base: a whole percent, rounded once by the server, after close; a band of ten points before close, as every percentage before the final report.",
+            "items": {"type": "array", "items": {"$ref": "#/components/schemas/ReportedPercentage"}}
+          },
+          "counts": {
+            "type": ["array", "null"],
+            "description": "Each cell as an exact number of people; null before close, where the results show no exact counts.",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+          }
+        }
+      },
+      "AnswerPairs": {
+        "type": "object",
+        "description": "How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from viewerChoice on the two statements.",
+        "required": ["pairs", "default"],
+        "additionalProperties": false,
+        "properties": {
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["a", "b", "grid", "quadrants"],
+              "additionalProperties": false,
+              "properties": {
+                "a": {"type": "integer", "minimum": 1, "description": "Featured statement id of the rows."},
+                "b": {"type": "integer", "minimum": 1, "description": "Featured statement id of the columns."},
+                "grid": {"$ref": "#/components/schemas/AnswerTable", "description": "Three by three, in the order agree, pass, disagree, over everyone who answered both statements."},
+                "quadrants": {"$ref": "#/components/schemas/AnswerTable", "description": "Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements."}
+              }
+            }
+          },
+          "default": {
+            "type": ["object", "null"],
+            "description": "The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Always a pair whose tables are shown; null when no pair is shown.",
+            "required": ["a", "b"],
+            "additionalProperties": false,
+            "properties": {"a": {"type": "integer", "minimum": 1}, "b": {"type": "integer", "minimum": 1}}
           }
         }
       },

@@ -297,7 +297,7 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
   renderAsQqx();
   const {container} = renderReport(previewFixture, 'qqx');
 
-  const table = await screen.findByRole('table', {}, {timeout: 5000});
+  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
   // The Explore tally (most divisive and in the table; below the 2/3 line, so not in the clear-majority list)
   // and the informed one (in the table).
@@ -329,7 +329,7 @@ test('under qqx, the published report keeps its shift column, its lines about th
   renderAsQqx();
   const {container} = renderReport(reportFixture, 'qqx');
 
-  const table = await screen.findByRole('table', {}, {timeout: 5000});
+  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
   expect(table.querySelectorAll('thead th')).toHaveLength(4);
   expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
   expect(table.querySelector('.p6-shift')).not.toBeNull();
