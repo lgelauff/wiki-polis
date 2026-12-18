@@ -649,6 +649,7 @@ TAGS:
     - stmts-import-skipped
     - stmts-import-submit
     - stmts-import-too-long
+    - stmts-meta-many
     - stmts-meta-mark
     - stmts-meta-unmark
     - stmts-meta-warn-responses
