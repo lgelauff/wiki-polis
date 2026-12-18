@@ -70,14 +70,16 @@ XML_NAMESPACES = {
     'http://www.w3.org/2000/xmlns/',
 }
 
-# Strings that React and React Router keep in the built bundle, found by the first scan of
-# a real build. Each is text in an error message or a dummy base for URL parsing; the
-# library prints it, and never requests it. Exact match, and only for the built bundle:
-# a source file naming one of these is still reported.
+# Strings that React, React Router and ProseMirror keep in the built bundle, found by the
+# first scan of a real build. Each is text in an error message or a dummy base for URL
+# parsing; the library prints it, and never requests it. Exact match, and only for the built
+# bundle: a source file naming one of these is still reported.
 BUNDLE_MESSAGE_STRINGS = {
     'https://react.dev/errors/',
     'https://reactrouter.com/en/main/routers/picking-a-router',
     'http://localhost',
+    # prosemirror-model, in the error for a node without a way to create it (#631 part b).
+    'https://prosemirror.net/docs/guide/#generatable',
 }
 
 # An absolute URL: http(s)://host..., ws(s)://host..., or //host.tld... (a bare `//word` is
