@@ -378,6 +378,18 @@ _V2_ROOT = _I18N_DIR.parent
 # that a static scan cannot resolve. Those are guarded by their prefix, not here.
 _CALL_SITE_RE = _re.compile(r"""\b(?:msg|_)\(\s*(['"])([A-Za-z0-9][A-Za-z0-9._-]*)\1\s*[,)]""")
 
+# Two more literal forms the call above does not match (#399 part a):
+# - a choice inside the call: msg(open ? 'conv-tips-hide' : 'conv-tips-show'). The condition
+#   may hold its own quoted text (type === 'statement'); it may not open a bracket, so the
+#   match cannot run on past the call into a later JSX expression.
+# - the server's own lookup: i18n.resolve('reminder-mail-footer', locale, ...).
+# A `key:` property in an object literal ({id: 'approved', key: 'admin-moderation-...'}) is
+# deliberately not read: the same property names tiers, phases and keyboard keys elsewhere.
+_KEY = r"""[A-Za-z0-9][A-Za-z0-9._-]*"""
+_TERNARY_RE = _re.compile(
+    r"""\bmsg\(\s*[^?\n(){}<>]*\?\s*(['"])(%s)\1\s*:\s*(['"])(%s)\3""" % (_KEY, _KEY))
+_RESOLVE_RE = _re.compile(r"""\bi18n\.resolve\(\s*(['"])(%s)\1\s*,""" % _KEY)
+
 # The React SPA is the only surface, so frontend/src is the half that matters. The Python
 # globs stay because server-side copy may yet be keyed. There is no templates/ glob: the
 # Jinja frontend was deleted, and a glob that matches nothing reads like coverage.
@@ -400,7 +412,11 @@ _INDIRECT_KEY_FILES = ('frontend/src/i18n/server-labels.ts',)
 
 
 def _scan_text(text):
-    return [m.group(2) for m in _CALL_SITE_RE.finditer(text)]
+    keys = [m.group(2) for m in _CALL_SITE_RE.finditer(text)]
+    for m in _TERNARY_RE.finditer(text):
+        keys += [m.group(2), m.group(4)]
+    keys += [m.group(2) for m in _RESOLVE_RE.finditer(text)]
+    return keys
 
 
 def _scan_map_values(text):
@@ -460,6 +476,15 @@ def test_call_site_scanner_reads_literals_and_skips_runtime_built_keys():
     assert _scan_text("flash(_('flash-banned'), 'success')") == ['flash-banned']
     assert _scan_text("_('phase-label-' + stage['key'])") == []      # runtime-built: skipped
     assert _scan_text("thing_('not-a-message')") == []               # not a message call
+    # The forms added for #399 part a, guarded the same way.
+    assert _scan_text("msg(open ? 'conv-tips-hide' : 'conv-tips-show')") == [
+        'conv-tips-hide', 'conv-tips-show']
+    assert _scan_text("msg(type === 'statement' ? 'flags-review-statements' : 'flags-review-arguments')") == [
+        'flags-review-statements', 'flags-review-arguments']
+    assert _scan_text("i18n.resolve('reminder-mail-footer', locale, (link,))") == [
+        'reminder-mail-footer']
+    assert _scan_text("i18n.resolve(f'reminder-mail-subject-{kind}', locale)") == []  # runtime-built
+    assert _scan_text("msg('a-b', n)}{x ? 'closed' : 'paused'}") == ['a-b']  # stays in the call
 
     # The indirect scan, guarded the same way: server-labels.ts reaches its keys through a
     # map, and if this regex stops matching that shape the key check below silently stops
