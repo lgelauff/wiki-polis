@@ -1378,15 +1378,46 @@ h3.conv-card-title-wrap {
   color: var(--muted);
   margin-top: 2px;
 }
-/* Writing tips in the statement box (#462): ordinary content above the field. */
-.writing-tips {
+/* Writing tips (#711): a small pop-up above the line that holds "Writing tips", so it never
+   covers the text box; not modal. It spans from that line's start edge (logical insets, so
+   from the right in RTL) and is never wider than the line: on a phone the button can sit
+   anywhere in the line, and a pop-up anchored on the button ran off the screen. */
+:has(> .writing-tips-anchor) {
+  position: relative;
+}
+.writing-tips-popup {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 20;
+  width: min(22rem, 100%);
+  padding: 10px 12px;
+  background: var(--surface, #fff);
+  color: var(--text, inherit);
+  border: 1px solid var(--hairline, #ddd);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
   font-size: 13px;
-  color: var(--muted);
-  margin: 6px 0;
+  text-align: start;
+}
+.writing-tips-popup:focus {
+  outline: none;
+}
+.writing-tips-popup:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.writing-tips-popup-title {
+  font-weight: 600;
+  margin: 0 0 4px;
 }
 .writing-tips-list {
-  margin: 4px 0 0;
+  margin: 4px 0 8px;
   padding-inline-start: 1.25em;
+}
+.writing-tips-close {
+  font: inherit;
+  font-size: 13px;
 }
 .writing-tips-toggle,
 .writing-tips-dismiss {
@@ -1406,6 +1437,8 @@ h3.conv-card-title-wrap {
   outline-offset: 2px;
 }
 .writing-tips-nudge {
+  font-size: 13px;
+  color: var(--muted);
   margin: 4px 0 0;
 }
 /* The Check step between drafting and submitting (#559 part a). */
@@ -1418,9 +1451,20 @@ h3.conv-card-title-wrap {
   font-size: 15px;
   margin: 0 0 6px;
 }
-.statement-check-list {
+/* The Check step's findings (#711): one short line each, above the buttons; no heading or
+   box. Focus moves here for screen readers, without an outline: nothing here is typed in. */
+.statement-check--lines {
+  border-top: 0;
+  padding-top: 0;
+}
+.statement-check-findings {
   margin: 0 0 8px;
-  padding-inline-start: 1.25em;
+}
+.statement-check-findings:focus {
+  outline: none;
+}
+.statement-check-finding + .statement-check-finding {
+  margin-top: 4px;
 }
 .statement-check-suggestion {
   margin: 4px 0;

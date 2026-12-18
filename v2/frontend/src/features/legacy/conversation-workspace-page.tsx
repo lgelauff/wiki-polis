@@ -23,7 +23,7 @@ import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
-import {WritingTips} from './writing-tips';
+import {WritingTipsButton, WritingTipsNudge, useWritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
@@ -311,6 +311,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
     if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
   }
   const msg = useMessage();
+  const tips = useWritingTips();
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
   const helperId = suggest ? 'composer-suggest-helper' : 'composer-newstmt-helper';
@@ -340,11 +341,11 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
       <div className="v2-composer-header">
         <div>
           <div className="v2-composer-title" id={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'}>{title}</div>
-          <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{' '}<InternalLink href="/help/statements" target="_blank" rel="noopener">{msg('conv-writing-tips')}<span className="sr-only">{' '}{msg('common-opens-in-new-tab')}</span></InternalLink></div>
+          <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{' '}<WritingTipsButton tips={tips} /></div>
         </div>
         <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
       </div>
-      <WritingTips text={text} />
+      <WritingTipsNudge text={text} tips={tips} />
       <textarea ref={textareaRef} readOnly={checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording} className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
@@ -356,7 +357,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
         </div>
       </div>
       {checks.step !== null && !farRewording && (
-        <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending}
+        <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending} tips={tips}
           onUse={(suggestion) => { setText(suggestion); mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
           onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
           onSubmit={() => mutation.mutate('as-typed')} />

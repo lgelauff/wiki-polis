@@ -3,6 +3,7 @@ import {useEffect, useId, useRef, useState} from 'react';
 import type {components} from '../../api/schema';
 import {checkStatementDraft} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
+import {OpenTips, type WritingTipsState} from './writing-tips';
 
 type Criterion = components['schemas']['ExploreState']['statementChecks'][number];
 type Existing = components['schemas']['StatementCheckResponse']['data']['existing'];
@@ -65,30 +66,30 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
 }
 
 /** The step between drafting and submitting (#559 part a, owner B9-2, B9-3), shown only when
- *  a check noticed something (owner, 2026-12-15). One "Keep editing" / "Submit" pair; "Use
- *  this text" only where a check offers one. Advice only: Submit is always there. Focus goes
- *  to its heading, which is the one announcement. */
-export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
+ *  a check noticed something (owner, 2026-12-15). Each finding is one short line above the
+ *  buttons, with "Writing tips" after it, and no heading or box of its own (#711). One "Keep
+ *  editing" / "Submit" pair; "Use this text" only where a check offers one. Advice only:
+ *  Submit is always there. Focus goes to the findings, which are the one announcement; it
+ *  draws no outline there, as nothing there is typed into. */
+export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubmit}: {
   id: string;
   findings: Finding[];
   submitting: boolean;
+  tips: WritingTipsState;
   onUse: (suggestion: string) => void;
   onEdit: () => void;
   onSubmit: () => void;
 }) {
   const msg = useMessage();
-  const ids = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
+  const lines = useRef<HTMLDivElement>(null);
+  useEffect(() => { lines.current?.focus(); }, []);
   return (
-    <section id={id} className="statement-check" aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} ref={heading} tabIndex={-1} className="statement-check-heading">
-        {msg('conv-check-heading')}
-      </h3>
-      <ul className="statement-check-list">
-        {findings.map((finding) => (
-          <li key={finding.criterion}>
+    <div id={id} className="statement-check statement-check--lines">
+      <div ref={lines} tabIndex={-1} className="statement-check-findings">
+        {findings.map((finding, index) => (
+          <div key={finding.criterion} className="statement-check-finding">
             {finding.existing ? <SimilarStatement existing={finding.existing} /> : msg(MESSAGES[finding.criterion])}
+            {index === findings.length - 1 && !finding.existing && <>{' '}<OpenTips tips={tips} /></>}
             {finding.suggestion !== null && <>
               <p className="statement-check-suggestion">
                 {msg('conv-check-suggestion')} <q><bdi>{finding.suggestion}</bdi></q>
@@ -96,16 +97,16 @@ export function CheckStep({id, findings, submitting, onUse, onEdit, onSubmit}: {
               <button type="button" className="btn-small btn-muted"
                 onClick={() => onUse(finding.suggestion!)}>{msg('conv-check-use')}</button>
             </>}
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
       <div className="v2-composer-btns">
         <button type="button" className="btn-small btn-muted" onClick={onEdit}>{msg('conv-check-edit')}</button>
         <button type="button" className="propose-submit-btn" disabled={submitting} onClick={onSubmit}>
           {msg('conv-composer-submit')}
         </button>
       </div>
-    </section>
+    </div>
   );
 }
 
