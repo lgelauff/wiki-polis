@@ -15,7 +15,8 @@ Design notes from the expert review:
 - Redaction happens in the *formatter* (post-format), so it also scrubs exception
   tracebacks rendered by the formatter (which a record-level filter cannot see).
 - participant_id is the internal id only (never username / mw_username / xid) and is read
-  best-effort from ``g`` — the factory never issues a query.
+  best-effort from ``g`` — the factory never issues a query (it reads the identity
+  key, so not even for an object a commit has expired).
 """
 
 import json
@@ -29,7 +30,9 @@ from datetime import datetime, timezone
 
 import requests
 from flask import g, has_request_context
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import make_url  # noqa: F401  (re-exported for callers/tests)
+from sqlalchemy.exc import NoInspectionAvailable
 
 _HANDLER_NAME = 'wikipolis-stderr'
 _LOKI_HANDLER_NAME = 'wikipolis-loki'
@@ -42,11 +45,13 @@ _REDACTIONS = [
     # credentials embedded in a URL: scheme://[user]:PASSWORD@host -> scheme://[user]:***@host
     # (username optional so scheme://:password@host is also caught)
     (re.compile(r'(://[^:/?#\s]*:)[^@/?#\s]+(@)'), r'\1***\2'),
-    # Voucher credentials arrive as /v/<code>. Redact the whole path segment so
-    # the rule is independent of the code alphabet and also covers future lengths.
-    # This is intentionally over-broad: any segment after /v/ may be a credential
-    # before route validation, so do not narrow it to today's 12-character format.
+    # Voucher credentials arrive as ?v=<code> on /c/<slug>/v or /c/<slug>.
+    # The /v/<code> path rule is kept so the credential stays out of
+    # logs even when a client sends the path form #412 first proposed. The query
+    # rule is intentionally broad (it also masks the ?v=<git-sha> asset buster):
+    # any v= value may be a credential before route validation.
     (re.compile(r'(?i)(/v/)[^/?#\s]+'), r'\1[redacted]'),
+    (re.compile(r'([?&])v=[^&\s]+'), r'\1v=[redacted]'),
     # xid / sha256-shaped hex (reversible identifier, #96)
     (re.compile(r'\b[0-9a-fA-F]{64}\b'), '[redacted-hash]'),
     # key=value / key: value for sensitive keys — redact the whole value run (handles
@@ -209,6 +214,23 @@ def _install_loki_handler(root: logging.Logger, app, on_toolforge: bool) -> None
     root.addHandler(handler)
 
 
+def _participant_id_without_query(participant) -> int | None:
+    """The id of the request's participant, read without touching the database.
+
+    After a commit or rollback the object is expired, and reading `.id` would load it
+    again. A log record can be made while the session is fetching a connection
+    (SQLAlchemy's own pool logging), where a second query is an error. The identity
+    key holds the id whether or not the object is expired.
+    """
+    if participant is None:
+        return None
+    try:
+        identity = sa_inspect(participant).identity
+    except NoInspectionAvailable:
+        return getattr(participant, 'id', None)  # not a mapped object (a test double)
+    return identity[0] if identity else None
+
+
 def _install_record_factory() -> None:
     """Wrap the LogRecord factory once to stamp request_id + participant_id on every record."""
     global _factory_installed
@@ -220,8 +242,7 @@ def _install_record_factory() -> None:
         record = old_factory(*args, **kwargs)
         if has_request_context():
             record.request_id = g.get('request_id', '-')
-            participant = g.get('participant')
-            record.participant_id = getattr(participant, 'id', None)  # best-effort, no query
+            record.participant_id = _participant_id_without_query(g.get('participant'))
         else:
             record.request_id = '-'
             record.participant_id = None

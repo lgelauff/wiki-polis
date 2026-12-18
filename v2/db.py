@@ -124,6 +124,21 @@ class Conversation(db.Model):
     scheduled_transition_frozen = db.Column(db.Boolean, nullable=False, default=False,
                                             server_default=sa.false())
     report_filter_snapshot = db.Column(db.JSON, nullable=True)
+    # Reminders (#577): the wiki the bot sends from, and whether a talk-page note
+    # names the consultation (it is public, so off by default).
+    reminder_wiki = db.Column(db.String(32), nullable=False, default='metawiki',
+                              server_default='metawiki')
+    reminder_talk_names_consultation = db.Column(db.Boolean, nullable=False, default=False,
+                                                 server_default=sa.false())
+    # Which channels the organizer allows for this consultation's reminders (owner Q161,
+    # Q162): one of REMINDER_CHANNEL_CHOICES. A participant gets a reminder only on the
+    # channels they ticked that this allows. A string, not a check constraint.
+    reminder_channels = db.Column(db.String(8), nullable=False, default='email',
+                                  server_default='email')
+    # New statements closed by hand (#304 part a): participants may no longer submit a NEW
+    # statement; rewordings and votes stay open, and staff seeding is not affected.
+    new_statements_closed = db.Column(db.Boolean, nullable=False, default=False,
+                                      server_default=sa.false())
 
     # Phase toggles — each controls whether that phase is available to participants.
     # Independent, default off; admin sets them via the conversation panel.
@@ -159,6 +174,8 @@ class Conversation(db.Model):
     )
     invites            = db.relationship('ConversationInvite', back_populates='conversation',
                                          cascade='all, delete-orphan')
+    voucher_batches    = db.relationship('VoucherBatch', back_populates='conversation',
+                                         cascade='all, delete-orphan')
     roles              = db.relationship('AdminRole', back_populates='conversation')
     featured_statements = db.relationship('FeaturedStatement', back_populates='conversation',
                                           cascade='all, delete-orphan')
@@ -176,6 +193,11 @@ class Participation(db.Model):
     pseudonym       = db.Column(db.String(80), nullable=False)  # unique across all participations; never deleted
     accepted_at     = db.Column(db.DateTime, nullable=False,
                                 default=lambda: datetime.now(timezone.utc))
+    # DEPRECATED (#576 part b): the two join ticks. The application no longer reads or
+    # writes these; a person's reminder choices live in ReminderOptIn, per channel and
+    # message type. They still hold what they held at the upgrade, so a rollback of the
+    # code must run the migration's downgrade first (it writes the choices back). Dropped
+    # in a later migration once the reminder_optins table is proven in production.
     notify_email      = db.Column(db.Boolean, default=False, nullable=False)
     notify_talk_page  = db.Column(db.Boolean, default=False, nullable=False)
     # Opt-in identity reveal: set once by participant, irreversible during reveal window.
@@ -191,14 +213,52 @@ class Participation(db.Model):
     # this participant. Set once on first visit to the informed-voting tab; stable across
     # reloads. Same pattern as ArgumentSideState.argument_order.
     phase6_card_order = db.Column(db.JSON, nullable=True)
-    # Cached join-time eligibility verdict (#146). Only set when the conversation
-    # has an eligibility_event_id; actions do not re-check after joining.
-    eligibility_status     = db.Column(db.String(16), nullable=True)  # eligible|not_required
+    # DEPRECATED (#406): the old join-time eligibility copy (#146). The application no
+    # longer reads or writes these; the verdict lives in EligibilityVerdict. Kept so the
+    # values on existing rows survive; dropped in a later migration once the
+    # eligibility_verdicts table is proven in production.
+    eligibility_status     = db.Column(db.String(16), nullable=True)
     eligibility_checked_at = db.Column(db.DateTime, nullable=True)
     eligibility_detail     = db.Column(db.JSON, nullable=True)
+    # Join consent record (#517): when the participant ticked the join page's consent box
+    # (which also grants the CC0 licence), and to which wording: '<message key>@<first 8
+    # hex of the sha256 of the English text>'. NULL on rows from before #517. A demo
+    # auto-join stays NULL until the tick asked in the practice conversation (#518).
+    consent_at             = db.Column(db.DateTime, nullable=True)
+    consent_version        = db.Column(db.String(80), nullable=True)
 
     participant  = db.relationship('Participant', back_populates='participations')
     conversation = db.relationship('Conversation', back_populates='participations')
+
+
+class EligibilityVerdict(db.Model):
+    """canivote's last answer for one account and one eligibility policy (#406).
+
+    One row per participant and policy, shared by every consultation that uses the policy.
+    It holds the verdict and which rules were not met or could not be measured, each as
+    its position in canivote's ``criteria`` list and its metric id; never the observed
+    values, canivote's prose, or the username. A failed call never overwrites a verdict:
+    it only moves ``attempted_at`` and ``retry_at``. ``verdict`` is NULL while no call has
+    answered yet. A ``not_eligible`` row with no failed and no unmeasured rules is
+    canivote's "no such account".
+    """
+    __tablename__ = 'eligibility_verdicts'
+    __table_args__ = (
+        sa.UniqueConstraint('participant_id', 'policy_id',
+                            name='uq_eligibility_verdicts_participant_policy'),
+        sa.Index('ix_eligibility_verdicts_attempted_at', 'attempted_at'),
+    )
+
+    id               = db.Column(db.Integer, primary_key=True)
+    participant_id   = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                                 nullable=False)
+    policy_id        = db.Column(db.String(80), nullable=False)
+    verdict          = db.Column(db.String(16), nullable=True)  # eligible|not_eligible|indeterminate
+    failed_rules     = db.Column(db.JSON, nullable=False, default=list)      # [{'index', 'metric'}]
+    unmeasured_rules = db.Column(db.JSON, nullable=False, default=list)      # [{'index', 'metric'}]
+    checked_at       = db.Column(db.DateTime, nullable=True)   # when ``verdict`` was answered
+    attempted_at     = db.Column(db.DateTime, nullable=False)  # the last call, answered or not
+    retry_at         = db.Column(db.DateTime, nullable=True)   # no call before this, after a failure
 
 
 class ConversationBan(db.Model):
@@ -395,7 +455,7 @@ class Argument(db.Model):
     featured_statement_id = db.Column(db.Integer, db.ForeignKey('featured_statements.id', ondelete='CASCADE'),
                                       nullable=False)
     proposer_pseudonym    = db.Column(db.String(80), nullable=True)
-    body                  = db.Column(db.String(280), nullable=False)
+    body                  = db.Column(db.String(1000), nullable=False)  # 280 characters as displayed; 1000 code points cap (#616)
     side                  = db.Column(db.Enum(*ARGUMENT_SIDES, name='argument_side'), nullable=False)
     hidden                = db.Column(db.Boolean, nullable=False, default=False)
     created_at            = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
@@ -544,8 +604,233 @@ class StatementSimilarityScore(db.Model):
     )
 
 
-# Explicit indexes — MySQL/MariaDB does not auto-index FK columns.
-# Cover the highest-volume lookup patterns in the argument mapping flow.
+# ── Vouchers (#368) ───────────────────────────────────────────────────────────
+
+# unused -> redeemed (claimed atomically, then resumes its account) -> revoked.
+# Nothing sets 'reserved' yet: it is kept for a reserve-until-joined step (#368),
+# and a reservation whose reserved_until has passed counts as unused.
+VOUCHER_STATUSES = ('unused', 'reserved', 'redeemed', 'revoked')
+
+
+class VoucherBatch(db.Model):
+    __tablename__ = 'voucher_batches'
+
+    id              = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'), nullable=False)
+    label           = db.Column(db.String(255), nullable=True)
+    created_at      = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    # From this moment a link (?v=<code>) no longer signs a returning holder back in;
+    # the code must be typed (#412). NULL: links resume for as long as the code lives.
+    link_resume_until = db.Column(db.DateTime, nullable=True)
+
+    conversation = db.relationship('Conversation', back_populates='voucher_batches')
+    vouchers     = db.relationship('VoucherCode', back_populates='batch', cascade='all, delete-orphan')
+
+
+class VoucherCode(db.Model):
+    __tablename__ = 'voucher_codes'
+    __table_args__ = (
+        # Global uniqueness forces every code to be unique across all batches.
+        # An organizer re-using the same raw code in two processes still produces
+        # two distinct rows because the HMAC is scoped by conversation_id.
+        db.UniqueConstraint('code_hmac', name='uq_voucher_codes_code_hmac'),
+        # One code per voucher account: the access check reads the code by its
+        # participant, so a second row pointing at the same account is never valid.
+        db.UniqueConstraint('participant_id', name='uq_voucher_codes_participant_id'),
+        db.CheckConstraint(
+            "status IN ('unused', 'reserved', 'redeemed', 'revoked')",
+            name='ck_voucher_codes_status',
+        ),
+    )
+
+    id              = db.Column(db.Integer, primary_key=True)
+    batch_id        = db.Column(db.Integer, db.ForeignKey('voucher_batches.id', ondelete='CASCADE'), nullable=False)
+    code_hmac       = db.Column(db.String(64), nullable=False)
+    status          = db.Column(db.String(16), nullable=False, default='unused',
+                                server_default='unused')
+    participant_id  = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='SET NULL'), nullable=True)
+    reserved_until  = db.Column(db.DateTime, nullable=True)
+    redeemed_at     = db.Column(db.DateTime, nullable=True)
+    revoked_at      = db.Column(db.DateTime, nullable=True)
+    expires_at      = db.Column(db.DateTime, nullable=True)
+    created_at      = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    batch       = db.relationship('VoucherBatch', back_populates='vouchers')
+    participant = db.relationship('Participant')
+
+
+# ── Reminders (#577) ──────────────────────────────────────────────────────────
+# A reminder is one send action: a message type for one consultation on one send
+# day (UTC), recorded before anyone is picked. Its deliveries are one row per
+# participation and channel, with no username and no message text. Totals are
+# counts over the deliveries. Under the retention rule a delivery is unlinked from
+# the person (participation and timestamps cleared) and kept, so totals stay.
+REMINDER_CHANNELS = ('email', 'talk')
+REMINDER_DELIVERY_STATUSES = (
+    'pending', 'sent', 'dry_run', 'combined', 'skipped_expired', 'skipped_optout',
+    'not_sent_limit', 'failed', 'delayed_not_emailable',
+)
+# A wiki-mail held back one day because the account could not receive it (#579). It is
+# not a failure: it has no reason, and the next day's run tries it once more.
+REMINDER_DELAYED_NOT_EMAILABLE = 'delayed_not_emailable'
+# How the one talk-page note of #579 ended (reminder_mail_states.note_status).
+REMINDER_NOTE_STATUSES = ('sent', 'dry_run', 'failed')
+# Every reason the bot client (services/wiki_bot.py) can raise is one of these.
+REMINDER_FAILURE_REASONS = (
+    'not_emailable', 'refused', 'nobots', 'throttled', 'blocked', 'lagged', 'outcome_unknown',
+    'api_error',
+)
+
+
+def _in_list(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+class Reminder(db.Model):
+    # One reminder per moment: the same type and phase for one consultation on one
+    # day is sent once (owner, 2026-10-31). A super admin's staff run is a moment of its
+    # own, beside the participant reminder (``staff_run``, owner 2026-12-10).
+    __tablename__ = 'reminders'
+    __table_args__ = (
+        db.UniqueConstraint('conversation_id', 'reminder_type', 'phase_key', 'send_day',
+                            'staff_run', name='uq_reminder_moment'),
+    )
+
+    id              = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                nullable=False)
+    # A string, not a check constraint, so a new type needs no migration.
+    reminder_type   = db.Column(db.String(32), nullable=False)
+    # The phase the reminder is about (opened, closing soon); '' for the final message,
+    # not NULL, so the one-per-moment key covers it too.
+    phase_key       = db.Column(db.String(32), nullable=False, default='', server_default='')
+    send_day        = db.Column(db.Date, nullable=False)
+    created_by_id   = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='SET NULL'),
+                                nullable=True)
+    created_at      = db.Column(db.DateTime, nullable=False,
+                                default=lambda: datetime.now(timezone.utc))
+    # A super admin's trigger on a wiki where the bot is not approved (#576).
+    triggered_by_id = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='SET NULL'),
+                                nullable=True)
+    triggered_at    = db.Column(db.DateTime, nullable=True)
+    # Set when the batch recorded this reminder's deliveries; a recorded reminder is
+    # never recorded again, even after its rows were unlinked from their people.
+    recorded_at     = db.Column(db.DateTime, nullable=True)
+    # A super admin's staff-only run (#576), dry or real. It does not count as that
+    # day's participant reminder (owner, 2026-12-10): the scheduled run, a trigger by
+    # hand and the queue's list leave it alone, and only the staff run hands it out.
+    staff_run       = db.Column(db.Boolean, nullable=False, default=False,
+                                server_default=sa.false())
+
+    conversation = db.relationship('Conversation')
+    deliveries   = db.relationship('ReminderDelivery', back_populates='reminder',
+                                   cascade='all, delete-orphan', passive_deletes=True)
+
+
+class ReminderDelivery(db.Model):
+    __tablename__ = 'reminder_deliveries'
+    __table_args__ = (
+        db.UniqueConstraint('reminder_id', 'participation_id', 'channel',
+                            name='uq_reminder_delivery_target'),
+        db.CheckConstraint(_in_list('channel', REMINDER_CHANNELS),
+                           name='ck_reminder_delivery_channel'),
+        db.CheckConstraint(_in_list('status', REMINDER_DELIVERY_STATUSES),
+                           name='ck_reminder_delivery_status'),
+        db.CheckConstraint(
+            f"(status = 'failed' AND reason IS NOT NULL AND {_in_list('reason', REMINDER_FAILURE_REASONS)}) "
+            "OR (status <> 'failed' AND reason IS NULL)",
+            name='ck_reminder_delivery_reason',
+        ),
+        # The wiki's own error code is kept only on a failure.
+        db.CheckConstraint("error_code IS NULL OR status = 'failed'",
+                           name='ck_reminder_delivery_error_code'),
+    )
+
+    id               = db.Column(db.Integer, primary_key=True)
+    reminder_id      = db.Column(db.Integer, db.ForeignKey('reminders.id', ondelete='CASCADE'),
+                                 nullable=False)
+    # Cleared when the row is unlinked from the person (retention, or the
+    # participation removed); the row stays for the totals.
+    participation_id = db.Column(db.Integer,
+                                 db.ForeignKey('participations.id', ondelete='SET NULL'),
+                                 nullable=True)
+    channel          = db.Column(db.String(8), nullable=False)
+    status           = db.Column(db.String(32), nullable=False, default='pending',
+                                 server_default='pending')
+    reason           = db.Column(db.String(16), nullable=True)
+    error_code       = db.Column(db.String(64), nullable=True)   # the wiki's code, for api_error
+    sent_via         = db.Column(db.String(32), nullable=True)   # the wiki that sent it
+    claimed_at       = db.Column(db.DateTime, nullable=True)
+    attempted_at     = db.Column(db.DateTime, nullable=True)
+
+    reminder      = db.relationship('Reminder', back_populates='deliveries')
+    participation = db.relationship('Participation')
+
+
+class ReminderOptIn(db.Model):
+    """One reminder a person asked for (#576 part b): a row means "send me this message
+    type on this channel for this consultation"; no row means no.
+
+    The join ticks create the rows, and the person changes them on their reminder
+    settings page. Nothing else is stored: not who changed it or when, and not whether a
+    talk-page note names the consultation (that is the organizer's setting, read when a
+    note is sent).
+    """
+    __tablename__ = 'reminder_optins'
+    __table_args__ = (
+        db.UniqueConstraint('participation_id', 'channel', 'reminder_type',
+                            name='uq_reminder_optin'),
+        db.CheckConstraint(_in_list('channel', REMINDER_CHANNELS),
+                           name='ck_reminder_optin_channel'),
+    )
+
+    id               = db.Column(db.Integer, primary_key=True)
+    participation_id = db.Column(db.Integer,
+                                 db.ForeignKey('participations.id', ondelete='CASCADE'),
+                                 nullable=False)
+    channel          = db.Column(db.String(8), nullable=False)
+    # A string, not a check constraint, so a new type needs no migration (as Reminder).
+    reminder_type    = db.Column(db.String(32), nullable=False)
+
+
+class ReminderMailState(db.Model):
+    """A person whose account could not receive wiki-mail (#579): the one talk-page note
+    they got about it, and whether wiki-mail is paused for them.
+
+    A row is written, and committed, just before the note is posted, and it is never
+    removed: one row per person is what keeps the note to one, ever. ``note_status`` is
+    empty while the note is being posted. ``paused_at`` is set on a second miss on a
+    later day; while it is set the person gets no wiki-mail from any consultation.
+    Clearing ``paused_at`` (and nothing else) ends the pause.
+
+    Per person, not per consultation, and never unlinked: the row names no consultation
+    and holds no username and no message text. Nothing shows it to organizers or admins.
+    """
+    __tablename__ = 'reminder_mail_states'
+    __table_args__ = (
+        db.UniqueConstraint('participant_id', name='uq_reminder_mail_state_participant'),
+        db.CheckConstraint(
+            f"(note_status IS NULL AND note_reason IS NULL) "
+            f"OR (note_status = 'failed' AND note_reason IS NOT NULL "
+            f"AND {_in_list('note_reason', REMINDER_FAILURE_REASONS)}) "
+            f"OR (note_status IN ('sent', 'dry_run') AND note_reason IS NULL)",
+            name='ck_reminder_mail_state_note',
+        ),
+    )
+
+    id              = db.Column(db.Integer, primary_key=True)
+    participant_id  = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                                nullable=False)
+    # The first miss: when the note was claimed, and the wiki whose talk page it went to
+    # (the note counts as that day's talk-page message there).
+    note_claimed_at = db.Column(db.DateTime, nullable=False)
+    note_wiki       = db.Column(db.String(32), nullable=False)
+    note_status     = db.Column(db.String(16), nullable=True)
+    note_reason     = db.Column(db.String(16), nullable=True)
+    paused_at       = db.Column(db.DateTime, nullable=True)
+
+
+# ── Explicit indexes ──────────────────────────────────────────────────────────
 db.Index('ix_participations_participant_id', Participation.participant_id)
 db.Index('ix_participations_conversation_id', Participation.conversation_id)
 db.Index('ix_conversation_bans_conversation_participant',
@@ -563,3 +848,10 @@ db.Index('ix_argument_side_states_featured_statement_id', ArgumentSideState.feat
 db.Index('ix_featured_statements_conversation_id', FeaturedStatement.conversation_id)
 db.Index('ix_featured_statements_phase6_polis_statement_id',
          FeaturedStatement.conversation_id, FeaturedStatement.phase6_polis_statement_id)
+db.Index('ix_voucher_codes_batch_id', VoucherCode.batch_id)
+db.Index('ix_voucher_codes_status', VoucherCode.status)
+db.Index('ix_voucher_batches_conversation_id', VoucherBatch.conversation_id)
+db.Index('ix_reminders_conversation_id', Reminder.conversation_id)
+db.Index('ix_reminders_send_day', Reminder.send_day)
+db.Index('ix_reminder_deliveries_status', ReminderDelivery.status)
+db.Index('ix_reminder_deliveries_participation_id', ReminderDelivery.participation_id)

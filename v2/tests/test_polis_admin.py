@@ -225,44 +225,6 @@ def test_stats_closes_connection_on_error():
     mock_conn.close.assert_called_once()
 
 
-# ── PolisServerClient.queue_math_recompute ───────────────────────────────────
-
-def test_queue_math_recompute_inserts_worker_task():
-    client = PolisServerClient('http://polis', 'a@b.com', 'pw',
-                               db_url='postgresql://localhost/polis')
-    mock_conn = MagicMock()
-    cur = mock_conn.cursor.return_value.__enter__.return_value
-
-    with patch('psycopg2.connect', return_value=mock_conn):
-        assert client.queue_math_recompute('abc123') is True
-
-    sql = cur.execute.call_args.args[0]
-    assert 'INSERT INTO worker_tasks' in sql
-    assert cur.execute.call_args.args[1] == ('abc123',)
-    mock_conn.commit.assert_called_once()
-    # Pooled: a successful write returns the connection to the pool, not close().
-    mock_conn.close.assert_not_called()
-
-
-def test_queue_math_recompute_logs_worker_task_privilege_gap(caplog):
-    import logging
-
-    import psycopg2
-
-    client = PolisServerClient('http://polis', 'a@b.com', 'pw',
-                               db_url='postgresql://localhost/polis')
-    mock_conn = MagicMock()
-    cur = mock_conn.cursor.return_value.__enter__.return_value
-    cur.execute.side_effect = psycopg2.errors.InsufficientPrivilege('permission denied')
-
-    with caplog.at_level(logging.ERROR):
-        with patch('psycopg2.connect', return_value=mock_conn):
-            assert client.queue_math_recompute('abc123') is False
-
-    assert 'grant INSERT on worker_tasks' in caplog.text
-    mock_conn.close.assert_called_once()
-
-
 # ── PolisServerClient.get_statement_progress_for_participants ────────────────
 
 def test_statement_progress_for_participants_maps_by_xid():
@@ -364,18 +326,52 @@ def test_add_seed_classifies_post_login_disconnect_for_admins():
     assert exc_info.value.admin_message == POLIS_UNREACHABLE_MESSAGE
 
 
-def test_bulk_seed_import_posts_explicit_approved_seed_statements():
+def _approval_puts(sess):
+    return [
+        (call.kwargs['json']['tid'], call.kwargs['json']['mod'])
+        for call in sess.put.call_args_list
+    ]
+
+
+def test_add_seed_approves_the_created_statement_on_the_same_session():
+    """#240: an organizer seed is approved explicitly (mod=1), not left to whether
+    the Polis account happens to moderate the conversation."""
     client = _server_client()
     login_patch, sess = _mock_login(client)
-    sess.post.return_value = _mock_ok({})
+    sess.post.return_value = _mock_ok({'tid': 17})
+    sess.put.return_value = _mock_ok({})
+
+    with login_patch as login:
+        assert client.add_seed('abc123', 'A seed statement') == (17, True)
+
+    login.assert_called_once()
+    assert _approval_puts(sess) == [(17, 1)]
+    assert sess.put.call_args.kwargs['json']['conversation_id'] == 'abc123'
+
+
+def test_add_seed_reports_a_failed_approval_without_hiding_the_created_statement():
+    client = _server_client()
+    login_patch, sess = _mock_login(client)
+    sess.post.return_value = _mock_ok({'tid': 17})
+    sess.put.return_value = _mock_err(500)
 
     with login_patch:
-        successes, failures = client.bulk_add_seeds(
+        assert client.add_seed('abc123', 'A seed statement') == (17, False)
+
+
+def test_bulk_seed_import_posts_and_approves_each_seed_statement():
+    client = _server_client()
+    login_patch, sess = _mock_login(client)
+    sess.post.side_effect = [_mock_ok({'tid': 5}), _mock_ok({'tid': 6})]
+    sess.put.return_value = _mock_ok({})
+
+    with login_patch as login:
+        successes, failures, failed_approvals = client.bulk_add_seeds(
             'abc123', ['First seed', 'Second seed'],
         )
 
-    assert successes == 2
-    assert failures == []
+    assert (successes, failures, failed_approvals) == (2, [], 0)
+    login.assert_called_once()
     assert [call.kwargs['json'] for call in sess.post.call_args_list] == [
         {
             'conversation_id': 'abc123', 'txt': 'First seed',
@@ -386,6 +382,69 @@ def test_bulk_seed_import_posts_explicit_approved_seed_statements():
             'is_seed': True, 'vote': 0,
         },
     ]
+    assert _approval_puts(sess) == [(5, 1), (6, 1)]
+
+
+def test_bulk_seed_import_counts_approval_failures_apart_from_creation_failures():
+    client = _server_client()
+    login_patch, sess = _mock_login(client)
+    sess.post.side_effect = [
+        _mock_ok({'tid': 5}), _mock_err(500), _mock_ok({'tid': 7}),
+    ]
+    sess.put.side_effect = [_mock_err(500), _mock_ok({})]
+
+    with login_patch:
+        successes, failures, failed_approvals = client.bulk_add_seeds(
+            'abc123', ['First', 'Second', 'Third'],
+        )
+
+    assert successes == 2
+    assert [text for text, _exc in failures] == ['Second']
+    assert failed_approvals == 1
+    assert _approval_puts(sess) == [(5, 1), (7, 1)]
+
+
+def test_bulk_seed_import_counts_a_statement_without_a_usable_tid_as_created_unapproved():
+    """A 2xx without a usable tid means Polis created the statement: counting it as a
+    creation failure invited a re-import of a statement that exists. It is counted as
+    created, with its approval failed, since it cannot be approved without its id."""
+    client = _server_client()
+    login_patch, sess = _mock_login(client)
+    sess.post.side_effect = [_mock_ok({}), _mock_ok(['x']), _mock_ok({'tid': 8})]
+    sess.put.return_value = _mock_ok({})
+
+    with login_patch:
+        successes, failures, failed_approvals = client.bulk_add_seeds(
+            'abc123', ['First', 'Second', 'Third'],
+        )
+
+    assert (successes, failures, failed_approvals) == (3, [], 2)
+    assert _approval_puts(sess) == [(8, 1)]
+
+
+def test_add_seed_without_a_usable_tid_succeeds_unapproved_rather_than_raising():
+    """#240: raising here, after Polis created the statement, made a retry add it twice."""
+    client = _server_client()
+    login_patch, sess = _mock_login(client)
+    sess.post.return_value = _mock_ok({})
+
+    with login_patch:
+        assert client.add_seed('abc123', 'A seed statement') == (None, False)
+
+    sess.post.assert_called_once()
+    sess.put.assert_not_called()
+
+
+def test_add_seed_return_id_leaves_moderation_to_its_caller():
+    """Phase 6 seeding (add_seed_return_id) is outside #240 and stays unchanged."""
+    client = _server_client()
+    login_patch, sess = _mock_login(client)
+    sess.post.return_value = _mock_ok({'tid': 9})
+
+    with login_patch:
+        assert client.add_seed_return_id('abc123', 'A seed statement') == 9
+
+    sess.put.assert_not_called()
 
 
 def test_close_and_hide_conversation_deactivates_and_hides_results():
@@ -410,3 +469,29 @@ def test_close_and_hide_conversation_raises_on_polis_error():
     with login_patch:
         with pytest.raises(PolisServerError):
             client.close_and_hide_conversation('abc123')
+
+
+# ── PolisServerClient.get_voted_statements_for_participants (#689) ───────────
+
+def test_voted_statements_for_participants_groups_tids_by_subject():
+    client = PolisServerClient('http://polis', 'a@b.com', 'pw',
+                               db_url='postgresql://localhost/polis')
+    rows = [('subA', 3), ('subA', 5), ('subB', 3)]
+    with patch.object(client, '_pg_query', return_value=rows) as query:
+        result = client.get_voted_statements_for_participants(
+            'abc123', ['subA', None, 'subB', 'subC'])
+    # Every subject asked about is in the answer; no votes is an empty set.
+    assert result == {'subA': {3, 5}, 'subB': {3}, 'subC': set()}
+    query.assert_called_once()      # one query for all participants
+    assert query.call_args.args[1][:2] == ('abc123', ['subA', 'subB', 'subC'])
+
+
+def test_voted_statements_for_participants_guards():
+    no_db = PolisServerClient('http://polis', 'a@b.com', 'pw', db_url='')
+    assert no_db.get_voted_statements_for_participants('abc123', ['x']) is None
+    client = PolisServerClient('http://polis', 'a@b.com', 'pw',
+                               db_url='postgresql://localhost/polis')
+    assert client.get_voted_statements_for_participants('bad zinvite!', ['x']) is None
+    assert client.get_voted_statements_for_participants('abc123', [None]) == {}
+    with patch.object(client, '_pg_query', return_value=None):
+        assert client.get_voted_statements_for_participants('abc123', ['x']) is None

@@ -12,6 +12,7 @@ import pytest
 from db import (Argument, ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag,
                 Conversation, ConversationBan, FeaturedStatement, Participant,
                 Participation, db)
+from tests.conftest import CONSENTED
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -31,7 +32,7 @@ def arg_conv(app):
 
 @pytest.fixture
 def arg_part(app, participant, arg_conv):
-    p = Participation(
+    p = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=arg_conv.id,
         pseudonym='test-fox',
@@ -63,7 +64,7 @@ def other_participant(app):
 
 @pytest.fixture
 def other_part(app, other_participant, arg_conv):
-    p = Participation(
+    p = Participation(**CONSENTED,
         participant_id=other_participant.id,
         conversation_id=arg_conv.id,
         pseudonym='other-fox',
@@ -165,6 +166,24 @@ def test_submit_body_too_long_rejected(auth_client, arg_conv, arg_part, fs):
     assert Argument.query.filter_by(featured_statement_id=fs.id).count() == 0
 
 
+def test_submit_argument_is_stored_as_typed_and_counted_as_displayed(
+    auth_client, arg_conv, arg_part, fs,
+):
+    """#616: "&" and "<" are stored as typed, not HTML-escaped, and 280 flags (560 code
+    points) are 280 characters."""
+    flags = '\U0001F1F3\U0001F1F1' * 280
+    typed = auth_client.post(_arguments_path('arg-conv', fs.id), json={
+        'side': 'pro', 'body': '  Tom & Jerry <3 \u202e ',
+    })
+    long = auth_client.post(_arguments_path('arg-conv', fs.id), json={
+        'side': 'con', 'body': flags,
+    })
+    assert typed.status_code == 201
+    assert long.status_code == 201
+    bodies = {arg.side: arg.body for arg in Argument.query.filter_by(featured_statement_id=fs.id)}
+    assert bodies == {'pro': 'Tom & Jerry <3', 'con': flags}
+
+
 def test_submit_duplicate_keeps_single_argument(auth_client, arg_conv, arg_part, fs,
                                                 participant):
     """A second, different argument on the same side never creates a second row.
@@ -217,7 +236,7 @@ def test_submit_blocked_on_inactive_conv(auth_client, app, participant, fs):
     db.session.add(c)
     db.session.flush()
     # Join the conversation so the block below can only come from `active=False`.
-    db.session.add(Participation(participant_id=participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
                                  conversation_id=c.id, pseudonym='closed-fox'))
     fs2 = FeaturedStatement(conversation_id=c.id, polis_statement_id=1,
                             confirmed_by_admin=True)
@@ -260,7 +279,7 @@ def test_banned_participant_cannot_submit_statement_or_vote(auth_client, partici
     )
     db.session.add(conv)
     db.session.flush()
-    db.session.add(Participation(
+    db.session.add(Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conv.id,
         pseudonym='ban-fox',
@@ -325,7 +344,7 @@ def test_both_sides_offer_a_direct_skip_before_any_contribution(
     while the contribution is still pending, and it must drop away once the side
     is answered.
     """
-    with patch('app._statement_text_map', return_value={}):
+    with patch('app._statement_text_and_meta', return_value=({}, set())):
         card = auth_client.get(
             '/api/v1/conversations/arg-conv/arguments',
         ).get_json()['data']['featuredStatements'][0]
@@ -336,7 +355,7 @@ def test_both_sides_offer_a_direct_skip_before_any_contribution(
                for side in card['sides'].values())
 
     assert auth_client.put(_skip_path('arg-conv', fs.id, 'pro')).status_code == 200
-    with patch('app._statement_text_map', return_value={}):
+    with patch('app._statement_text_and_meta', return_value=({}, set())):
         card = auth_client.get(
             '/api/v1/conversations/arg-conv/arguments',
         ).get_json()['data']['featuredStatements'][0]
@@ -361,7 +380,7 @@ def test_all_complete_state_requires_both_side_contributions(
     template source.
     """
     def read():
-        with patch('app._statement_text_map', return_value={}):
+        with patch('app._statement_text_and_meta', return_value=({}, set())):
             return auth_client.get(
                 '/api/v1/conversations/arg-conv/arguments',
             ).get_json()['data']
@@ -526,7 +545,7 @@ def test_unvote_removes_vote(auth_client, arg_conv, arg_part, fs,
 
 def test_moderator_can_delete_argument(admin_client, arg_conv, arg_part, fs,
                                        admin_participant, app):
-    db.session.add(Participation(participant_id=admin_participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=admin_participant.id,
                                  conversation_id=arg_conv.id, pseudonym='admin-fox'))
     arg = Argument(featured_statement_id=fs.id, proposer_pseudonym=None,
                    body='To be deleted.', side='pro')
@@ -587,7 +606,7 @@ def _make_visible_arg(fs_id, side='pro'):
 
 def test_moderator_can_hide_argument(admin_client, arg_conv, arg_part, fs,
                                      admin_participant, app):
-    db.session.add(Participation(participant_id=admin_participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=admin_participant.id,
                                  conversation_id=arg_conv.id, pseudonym='admin-fox'))
     arg = _make_visible_arg(fs.id)
     resp = admin_client.put(_featured_argument_path(arg_conv.id, arg.id),
@@ -608,7 +627,7 @@ def test_moderator_can_hide_argument(admin_client, arg_conv, arg_part, fs,
 
 def test_moderator_can_unhide_argument(admin_client, arg_conv, arg_part, fs,
                                        admin_participant, app):
-    db.session.add(Participation(participant_id=admin_participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=admin_participant.id,
                                  conversation_id=arg_conv.id, pseudonym='admin-fox'))
     arg = Argument(featured_statement_id=fs.id, proposer_pseudonym=None,
                    body='Was hidden.', side='pro', hidden=True)
@@ -641,7 +660,7 @@ def test_participant_can_flag_argument(auth_client, arg_conv, arg_part, fs, part
     arg = _make_visible_arg(fs.id)
     resp = auth_client.post(_flags_path(), json={
         'contentType': 'argument', 'targetId': arg.id,
-        'category': 'personal_attack', 'detail': '<b>bad</b>',
+        'category': 'personal_attack', 'detail': '<b>bad</b> & worse',
     })
     assert resp.status_code == 201
     assert resp.is_json
@@ -654,7 +673,7 @@ def test_participant_can_flag_argument(auth_client, arg_conv, arg_part, fs, part
     ).first()
     assert flag is not None
     assert flag.category == 'personal_attack'
-    assert flag.detail == 'bad'
+    assert flag.detail == '<b>bad</b> & worse'   # #616: stored as typed
 
 
 # DELETED: test_participant_flag_argument_via_fetch_returns_json and
@@ -672,7 +691,7 @@ def test_participant_flag_argument_requires_detail_for_other(
 
     resp = auth_client.post(_flags_path(), json={
         'contentType': 'argument', 'targetId': arg.id,
-        'category': 'other', 'detail': '<b></b>',
+        'category': 'other', 'detail': ' \u202e \u0000 ',
     })
 
     assert resp.status_code == 400
@@ -706,7 +725,7 @@ def test_participant_argument_flag_dedupes_open_flags(auth_client, arg_conv,
 
 
 def test_participant_can_flag_statement(auth_client, arg_conv, arg_part, participant):
-    with patch('app._statement_text_map', return_value={42: 'Statement text'}):
+    with patch('app._statement_text_and_meta', return_value=({42: 'Statement text'}, set())):
         resp = auth_client.post(_flags_path(), json={
             'contentType': 'statement', 'targetId': 42,
             'category': 'privacy', 'detail': 'Personal details',
@@ -748,7 +767,7 @@ def test_participant_can_flag_seed_statement(auth_client, arg_conv, arg_part, pa
 def test_participant_flag_statement_requires_detail_for_other(
     auth_client, arg_conv, arg_part, participant,
 ):
-    with patch('app._statement_text_map', return_value={42: 'Statement text'}):
+    with patch('app._statement_text_and_meta', return_value=({42: 'Statement text'}, set())):
         resp = auth_client.post(_flags_path(), json={
             'contentType': 'statement', 'targetId': 42,
             'category': 'other', 'detail': '   ',
@@ -767,7 +786,7 @@ def test_participant_flag_statement_requires_detail_for_other(
 def test_participant_can_flag_other_with_explanation(
     auth_client, arg_conv, arg_part, participant,
 ):
-    with patch('app._statement_text_map', return_value={42: 'Statement text'}):
+    with patch('app._statement_text_and_meta', return_value=({42: 'Statement text'}, set())):
         resp = auth_client.post(_flags_path(), json={
             'contentType': 'statement', 'targetId': 42,
             'category': 'other', 'detail': 'This needs contextual review.',
@@ -879,7 +898,7 @@ def test_unvote_wrong_conversation_returns_404(auth_client, arg_conv, arg_part,
                               phase_argument_mapping=True)
     db.session.add(other_conv)
     db.session.commit()
-    db.session.add(Participation(participant_id=participant.id,
+    db.session.add(Participation(**CONSENTED, participant_id=participant.id,
                                  conversation_id=other_conv.id, pseudonym='test-wolf'))
     other_fs = FeaturedStatement(conversation_id=other_conv.id,
                                  polis_statement_id=99, confirmed_by_admin=True)
@@ -923,7 +942,7 @@ def test_admin_featured_workspace_accessible(admin_client, arg_conv, fs,
     returns the React shell with a 200 before route dispatch — so it asserted
     nothing. This asserts the moderator actually gets the workspace payload.
     """
-    with patch('app._statement_text_map', return_value={42: 'Featured text'}):
+    with patch('app._statement_text_and_meta', return_value=({42: 'Featured text'}, set())):
         resp = admin_client.get(_admin_featured_path(arg_conv.id))
 
     assert resp.status_code == 200
@@ -943,7 +962,7 @@ def test_admin_featured_workspace_shows_statement_provenance(admin_client, arg_c
     record_statement_provenance(arg_conv.id, fs.polis_statement_id, 7,
                                 parent_text='old statement', new_text='new statement')
 
-    with patch('app._statement_text_map', return_value={42: 'Featured text'}):
+    with patch('app._statement_text_and_meta', return_value=({42: 'Featured text'}, set())):
         resp = admin_client.get(_admin_featured_path(arg_conv.id))
 
     assert resp.status_code == 200
@@ -953,7 +972,7 @@ def test_admin_featured_workspace_shows_statement_provenance(admin_client, arg_c
 
 
 def test_admin_featured_add_by_tid(admin_client, arg_conv, admin_participant):
-    with patch('app._statement_text_map', return_value={99: 'Candidate text'}):
+    with patch('app._statement_text_and_meta', return_value=({99: 'Candidate text'}, set())):
         resp = admin_client.put(
             f'{_admin_featured_path(arg_conv.id)}/99', json={'source': 'manual'},
         )
@@ -965,7 +984,7 @@ def test_admin_featured_add_by_tid(admin_client, arg_conv, admin_participant):
 
 
 def test_admin_featured_add_deduplicates(admin_client, arg_conv, admin_participant):
-    with patch('app._statement_text_map', return_value={55: 'Candidate text'}):
+    with patch('app._statement_text_and_meta', return_value=({55: 'Candidate text'}, set())):
         first = admin_client.put(
             f'{_admin_featured_path(arg_conv.id)}/55', json={'source': 'manual'},
         )

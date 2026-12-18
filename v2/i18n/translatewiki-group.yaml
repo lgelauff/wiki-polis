@@ -70,21 +70,88 @@ INSERTABLES:
 # translation, not that they are permanently untranslatable.
 TAGS:
   ignored:
-    - admin-btn-add
+    - admin-access-admission-anyone
+    - admin-access-admission-invited
+    - admin-access-admission-legend
+    - admin-access-admission-practice
+    - admin-access-admission-voucher
+    - admin-access-admission-wiki
+    - admin-access-announce-hint
+    - admin-access-announce-label
+    - admin-access-heading
+    - admin-access-narrowing-confirm
+    - admin-access-narrowing-continue
+    - admin-access-policy-label
+    - admin-access-policy-no-match
+    - admin-access-policy-none
+    - admin-access-policy-not-configured
+    - admin-access-policy-refused-unlisted
+    - admin-access-policy-source
+    - admin-access-policy-unavailable
+    - admin-access-policy-unlisted
+    - admin-access-practice
+    - admin-access-started-confirm
     - admin-btn-create-conv
     - admin-btn-grant
     - admin-btn-manage
     - admin-btn-remove
+    - admin-codes-batch-unlabelled
+    - admin-codes-counts
+    - admin-codes-empty
+    - admin-codes-generate-count
+    - admin-codes-generate-heading
+    - admin-codes-generate-small
+    - admin-codes-generate-submit
+    - admin-codes-import-codes
+    - admin-codes-import-duplicates
+    - admin-codes-import-file
+    - admin-codes-import-heading
+    - admin-codes-import-none
+    - admin-codes-import-rejected
+    - admin-codes-import-submit
+    - admin-codes-import-weak
+    - admin-codes-imported
+    - admin-codes-label
+    - admin-codes-label-default
+    - admin-codes-list-heading
+    - admin-codes-new-download
+    - admin-codes-new-heading
+    - admin-codes-new-once
+    - admin-codes-new-print
+    - admin-codes-unavailable
+    - admin-codes-withdraw-batch
+    - admin-codes-withdraw-batch-confirm
+    - admin-codes-withdraw-batch-done
+    - admin-codes-withdraw-code-confirm
+    - admin-codes-withdraw-code-done
+    - admin-codes-withdraw-code-done-in-use
+    - admin-codes-withdraw-code-heading
+    - admin-codes-withdraw-code-submit
+    - admin-common-policy-invited
+    - admin-common-policy-open
+    - admin-common-policy-practice
+    - admin-content-empty
+    - admin-content-no-match
+    - admin-content-search-aria
+    - admin-content-sort-most-responses
+    - admin-content-tabs-aria
     - admin-convs-heading
     - admin-crumb-aria
-    - admin-elig-event-ph
-    - admin-elig-label-ph
     - admin-globals-empty
     - admin-globals-heading
-    - admin-globals-intro
-    - admin-grant-heading
+    - admin-home-empty
+    - admin-home-heading
+    - admin-home-pending-count
+    - admin-invitations-added
+    - admin-invitations-list-heading
+    - admin-invitations-not-signed-in
+    - admin-invitations-remove-aria
+    - admin-invitations-remove-wiki-confirm
+    - admin-invitations-removed
+    - admin-invitations-signed-in
+    - admin-invitations-skipped
+    - admin-invitations-unavailable
     - admin-label-access
-    - admin-label-elig-event
     - admin-label-elig-label
     - admin-label-intro
     - admin-label-outro
@@ -92,34 +159,206 @@ TAGS:
     - admin-label-slug
     - admin-label-title
     - admin-label-wm-username
-    - admin-nav-panel
+    - admin-moderation-approve-statement
+    - admin-moderation-flag-already-handled
+    - admin-moderation-flag-handle
+    - admin-moderation-flag-handled
+    - admin-moderation-flag-marked-handled
+    - admin-moderation-flag-note
+    - admin-moderation-flag-row-handled
+    - admin-moderation-flags
+    - admin-moderation-flags-handled-heading
+    - admin-moderation-hide-statement
+    - admin-moderation-people
+    - admin-moderation-person-active
+    - admin-moderation-person-already-allowed
+    - admin-moderation-queue
+    - admin-moderation-queue-empty
+    - admin-moderation-sort-aria
+    - admin-moderation-sort-based-on
+    - admin-moderation-sort-oldest
+    - admin-moderation-state-approved
+    - admin-moderation-state-hidden
+    - admin-moderation-state-unmoderated
+    - admin-moderation-statement-approved
+    - admin-moderation-statement-hidden
+    - admin-moderation-statement-unmoderated
+    - admin-moderation-unmoderate-statement
     - admin-new-conv-heading
+    - admin-overview-card-settings
+    - admin-policy-rule-article-edits-at-least
+    - admin-policy-rule-article-edits-more-than
+    - admin-policy-rule-edits-at-least
+    - admin-policy-rule-edits-more-than
+    - admin-policy-rule-first-edit
+    - admin-policy-rule-global-account
+    - admin-policy-rule-in-group
+    - admin-policy-rule-not-blocked
+    - admin-policy-rule-not-globally-blocked
+    - admin-policy-rule-not-globally-locked
+    - admin-policy-rule-not-in-group
+    - admin-policy-rule-recent-article-edits-at-least
+    - admin-policy-rule-recent-edits-at-least
+    - admin-policy-rule-registered
+    - admin-policy-span-days
+    - admin-policy-span-months
+    - admin-policy-span-weeks
+    - admin-policy-span-years
+    - admin-provenance-aria
+    - admin-provenance-title
+    - admin-reminder-talk-check-incomplete
+    - admin-reminder-talk-check-missing
+    - admin-reminder-talk-check-never
+    - admin-reminder-talk-check-nothing
+    - admin-reminder-talk-check-ok
+    - admin-reminder-test-btn
+    - admin-reminder-test-channel-email
+    - admin-reminder-test-channel-talk
+    - admin-reminder-test-dry-no-login
+    - admin-reminder-test-empty
+    - admin-reminder-test-failed-blocked
+    - admin-reminder-test-failed-error
+    - admin-reminder-test-failed-lagged
+    - admin-reminder-test-failed-nobots
+    - admin-reminder-test-failed-not-bot-password
+    - admin-reminder-test-failed-not-emailable
+    - admin-reminder-test-failed-throttled
+    - admin-reminder-test-heading
+    - admin-reminder-test-intro
+    - admin-reminder-test-label-channel
+    - admin-reminder-test-label-recipient
+    - admin-reminder-test-label-wiki
+    - admin-reminder-test-mail-body
+    - admin-reminder-test-mail-subject
+    - admin-reminder-test-rate-limited
+    - admin-reminder-test-refused
+    - admin-reminder-test-sending
+    - admin-reminder-test-sent
+    - admin-reminder-test-sent-fallback
+    - admin-reminder-test-talk-summary
+    - admin-reminder-test-unknown
+    - admin-staff-reminder-approved
+    - admin-staff-reminder-btn
+    - admin-staff-reminder-counts
+    - admin-staff-reminder-done
+    - admin-staff-reminder-empty
+    - admin-staff-reminder-exists
+    - admin-staff-reminder-heading
+    - admin-staff-reminder-label-type
+    - admin-staff-reminder-not-approved
+    - admin-staff-reminder-outcome-combined
+    - admin-staff-reminder-outcome-dry-run
+    - admin-staff-reminder-outcome-expired
+    - admin-staff-reminder-outcome-limit
+    - admin-staff-reminder-outcome-optout
+    - admin-staff-reminder-outcome-pending
+    - admin-staff-reminder-paused
+    - admin-staff-reminder-type-phase-closing
+    - admin-staff-reminder-type-phase-opened
+    - admin-staff-reminder-type-results
+    - admin-staff-reminder-summary
+    - admin-staff-reminder-running
+    - admin-staff-reminder-busy
+    - admin-staff-reminder-unknown-wiki
+    - admin-staff-reminder-not-due
+    - admin-staff-reminder-send-btn
+    - admin-staff-reminder-send-confirm
+    - admin-staff-reminder-send-unavailable
+    - admin-staff-reminder-sending
+    - admin-staff-reminder-send-done
+    - admin-staff-reminder-counts-changed
+    - admin-staff-reminder-outcome-sent
+    - admin-participant-reminder-heading
+    - admin-participant-reminder-summary
+    - admin-participant-reminder-dry-run
+    - admin-participant-reminder-label-day
+    - admin-participant-reminder-counts
+    - admin-participant-reminder-over-cap
+    - admin-participant-reminder-not-approved
+    - admin-participant-reminder-queue-btn
+    - admin-participant-reminder-confirm
+    - admin-participant-reminder-queued
+    - admin-participant-reminder-exists
+    - admin-participant-reminder-day-not-allowed
+    - admin-participant-reminder-th-day
+    - admin-participant-reminder-waiting
+    - admin-participant-reminder-nobody
+    - admin-participant-reminder-outcome
+    - admin-participant-reminder-outcome-failed
+    - admin-participant-reminder-run-btn
+    - admin-participant-reminder-run-done
+    - admin-participant-reminder-not-yet
+    - admin-participant-reminder-type-unanswered
+    - admin-updates-download-heading
+    - admin-updates-download-summary
+    - admin-updates-download-purpose
+    - admin-updates-download-counts
+    - admin-updates-download-btn-csv
+    - admin-updates-download-btn-talk
+    - admin-roles-assigned
+    - admin-roles-change
+    - admin-roles-empty
+    - admin-save
+    - admin-saving
+    - admin-settings-basics-licence
+    - admin-settings-description
+    - admin-settings-heading
+    - admin-settings-policy-failed
+    - admin-settings-policy-unknown
+    - admin-settings-reminders-both
+    - admin-settings-reminders-email
+    - admin-settings-reminders-heading
+    - admin-settings-reminders-hint
+    - admin-settings-reminders-legend
+    - admin-settings-reminders-talk
+    - admin-settings-saved
+    - admin-settings-tab-basics
+    - admin-settings-tab-invitations
+    - admin-settings-tab-roles
+    - admin-settings-tab-vouchers
+    - admin-settings-tabs-aria
+    - admin-settings-unchanged
+    - admin-settings-value-no
+    - admin-settings-value-yes
+    - admin-shell-content
+    - admin-shell-licence
+    - admin-shell-moderation
+    - admin-shell-nav-aria
+    - admin-shell-overview
+    - admin-shell-participant
+    - admin-shell-participant-preview
+    - admin-shell-role-moderator
+    - admin-shell-role-organizer
+    - admin-shell-role-site-admin
+    - admin-shell-sections
+    - admin-shell-switch-aria
+    - admin-site-admin-configured
+    - admin-site-already-configured
+    - admin-site-configured-protected
+    - admin-site-dashboard
+    - admin-site-grant-not-found
+    - admin-site-group-other
+    - admin-site-own-protected
+    - admin-slug-ph
     - admin-slug-title
     - admin-status-active
+    - admin-status-archived
     - admin-status-closed
     - admin-status-paused
+    - admin-th-actions
     - admin-th-participant
     - admin-th-policy
-    - admin-th-slug
     - admin-th-status
     - admin-th-title
     - admin-th-username
-    - admin-wm-username-ph
     - adminconv-add-role
     - adminconv-admin-can-adjust
     - adminconv-advanced-note
-    - adminconv-assigned-count
-    - adminconv-card-featured
-    - adminconv-card-featured-desc
-    - adminconv-card-invites
-    - adminconv-card-invites-desc
-    - adminconv-card-modqueue
-    - adminconv-card-modqueue-desc
+    - adminconv-archive-btn
+    - adminconv-archive-desc
+    - adminconv-archive-title
     - adminconv-card-participants
-    - adminconv-card-participants-desc
-    - adminconv-card-roles-desc
     - adminconv-card-statements
-    - adminconv-card-statements-desc
     - adminconv-cleanup-li1
     - adminconv-cleanup-li2
     - adminconv-cleanup-li3
@@ -131,9 +370,10 @@ TAGS:
     - adminconv-closed-undated
     - adminconv-command-failed
     - adminconv-config-label
+    - adminconv-confirm-archive
     - adminconv-confirm-delete
     - adminconv-confirm-publish
-    - adminconv-content-access
+    - adminconv-confirm-reopen
     - adminconv-countdown-days
     - adminconv-countdown-hours
     - adminconv-countdown-lt1m
@@ -141,20 +381,20 @@ TAGS:
     - adminconv-custom-state
     - adminconv-danger-label
     - adminconv-delete-available
+    - adminconv-delete-archived
     - adminconv-delete-btn
     - adminconv-delete-desc
     - adminconv-delete-hasvotes
+    - adminconv-delete-published
     - adminconv-delete-title
     - adminconv-delete-unverified
     - adminconv-doc-title
     - adminconv-due-now
     - adminconv-edit
-    - adminconv-featured-count
     - adminconv-final-phase
     - adminconv-freeze
     - adminconv-frozen
     - adminconv-informed-voting-label
-    - adminconv-invite-count
     - adminconv-joined
     - adminconv-journey-aria
     - adminconv-label-participant
@@ -200,6 +440,7 @@ TAGS:
     - adminconv-phase-personal
     - adminconv-phase-public
     - adminconv-phase-submission
+    - adminconv-preview-report
     - adminconv-publish-irrev
     - adminconv-publish-report
     - adminconv-publish-unavailable
@@ -209,6 +450,9 @@ TAGS:
     - adminconv-rec-summary
     - adminconv-report-published-note
     - adminconv-report-unpublished-note
+    - adminconv-reopen-btn
+    - adminconv-reopen-desc
+    - adminconv-reopen-title
     - adminconv-resume
     - adminconv-reveal-ended
     - adminconv-reveal-open-date
@@ -218,15 +462,13 @@ TAGS:
     - adminconv-roles-summary
     - adminconv-roles-summary-count
     - adminconv-save-phases
-    - adminconv-save-rec
-    - adminconv-save-settings
+    - adminconv-schedule-nothing-to-cancel
     - adminconv-schedule-title
     - adminconv-scheduled-aria
     - adminconv-scheduling-unavailable
     - adminconv-scheduling-why
     - adminconv-select-placeholder
     - adminconv-set
-    - adminconv-settings-summary
     - adminconv-several-open
     - adminconv-statements-voted-on
     - adminconv-stats-below
@@ -252,8 +494,11 @@ TAGS:
     - adminconv-view-as
     - adminconv-view-report
     - adminconv-you-are-in-phase
-    - featured-addtid-heading
-    - featured-addtid-intro
+    - base-admin-badge
+    - featured-addnumber-heading
+    - featured-agreement-few
+    - featured-agreement-mark
+    - featured-agreement-note
     - featured-arg-delete
     - featured-arg-delete-confirm
     - featured-arg-hidden
@@ -263,49 +508,46 @@ TAGS:
     - featured-btn-confirm
     - featured-confirmed-heading
     - featured-crumb
-    - featured-doc-title
     - featured-empty
-    - featured-heading-prefix
-    - featured-howto-body
-    - featured-howto-body2
-    - featured-howto-heading
-    - featured-howto-li1
-    - featured-howto-li2
-    - featured-howto-li3
-    - featured-intro
-    - featured-label-tid
+    - featured-label-number
     - featured-no-args
+    - featured-remove-live-confirm
+    - featured-select-live-confirm
     - featured-suggestions-empty
     - featured-suggestions-heading
-    - featured-suggestions-unconfigured
-    - featured-suggestions-unconfigured-b
     - featured-th-agree
+    - featured-th-agreement
     - featured-th-disagree
+    - featured-th-number
     - featured-th-seed
     - featured-th-statement
     - featured-th-text
-    - featured-th-tid
     - featured-th-votes
-    - flags-btn-resolve
-    - flags-crumb
-    - flags-doc-title
-    - flags-heading-prefix
-    - flags-intro-1
-    - flags-intro-2
     - flags-open-empty
-    - flags-open-heading
-    - flags-resolution-note-ph
-    - flags-resolved-empty
-    - flags-resolved-heading
     - flags-review-arguments
     - flags-review-statements
-    - flags-th-flagged
-    - flags-th-reason
-    - flags-th-resolved
-    - flags-th-target
+    - flash-already-banned
+    - flash-banned
+    - flash-import-no-result
+    - flash-import-no-valid-rows
+    - flash-import-rejected-invalid
+    - flash-import-rejected-rows
+    - flash-import-row-error
+    - flash-last-featured-hide
+    - flash-last-featured-remove
+    - flash-load-statements-failed
+    - flash-meta-marked
+    - flash-meta-unmarked
+    - flash-moderation-failed
+    - flash-modsettings-failed
     - flash-move-sync-failed
     - flash-moved-to
     - flash-phases-saved-sync-failed
+    - flash-seed-added
+    - flash-seed-added-corrected
+    - flash-seed-added-meta-failed
+    - flash-seed-added-no-link
+    - flash-unbanned
     - guidance-argument-check-claim
     - guidance-argument-check-direction
     - guidance-argument-check-one-point
@@ -335,35 +577,32 @@ TAGS:
     - guidance-statement-questions-label
     - guidance-statement-split-body
     - guidance-statement-split-label
-    - invites-access-policy
     - invites-add-heading
-    - invites-crumb
-    - invites-doc-title
     - invites-empty
-    - invites-heading-prefix
     - invites-label-usernames
-    - invites-not-invite-only
-    - invites-not-invite-only-b
     - invites-th-added
+    - participants-access-withdrawn
     - participants-ban-reason-ph
     - participants-banned
     - participants-banned-since
     - participants-btn-ban
     - participants-btn-unban
-    - participants-crumb
-    - participants-doc-title
+    - participants-btn-withdraw-access
     - participants-empty
-    - participants-heading-prefix
-    - participants-intro
+    - participants-label-eligible
+    - participants-label-invited
+    - participants-label-no-longer-eligible
     - participants-no-actions
     - participants-progress-unavailable
-    - participants-th-access
     - participants-th-args-submitted
     - participants-th-args-voted
+    - participants-th-last-check
     - participants-th-last-engagement
     - participants-th-remaining
+    - participants-th-rules-not-met
     - participants-th-voted
     - participants-unban-note-ph
+    - participants-withdraw-access-confirm
     - phase-route-default_7
     - phase-route-no_informed_vote
     - phase-route-short_results
@@ -400,48 +639,32 @@ TAGS:
     - rec-tier-complex
     - rec-tier-medium
     - rec-tier-simple
-    - role-global-admin
-    - role-moderator
-    - role-organizer
-    - stmts-approve
     - stmts-approved-empty
-    - stmts-approved-heading
-    - stmts-crumb
-    - stmts-doc-title
-    - stmts-heading-prefix
     - stmts-hidden-empty
-    - stmts-hidden-heading
-    - stmts-hide
-    - stmts-howto-body
-    - stmts-howto-heading
-    - stmts-howto-import
-    - stmts-howto-li1
-    - stmts-howto-li2
-    - stmts-howto-li3
-    - stmts-howto-li4
+    - stmts-import-duplicate
+    - stmts-import-failed
     - stmts-import-heading
-    - stmts-import-intro1
-    - stmts-import-intro2
+    - stmts-import-imported
     - stmts-import-label
+    - stmts-import-skipped
     - stmts-import-submit
+    - stmts-import-too-long
+    - stmts-meta-many
+    - stmts-meta-mark
+    - stmts-meta-unmark
+    - stmts-meta-warn-responses
+    - stmts-moderation-auto
+    - stmts-moderation-legend
+    - stmts-moderation-moderate
     - stmts-modsettings-heading
-    - stmts-pending-btn
+    - stmts-new-closed-label
     - stmts-pending-empty
-    - stmts-pending-heading
-    - stmts-save
     - stmts-seed-corrects-label
-    - stmts-seed-corrects-title
+    - stmts-seed-corrects-not-found
     - stmts-seed-heading
-    - stmts-seed-intro
     - stmts-seed-label
-    - stmts-seed-locked-body
-    - stmts-seed-locked-heading
-    - stmts-seed-placeholder
+    - stmts-seed-meta-label
     - stmts-seed-submit
-    - stmts-strict-label
-    - stmts-th-num
-    - stmts-th-text
-    - stmts-th-votes
     - stmts-vlabel-a
     - stmts-vlabel-d
     - stmts-vlabel-p

@@ -17,7 +17,7 @@ quietly twice over in principle:
     — a shape Prettier can produce on reflow — parsed to nothing; and
   * an empty parametrize list is a *skip*, not a failure (pytest's
     `empty_parameter_set_mark` defaults to `skip` and pyproject.toml does not
-    override it), and this file already contains one legitimate skip for the
+    override it), and this file then contained one legitimate skip for the
     catch-all, so a second would not have looked wrong.
 
 Together those meant a rename or a reflow of app.tsx would have turned the guard
@@ -106,6 +106,16 @@ def test_admin_route_with_no_view_function_still_serves_the_shell(client, conver
     assert b'<div id="root"></div>' in response.data
 
 
+@pytest.mark.parametrize('section', ['moderation', 'content'])
+def test_a_bare_admin_section_path_serves_the_shell(client, conversation, section):
+    """`…/moderation` and `…/content` have tabs; a hard load of the bare path gets the
+    shell, and the React router sends it on to the first tab (as with `…/settings`)."""
+    response = client.get(f'/admin/conversations/{conversation.id}/{section}')
+
+    assert response.status_code == 200
+    assert b'<div id="root"></div>' in response.data
+
+
 def test_the_react_route_parse_is_not_silently_empty():
     """The guard below is parametrized over a source parse, and an empty parametrize
     list *skips* rather than fails. Assert the floor here so a rename, a reflow or a
@@ -120,11 +130,11 @@ def test_the_react_route_parse_is_not_silently_empty():
     )
 
 
-@pytest.mark.parametrize('route', sorted(set(_react_route_paths())))
+# The client-side catch-all (`*`) is not a server path, so it is left out of the list
+# rather than skipped: a skip that always skips is noise in every run.
+@pytest.mark.parametrize('route', sorted(set(_react_route_paths()) - {'*'}))
 def test_every_react_route_has_a_server_counterpart(client, route):
     """Guard against the #310 failure: a React route the server does not know."""
-    if route == '*':
-        pytest.skip('client-side catch-all, not a server path')
     path = _as_concrete_path(route)
 
     # /app/* is served by the spa_shell view rather than the canonical table.
@@ -144,3 +154,82 @@ def test_a_path_outside_the_table_is_not_served_the_shell(client):
 
     assert response.status_code == 404
     assert b'<div id="root"></div>' not in response.data
+
+
+def test_privacy_page_serves_the_shell(client):
+    """#569: /privacy is a page of the SPA, reachable by a hard load and from the footer."""
+    response = client.get('/privacy')
+
+    assert response.status_code == 200
+    assert b'<div id="root"></div>' in response.data
+
+
+# Headers that differ on every request by design: the CSP carries a fresh nonce and
+# X-Request-Id names the request.
+_PER_REQUEST_HEADERS = {'Content-Security-Policy', 'X-Request-Id'}
+
+
+def _stable_headers(response) -> dict[str, str]:
+    return {k: v for k, v in response.headers.items() if k not in _PER_REQUEST_HEADERS}
+
+
+@pytest.mark.parametrize('path', [
+    '/',
+    '/c/{slug}',
+    '/consultations',
+    '/admin/conversations/{id}/settings',
+])
+def test_head_on_an_app_page_answers_like_get(client, conversation, path):
+    """#636: uptime checks and link checkers use HEAD; it used to fall through to 404."""
+    path = path.format(slug=conversation.slug, id=conversation.id)
+
+    get = client.get(path)
+    head = client.head(path)
+
+    assert get.status_code == 200
+    assert head.status_code == get.status_code
+    assert _stable_headers(head) == _stable_headers(get)
+    assert head.data == b''
+
+
+def test_head_outside_the_table_still_404s(client):
+    """HEAD gets no wider reach than GET: an unknown path stays 404."""
+    assert client.head('/c/some-slug/not-a-real-tab').status_code == 404
+
+
+def test_head_on_a_linked_voucher_url_redirects_like_get(client, conversation):
+    """#636: the ?v= link redirect is the same answer to HEAD as to GET, status and Location."""
+    path = f'/c/{conversation.slug}?v=CODE-1234'
+
+    get = client.get(path)
+    head = client.head(path)
+
+    assert get.status_code in (301, 302, 303, 307, 308)
+    assert head.status_code == get.status_code
+    assert head.headers['Location'] == get.headers['Location']
+    assert head.data == b''
+
+
+def test_head_with_an_untrusted_host_is_refused_like_get(tmp_path):
+    """#636: Host validation applies to HEAD exactly as to GET."""
+    from cachelib.file import FileSystemCache
+
+    from db import db
+
+    session_dir = tmp_path / 'sessions-trusted-hosts'
+    session_dir.mkdir()
+    a = app_module.create_app({
+        'TESTING': True,
+        'SQLALCHEMY_DATABASE_URI': f'sqlite:///{tmp_path}/trusted-hosts.db',
+        'SECRET_KEY': 'test-secret',
+        'SESSION_TYPE': 'cachelib',
+        'SESSION_CACHELIB': FileSystemCache(str(session_dir)),
+        'TRUSTED_HOSTS': ['wiki-polis.test'],
+    })
+    with a.app_context():
+        db.create_all()
+    client = a.test_client()
+    headers = {'Host': 'evil.test'}
+
+    assert client.get('/', headers=headers).status_code == 400
+    assert client.head('/', headers=headers).status_code == 400

@@ -21,6 +21,9 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
 button, a { font: inherit; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid #315c9b; outline-offset: 3px; }
+/* A heading focused by script so a screen reader announces a replaced page is not a
+   control: no ring (keyboard users cannot tab to it). */
+h1[tabindex="-1"]:focus { outline: none; }
 .legacy-main button { font-family: Arial; line-height: normal; }
 .legacy-main .vote-choice,
 .legacy-main .v2-option-card,
@@ -363,7 +366,6 @@ a { color: inherit; }
 
 .command-error { padding: .8rem; color: var(--dissent); border-left: 3px solid var(--dissent); background: color-mix(in srgb, var(--dissent) 6%, white); }
 
-
 .explore-shell { width: min(980px, calc(100% - 40px)); margin-inline: auto; padding: 2.5rem 0 5rem; }
 .explore-heading { display: flex; justify-content: space-between; align-items: end; gap: 2rem; padding: 2.5rem 0 1.5rem; border-bottom: 1px solid var(--ink); }
 .explore-heading h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 3rem); letter-spacing: -.045em; }
@@ -394,25 +396,6 @@ a { color: inherit; }
 .pass-reason__choices button[aria-pressed="true"] { border-color: var(--signal); box-shadow: inset 3px 0 0 var(--signal); background: color-mix(in srgb, var(--signal) 7%, white); }
 .pass-reason__choices button:disabled { opacity: .6; cursor: wait; }
 .post-vote-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 1.3rem; }
-.next-statement, .explore-refresh { min-height: 44px; padding: .7rem 1rem; border: 0; color: white; background: var(--ink); cursor: pointer; }
-.composer-link { padding: 0; border: 0; color: var(--muted); background: none; cursor: pointer; font-size: .76rem; text-decoration: underline; text-underline-offset: .2em; }
-.statement-composer { margin-top: 2rem; padding-top: 2rem; border-top: 1px solid var(--rule); text-align: left; }
-.statement-composer__heading { display: flex; justify-content: space-between; gap: 1.5rem; align-items: start; }
-.statement-composer h2 { max-width: 650px; margin: 0 0 1.5rem; font-size: clamp(1.45rem, 3vw, 2.15rem); line-height: 1.08; letter-spacing: -.035em; text-transform: none; }
-.composer-cancel { padding: .3rem 0; border: 0; color: var(--muted); background: none; cursor: pointer; text-decoration: underline; }
-.statement-composer__original { margin: 0 0 1.5rem; padding: 1rem 1.2rem; border-left: 3px solid var(--civic); color: var(--muted); background: var(--paper); font-size: .95rem; line-height: 1.5; }
-.statement-composer__original span { display: block; margin-bottom: .45rem; color: var(--civic); font: 650 .62rem var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.statement-composer label { display: block; margin-bottom: .55rem; font-weight: 650; }
-.statement-composer textarea { width: 100%; resize: vertical; padding: 1rem; border: 1px solid var(--ink); border-radius: 0; color: var(--ink); background: white; font: 1.08rem/1.5 inherit; }
-.statement-composer textarea:disabled { color: var(--muted); background: var(--paper); }
-.statement-composer__guidance { display: flex; justify-content: space-between; gap: 1rem; margin-top: .55rem; color: var(--muted); font-size: .72rem; line-height: 1.45; }
-.statement-composer__guidance span { max-width: 650px; }
-.statement-composer__guidance output { flex: 0 0 auto; font-family: var(--mono); }
-.statement-submit { margin-top: 1.2rem; min-height: 44px; padding: .7rem 1rem; border: 0; color: white; background: var(--civic); cursor: pointer; }
-.statement-submit:disabled { opacity: .55; cursor: not-allowed; }
-.statement-composer--complete p:not(.eyebrow) { color: var(--muted); }
-.statement-composer--complete code { font: .9em var(--mono); }
-.command-error--uncertain { border-left-color: var(--signal); color: #794600; background: color-mix(in srgb, var(--signal) 8%, white); }
 .command-success { padding: .7rem .85rem; border-left: 3px solid var(--consensus); color: var(--consensus); background: color-mix(in srgb, var(--consensus) 6%, white); font-size: .8rem; }
 .explore-complete { padding: clamp(3rem, 8vw, 7rem) 0; border-bottom: 1px solid var(--ink); }
 .explore-complete h2 { max-width: 760px; margin: 0 0 1.2rem; font-size: clamp(2.4rem, 6vw, 5rem); line-height: .95; letter-spacing: -.06em; }
@@ -542,23 +525,6 @@ a { color: inherit; }
 .argument-task-nav button { padding: .55rem 0; border: 0; background: none; cursor: pointer; }
 .argument-task-nav button:disabled { opacity: .35; cursor: not-allowed; }
 
-.flag-trigger { padding: .15rem 0; border: 0; color: var(--muted); background: none; cursor: pointer; font: 600 .62rem var(--mono); text-transform: uppercase; letter-spacing: .055em; text-decoration: underline; text-underline-offset: .2em; }
-.flag-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--ink); color: var(--ink); background: var(--surface); box-shadow: 0 28px 90px rgba(17, 19, 24, .28); }
-.flag-dialog::backdrop { background: rgba(17, 19, 24, .52); backdrop-filter: blur(3px); }
-.flag-dialog form, .flag-dialog__receipt { padding: clamp(1.4rem, 5vw, 2.3rem); }
-.flag-dialog__heading { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
-.flag-dialog h2 { margin: 0; font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1; letter-spacing: -.045em; }
-.flag-close { width: 36px; height: 36px; border: 1px solid var(--rule); border-radius: 50%; color: var(--muted); background: white; cursor: pointer; font-size: 1.4rem; line-height: 1; }
-.flag-dialog blockquote { margin: 1.5rem 0; padding: .9rem 1rem; border-left: 3px solid var(--civic); color: var(--muted); background: var(--paper); font-size: .9rem; line-height: 1.45; }
-.flag-dialog label { display: block; margin: 1rem 0 .4rem; font-weight: 650; }
-.flag-dialog select, .flag-dialog textarea { width: 100%; padding: .75rem; border: 1px solid var(--ink); border-radius: 0; color: var(--ink); background: white; font: inherit; }
-.flag-dialog textarea { resize: vertical; }
-.flag-dialog__privacy { color: var(--muted); font-size: .76rem; line-height: 1.45; }
-.flag-dialog__actions { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; margin-top: 1.25rem; }
-.flag-submit { min-height: 42px; padding: .65rem .85rem; border: 0; color: white; background: var(--ink); cursor: pointer; }
-.flag-submit:disabled { opacity: .5; cursor: not-allowed; }
-.flag-dialog__receipt p:not(.eyebrow) { color: var(--muted); line-height: 1.5; }
-
 .admin-catalog { width: min(1180px, calc(100% - 40px)); margin-inline: auto; padding: 2.5rem 0 7rem; }
 .admin-catalog__heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 3rem; padding: clamp(3rem, 8vw, 7rem) 0 2rem; border-bottom: 1px solid var(--ink); }
 .admin-catalog__heading h1 { margin: .3rem 0 1rem; font-size: clamp(3.5rem, 9vw, 7rem); line-height: .86; letter-spacing: -.075em; }
@@ -603,6 +569,9 @@ a { color: inherit; }
 .admin-roster__notice { display: flex; gap: .8rem; margin-top: 1.5rem; padding: 1rem; border-left: 4px solid var(--signal); background: color-mix(in srgb, var(--signal) 7%, white); }
 .admin-roster__notice span { color: var(--muted); }
 .admin-roster__table-wrap { margin-top: 2rem; overflow-x: auto; }
+/* The site admin dashboard's consultation tables: wider than a 320px screen once the
+   action cell's two links sit beside the other columns, so they scroll in their own box. */
+.admin-table-wrap { max-width: 100%; overflow-x: auto; }
 .admin-roster table { width: 100%; border-collapse: collapse; background: var(--surface); }
 .admin-roster caption { padding: 0 0 1rem; color: var(--muted); font-size: .76rem; line-height: 1.45; text-align: left; caption-side: top; }
 .admin-roster thead { border-block: 1px solid var(--ink); }
@@ -691,25 +660,6 @@ a { color: inherit; }
 .invitation-roster li { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(140px, .7fr) auto; align-items: center; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .invitation-roster li span { color: var(--muted); font-size: .7rem; }
 .invitation-roster li button { padding: .4rem 0; border: 0; color: var(--dissent); background: none; cursor: pointer; font-size: .68rem; text-decoration: underline; }
-.roles-shell { width: min(900px, calc(100% - 40px)); margin-inline: auto; padding: 2.5rem 0 6rem; }
-.roles-heading { padding: clamp(3rem, 7vw, 6rem) 0 2rem; border-bottom: 1px solid var(--ink); }
-.roles-heading h1 { margin: .3rem 0 1rem; font-size: clamp(2.7rem, 7vw, 5.5rem); line-height: .92; letter-spacing: -.065em; }
-.roles-heading > p:last-child, .roles-editor > div > p:last-child { color: var(--muted); }
-.roles-roster { margin-top: 3rem; }
-.roles-roster > header { display: flex; gap: .7rem; align-items: baseline; border-bottom: 1px solid var(--ink); }
-.roles-roster h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; }
-.roles-roster header span { color: var(--muted); font: .68rem var(--mono); }
-.roles-roster ul { margin: 0; padding: 0; list-style: none; }
-.roles-roster li { display: flex; justify-content: space-between; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
-.roles-roster li span { color: var(--civic); font: .7rem var(--mono); text-transform: uppercase; }
-.roles-editor { display: grid; grid-template-columns: .8fr 1fr; gap: 3rem; margin-top: 4rem; padding-top: 3rem; border-top: 1px solid var(--ink); }
-.roles-editor h2 { margin: 0; font-size: 1.7rem; }
-.roles-editor form > label { display: block; margin-bottom: .4rem; font-weight: 650; }
-.roles-editor select { width: 100%; padding: .7rem; border: 1px solid var(--ink); background: white; }
-.roles-editor fieldset { display: flex; gap: 1.2rem; margin: 1rem 0; border: 1px solid var(--rule); }
-.roles-editor fieldset label { text-transform: capitalize; }
-.roles-editor button { padding: .65rem .8rem; border: 0; color: white; background: var(--ink); cursor: pointer; }
-.roles-editor form > p, .roles-readonly { color: var(--muted); font-size: .72rem; }
 
 .lifecycle-shell { width: min(1180px, calc(100% - 40px)); margin-inline: auto; padding: 2.5rem 0 7rem; }
 .lifecycle-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 3rem; padding: clamp(3rem, 7vw, 6rem) 0 2.2rem; border-bottom: 1px solid var(--ink); }
@@ -812,10 +762,7 @@ a { color: inherit; }
 .settings-form section > header p { margin: .4rem 0 0; color: var(--muted); font-size: .78rem; }
 .settings-form section > label { display: block; margin: 1rem 0; font-size: .72rem; font-weight: 650; }
 .settings-form input:not([type="radio"]), .settings-form textarea, .settings-form select { display: block; width: 100%; margin-top: .45rem; padding: .75rem; border: 1px solid var(--ink); background: white; font: .85rem/1.45 var(--mono); }
-.settings-hint, .settings-eligibility p { color: var(--muted); font-size: .7rem; }
-.settings-eligibility { display: grid; gap: .4rem; margin-top: 1.5rem; padding: 1rem; border-left: 4px solid var(--rule); background: white; }
-.settings-eligibility[data-configured="true"] { border-color: var(--signal); }
-.settings-eligibility span { color: var(--signal); font: .7rem var(--mono); }
+.settings-hint { color: var(--muted); font-size: .7rem; }
 .settings-form fieldset { margin: 0; padding: 0; border: 0; }
 .settings-form legend { margin-bottom: .7rem; font-size: .72rem; font-weight: 650; }
 .settings-tier { display: grid; grid-template-columns: auto 1fr auto; gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--rule); cursor: pointer; }
@@ -824,6 +771,33 @@ a { color: inherit; }
 .settings-form > footer { display: flex; align-items: center; gap: 1rem; padding-top: 2rem; }
 .settings-form > footer button { padding: .7rem 1rem; border: 0; color: white; background: var(--ink); cursor: pointer; }
 .settings-form > footer p { color: var(--consensus); font-size: .72rem; }
+
+/* Access page: one plain-worded choice per row. */
+/* The bottom margin is the gap that keeps one question's last line off the next question's
+   legend: the "also coming" hint lives inside the fieldset, closing its own group. The
+   selector carries `.settings-form` because `.settings-form fieldset` above is more
+   specific than a bare `.access-choices` and was zeroing this margin. */
+.settings-form .access-choices { margin: 1.75rem 0 2.5rem; }
+/* A refusal about this group is the one thing that must stay next to it, so the gap closes
+   while one is on screen. Where `:has()` is not understood the group keeps the wider gap,
+   which is the pre-refusal layout -- the error is still linked by `aria-describedby` and
+   repeated in the summary that takes focus. */
+.settings-form .access-choices:has(+ .access-field-error) { margin-bottom: .6rem; }
+.access-choices legend { margin-bottom: .7rem; font-size: .72rem; font-weight: 650; }
+.access-choices > .settings-hint { margin: .75rem 0 0; line-height: 1.45; }
+.access-choice { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .75rem; min-height: 44px; padding: .35rem 0; font-size: .78rem; cursor: pointer; }
+.access-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--civic); }
+.settings-form .access-choice input { display: inline-block; width: 18px; margin-top: 0; padding: 0; border: 0; background: none; }
+.access-answer { margin: 1.75rem 0; }
+.access-answer-legend { margin: 0 0 .35rem; font-size: .72rem; font-weight: 650; }
+.access-answer-value { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .78rem; }
+.access-summary { margin-bottom: 1.5rem; padding: .85rem 1rem; border-left: 4px solid var(--dissent); background: var(--surface); }
+.access-summary ul { margin: 0; padding-inline-start: 1.1rem; color: var(--dissent); font-size: .74rem; }
+.access-field-error { margin: .35rem 0 0; color: var(--dissent); font-size: .75rem; }
+.access-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .85rem 1rem; border-left: 4px solid var(--signal); background: var(--surface); }
+.access-confirm p { margin: 0; font-size: .78rem; }
+.access-confirm button { min-height: 44px; padding: .7rem 1rem; border: 1px solid var(--ink); background: var(--surface); cursor: pointer; }
+.access-confirm button[type="submit"] { border: 0; color: white; background: var(--ink); }
 .termination-shell { width: min(920px, calc(100% - 40px)); margin-inline: auto; padding: 2.5rem 0 7rem; }
 .termination-heading { padding: clamp(3rem, 7vw, 6rem) 0 2rem; border-bottom: 1px solid var(--ink); }
 .termination-heading h1, .termination-receipt h1 { margin: .3rem 0 1rem; font-size: clamp(3rem, 8vw, 6rem); line-height: .9; letter-spacing: -.07em; }
@@ -945,7 +919,7 @@ a { color: inherit; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
 }
 @media (max-width: 720px) {
-  .app-header__inner, .lane-shell, .record-shell, .admin-catalog, .admin-roster, .moderation-shell, .invitation-shell, .roles-shell, .lifecycle-shell, .settings-shell, .termination-shell, .statements-shell, .featured-shell { width: min(100% - 24px, 1120px); }
+  .app-header__inner, .lane-shell, .record-shell, .admin-catalog, .admin-roster, .moderation-shell, .invitation-shell, .lifecycle-shell, .settings-shell, .termination-shell, .statements-shell, .featured-shell { width: min(100% - 24px, 1120px); }
   .brand__beta, .account-link, .account-form span { display: none; }
   .admin-mode a { display: none; }
   .app-header__inner { gap: .6rem; }
@@ -969,7 +943,6 @@ a { color: inherit; }
   .explore-choices button { border-right: 0; border-bottom: 1px solid var(--rule); }
   .explore-choices button:last-child { border-bottom: 0; }
   .explore-footer { flex-direction: column; }
-  .statement-composer__heading, .statement-composer__guidance { flex-direction: column; }
   .arguments-shell { width: min(100% - 24px, 1080px); }
   .informed-shell { width: min(100% - 24px, 1120px); }
   .informed-heading { align-items: start; flex-direction: column; }
@@ -1005,7 +978,6 @@ a { color: inherit; }
   .invitation-heading, .invitation-add { grid-template-columns: 1fr; align-items: start; gap: 1.5rem; }
   .invitation-roster li { grid-template-columns: 1fr auto; }
   .invitation-roster li span { grid-column: 1 / -1; }
-  .roles-editor { grid-template-columns: 1fr; gap: 1.5rem; }
   .lifecycle-heading, .lifecycle-publication > header { grid-template-columns: 1fr; align-items: start; gap: 1.5rem; }
   .lifecycle-heading__state { justify-items: start; }
   .lifecycle-phases ol { grid-template-columns: 1fr; }
@@ -1032,4 +1004,16 @@ a { color: inherit; }
   .featured-heading > div:last-child { justify-items: start; }
   .featured-selection li, .featured-candidates > ul > li { grid-template-columns: 1fr; gap: .8rem; }
   .featured-candidates dl { flex-wrap: wrap; }
+}
+
+/* Maintenance mode is on (#619), shown to site admins only, under the header of either shell.
+   A status, not an action: plain text on an amber tint, full width so it is not missed. */
+.maintenance-banner {
+  margin: 0;
+  padding: 8px 20px;
+  background: #fdf3e2;
+  border-bottom: 1px solid #e7c58e;
+  color: #6b3a00;
+  font-size: 13px;
+  line-height: 1.5;
 }

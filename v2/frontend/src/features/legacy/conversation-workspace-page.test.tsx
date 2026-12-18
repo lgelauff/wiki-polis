@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -17,6 +17,7 @@ type Explore = components['schemas']['ExploreState'];
 
 const WORKSPACE_URL = new URL('/api/v1/conversations/community-strategy/workspace', globalThis.location.origin).toString();
 const EXPLORE_URL = new URL('/api/v1/conversations/community-strategy/explore', globalThis.location.origin).toString();
+const STATEMENTS_URL = new URL('/api/v1/conversations/community-strategy/statements', globalThis.location.origin).toString();
 const I18N_URL = new URL('/api/v1/i18n/:locale', globalThis.location.origin).toString();
 
 /** An open real-space consultation on the voting tab, with the space warning and a
@@ -33,6 +34,7 @@ const workspace: Workspace = {
   viewer: {state: 'participant', pseudonym: 'quiet-otter'},
   spaceWarning: 'real',
   scheduledTransition: {at: '2026-08-02T09:30:00Z', target: 'argument_mapping', targetLabel: 'Arguments'},
+  cleanup: false,
   tabs: [{key: 'vote', label: 'Vote', dataHref: '/api/v1/conversations/community-strategy/explore'}],
   defaultTab: 'vote',
   reveal: null,
@@ -68,7 +70,8 @@ const explore = {
   pseudonym: 'quiet-otter',
   currentStatement: {id: 12, text: 'Our movement should invest more in shared technical infrastructure.', isMeta: false, isSeed: true},
   progress: {completed: 3, total: 12, remaining: 9, allDone: false},
-  newStatement: {unlocked: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  newStatement: {unlocked: false, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  statementChecks: [],
   capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
   links: {
     self: '/api/v1/conversations/community-strategy/explore',
@@ -79,13 +82,14 @@ const explore = {
 } as Explore;
 
 /** The page reads its slug from the route, so this mounts just that route rather than
- *  booting the whole app through <App/>, which destabilises the neighbouring tests. */
-function renderWorkspace() {
+ *  booting the whole app through <App/>, which destabilises the neighbouring tests. The
+ *  locale is passed straight to the provider, so `qqx` is set here rather than in the URL. */
+function renderWorkspace(locale = 'en') {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={['/c/community-strategy']}>
         <Suspense fallback={null}>
-          <MessageProvider locale="en">
+          <MessageProvider locale={locale}>
             <Routes><Route path="/c/:slug" element={<ConversationWorkspacePage />} /></Routes>
           </MessageProvider>
         </Suspense>
@@ -118,7 +122,7 @@ test('renders the voting workspace from the catalogue English', async () => {
   expect(warning).toHaveTextContent('These are active consultation processes with real responses.');
   // A sentence whose two values are an interface label and a <time> element.
   expect(document.querySelector('.output-context p')?.textContent)
-    .toBe('Next: Arguments on 2 Aug 2026, 09:30.');
+    .toBe('Next: Arguments on 2 Aug 2026, 09:30 UTC.');
   expect(document.querySelector('.output-context time'))
     .toHaveAttribute('title', 'Shown in your local timezone');
   // The document title is an interface frame around an untranslated content value.
@@ -186,7 +190,7 @@ test('renders workspace text from the catalogue, not from source literals', asyn
   expect(within(screen.getByRole('alert')).getByText('CATALOGUE LEAD.').tagName).toBe('STRONG');
   expect(document.querySelector('.output-context em')?.textContent).toBe('Arguments');
   expect(document.querySelector('.output-context p')?.textContent)
-    .toBe('Then Arguments at 2 Aug 2026, 09:30, catalogue-side.');
+    .toBe('Then Arguments at 2 Aug 2026, 09:30 UTC, catalogue-side.');
   expect(document.title).toBe('Workspace for Community strategy');
   expect(screen.queryByRole('button', {name: 'Agree'})).not.toBeInTheDocument();
   expect(screen.queryByText('Unlocks after 1 more response')).not.toBeInTheDocument();
@@ -207,4 +211,553 @@ test('keeps the real-space and demo-space ballot warnings in separate messages',
   const warning = await screen.findByRole('alert', {}, {timeout: 10_000});
   expect(warning).toHaveTextContent('Live consultation. These are active consultation processes with real responses.');
   expect(warning).not.toHaveTextContent('CHANGED DEMO');
+});
+
+/** English no catalogue message contains, standing in for the server's developer-facing
+ *  `message`. Rule 4 of `plan_i18n.md`: the page must never show it. */
+const SERVER_ENGLISH = 'Server-side English that must not reach the page.';
+
+/** Opens the new-statement composer under qqx and submits it into an API error. */
+async function submitFailingStatement(code: string, status: number) {
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: [],
+  });
+  server.use(http.post(STATEMENTS_URL, () => HttpResponse.json(
+    {error: {code, message: SERVER_ENGLISH}}, {status},
+  )));
+  renderWorkspace('qqx');
+
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+}
+
+test.each([
+  ['statement_quota_exceeded', 409, 'conv-err-proposal-limit'],
+  ['new_statements_closed', 409, 'conv-err-new-statements-closed'],
+  ['unknown_parent_statement', 400, 'conv-err-original-unavailable'],
+  ['statement_exists', 409, 'conv-err-statement-exists'],
+  ['command_outcome_unknown', 502, 'conv-err-outcome-unknown'],
+  ['idempotency_conflict', 409, 'conv-err-outcome-unknown'],
+  ['upstream_unavailable', 502, 'conv-err-submit-statement'],
+  ['validation_failed', 400, 'conv-err-submit-statement'],
+  ['rate_limited', 429, 'conv-err-submit-statement'],
+  ['conflict', 409, 'conv-err-submissions-closed'],
+  ['forbidden', 403, 'conv-err-submissions-closed'],
+  ['unauthorized', 401, 'common-err-nologin'],
+] as const)(
+  'a %s from the statement composer shows catalogue copy, not the server message',
+  async (code, status, key) => {
+    await submitFailingStatement(code, status);
+
+    // Catches the server's English reaching the participant, and a code falling to the wrong
+    // message: an unknown outcome read as a plain failure invites a duplicate statement.
+    const alert = await screen.findByText(`(${key})`);
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(document.body).not.toHaveTextContent(SERVER_ENGLISH);
+  },
+);
+
+test('a statement over 280 characters is kept in full and waits at Submit until it fits', async () => {
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: [],
+  });
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  const submit = screen.getByRole('button', {name: '(conv-composer-submit-first)'});
+
+  // Catches the browser cutting pasted text silently (#558, seen live: statements ended
+  // mid-word): a `maxlength` drops the rest before the counter or the server can see it.
+  expect(field).not.toHaveAttribute('maxlength');
+  const over = 'x'.repeat(292);
+  fireEvent.change(field, {target: {value: over}});
+  expect(field).toHaveValue(over);
+  expect(submit).toBeDisabled();
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(document.getElementById('composer-newstmt-count')).toHaveTextContent('(conv-composer-over-limit: 12)');
+  expect(field.getAttribute('aria-describedby')?.split(' ')).toEqual(['composer-newstmt-helper', 'composer-newstmt-count']);
+
+  fireEvent.change(field, {target: {value: over.slice(12)}});
+  expect(submit).toBeEnabled();
+  expect(field).not.toHaveAttribute('aria-invalid');
+  expect(field.getAttribute('aria-describedby')).toBe('composer-newstmt-helper');
+});
+
+test.each([
+  ['statement_exists', 409, 'true'],
+  ['statement_quota_exceeded', 409, null],
+] as const)(
+  'a %s error is tied to the composer field for assistive technology',
+  async (code, status, invalid) => {
+    await submitFailingStatement(code, status);
+    const message = await screen.findByText(/^\(conv-err-/);
+    const field = document.querySelector('.v2-composer-textarea')!;
+
+    // Catches an error a screen reader announces once and then loses: the field it is about
+    // must point at it, and only a rejection of the text itself marks the text invalid.
+    expect(message).toHaveAttribute('id', 'composer-newstmt-error');
+    expect(message).toHaveClass('error');
+    expect(field.getAttribute('aria-describedby')?.split(' ')).toEqual(['composer-newstmt-helper', 'composer-newstmt-error']);
+    expect(field.getAttribute('aria-invalid')).toBe(invalid);
+  },
+);
+
+test.each([
+  ['not_found', 404, 'errorpage-404-title', 'errorpage-404-message'],
+  ['forbidden', 403, 'conv-unavailable-heading', 'conv-unavailable-body'],
+] as const)(
+  'a workspace that fails with %s explains itself from the catalogue',
+  async (code, status, heading, key) => {
+    server.use(http.get(WORKSPACE_URL, () => HttpResponse.json(
+      {error: {code, message: SERVER_ENGLISH}}, {status},
+    )));
+    renderWorkspace('qqx');
+
+    // Catches the server's English under the heading, which a Dutch reader cannot read.
+    // A consultation that does not exist is not "unavailable": the heading says so too.
+    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+    expect(screen.getByText(`(${key})`)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(SERVER_ENGLISH);
+  },
+);
+
+/** The 403 the workspace returns for a voucher-gated consultation. */
+function serveVoucherRefusal(details: Record<string, unknown>) {
+  server.use(http.get(WORKSPACE_URL, () => HttpResponse.json({error: {
+    code: 'access_required',
+    message: 'Access to this consultation is required.',
+    details: {
+      slug: 'community-strategy', title: 'Community strategy', gatingType: 'voucher',
+      viewer: 'logged_out', certainty: 'known', reason: null, loginOptions: [], sharedResults: [],
+      ...details,
+    },
+  }}, {status: 403})));
+}
+
+test('a voucher consultation points a visitor at the voucher page, not at invitations', async () => {
+  serveVoucherRefusal({});
+  renderWorkspace();
+
+  // Catches every refusal reading as a missing invitation, which leaves a voucher holder with
+  // no way to find where the code goes.
+  expect(await screen.findByRole('heading', {name: testMessages['forbidden-voucher-heading']!}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByText(testMessages['forbidden-invite-heading']!)).toBeNull();
+  expect(screen.getByRole('link', {name: testMessages['forbidden-voucher-link']!}))
+    .toHaveAttribute('href', '/c/community-strategy/v');
+});
+
+test('a voucher account on another consultation is told so, with no code entry', async () => {
+  serveVoucherRefusal({gatingType: null, viewer: 'refused', reason: 'access-voucher-other'});
+  renderWorkspace();
+
+  expect(await screen.findByRole('heading', {name: testMessages['forbidden-voucher-other-heading']!}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByRole('link', {name: testMessages['forbidden-voucher-link']!})).toBeNull();
+});
+
+test('a revoked voucher reads as access withdrawn', async () => {
+  serveVoucherRefusal({viewer: 'access_lost', reason: 'access-voucher-revoked'});
+  renderWorkspace();
+
+  expect(await screen.findByRole('heading', {name: testMessages['forbidden-lost-voucher-heading']!}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByRole('link', {name: testMessages['forbidden-voucher-link']!})).toBeNull();
+});
+
+test.each([
+  ['refused', 'known', 'forbidden-access-heading', 'forbidden-access-body'],
+  ['access_lost', 'known', 'forbidden-lost-heading', 'forbidden-lost-body'],
+  ['refused', 'temporary', 'forbidden-unconfirmed-heading', 'forbidden-unconfirmed-temporary'],
+  ['refused', 'inconclusive', 'forbidden-unconfirmed-heading', 'forbidden-unconfirmed-inconclusive'],
+] as const)(
+  'a wiki-based refusal (%s, %s) uses the general copy, never the invitation copy',
+  async (viewer, certainty, heading, body) => {
+    serveVoucherRefusal({
+      gatingType: 'wiki_based', viewer, certainty,
+      reason: certainty === 'known' ? 'access-wiki-ineligible' : 'access-could-not-confirm',
+    });
+    renderWorkspace('qqx');
+
+    // Catches a wiki-based refusal reading as "you are not invited" (#406 part b).
+    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+    expect(document.body).toHaveTextContent(`(${body}`);
+    expect(document.body).not.toHaveTextContent('(forbidden-invite-heading');
+    expect(document.body).not.toHaveTextContent('(forbidden-invite-body');
+  },
+);
+
+test('an account nobody has checked yet is sent to the entry page, where the check runs', async () => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer: 'refused', certainty: 'temporary',
+    reason: 'access-not-checked-yet',
+  });
+  renderWorkspace('qqx');
+
+  // Catches the dead end of #406 part b: "try again in a few minutes" on a read that never
+  // runs the check, with no way to the page that does.
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  expect(document.body).toHaveTextContent('(forbidden-unchecked-body');
+  expect(document.body).not.toHaveTextContent('(forbidden-unconfirmed-temporary');
+  expect(screen.getByRole('link', {name: '(forbidden-unchecked-link)'}))
+    .toHaveAttribute('href', '/accept/community-strategy');
+});
+
+test('when no check can run the refusal says so, with no entry link and no "try again"', async () => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer: 'refused', certainty: 'temporary',
+    reason: 'access-check-not-running',
+  });
+  renderWorkspace('qqx');
+
+  // S2: a closed consultation (or one with no checker) has no page where the check runs.
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  expect(document.body).toHaveTextContent('(forbidden-elig-no-check');
+  expect(document.body).not.toHaveTextContent('(forbidden-unchecked-body');
+  expect(document.body).not.toHaveTextContent('(forbidden-unconfirmed-temporary');
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+  expect(screen.queryByRole('button', {name: '(forbidden-elig-try-again)'})).toBeNull();
+});
+
+test('a wiki-based refusal the check could not confirm has no entry link', async () => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer: 'refused', certainty: 'temporary', reason: 'access-could-not-confirm',
+  });
+  renderWorkspace('qqx');
+
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+  expect(screen.queryByRole('link', {name: '(forbidden-elig-see-why)'})).toBeNull();
+});
+
+test.each([
+  ['refused', 'forbidden-access-heading'],
+  ['access_lost', 'forbidden-lost-heading'],
+] as const)('an account the check refused (%s) is given the way to the rules it does not meet (S8)', async (viewer, heading) => {
+  serveVoucherRefusal({
+    gatingType: 'wiki_based', viewer, certainty: 'known', reason: 'access-wiki-ineligible',
+  });
+  renderWorkspace('qqx');
+
+  await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+  expect(screen.getByRole('link', {name: '(forbidden-elig-see-why)'}))
+    .toHaveAttribute('href', '/accept/community-strategy');
+  expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
+});
+
+test('the cleanup pause has its own line, not the not-started one (#343)', async () => {
+  serve({...workspace, scheduledTransition: null, tabs: [], defaultTab: null, cleanup: true});
+  renderWorkspace();
+
+  expect(await screen.findByText(testMessages['conv-cleanup']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByText(testMessages['conv-nothing-available']!)).toBeNull();
+});
+
+test('an open consultation with no tab and no cleanup keeps the not-started line', async () => {
+  serve({...workspace, scheduledTransition: null, tabs: [], defaultTab: null, cleanup: false});
+  renderWorkspace();
+
+  expect(await screen.findByText(testMessages['conv-nothing-available']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByText(testMessages['conv-cleanup']!)).toBeNull();
+});
+
+test('a conversation with no statements does not read as all done (#454)', async () => {
+  serve(workspace, {
+    ...explore,
+    currentStatement: null,
+    progress: {completed: 0, total: 0, remaining: 0, allDone: true},
+  } as Explore);
+  renderWorkspace();
+
+  expect(await screen.findByText(testMessages['conv-nostatements-label']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByText(testMessages['conv-alldone-label']!)).toBeNull();
+});
+
+test('a participant who has answered every statement still reads as all done', async () => {
+  serve(workspace, {
+    ...explore,
+    currentStatement: null,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+  } as Explore);
+  renderWorkspace();
+
+  expect(await screen.findByText(testMessages['conv-alldone-label']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(screen.queryByText(testMessages['conv-nostatements-label']!)).toBeNull();
+});
+
+test('a meta statement is labelled, asks about the participant, and offers no rewording', async () => {
+  serve(workspace, {
+    ...explore,
+    currentStatement: {id: 1, text: 'I would stand as a candidate.', isMeta: true, isSeed: true},
+    capabilities: {...explore.capabilities, suggestWording: false},
+  } as Explore);
+  renderWorkspace();
+
+  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
+  expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['meta-statement-label']);
+  expect(screen.getByText(testMessages['conv-vote-meta-prompt']!)).toBeVisible();
+  expect(document.querySelector('#triad-suggest')).toBeNull();
+  expect(document.querySelector('#triad-next')).not.toBeNull();
+});
+
+test('an ordinary statement keeps its label and the rewording option', async () => {
+  serve(workspace);
+  renderWorkspace();
+
+  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
+  expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['conv-vote-statement-label']);
+  expect(screen.queryByText(testMessages['conv-vote-meta-prompt']!)).toBeNull();
+  expect(document.querySelector('#triad-suggest')).not.toBeNull();
+});
+
+/** New statements closed by hand (#304 part a). */
+test('closed new statements lock the New statement card with a reason, and rewording stays', async () => {
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: false, closed: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    capabilities: {...explore.capabilities, submitNewStatement: false},
+  });
+  renderWorkspace('qqx');
+
+  const card = await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000});
+  expect(card).toHaveAttribute('aria-disabled', 'true');
+  // The reason is text tied to the card, not only a lock icon.
+  expect(card).toHaveAccessibleDescription('(conv-newstmt-closed)');
+  fireEvent.click(card);
+  expect(document.querySelector('.v2-composer')).toBeNull();
+});
+
+test('closed new statements still let a participant suggest a rewording', async () => {
+  serve(workspace, {
+    ...explore,
+    newStatement: {unlocked: false, closed: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    capabilities: {...explore.capabilities, submitNewStatement: false},
+  });
+  renderWorkspace('qqx');
+
+  expect(await screen.findByRole('button', {name: /conv-triad-suggest-title/}, {timeout: 10_000}))
+    .toBeInTheDocument();
+  expect(screen.getByRole('button', {name: /conv-triad-newstmt-title/}))
+    .toHaveAccessibleDescription('(conv-newstmt-closed)');
+});
+
+test('a statement refused because new statements just closed keeps the typed text', async () => {
+  await submitFailingStatement('new_statements_closed', 409);
+
+  expect(await screen.findByText('(conv-err-new-statements-closed)')).toHaveAttribute('role', 'alert');
+  expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!.value).toBe('A new angle.');
+});
+
+test('after that refusal the New statement card locks without a reload', async () => {
+  await submitFailingStatement('new_statements_closed', 409);
+  // What the server now says; served only after the refusal.
+  server.use(http.get(EXPLORE_URL, () => HttpResponse.json({data: {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: false, closed: true, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    capabilities: {...explore.capabilities, submitNewStatement: false},
+  }})));
+  await screen.findByText('(conv-err-new-statements-closed)');
+
+  fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
+  await waitFor(() => expect(screen.getByRole('button', {name: /conv-triad-newstmt-title/}))
+    .toHaveAttribute('aria-disabled', 'true'), {timeout: 10_000});
+});
+
+/** Two-step submit (#559 part a, owner B9-2/B9-3, 2026-12-15): Submit runs the checks; with
+ *  nothing noticed the statement goes straight in, otherwise the step lists what was noticed,
+ *  its Submit is always there, and nothing is sent until it is pressed. */
+const CHECK_URL = new URL('/api/v1/conversations/community-strategy/statement-checks/:criterion', globalThis.location.origin).toString();
+
+async function openCheckStep(answers: Record<string, {noticed: boolean; suggestion?: string | null; existing?: {text: string} | null} | 'fail'>, text = 'Label: meetings should be shorter') {
+  const posted: string[] = [];
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: Object.keys(answers) as Explore['statementChecks'],
+  });
+  server.use(
+    http.post(CHECK_URL, ({params}) => {
+      const answer = answers[params.criterion as string]!;
+      if (answer === 'fail') return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+      return HttpResponse.json({data: {criterion: params.criterion, noticed: answer.noticed, suggestion: answer.suggestion ?? null, existing: answer.existing ?? null}});
+    }),
+    http.post(STATEMENTS_URL, async ({request}) => {
+      posted.push(((await request.json()) as {text: string}).text);
+      return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  fireEvent.change(field, {target: {value: text}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+  const heading = await screen.findByRole('heading', {name: '(conv-check-heading)'});
+  return {field, heading, posted};
+}
+
+test('Check lists what was noticed as text, moves focus to the step and sends nothing yet', async () => {
+  const {field, heading, posted} = await openCheckStep({question: {noticed: false}, neutral: {noticed: true}, label: 'fail'});
+
+  // The step moves focus in an effect after it renders, so wait for it.
+  await waitFor(() => expect(heading).toHaveFocus());
+  const items = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getAllByRole('listitem');
+  // Catches a failed check being mentioned, and a quiet one listed as a problem.
+  expect(items.map((item) => item.textContent)).toEqual(['(conv-check-neutral)']);
+  expect(field).toHaveValue('Label: meetings should be shorter');
+  expect(posted).toEqual([]);
+  expect(screen.getByRole('button', {name: '(conv-check-edit)'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: '(conv-composer-submit)'})).toBeEnabled();
+});
+
+test('with nothing noticed, Submit sends the text as typed, without a step', async () => {
+  const posted: string[] = [];
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: ['question', 'label'],
+  });
+  server.use(
+    http.post(CHECK_URL, ({params}) => HttpResponse.json({data: {criterion: params.criterion, noticed: false, suggestion: null}})),
+    http.post(STATEMENTS_URL, async ({request}) => {
+      posted.push(((await request.json()) as {text: string}).text);
+      return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'Meetings should be shorter'}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+
+  await screen.findByRole('alert');
+  expect(posted).toEqual(['Meetings should be shorter']);
+  expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
+});
+
+test('"Use this text" puts the suggestion in the box and returns to editing', async () => {
+  const {field} = await openCheckStep({label: {noticed: true, suggestion: 'Meetings should be shorter'}});
+
+  expect(screen.getByText('Meetings should be shorter')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-use)'}));
+
+  expect(field).toHaveValue('Meetings should be shorter');
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(screen.queryByRole('heading', {name: '(conv-check-heading)'})).toBeNull();
+  expect(screen.getByRole('button', {name: '(conv-composer-submit-first)'})).toBeEnabled();
+});
+
+test('"Keep editing" keeps the text and gives the box back', async () => {
+  const {field} = await openCheckStep({neutral: {noticed: true}});
+
+  expect(field).toHaveAttribute('readonly');
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit)'}));
+
+  expect(field).not.toHaveAttribute('readonly');
+  expect(field).toHaveValue('Label: meetings should be shorter');
+  await waitFor(() => expect(field).toHaveFocus());
+});
+
+/** A rewording far from its original (#469, owner B9-4): a question, not a refusal. */
+async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
+  const posted: {body: Record<string, unknown>; key: string | null}[] = [];
+  serve(workspace, {
+    ...explore,
+    newStatement: {unlocked, closed: false, unlockAfter: 4, quota: 3, used: 3 - remaining, remaining},
+  });
+  server.use(http.post(STATEMENTS_URL, async ({request}) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    posted.push({body, key: request.headers.get('Idempotency-Key')});
+    if (body.derivedFromStatementId === 12 && body.confirmedRewording !== true) {
+      return HttpResponse.json({error: {code: 'derivative_similarity_too_low', message: SERVER_ENGLISH}}, {status: 409});
+    }
+    return HttpResponse.json({error: {code: 'upstream_unavailable', message: SERVER_ENGLISH}}, {status: 502});
+  }));
+  renderWorkspace('qqx');
+  // The rewording option opens after a response, as on the page.
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-suggest-title/}));
+  const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
+  fireEvent.change(field, {target: {value: 'Something else entirely.'}});
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+  const heading = await screen.findByRole('heading', {name: '(conv-far-rewording-heading)'});
+  return {field, heading, posted};
+}
+
+test('a far rewording is asked about, with the text kept and nothing marked as an error', async () => {
+  const {field, heading} = await openFarRewordingQuestion();
+
+  expect(heading).toHaveFocus();
+  expect(field).toHaveValue('Something else entirely.');
+  expect(field).not.toHaveAttribute('aria-invalid');
+  // Catches the box and the main Submit coming back while the question waits for an answer.
+  expect(field).toHaveAttribute('readonly');
+  expect(screen.queryByRole('button', {name: '(conv-composer-submit-first)'})).toBeNull();
+  // The page's own live-consultation warning is an alert too; none comes from the composer.
+  expect(document.querySelector('.v2-composer [role="alert"]')).toBeNull();
+  expect(document.body).not.toHaveTextContent(SERVER_ENGLISH);
+});
+
+test('confirming resends the same text as a rewording, with the flag and the same key', async () => {
+  const {posted} = await openFarRewordingQuestion();
+
+  fireEvent.click(screen.getByRole('button', {name: '(conv-far-rewording-confirm)'}));
+  await screen.findByRole('alert');
+
+  expect(posted).toHaveLength(2);
+  expect(posted[1]!.body).toEqual({text: 'Something else entirely.', derivedFromStatementId: 12, confirmedRewording: true});
+  expect(posted[1]!.key).toBe(posted[0]!.key);
+});
+
+test('"Submit as a new statement instead" sends it unlinked, and only while a slot is free', async () => {
+  const {posted} = await openFarRewordingQuestion();
+
+  fireEvent.click(screen.getByRole('button', {name: '(conv-far-rewording-as-new)'}));
+  await screen.findByRole('alert');
+  expect(posted[1]!.body).toEqual({text: 'Something else entirely.'});
+  // Its own key: the rewording attempt and the new statement are different requests.
+  expect(posted[1]!.key).toBe(`${posted[0]!.key}-new`);
+});
+
+test('the response that unlocks new statements also unlocks "as a new statement"', async () => {
+  // Three responses, unlocked after four: the Pass in the helper is the fourth. The page
+  // still holds the server's "not unlocked"; the New statement card counts the response.
+  await openFarRewordingQuestion(3, false);
+
+  expect(screen.getByRole('button', {name: '(conv-far-rewording-as-new)'})).toBeEnabled();
+});
+
+test('with no slot left there is no "as a new statement" choice', async () => {
+  await openFarRewordingQuestion(0);
+
+  expect(screen.queryByRole('button', {name: '(conv-far-rewording-as-new)'})).toBeNull();
+  expect(screen.getByRole('button', {name: '(conv-far-rewording-confirm)'})).toBeEnabled();
+});
+
+test('"Keep editing" returns to the box with the text intact', async () => {
+  const {field} = await openFarRewordingQuestion();
+
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit)'}));
+
+  // The question closes on the mutation's reset, which renders a tick later.
+  await waitFor(() => expect(screen.queryByRole('heading', {name: '(conv-far-rewording-heading)'})).toBeNull());
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue('Something else entirely.');
+  expect(field).not.toHaveAttribute('readonly');
+});
+
+test('a similar statement is quoted as someone else\'s (#561)', async () => {
+  await openCheckStep({similar: {noticed: true, existing: {text: 'Meetings should be short.'}}});
+
+  const item = within(screen.getByRole('heading', {name: '(conv-check-heading)'}).closest('section')!).getByRole('listitem');
+  expect(item).toHaveTextContent('(conv-check-similar)');
+  // Catches the other statement's text being shown as if it were the participant's draft.
+  expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
+  expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')).toHaveValue('Label: meetings should be shorter');
 });

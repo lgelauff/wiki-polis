@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from db import AdminRole, ConversationInvite, Participation, db
 
@@ -49,16 +50,13 @@ def test_workspace_contract_owns_legacy_tab_composition(
     assert data['defaultTab'] == 'vote'
     assert [(tab['key'], tab['label']) for tab in data['tabs']] == [
         ('vote', 'Vote'),
-        ('results', 'Intermediate results'),
         ('arguments', 'Arguments'),
         ('informed-voting', 'Informed vote'),
     ]
     assert data['tabs'][0]['dataHref'] == (
         '/api/v1/conversations/test-conv/explore'
     )
-    assert data['tabs'][1]['dataHref'] == (
-        '/api/v1/conversations/test-conv/intermediate-results'
-    )
+    assert 'intermediateResults' not in data['links']
     assert data['statementContribution'] == {
         'unlockAfter': 7, 'quota': 4, 'used': 0,
     }
@@ -73,6 +71,40 @@ def test_workspace_contract_owns_legacy_tab_composition(
 
     repeated = auth_client.get('/api/v1/conversations/test-conv/workspace')
     assert repeated.get_json()['data']['spaceWarning'] is None
+
+
+def test_workspace_has_no_preliminary_results_while_informed_voting_is_open(
+    auth_client, participant, conversation,
+):
+    """No live informed-round results (owner, 2026-10-13); the tab comes with the Report phase."""
+    _join(participant, conversation)
+    conversation.phase_informed_voting = True
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    db.session.commit()
+
+    with patch('app._build_phase6_results', return_value={'statements': [{'fs_id': 8}]}):
+        live = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+        assert 'p6-results' not in [tab['key'] for tab in live['tabs']]
+        assert 'results' not in live['links']
+
+        # An organizer can set Results alongside informed voting; the round is still open.
+        conversation.phase_public_results = True
+        db.session.commit()
+        overlap = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+        assert 'p6-results' not in [tab['key'] for tab in overlap['tabs']]
+        assert 'results' not in overlap['links']
+
+        conversation.phase_informed_voting = False
+        conversation.phase_public_results = True
+        db.session.commit()
+        response = auth_client.get('/api/v1/conversations/test-conv/workspace')
+
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    tab = next(tab for tab in data['tabs'] if tab['key'] == 'p6-results')
+    assert tab['label'] == 'Preliminary results'
+    assert tab['dataHref'] == '/api/v1/conversations/test-conv/results'
+    assert data['links']['results'] == '/api/v1/conversations/test-conv/results'
 
 
 def test_workspace_returns_join_required_without_exposing_phase_data(
@@ -105,6 +137,7 @@ def test_workspace_closed_state_projects_reveal_timeline(
     assert data['status'] == 'closed'
     assert data['tabs'] == []
     assert data['defaultTab'] is None
+    assert data['links']['results'] == '/api/v1/conversations/test-conv/results'
     assert data['reveal']['state'] == 'open'
     assert data['reveal']['pseudonym'] == participation.pseudonym
     assert data['reveal']['closedAt'].endswith('Z')
@@ -112,6 +145,34 @@ def test_workspace_closed_state_projects_reveal_timeline(
     assert data['reveal']['windowDays'] == 30
     assert data['reveal']['countdownTargetAt'] is not None
     assert data['capabilities']['participate'] is False
+
+
+def test_workspace_marks_the_cleanup_pause(auth_client, participant, conversation):
+    """#343: Cleanup has no participant tab, so the page needs to know why it is empty."""
+    _join(participant, conversation)
+    db.session.commit()
+    before = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    assert before['tabs'] == [] and before['cleanup'] is False
+
+    conversation.phase_cleanup = True
+    db.session.commit()
+    data = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    assert data['status'] == 'open'
+    assert [tab['key'] for tab in data['tabs']] == ['results']
+    assert data['cleanup'] is True
+
+    # A paused or closed consultation says so instead; the marker is for an open one only.
+    conversation.paused = True
+    db.session.commit()
+    paused = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    assert paused['cleanup'] is False
+    assert [tab['key'] for tab in paused['tabs']] == ['results']
+
+    conversation.paused = False
+    conversation.active = False
+    db.session.commit()
+    closed = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    assert closed['status'] == 'closed' and closed['cleanup'] is False
 
 
 def test_workspace_requires_real_authentication(client, conversation):
@@ -156,15 +217,29 @@ def test_workspace_returns_structured_invite_only_denial(
     }
 
 
-def test_workspace_invite_only_denial_exposes_moderator_recovery_link(
+def test_workspace_invite_only_admits_its_own_moderator_without_an_invitation(
     auth_client, participant, conversation,
 ):
+    """Owner, 2026-12-09: an invite-only consultation's own moderators and organizers can
+    always take part, invited or not (this test pinned the earlier refusal)."""
     conversation.access_policy = 'invite_only'
     db.session.add(AdminRole(
         participant_id=participant.id,
         conversation_id=conversation.id,
         role='moderator',
     ))
+    db.session.commit()
+
+    response = auth_client.get('/api/v1/conversations/test-conv/workspace')
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()['data']['viewer']['state'] == 'join_required'
+
+
+def test_workspace_invite_only_refuses_a_plain_account_that_is_not_invited(
+    auth_client, participant, conversation,
+):
+    conversation.access_policy = 'invite_only'
     db.session.commit()
 
     response = auth_client.get('/api/v1/conversations/test-conv/workspace')
@@ -200,3 +275,26 @@ def test_openapi_describes_conversation_workspace(client):
         operation['responses']['200']['content']['application/json']['schema']['$ref']
         == '#/components/schemas/ConversationWorkspaceResponse'
     )
+
+
+def test_scheduled_transition_releases_preliminary_tab(auth_client, participant, conversation):
+    from app import _process_due_scheduled_transitions
+
+    _join(participant, conversation)
+    now = datetime.now(timezone.utc)
+    conversation.phase_informed_voting = True
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    conversation.scheduled_transition_target = 'public_results'
+    conversation.scheduled_transition_at = now - timedelta(minutes=1)
+    db.session.commit()
+
+    endpoint = '/api/v1/conversations/test-conv/workspace'
+    before = auth_client.get(endpoint).get_json()['data']
+    assert 'p6-results' not in {tab['key'] for tab in before['tabs']}
+
+    with patch('app._sync_vis_type', return_value=True):
+        assert _process_due_scheduled_transitions(now)['fired'] == 1
+
+    after = auth_client.get(endpoint).get_json()['data']
+    assert 'p6-results' in {tab['key'] for tab in after['tabs']}
+    assert after['links']['results'] == '/api/v1/conversations/test-conv/results'

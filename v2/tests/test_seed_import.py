@@ -28,9 +28,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from db import Conversation, db
+from db import AdminRole, Conversation, db
 from polis_admin import POLIS_NOT_CONFIGURED_MESSAGE, PolisServerError
 from seed_csv import MAX_ROWS, MAX_TEXT_CHARS
+from tests.conftest import login
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -96,7 +97,7 @@ def _mock_polis(add_seed_side_effect=None, existing_statements=_UNSET):
                 successes += 1
             except PolisServerError as exc:
                 failures.append((text, exc))
-        return successes, failures
+        return successes, failures, 0
 
     mock_client.bulk_add_seeds.side_effect = _bulk_add_seeds
     if existing_statements is _UNSET:
@@ -138,10 +139,11 @@ def _mock_polis(add_seed_side_effect=None, existing_statements=_UNSET):
 # ── Auth ──────────────────────────────────────────────────────────────────────
 
 def test_unauthenticated_is_refused(client, conv):
-    """The Jinja route redirected to /login; the API refuses outright."""
+    """The Jinja route redirected to /login; the API answers 401, and the console sends
+    the visitor to the login from that."""
     resp = _import(client, conv.id, ['hello'])
-    assert resp.status_code == 403
-    assert resp.get_json()['error']['code'] == 'forbidden'
+    assert resp.status_code == 401
+    assert resp.get_json()['error']['code'] == 'unauthorized'
 
 
 def test_non_admin_forbidden(auth_client, conv):
@@ -225,6 +227,33 @@ def test_seed_import_locked_in_argument_phase(admin_client, conv):
         resp = _import(admin_client, conv.id, ['Too late'])
     assert 'statement submission has ended' in _error(resp, 400)['message'].lower()
     assert _sent(mock) is None
+
+
+@pytest.mark.parametrize('phase_flag, allowed', [
+    (None, True),                        # before the first phase
+    ('phase_submission', True),          # Explore
+    ('phase_personal_results', False),   # after Explore
+    ('phase_argument_mapping', False),
+])
+def test_moderator_seeds_before_the_first_phase_and_during_explore_only(
+    client, conv, participant, phase_flag, allowed,
+):
+    """Owner, 2026-10-09: a moderator (not only an organizer) may add seed statements
+    before the first phase and during Explore, and not after."""
+    if phase_flag:
+        setattr(conv, phase_flag, True)
+    db.session.add(AdminRole(participant_id=participant.id,
+                             conversation_id=conv.id, role='moderator'))
+    db.session.commit()
+    login(client, 'testuser')
+    with _mock_polis() as mock:
+        resp = _import(client, conv.id, ['Moderator seed'])
+    if allowed:
+        assert _outcome(resp)['imported'] == 1
+        mock.return_value.bulk_add_seeds.assert_called_once()
+    else:
+        assert 'statement submission has ended' in _error(resp, 400)['message'].lower()
+        assert _sent(mock) is None
 
 
 def test_single_seed_locked_when_conversation_closed(admin_client, conv):
@@ -355,12 +384,13 @@ def _existing(*texts):
 def test_sanitizes_and_deduplicates(admin_client, conv):
     with _mock_polis(existing_statements=_existing('Already there')) as mock:
         outcome = _outcome(_import(admin_client, conv.id, [
-            '<b>Hello</b>', 'Hello', '&equals;SUM(A1)', 'Already there',
+            '<b>Hello</b>', 'Hello', 'hello', '=SUM(A1)', 'Already there',
         ]))
-    assert _sent(mock) == ['Hello', 'SUM(A1)']
-    assert outcome['imported'] == 2
+    # #616: markup is kept as typed, so '<b>Hello</b>' and 'Hello' are two statements.
+    assert _sent(mock) == ['<b>Hello</b>', 'Hello', 'SUM(A1)']
+    assert outcome['imported'] == 3
     assert outcome['skippedExisting'] == 1           # 'Already there'
-    assert outcome['skippedDuplicateInput'] == 1     # '<b>Hello</b>' vs 'Hello'
+    assert outcome['skippedDuplicateInput'] == 1     # 'hello' vs 'Hello'
 
 
 def test_skips_statements_already_in_polis(admin_client, conv):
@@ -369,6 +399,14 @@ def test_skips_statements_already_in_polis(admin_client, conv):
                                    ['Already there', 'New one']))
     assert _sent(mock) == ['New one']
     assert outcome['imported'] == 1
+    assert outcome['skippedExisting'] == 1
+
+
+def test_a_seed_escaped_in_polis_before_616_counts_as_existing(admin_client, conv):
+    """Older seeds were sent HTML-escaped; typing the same text again is a duplicate."""
+    with _mock_polis(existing_statements=_existing('Tom &amp; Jerry')) as mock:
+        outcome = _outcome(_import(admin_client, conv.id, ['Tom & Jerry', 'New one']))
+    assert _sent(mock) == ['New one']
     assert outcome['skippedExisting'] == 1
 
 
@@ -436,7 +474,7 @@ def test_partial_polis_failure_still_imports_others(admin_client, conv):
 def test_outcome_counts_successes_and_upstream_skips_together(admin_client, conv):
     """The banner read "2 imported - 1 skipped"; those two numbers are the outcome."""
     def bulk_side_effect(conv_id, texts):
-        return len(texts) - 1, [(texts[-1], PolisServerError('already exists'))]
+        return len(texts) - 1, [(texts[-1], PolisServerError('already exists'))], 0
 
     with _mock_polis() as mock:
         mock.return_value.bulk_add_seeds.side_effect = bulk_side_effect
@@ -448,19 +486,15 @@ def test_outcome_counts_successes_and_upstream_skips_together(admin_client, conv
 
 # ── Security ─────────────────────────────────────────────────────────────────
 
-def test_xss_in_statement_text_never_reaches_polis(admin_client, conv):
-    """A script payload is stripped to nothing and the import is refused.
+def test_markup_in_statement_text_reaches_polis_as_typed(admin_client, conv):
+    """#616: seed text is stored and sent as typed, never HTML-escaped or stripped.
 
-    The Jinja version asserted only that '<script>' was absent from the rendered
-    page, which the empty SPA shell satisfied for free. What matters is that the
-    payload never reaches Polis: nh3 removes the script element and its contents,
-    leaving an empty statement, which the import then rejects outright.
+    Every page that shows it escapes it on output (React), so markup is plain text.
+    Participant statements already reach Polis this way.
     """
     with _mock_polis() as mock:
-        resp = _import(admin_client, conv.id, ['<script>alert(1)</script>'])
-    assert 'empty after sanitization' in _error(resp, 400)['message'].lower()
-    assert _sent(mock) is None
-    assert b'<script>' not in resp.data
+        _outcome(_import(admin_client, conv.id, ['<script>alert(1)</script>', 'Tom & Jerry']))
+    assert _sent(mock) == ['<script>alert(1)</script>', 'Tom & Jerry']
 
 
 def test_formula_injection_stripped_before_add_seed(admin_client, conv):
@@ -469,35 +503,36 @@ def test_formula_injection_stripped_before_add_seed(admin_client, conv):
     assert _sent(mock) == ['DANGEROUS']
 
 
-def test_html_entity_formula_injection_stripped(admin_client, conv):
-    # &equals; is the HTML entity for '=' — nh3 decodes it, so the formula prefix
-    # must be stripped again after sanitisation.
+def test_html_entity_is_kept_as_typed(admin_client, conv):
+    # #616: entities are no longer decoded, so '&equals;' stays text and starts no formula.
     with _mock_polis() as mock:
         _outcome(_import(admin_client, conv.id, ['&equals;SUM(A1)']))
-    assert _sent(mock) == ['SUM(A1)']
+    assert _sent(mock) == ['&equals;SUM(A1)']
 
 
-def test_text_that_sanitizes_to_nothing_is_rejected(admin_client, conv):
-    """CHANGED BEHAVIOUR (was test_all_tags_text_produces_empty_string_and_is_not_sent).
-
-    '<b></b>' becomes '' after nh3.clean. The textarea route dropped such a line
-    silently; the API rejects the import and names the statement. Either way it
-    must never reach Polis as an empty seed.
-    """
+def test_text_that_cleans_to_nothing_is_rejected(admin_client, conv):
+    """A line that is only formula prefixes is empty once they are stripped: the API
+    rejects the import and names the statement, so no empty seed reaches Polis."""
     with _mock_polis() as mock:
-        resp = _import(admin_client, conv.id, ['<b></b>'])
+        resp = _import(admin_client, conv.id, ['=+-'])
     message = _error(resp, 400)['message']
     assert 'Statement 1' in message
     assert 'empty after sanitization' in message.lower()
     assert _sent(mock) is None
 
 
-def test_nh3_induced_duplicate_sent_only_once(admin_client, conv):
-    # '<b>Hello</b>' and 'Hello' both sanitize to 'Hello' — only one
-    # should reach Polis.
+def test_invisible_characters_are_removed_before_sending(admin_client, conv):
+    """#616: direction overrides and control characters are removed; text is NFC."""
     with _mock_polis() as mock:
-        outcome = _outcome(_import(admin_client, conv.id, ['<b>Hello</b>', 'Hello']))
+        _outcome(_import(admin_client, conv.id, ['ab\u202ecd\u0000', 'cafe\u0301']))
+    assert _sent(mock) == ['abcd', 'caf\u00e9']
+
+
+def test_normalisation_duplicate_sent_only_once(admin_client, conv):
+    # 'cafe' + combining acute and the precomposed 'café' are the same text after NFC.
+    with _mock_polis() as mock:
+        outcome = _outcome(_import(admin_client, conv.id, ['cafe\u0301', 'caf\u00e9']))
     texts_sent = _sent(mock)
     assert texts_sent is not None, 'bulk_add_seeds should have been called'
-    assert texts_sent.count('Hello') == 1
+    assert texts_sent.count('caf\u00e9') == 1
     assert outcome['skippedDuplicateInput'] == 1

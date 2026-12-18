@@ -1,16 +1,22 @@
 """Explore-phase read and vote API contract tests."""
 
 import json
+import logging
+import re
+import time
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from db import (AuditEvent, CommandReceipt, ConversationBan, Participation,
                 StatementPassSignal, StatementProvenance,
                 StatementSimilarityScore, db)
-from polis_admin import PolisServerError
-from services.explore import (ExploreGateway, ParticiapiSessionState,
+from polis_admin import PolisParticipantError, PolisServerError
+from services.explore import (ExploreGateway, ExploreUpstreamError,
+                              ParticiapiSessionState, StatementAlreadyExists,
                               build_explore_state)
+from tests.conftest import CONSENTED, particiapi_state
 
 
 def _response(payload=None, *, status=200, cookies=None):
@@ -24,7 +30,7 @@ def _response(payload=None, *, status=200, cookies=None):
 
 
 def _join(participant, conversation):
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym='explore-otter',
@@ -55,6 +61,7 @@ def test_explore_projection_prioritises_seed_and_hides_completed_statements():
     }
     assert state['newStatement'] == {
         'unlocked': False,
+        'closed': False,
         'unlockAfter': 3,
         'quota': 3,
         'used': 1,
@@ -109,9 +116,8 @@ def test_explore_api_owns_upstream_session_and_returns_privacy_safe_state(
     assert post.call_args.kwargs['headers']['X-Particiapi-Sub'] != participant.xid
     with auth_client.session_transaction() as browser_session:
         stored = browser_session['particiapi_api_sessions'][str(conversation.id)]
-    assert stored == {
-        'cookie': 'upstream-cookie', 'csrfToken': 'upstream-csrf',
-    }
+    assert (stored['cookie'], stored['csrfToken']) == ('upstream-cookie', 'upstream-csrf')
+    assert isinstance(stored['boundAt'], float)
 
 
 def test_banned_participant_can_read_explore_but_cannot_vote(
@@ -155,12 +161,11 @@ def test_explore_vote_is_idempotent_put_and_translates_agree_sign(
     participation = _join(participant, conversation)
     with auth_client.session_transaction() as browser_session:
         browser_session['particiapi_api_sessions'] = {
-            str(conversation.id): {
-                'cookie': 'existing-cookie', 'csrfToken': 'existing-csrf',
-            },
+            str(conversation.id): particiapi_state('existing-cookie', 'existing-csrf'),
         }
     statements = _response({'7': {'id': 7, 'text': 'Vote on this'}})
-    upstream_participant = _response({'votes': [], 'statements': []})
+    # Not all-empty: an empty participant on a cached session triggers one re-bind.
+    upstream_participant = _response({'votes': [3], 'statements': []})
 
     with (
         patch('app.polis_http.post') as bootstrap,
@@ -197,11 +202,12 @@ def test_explore_pass_reason_is_created_updated_preserved_and_cleared(
     statements = {'7': {'id': 7, 'text': 'Vote on this'}}
 
     with (
+        # Not all-empty: an empty participant on a cached session triggers one re-bind.
         patch('app.polis_http.get', side_effect=[
-            _response(statements), _response({'votes': [], 'statements': []}),
-            _response(statements), _response({'votes': [], 'statements': []}),
-            _response(statements), _response({'votes': [], 'statements': []}),
-            _response(statements), _response({'votes': [], 'statements': []}),
+            _response(statements), _response({'votes': [3], 'statements': []}),
+            _response(statements), _response({'votes': [3], 'statements': []}),
+            _response(statements), _response({'votes': [3], 'statements': []}),
+            _response(statements), _response({'votes': [3], 'statements': []}),
         ]),
         patch('app.polis_http.put', return_value=_response({})) as put,
     ):
@@ -300,9 +306,11 @@ def test_explore_gateway_refreshes_stale_session_for_reads_and_votes():
     gateway = ExploreGateway(
         base_url='https://particiapi.example',
         transport=transport,
-        state=ParticiapiSessionState('stale-cookie', 'stale-csrf'),
+        state=ParticiapiSessionState('stale-cookie', 'stale-csrf', bound_at=time.time(),
+                                     owner='owner-xid'),
         subject='scoped-subject',
         subject_secret='binding-secret',
+        owner='owner-xid',
     )
 
     participant = gateway.read_participant('conversation-id')
@@ -321,9 +329,9 @@ def test_explore_gateway_refreshes_stale_session_for_reads_and_votes():
     assert transport.put.call_args_list[1].kwargs['headers']['X-CSRF-Token'] == (
         'fresh-csrf-2'
     )
-    assert gateway.state.to_dict() == {
-        'cookie': 'fresh-cookie-2', 'csrfToken': 'fresh-csrf-2',
-    }
+    assert (gateway.state.cookie, gateway.state.csrf_token) == (
+        'fresh-cookie-2', 'fresh-csrf-2',
+    )
 
 
 def test_explore_api_rejects_malformed_upstream_payload(
@@ -382,9 +390,7 @@ def test_openapi_documents_idempotent_explore_vote(client):
 def _store_upstream_session(client, conversation):
     with client.session_transaction() as browser_session:
         browser_session['particiapi_api_sessions'] = {
-            str(conversation.id): {
-                'cookie': 'existing-cookie', 'csrfToken': 'existing-csrf',
-            },
+            str(conversation.id): particiapi_state('existing-cookie', 'existing-csrf'),
         }
 
 
@@ -430,6 +436,56 @@ def test_statement_command_creates_once_and_replays_completed_receipt(
     ).one()
     assert decision.target_id == '41'
     assert decision.detail == {'decision': 0, 'policy': 'moderate'}
+
+
+def test_a_submitted_statement_logs_the_paused_checks_by_name_only(
+    auth_client, participant, conversation, caplog,
+):
+    """The paused word-rule checks run on a submitted statement and are logged by name,
+    never with the text (owner, 2026-12-17)."""
+    conversation.language = 'en'
+    db.session.commit()
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    caplog.set_level(logging.INFO)
+    with patch('app.polis_http.post', return_value=_response({'id': 42}, status=201)):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'Wikipedia should be better.'},
+            headers={'Idempotency-Key': 'statement-key-42'},
+        )
+    assert response.status_code == 201
+    lines = [r.getMessage() for r in caplog.records
+             if r.getMessage().startswith('paused statement checks:')]
+    assert lines == [f'paused statement checks: conversation_id={conversation.id} '
+                     'statement_id=42 would_notice=specific']
+    assert 'Wikipedia should be better' not in caplog.text
+
+
+def test_statement_text_is_cleaned_and_counted_as_displayed(
+    auth_client, participant, conversation,
+):
+    """#616: 280 flags (560 code points) fit; the text goes to Polis as typed, with only
+    the invisible direction override removed; 281 characters do not fit."""
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    flags = '\U0001F1F3\U0001F1F1' * 279
+    with patch(
+        'app.polis_http.post', return_value=_response({'id': 42}, status=201),
+    ) as post:
+        fits = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': flags + '&\u202e'},
+            headers={'Idempotency-Key': 'statement-key-42'},
+        )
+        too_long = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': flags + '&<'},
+            headers={'Idempotency-Key': 'statement-key-43'},
+        )
+    assert fits.status_code == 201
+    assert post.call_args.kwargs['json'] == {'text': flags + '&'}
+    assert too_long.status_code == 400
 
 
 def test_statement_command_bootstraps_safe_policy_when_settings_are_unavailable(
@@ -642,6 +698,30 @@ def test_statement_command_releases_receipt_when_session_bootstrap_fails(
     assert CommandReceipt.query.count() == 0
 
 
+def test_statement_command_parent_lookup_failure_is_safe_to_retry(
+    auth_client, participant, conversation,
+):
+    """The original statement is read before anything is sent upstream, so a failed read is
+    a plain retryable outage. Reported as an unknown outcome, it told the participant a
+    statement might have been created when none could have been."""
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    with (
+        patch('app._statement_text_and_meta', side_effect=PolisParticipantError('down')),
+        patch('app.polis_http.post') as upstream_post,
+    ):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'Clearer original claim', 'derivedFromStatementId': 7},
+            headers={'Idempotency-Key': 'statement-key-46'},
+        )
+
+    assert response.status_code == 502
+    assert response.get_json()['error']['code'] == 'upstream_unavailable'
+    upstream_post.assert_not_called()
+    assert CommandReceipt.query.filter_by(state='pending').count() == 0
+
+
 def test_derivative_statement_records_provenance_without_consuming_quota(
     auth_client, participant, conversation,
 ):
@@ -653,7 +733,7 @@ def test_derivative_statement_records_provenance_without_consuming_quota(
     server = MagicMock()
 
     with (
-        patch('app._statement_text_map', return_value={7: 'Original claim'}),
+        patch('app._statement_text_and_meta', return_value=({7: 'Original claim'}, set())),
         patch('app._statement_similarity_scores', return_value={
             'char': 0.88, 'semantic-v1': 0.91,
         }),
@@ -695,3 +775,201 @@ def test_openapi_documents_idempotent_statement_command(client):
     )
     assert idempotency['required'] is True
     assert {'200', '201', '409', '502'} <= set(operation['responses'])
+
+
+_STATEMENT_EXISTS_PROBLEM = {
+    # The body Particiapi's problem_details_response() builds for STATEMENT_EXISTS
+    # (particiapi/problemdetails.py, api.py), raised on the conversation's unique-text index.
+    'title': 'statement already exists',
+    'type': 'tag:partici.app,2024:api:errors:statement_exists',
+    'status': 409,
+    'detail': '',
+}
+
+
+def test_identical_statement_is_reported_as_existing_and_frees_the_key(
+    auth_client, participant, conversation, caplog,
+):
+    """Particiapi refuses identical text with 409 STATEMENT_EXISTS. Reported as a generic
+    outage, it told the participant to try again, which can never succeed."""
+    participation = _join(participant, conversation)
+    participation.new_stmt_ids = [5]
+    db.session.commit()
+    _store_upstream_session(auth_client, conversation)
+    duplicate_text = 'An exact duplicate of a statement already in the pool.'
+
+    with (
+        caplog.at_level('WARNING'),
+        patch('app.polis_http.post', side_effect=[
+            _response(_STATEMENT_EXISTS_PROBLEM, status=409),
+            _response({'id': 52}, status=201),
+        ]),
+    ):
+        refused = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': duplicate_text},
+            headers={'Idempotency-Key': 'statement-key-51'},
+        )
+        assert CommandReceipt.query.count() == 0
+        db.session.refresh(participation)
+        assert participation.new_stmt_ids == [5]
+        reused = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'Different wording, same key.'},
+            headers={'Idempotency-Key': 'statement-key-51'},
+        )
+
+    assert refused.status_code == 409
+    assert refused.get_json()['error']['code'] == 'statement_exists'
+    assert reused.status_code == 201
+    assert reused.get_json()['data']['statementId'] == 52
+    db.session.refresh(participation)
+    assert participation.new_stmt_ids == [5, 52]
+    records = [r for r in caplog.records if 'statement submission to Particiapi failed' in r.getMessage()]
+    assert len(records) == 1
+    line = records[0].getMessage()
+    assert records[0].levelname == 'WARNING'
+    assert f'conversation_id={conversation.id}' in line
+    assert 'upstream_status=409' in line
+    assert "problem_type='tag:partici.app,2024:api:errors:statement_exists'" in line
+    assert 'derivative=False' in line
+    assert duplicate_text not in caplog.text
+    assert participant.mw_username not in line
+    assert participant.xid not in line
+
+
+def test_identical_derivative_records_no_provenance(
+    auth_client, participant, conversation, caplog,
+):
+    participation = _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    rewording = 'Original claim, word for word.'
+
+    with (
+        caplog.at_level('WARNING'),
+        patch('app._statement_text_and_meta', return_value=({7: 'Original claim'}, set())),
+        patch('app._statement_similarity_scores', return_value={'char': 0.9}),
+        patch('app.polis_http.post', return_value=_response(
+            _STATEMENT_EXISTS_PROBLEM, status=409,
+        )),
+    ):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': rewording, 'derivedFromStatementId': 7},
+            headers={'Idempotency-Key': 'statement-key-53'},
+        )
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'statement_exists'
+    assert StatementProvenance.query.count() == 0
+    assert StatementSimilarityScore.query.count() == 0
+    assert CommandReceipt.query.count() == 0
+    db.session.refresh(participation)
+    assert not participation.new_stmt_ids
+    assert 'derivative=True' in caplog.text
+    assert rewording not in caplog.text
+
+
+def test_upstream_problem_type_cannot_forge_log_lines_or_fields(
+    auth_client, participant, conversation, caplog,
+):
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    hostile = 'x\r\nstatement submission to Particiapi failed: forged=1 \u202e outcome_unknown=False'
+
+    with (
+        caplog.at_level('WARNING'),
+        patch('app.polis_http.post', return_value=_response(
+            {'title': 'x', 'status': 400, 'type': hostile}, status=400,
+        )),
+    ):
+        auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'Some new statement'},
+            headers={'Idempotency-Key': 'statement-key-hostile'},
+        )
+
+    records = [r for r in caplog.records if 'statement submission to Particiapi failed' in r.getMessage()]
+    assert len(records) == 1
+    message = records[0].getMessage()
+    assert '\n' not in message and '\r' not in message
+    # The hostile text sits inside one quoted value; the real fields follow it, in order.
+    assert re.search(
+        r"problem_type=('(?:[^'\\]|\\.)*') derivative=False outcome_unknown=False$", message,
+    )
+    assert "problem_type='x" in message
+
+
+@pytest.mark.parametrize('status, payload', [
+    (409, {'title': 'conversation inactive', 'status': 409,
+           'type': 'tag:partici.app,2024:api:errors:conversation_inactive'}),
+    (409, None),
+    (400, {'title': 'malformed request', 'status': 400,
+           'type': 'tag:partici.app,2024:api:errors:malformed_request'}),
+])
+def test_other_definite_statement_refusals_stay_retryable_upstream_failures(
+    auth_client, participant, conversation, caplog, status, payload,
+):
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    with (
+        caplog.at_level('WARNING'),
+        patch('app.polis_http.post', return_value=_response(payload, status=status)),
+    ):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'A claim refused for another reason.'},
+            headers={'Idempotency-Key': 'statement-key-54'},
+        )
+
+    assert response.status_code == 502
+    assert response.get_json()['error']['code'] == 'upstream_unavailable'
+    assert CommandReceipt.query.count() == 0
+    assert f'upstream_status={status}' in caplog.text
+    assert 'A claim refused for another reason.' not in caplog.text
+
+
+def test_statement_server_error_keeps_outcome_unknown_and_is_logged(
+    auth_client, participant, conversation, caplog,
+):
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    with (
+        caplog.at_level('WARNING'),
+        patch('app.polis_http.post', return_value=_response(
+            _STATEMENT_EXISTS_PROBLEM | {'status': 500}, status=500,
+        )),
+    ):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'A claim that may have landed.'},
+            headers={'Idempotency-Key': 'statement-key-55'},
+        )
+
+    assert response.status_code == 502
+    assert response.get_json()['error']['code'] == 'command_outcome_unknown'
+    assert CommandReceipt.query.one().state == 'pending'
+    assert 'upstream_status=500' in caplog.text
+    assert 'outcome_unknown=True' in caplog.text
+
+
+def test_gateway_reads_problem_body_defensively():
+    """A body that is not JSON, or JSON that is not an object, is an ordinary failure."""
+    state = ParticiapiSessionState(cookie='c', csrf_token='t')
+    for body_error in (ValueError('not json'), None):
+        response = _response({}, status=409)
+        if body_error is not None:
+            response.json.side_effect = body_error
+        else:
+            response.json.return_value = ['statement_exists']
+        transport = MagicMock()
+        transport.post.return_value = response
+        gateway = ExploreGateway(
+            base_url='http://particiapi', transport=transport, state=state,
+            subject=None, subject_secret=None, owner='owner-xid',
+        )
+        with pytest.raises(ExploreUpstreamError) as raised:
+            gateway.submit_statement('conv', 'text')
+        assert not isinstance(raised.value, StatementAlreadyExists)
+        assert raised.value.outcome_unknown is False
+        assert raised.value.problem_type is None

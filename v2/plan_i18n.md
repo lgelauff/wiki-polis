@@ -64,21 +64,19 @@ of the 551 are pre-authored copy awaiting the component that will use it.
 
 Counts come from a heuristic scan of JSX text nodes, user-visible attributes, and string
 literals. It over-collects, so read the string totals as **upper bounds** and the
-already-keyed share as a floor. (`i18n/README.md` claims 72% of SPA copy has a key; the scan
-says ~51%. The scan is the pessimistic one because it counts non-copy strings that could
-never have a key.)
+already-keyed share as a floor.
 
-**Participant — 15 components, ≤304 strings, 154 already keyed.** These carry the 514
-messages offered for translation; the other 356 are the admin console, held back under
-rule 8.
+**Participant — 13 components, ≤279 strings, 152 already keyed.** These carry the
+messages offered for translation; the admin console's are held back under rule 8. The
+current counts of each are in `i18n/README.md`.
 
 **Participant components:**
 `argument-mapping-panel` (56/23 keyed), `conversation-lane-page` (38/19),
 `guidance-pages` (35/12), `conversation-read-pages` (34/22),
 `participation-entry-page` (33/28), `identity-reveal-page` (25/19),
-`informed-voting-panel` (23/16), `statement-composer` (14/0), `public-pages` (13/2),
-`content-flag-control` (11/2), `legacy-shell` (9/3), `intermediate-results-panel` (5/4),
-`legacy-content-flag` (5/3), `app.tsx` (2/1), `main.tsx` (1/0).
+`informed-voting-panel` (23/16), `public-pages` (13/2), `legacy-shell` (9/3),
+`intermediate-results-panel` (5/4), `legacy-content-flag` (5/3), `app.tsx` (2/1),
+`main.tsx` (1/0).
 
 **Admin — 11 components, ≤170 strings, 98 already keyed.** Deferred; see stage 5.
 
@@ -109,20 +107,25 @@ Settled. Changing one is a plan change, not an implementation detail.
    export (translations and `qqq` coming back) is manually initiated, usually about twice a
    week.
 
-   **Bootstrap exception, live now:** `nl.json` is authored in-repo ahead of translatewiki
-   onboarding, because a review queue cannot meet a one-week deadline. When the group comes
-   online, that file is handed to translatewiki as the seed for Dutch and TWN becomes
-   authoritative from that point. This exception covers Dutch only and ends at stage 6.
+   **Bootstrap exception, ended 2026-11-24:** `nl.json` was authored in-repo ahead of
+   translatewiki onboarding, because a review queue could not meet a one-week deadline. The
+   first translatewiki export (2026-11-24) took it over; it is now translatewiki's like every
+   other `<lang>.json`. A key deleted from `en.json` stays in `nl.json` until the next export
+   drops it, and `i18n.load()` never serves it in the meantime.
 2. **Every `en.json` message has a `qqq.json` entry.** CI fails otherwise.
 3. **Interface copy is keyed; participant-authored content never is.** Statements, arguments,
    titles, and usernames pass through untranslated.
-4. **Server-side error copy is not keyed.** 112 distinct strings across 138
-   `error_response(...)` / `abort(description=...)` call sites stay developer-facing; the SPA
-   maps `error.code` to its own keyed copy. (`i18n/README.md` says 122 — reconcile once and
-   delete one of the two figures so it has a single home.)
+4. **Server-side error copy is not keyed.** 122 distinct strings across 140
+   `error_response(...)` / `abort(description=...)` call sites in `v2/*.py`, `v2/api/` and
+   `v2/services/` (recounted 2026-09-21) stay developer-facing; the SPA maps `error.code` to
+   its own keyed copy. This is the figure's only home; `i18n/README.md` refers here.
 5. **One message per concept, not one per surface.** Reuse before minting; when two surfaces
    show the same words for the same thing they share a key, and the `qqq` names every surface
-   ([#369](https://github.com/lgelauff/wiki-polis/pull/369)).
+   ([#369](https://github.com/lgelauff/wiki-polis/pull/369)). Whenever MediaWiki core has an
+   error message that fits, reuse it: copy its English exactly and cite it in `qqq` with
+   `{{msg-mw|<key>}}`, so translators get its existing translations from translation memory.
+   Copy only from a GPL-3.0-compatible source, and record the source and its licence in
+   `i18n/ATTRIBUTION.md` and in the message's `qqq`.
 6. **A UI label is never shipped from the server as English.** Presentation constants that
    cross the API send a key or stable identifier the SPA maps, never display text.
 7. **Key convention:** `surface-subkey`, lowercase-hyphenated, grouped by screen. A key name
@@ -218,18 +221,18 @@ reintroduction fails CI.
 > land before Dutch is switched on, and deleting the two components nothing renders
 > ([#387](https://github.com/lgelauff/wiki-polis/issues/387)).
 
-Fifteen components, ordered as a participant encounters them, so that partial progress
+Thirteen components, ordered as a participant encounters them, so that partial progress
 covers a continuous journey rather than scattered screens:
 
 1. `public-pages`, `legacy-shell`, `app.tsx`, `main.tsx` — the frame and landing.
 2. `participation-entry-page` (33 strings, 28 keyed) — join, consent, licence.
 3. `conversation-lane-page` (38/19) and `conversation-read-pages` (34/22).
 4. `guidance-pages` (35/12) — the explainers before each task.
-5. `statement-composer` (14/0) and `argument-mapping-panel` (56/23) — the largest single
-   component, and the one with the most minting.
+5. `argument-mapping-panel` (56/23) — the largest single component, and the one with the
+   most minting.
 6. `informed-voting-panel` (23/16), `intermediate-results-panel` (5/4).
 7. `identity-reveal-page` (25/19) — privacy-critical copy; review wording, do not just map.
-8. `content-flag-control` (11/2), `legacy-content-flag` (5/3).
+8. `legacy-content-flag` (5/3).
 
 Reuse before minting (rule 5). Prove each wiring non-vacuously, per
 [#357](https://github.com/lgelauff/wiki-polis/pull/357) — a test that passes identically
@@ -277,8 +280,8 @@ is appropriate here because no deadline applies: `admin-invitations` (5/4), `adm
 ### 6. Namespace freeze and translator onboarding
 
 - Freeze the namespace; announce in `i18n/README.md`.
-- Hand `nl.json` to translatewiki as the Dutch seed and retire rule 1's exception; TWN is
-  authoritative from here.
+- ~~Hand `nl.json` to translatewiki as the Dutch seed and retire rule 1's exception.~~ Done
+  at the first export, 2026-11-24.
 - Open the group to translators.
 - Verify a delivered translation round-trips through the sync bot, and exercise an RTL locale
   for `g.dir`.
@@ -287,8 +290,8 @@ is appropriate here because no deadline applies: `admin-invitations` (5/4), `adm
 
 ## Open decisions
 
-- **Who translates Dutch**, and whether they work in the repo or wait for translatewiki.
-  Stage 3 assumes in-repo.
+- ~~**Who translates Dutch**, and whether they work in the repo or wait for translatewiki.~~
+  Settled: on translatewiki since its first export, 2026-11-24.
 - **Whether `error_pages.py` copy is interface or error copy** — stage 1 argues interface,
   which is a narrowing of rule 4 rather than an exception to it. Confirm before wiring.
 - **Whether rule 5 generalises.** Sharing one message across a button and a state label

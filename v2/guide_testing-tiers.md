@@ -17,7 +17,38 @@ detail that matters for agents is **how to use tier 3 responsibly**, below.
 
 - **What:** `v2/tests/` against SQLite, with Polis/Particiapi mocked or absent.
 - **When:** pure logic, helpers, routes that don't need the real backend.
-- **How:** `cd v2 && uv run pytest` (hermetic; the canonical CI command).
+- **How:** the canonical CI command is `cd v2 && uv sync && uv run pytest`, but that only
+  works once the environment is set up. `v2/app.py` calls `create_app()` at **import**
+  time (`app.py:6135`) and `v2/tests/conftest.py` imports it, so merely *collecting* the
+  suite runs the production startup guards. From a clean checkout, set three variables
+  first:
+
+  ```bash
+  cd v2
+  export DATABASE_URL="sqlite:///:memory:"
+  export SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  export FLASK_DEBUG=1
+  uv sync          # or: uv run pytest, which syncs for you
+  uv run pytest -q
+  ```
+
+  `FLASK_DEBUG=1` is the one that is not obvious: it is the only thing that satisfies the
+  four `not app.debug and not app.testing and not _migration_mode` startup guards
+  (`TRUSTED_HOSTS`, Redis-backed rate-limit storage, the rate-limit key prefix, and the
+  rate-limit identity secret — `app.py:5428-5482`). Without it you get three consecutive
+  `RuntimeError`s naming whichever variable is missing first — `DATABASE_URL`
+  (`app.py:5303`), then `SECRET_KEY` (`app.py:5314`), then `TRUSTED_HOSTS` — none of which
+  mention that the fix is a debug flag. `app.testing` does not help: it is only true
+  inside the per-test app, which is built too late to help collection.
+- **Install path:** `uv sync` only. The dev tools are in the PEP 735 `[dependency-groups]`
+  `dev` group in `v2/pyproject.toml`, which is a uv concept — `pip install -e ".[dev]"`
+  exits 0 with a `does not provide the extra 'dev'` warning and silently installs no
+  `pytest` at all. If you use pip, install the test tools explicitly.
+- **Also run before pushing:** `uvx ruff check .` from `v2/` (pyflakes only — undefined
+  names, unused imports), and the frontend gate in `v2/frontend/`:
+  `npm ci && npm run typecheck && npm test && npm run build`. `typecheck` regenerates
+  `src/api/schema.ts` from `v2/openapi.json`, so a spec change that the SPA has not
+  absorbed fails here rather than in the browser.
 - **Limits:** can't exercise real voting / results / clustering / featured-statement text —
   those degrade to fallbacks. A bug in a live-backend path **passes here**. That's the
   reason tiers 2 and 3 exist.
@@ -69,9 +100,36 @@ broken for everyone (see `guide_runbook.md` → *Migration fails with "Duplicate
 - **Deploy:** present the commands for the user to run (you don't have SSH) — see
   `staging-chrome-test` skill, Step 0. `bash ~/wiki-polis/deploy.sh <branch> [--migrate]`;
   restore with `deploy.sh main` when done.
-- **Login caveat:** dev-login is **disabled** on staging (#118) — authenticated flows need a
-  real Wikimedia OAuth session already in the browser profile, or wait on #223 demo mode. See
-  the `staging-chrome-test` skill.
+- **Login:** staging has two kinds of identity (#118 is resolved).
+  - **A real Wikimedia account** through OAuth, for site admin and organizer checks. The user
+    logs in once in the browser profile; an agent reuses the session and never completes OAuth
+    or handles a password.
+  - **The signed staging dev-login** for the built-in test users `dev-user-1`, `dev-user-2` and
+    `dev-user-3`. They have no Wikimedia account, so a session as one of them reaches nothing
+    outside staging. See `guide_runbook.md` → *Logging in to staging* for the link recipe. The
+    user generates and opens the link; an agent never sees the token or the link, and never
+    asks for it in chat.
+
+### Test identities and roles (standard for every staging check)
+
+Check each changed screen as every role that can reach it, not only as the user's own account:
+
+| Role | Identity | How it gets the role |
+|---|---|---|
+| Site admin, organizer | the user's own Wikimedia account | already configured |
+| Moderator only | `dev-user-3` | joins the consultation once, then gets Moderator under Settings › Roles from an organizer |
+| Participant | `dev-user-1`, `dev-user-2` | join the consultation |
+
+- Plan the identities per check up front and ask the user to switch logins in batches.
+- Confirm the deployed commit before trusting a result: the short hash is in the footer of the
+  participant pages (for example `/consultations`), not in the admin console's footer.
+- Addresses: Admin home is `/admin`, the site admin dashboard is `/site-admin` (see
+  `v2/docs/admin_site_map.md` once #542 is merged).
+- A browser extension limited to the staging site cannot read other sites or the OAuth page. If
+  every page times out when a script runs, check the extension's site access before suspecting
+  the app.
+- Staging screenshots show real usernames and pseudonyms: never post them publicly. Use
+  screenshots from a local run with seeded data for PRs and issues.
 
 ### Database hygiene on staging (hard rule)
 

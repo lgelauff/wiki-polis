@@ -1,3 +1,5 @@
+import {ApiContractError} from '../api/client';
+import type {components} from '../api/schema';
 import type {Message} from './messages';
 
 /** Rule 6 of `plan_i18n.md`: a UI label is never shipped from the server as English.
@@ -161,3 +163,152 @@ export const moderationAction = (msg: Message, id: string | null | undefined) =>
 
 export const moderationScope = (msg: Message, id: string | null | undefined) =>
   resolve(MODLOG_SCOPE_MESSAGES, msg, id, id);
+
+/** Access-policy values from `Conversation.access_policy`, as they reach the admin DTOs.
+ *
+ *  The column is the legacy representation and is recomputed on every save from the
+ *  explicit gating settings (`services/admin_settings.py`): `demo` stays `demo`, anything
+ *  gated becomes `invite_only` whatever its gating type, everything else `public`. The
+ *  words below therefore describe the three states that value can stand for, not the
+ *  invitation list specifically. */
+const ACCESS_POLICY_MESSAGES: Record<string, string> = {
+  public: 'admin-common-policy-open',
+  invite_only: 'admin-common-policy-invited',
+  demo: 'admin-common-policy-practice',
+};
+
+export const accessPolicyLabel = (msg: Message, id: string | null | undefined) =>
+  resolve(ACCESS_POLICY_MESSAGES, msg, id, id);
+
+/** The kind of restriction of a gated consultation (`gatingType`), in the words the
+ *  Settings > Access radio uses for the same answer. */
+const GATING_TYPE_MESSAGES: Record<string, string> = {
+  invite_only: 'admin-access-admission-invited',
+  voucher: 'admin-access-admission-voucher',
+  wiki_based: 'admin-access-admission-wiki',
+};
+
+/** Who gets in, for a list of consultations: a gated one is named by its kind of
+ *  restriction, because `accessPolicy` says `invite_only` for all three kinds. A row with
+ *  no gating type -- not gated, practice, or a migrated row gated with no type yet -- keeps
+ *  the access-policy words. */
+export const accessKindLabel = (msg: Message, accessPolicy: string | null | undefined, gatingType: string | null | undefined) =>
+  resolve(GATING_TYPE_MESSAGES, msg, accessPolicy === 'demo' ? null : gatingType, accessPolicyLabel(msg, accessPolicy));
+
+/** The operator's role on one consultation, as `_conversation_role_label` (app.py) words
+ *  it. The server string is the display label as well as the identifier, and the console
+ *  does not use it: it says "Site admin" where the server says "Global admin" (spec: the
+ *  interface never shows the internal name of a role). The server is untouched, so the
+ *  two ends keep disagreeing on purpose and the mapping lives here. */
+const ROLE_MESSAGES: Record<string, string> = {
+  'Global admin': 'admin-shell-role-site-admin',
+  Organizer: 'admin-shell-role-organizer',
+  Moderator: 'admin-shell-role-moderator',
+};
+
+export const roleLabel = (msg: Message, id: string | null | undefined) =>
+  resolve(ROLE_MESSAGES, msg, id, id);
+
+/** Rule 4 of `plan_i18n.md`: an API error's `message` is for developers, never for the page.
+ *
+ *  Each form that can fail maps the error's `code` to its own copy, and anything it does not
+ *  know — a new code, a rate limit, a network failure that never reached the server — gets
+ *  that form's generic message rather than the server's English. That generic message is
+ *  the table's `_fallback` entry, kept in the table rather than beside it so that the audience
+ *  and key-existence scans see it, and passed where the other helpers pass the server label,
+ *  so `resolve()` never sees server text. */
+function apiErrorCode(error: unknown) {
+  return error instanceof ApiContractError ? error.code : null;
+}
+
+/** `POST /conversations/<slug>/statements`, from the Explore composer. */
+const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
+  statement_quota_exceeded: 'conv-err-proposal-limit',
+  // Closed by the organizer while the composer was open (#304 part a): the text stays in
+  // the box, and a rewording is still possible.
+  new_statements_closed: 'conv-err-new-statements-closed',
+  unknown_parent_statement: 'conv-err-original-unavailable',
+  // Identical text is already in the consultation, so nothing was added and resending the
+  // same wording is refused every time. Say it is already there rather than inviting a retry.
+  statement_exists: 'conv-err-statement-exists',
+  // The statement was sent and may have landed. Nothing reconciles the pending attempt, so
+  // pressing submit again only brings this message back, and edited text under the same key
+  // comes back as an idempotency conflict: the same case, so the same message. It tells the
+  // participant they need not send it again, rather than inviting a retry.
+  command_outcome_unknown: 'conv-err-outcome-unknown',
+  idempotency_conflict: 'conv-err-outcome-unknown',
+  // Nothing was sent upstream, and the server says a retry with the same key is safe.
+  upstream_unavailable: 'conv-err-submit-statement',
+  // Refusals a retry cannot change: voting has closed or the participant has not joined
+  // (409), or they are banned from this consultation (403).
+  conflict: 'conv-err-submissions-closed',
+  forbidden: 'conv-err-submissions-closed',
+  // A session that expired mid-consultation: a retry fails the same way, so say to log in.
+  unauthorized: 'common-err-nologin',
+  // Maintenance mode (#619): nothing was saved, and a retry after the pause will work.
+  maintenance: 'maintenance-error',
+  // Refused until the consent is ticked (#518, Q73); the tick takes the focus.
+  consent_required: 'conv-consent-needed',
+  _fallback: 'conv-err-submit-statement',
+};
+
+/** `GET /conversations/<slug>/workspace`, when it fails with anything but a sign-in or an
+ *  access refusal, which have their own pages. A 401 redirects to the login before it gets
+ *  here, so it has no entry. */
+const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
+  not_found: 'errorpage-404-message',
+  // Maintenance mode (#619), under the heading errorpage-503-title.
+  maintenance: 'errorpage-503-message',
+  _fallback: 'conv-unavailable-body',
+};
+
+/** `POST /conversations/<slug>/participation`, on the join form. An access refusal
+ *  (`access_required`) replaces the form with the refusal page; the join's own eligibility
+ *  codes get the general line while the entry page is read again. */
+const JOIN_ERROR_MESSAGES: Record<string, string> = {
+  pseudonym_unavailable: 'accept-js-taken',
+  join_closed: 'accept-err-closed',
+  // The session expired while the form was open.
+  unauthorized: 'common-err-nologin',
+  maintenance: 'maintenance-error',
+  _fallback: 'accept-err-join',
+};
+
+export const statementErrorCopy = (msg: Message, error: unknown) =>
+  resolve(STATEMENT_ERROR_MESSAGES, msg, apiErrorCode(error), msg(STATEMENT_ERROR_MESSAGES._fallback!));
+
+export const workspaceErrorCopy = (msg: Message, error: unknown) =>
+  resolve(WORKSPACE_ERROR_MESSAGES, msg, apiErrorCode(error), msg(WORKSPACE_ERROR_MESSAGES._fallback!));
+
+export const joinErrorCopy = (msg: Message, error: unknown) =>
+  resolve(JOIN_ERROR_MESSAGES, msg, apiErrorCode(error), msg(JOIN_ERROR_MESSAGES._fallback!));
+
+type FieldRefusalCode = NonNullable<components['schemas']['ValidationFailedDetails']['codes']>[string];
+
+/** A field's refusal in a 400 `validation_failed`, by the code the server sends for it in
+ *  `details.codes` (#454). Only the eligibility policy sends one so far
+ *  (`services/eligibility_policies.py`); every other field keeps the server's text until it
+ *  does too. Keyed by the codes openapi.json lists, so a code added there without a message
+ *  here fails the type check. */
+const FIELD_REFUSAL_MESSAGES: Record<FieldRefusalCode, string> = {
+  eligibility_policy_unlisted: 'admin-access-policy-refused-unlisted',
+  eligibility_policies_unavailable: 'admin-access-policy-unavailable',
+  eligibility_policies_not_configured: 'admin-access-policy-not-configured',
+};
+
+/** '' for a code the table does not know, or a key the catalogue lacks. */
+export const fieldRefusal = (msg: Message, code: string | null | undefined) =>
+  resolve(FIELD_REFUSAL_MESSAGES, msg, code, '');
+
+/** The per-field messages of a 400 `validation_failed`, keyed by the request field: a field
+ *  whose code this table knows in the reader's language, any other in the server's text. */
+export function refusedFields(msg: Message, error: unknown): Record<string, string[]> {
+  if (!(error instanceof ApiContractError) || error.code !== 'validation_failed') return {};
+  const details = error.details as components['schemas']['ValidationFailedDetails'] | undefined;
+  const fields = {...details?.fields};
+  for (const [field, code] of Object.entries(details?.codes ?? {})) {
+    const text = fieldRefusal(msg, code);
+    if (text) fields[field] = [text];
+  }
+  return fields;
+}

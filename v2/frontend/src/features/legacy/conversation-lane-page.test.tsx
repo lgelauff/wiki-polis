@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -81,8 +81,44 @@ test('under qqx, nothing on the signed-in lane is English except the consultatio
   renderLane();
   await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
 
-  const content = [...TITLES, 'quiet-otter', 'Aug 2026', '1 Oct 2026, 12:00'];
+  const content = [...TITLES, 'quiet-otter', 'Aug 2026', '1 Oct 2026, 12:00 UTC'];
   expect(untranslatedCopy([document.querySelector('.home-container'), document.getElementById('output-dialog')], content)).toEqual([]);
+});
+
+test('the flow diagram is a heading and an ordered list of the three rounds', async () => {
+  server.use(everyState());
+  renderAsQqx();
+  renderLane();
+  const diagram = await screen.findByRole('region', {name: '(flow-title)'});
+
+  // Catches the diagram going back to a picture: its words have to be text a screen reader
+  // can move through and a translation can reach, in the order the rounds happen.
+  expect(within(diagram).getByText('(flow-subtitle)')).toBeVisible();
+  const rounds = within(within(diagram).getByRole('list')).getAllByRole('listitem');
+  expect(rounds.map((round) => within(round).getByRole('heading', {level: 3}).textContent)).toEqual([
+    '(flow-explore-title)', '(flow-arguments-title)', '(flow-informed-title)',
+  ]);
+  ['explore', 'arguments', 'informed'].forEach((round, index) => {
+    expect(within(rounds[index]!).getByText(`(flow-${round}-body)`)).toBeVisible();
+    expect(within(rounds[index]!).getByText(`(flow-${round}-learn)`)).toBeVisible();
+    expect(within(rounds[index]!).getByText('(flow-learn-label)')).toBeVisible();
+  });
+  expect(within(diagram).getByText('(flow-outcome)')).toBeVisible();
+});
+
+test('the drawings in the flow diagram carry no text', async () => {
+  server.use(everyState());
+  renderLane();
+  const diagram = await screen.findByRole('region', {name: 'How a consultation process works'});
+
+  // Catches English painted back into a drawing, where no translation can reach it and a
+  // screen reader would read it out twice.
+  const drawings = [...diagram.querySelectorAll('svg')];
+  expect(drawings.length).toBeGreaterThan(0);
+  expect(diagram.querySelectorAll('svg text')).toHaveLength(0);
+  expect(drawings.filter((svg) => !svg.closest('[aria-hidden="true"]'))).toEqual([]);
+  // Colours come from the .flow-svg-* classes, so the drawings follow the design tokens.
+  expect(diagram.querySelectorAll('[fill^="#"], [stroke^="#"]')).toHaveLength(0);
 });
 
 test('under qqx, nothing on the signed-out lane is English', async () => {
@@ -99,6 +135,39 @@ test('under qqx, nothing on the signed-out lane is English', async () => {
   await screen.findByRole('heading', {name: '(home-open-consultations)'});
 
   expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'Dev editor'])).toEqual([]);
+});
+
+function serveSession(state: 'authenticated' | 'voucher') {
+  server.use(http.get(new URL('/api/v1/session', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    state, user: state === 'authenticated' ? {username: 'Example editor', emailable: true} : null,
+    voucherConsultation: state === 'voucher' ? {slug: 'community-strategy', title: 'Community strategy'} : null,
+    capabilities: {administerSite: false}, csrfToken: 'test-csrf-token', developerLogins: [],
+    gitVersion: 'test-version', locales: {current: 'en', available: [{code: 'en', name: 'English'}]},
+    links: {login: '/login', logout: '/logout'},
+  }})));
+}
+
+test('a single-consultation account gets one link to log in with another account', async () => {
+  server.use(everyState());
+  serveSession('voucher');
+  renderAsQqx();
+  renderLane();
+  await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
+
+  // The existing login route, with the way back to this page (#432).
+  const link = screen.getByRole('link', {name: '(home-single-account-login-more)'});
+  expect(link).toHaveAttribute('href', '/login?next=%2Fconsultations');
+  expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'quiet-otter', 'Aug 2026', '1 Oct 2026, 12:00 UTC'])).toEqual([]);
+});
+
+test('a Wikimedia account is not offered the other-account link', async () => {
+  server.use(everyState());
+  serveSession('authenticated');
+  renderAsQqx();
+  renderLane();
+  await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
+
+  expect(screen.queryByRole('link', {name: '(home-single-account-login-more)'})).not.toBeInTheDocument();
 });
 
 test('a card announces its state as one label, with the count pluralised', async () => {

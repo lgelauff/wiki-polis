@@ -8,21 +8,27 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from flask import Blueprint, Flask, current_app, g, jsonify, request, session, url_for
+from flask import (Blueprint, Flask, current_app, g, jsonify, redirect, request, session,
+                   url_for)
 from flask_wtf.csrf import CSRFError, generate_csrf
 from werkzeug.exceptions import HTTPException
 
 import i18n
+import maintenance
+from error_pages import render_error_page
 from api.admin_routes import register_admin_routes
-from db import Participant
+from db import ACCOUNT_KIND_VOUCHER, REMINDER_CHANNELS, Conversation, Participant, db
 from services.participations import (EligibilityDenied, InvalidPseudonym,
-                                     PseudonymUnavailable)
-from services.explore import ExploreUpstreamError
+                                     JoinClosed, PracticeConsentRequired,
+                                     PseudonymSuggestionsUnavailable, PseudonymUnavailable)
+from services.explore import ExploreUpstreamError, StatementAlreadyExists
 from services.idempotency import (CommandOutcomeUnknown, IdempotencyConflict,
                                   InvalidIdempotencyKey,
                                   validate_idempotency_key)
 from services.statements import (DerivativeSimilarityTooLow,
                                  StatementPreparationUnavailable,
+                                 MetaStatementNotRewordable,
+                                 NewStatementsClosed,
                                  StatementQuotaExceeded,
                                  UnknownParentStatement)
 from services.argument_commands import (
@@ -30,12 +36,30 @@ from services.argument_commands import (
     InvalidArgument, PrioritizationUnavailable, PriorityBudgetExceeded,
 )
 from services.content_flags import InvalidFlag
+from services.text_rules import clean_text, fits
 from services.identity_reveal import RevealUnavailable
+from services.reminders import REMINDER_TYPES
 from services.access import AccessRequired
+from services.vouchers import AccessCodeRefused
 
 _OPENAPI_SPEC = json.loads(
     (Path(__file__).resolve().parents[1] / 'openapi.json').read_text(encoding='utf-8')
 )
+
+
+# How each refusal of an access code is answered. One answer covers every code that
+# cannot be used, so a response never says whether a code exists.
+_ACCESS_CODE_REFUSALS = {
+    'empty': ('access_code_required', 'Enter an access code.', 400),
+    'too-short': ('access_code_too_short', 'That is shorter than any access code.', 400),
+    'invalid': ('access_code_invalid', 'That code is not valid for this consultation.', 403),
+    'link-ended': ('access_code_link_ended',
+                   'This link no longer signs you in. Type your access code.', 403),
+    'already-joined': ('access_code_already_joined',
+                       'This browser already takes part here with another access code.', 409),
+    'switch-required': ('access_code_switch_required',
+                        'Confirm that the account in this browser may be logged out.', 409),
+}
 
 
 def _no_store(response):
@@ -71,6 +95,7 @@ def error_response(code: str, message: str, status: int, *, details=None):
 def create_api_v1_blueprint(
     *,
     resolve_participant: Callable[[], Participant | None],
+    take_logout_notice: Callable[[], str | None],
     resolve_global_admin: Callable[[Participant | None], bool],
     resolve_developer_logins: Callable[[], list[dict]],
     resolve_git_version: Callable[[], str],
@@ -81,8 +106,16 @@ def create_api_v1_blueprint(
     resolve_conversation_output: Callable[[str, str], dict],
     resolve_identity_reveal: Callable[[str], dict],
     reveal_identity: Callable[[str], tuple[dict, int]],
+    resolve_reminder_settings: Callable[[], dict],
+    set_reminder_settings: Callable[[str, dict], dict],
+    check_reminder_mail: Callable[[], dict],
     resolve_participation_entry: Callable[[str], dict],
     join_conversation: Callable[[str, dict], tuple[dict, int]],
+    record_practice_consent: Callable[[str], dict],
+    resolve_access_code_page: Callable[[str], dict],
+    enter_access_code: Callable[[str, dict], dict],
+    access_code_page_limits: Callable[[Callable], Callable],
+    access_code_entry_limits: Callable[[Callable], Callable],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
     resolve_explore_state: Callable[[str], dict],
     resolve_argument_mapping: Callable[[str], dict],
@@ -91,9 +124,20 @@ def create_api_v1_blueprint(
     resolve_intermediate_results: Callable[[str], dict],
     resolve_results_report: Callable[[str], dict],
     resolve_admin_catalog: Callable[[], dict],
+    resolve_admin_home: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
     grant_global_admin: Callable[[dict], dict],
     set_global_admin: Callable[[int, dict], dict],
+    resolve_reminder_test: Callable[[], dict],
+    send_reminder_test: Callable[[dict], dict],
+    resolve_staff_reminder: Callable[[int], dict],
+    run_staff_reminder: Callable[[int, dict], dict],
+    send_staff_reminder: Callable[[int, dict], dict],
+    resolve_participant_reminders: Callable[[int], dict],
+    queue_participant_reminder: Callable[[int, dict], dict],
+    run_participant_reminder: Callable[[int, int], dict],
+    resolve_updates_download: Callable[[int], dict],
+    make_updates_download: Callable,
     resolve_admin_participants: Callable[[int], dict],
     set_admin_participant_access: Callable[[int, int, dict], dict],
     resolve_admin_flags: Callable[[int], dict],
@@ -101,18 +145,28 @@ def create_api_v1_blueprint(
     resolve_admin_invites: Callable[[int], dict],
     add_admin_invites: Callable[[int, dict], dict],
     remove_admin_invite: Callable[[int, int], dict],
+    resolve_admin_access_code_batches: Callable[[int], dict],
+    generate_admin_access_codes: Callable[[int, dict], dict],
+    import_admin_access_codes: Callable[[int, dict], dict],
+    withdraw_admin_access_code_batch: Callable[[int, int], dict],
+    withdraw_admin_access_code: Callable[[int, dict], dict],
+    withdraw_admin_participant_access: Callable[[int, int], dict],
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
     resolve_admin_settings: Callable[[int], dict],
     update_admin_settings: Callable[[int, dict], dict],
+    resolve_admin_eligibility_policies: Callable[[], dict],
     update_admin_recommendation_tier: Callable[[int, dict], dict],
+    update_admin_reminder_channels: Callable[[int, dict], dict],
+    update_admin_new_statements_closed: Callable[[int, dict], dict],
     resolve_admin_termination: Callable[[int], dict],
     delete_admin_conversation: Callable[[int], dict],
     resolve_admin_statements: Callable[[int], dict],
     set_admin_statement_policy: Callable[[int, dict], dict],
     moderate_admin_statement: Callable[[int, int, dict], dict],
     add_admin_seed_statement: Callable[[int, dict], dict],
+    set_admin_statement_meta: Callable[[int, int, dict], dict],
     import_admin_seed_statements: Callable[[int, dict], dict],
     resolve_admin_featured: Callable[[int], dict],
     select_admin_featured: Callable[[int, int, dict], dict],
@@ -126,12 +180,14 @@ def create_api_v1_blueprint(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
+    resolve_admin_report_preview: Callable[[int], dict],
     submit_argument: Callable[[str, int, dict], tuple[dict, int]],
     skip_argument: Callable[[str, int, str], dict],
     set_argument_priority: Callable[[str, int, bool], dict],
     submit_content_flag: Callable[[str, dict], tuple[dict, int]],
     submit_explore_vote: Callable[[str, int, str, str | None], dict],
     submit_statement: Callable[[str, dict, str], tuple[dict, int]],
+    check_statement: Callable[..., dict],
     limiter,
 ) -> Blueprint:
     """Build API v1 with explicit dependencies on the current auth context.
@@ -150,10 +206,20 @@ def create_api_v1_blueprint(
 
         if participant is not None and participant.is_demo:
             state = 'demo'
+        elif participant is not None and participant.account_kind == ACCOUNT_KIND_VOUCHER:
+            state = 'voucher'
         elif username:
             state = 'authenticated'
         else:
             state = 'anonymous'
+
+        # The one consultation a voucher account belongs to (#368, #514): pages it is
+        # refused on name it, so the visitor knows which account is logged in.
+        voucher_consultation = None
+        if state == 'voucher' and participant.conversation_id is not None:
+            own = db.session.get(Conversation, participant.conversation_id)
+            if own is not None:
+                voucher_consultation = {'slug': own.slug, 'title': own.title}
 
         user = None
         if state == 'authenticated':
@@ -166,9 +232,16 @@ def create_api_v1_blueprint(
             'data': {
                 'state': state,
                 'user': user,
+                'voucherConsultation': voucher_consultation,
+                # Once, on the page a logout landed on (#514): which note to show. Read
+                # here, it is gone from the session for every later request.
+                'logoutNotice': take_logout_notice(),
                 'capabilities': {
                     'administerSite': bool(resolve_global_admin(participant)),
                 },
+                # Maintenance mode (#619): participation is paused. Site admins see a banner;
+                # everyone else sees the notice where a page or a write is refused.
+                'maintenance': maintenance.is_on(),
                 'csrfToken': generate_csrf(),
                 'developerLogins': resolve_developer_logins(),
                 'gitVersion': resolve_git_version(),
@@ -221,9 +294,20 @@ def create_api_v1_blueprint(
         error_response=error_response,
         limiter=limiter,
         resolve_admin_catalog=resolve_admin_catalog,
+        resolve_admin_home=resolve_admin_home,
         create_admin_conversation=create_admin_conversation,
         grant_global_admin=grant_global_admin,
         set_global_admin=set_global_admin,
+        resolve_reminder_test=resolve_reminder_test,
+        send_reminder_test=send_reminder_test,
+        resolve_staff_reminder=resolve_staff_reminder,
+        run_staff_reminder=run_staff_reminder,
+        send_staff_reminder=send_staff_reminder,
+        resolve_participant_reminders=resolve_participant_reminders,
+        queue_participant_reminder=queue_participant_reminder,
+        run_participant_reminder=run_participant_reminder,
+        resolve_updates_download=resolve_updates_download,
+        make_updates_download=make_updates_download,
         resolve_admin_participants=resolve_admin_participants,
         set_admin_participant_access=set_admin_participant_access,
         resolve_admin_flags=resolve_admin_flags,
@@ -231,18 +315,28 @@ def create_api_v1_blueprint(
         resolve_admin_invites=resolve_admin_invites,
         add_admin_invites=add_admin_invites,
         remove_admin_invite=remove_admin_invite,
+        resolve_admin_access_code_batches=resolve_admin_access_code_batches,
+        generate_admin_access_codes=generate_admin_access_codes,
+        import_admin_access_codes=import_admin_access_codes,
+        withdraw_admin_access_code_batch=withdraw_admin_access_code_batch,
+        withdraw_admin_access_code=withdraw_admin_access_code,
+        withdraw_admin_participant_access=withdraw_admin_participant_access,
         resolve_admin_roles=resolve_admin_roles,
         replace_admin_roles=replace_admin_roles,
         resolve_admin_lifecycle=resolve_admin_lifecycle,
         resolve_admin_settings=resolve_admin_settings,
         update_admin_settings=update_admin_settings,
+        resolve_admin_eligibility_policies=resolve_admin_eligibility_policies,
         update_admin_recommendation_tier=update_admin_recommendation_tier,
+        update_admin_reminder_channels=update_admin_reminder_channels,
+        update_admin_new_statements_closed=update_admin_new_statements_closed,
         resolve_admin_termination=resolve_admin_termination,
         delete_admin_conversation=delete_admin_conversation,
         resolve_admin_statements=resolve_admin_statements,
         set_admin_statement_policy=set_admin_statement_policy,
         moderate_admin_statement=moderate_admin_statement,
         add_admin_seed_statement=add_admin_seed_statement,
+        set_admin_statement_meta=set_admin_statement_meta,
         import_admin_seed_statements=import_admin_seed_statements,
         resolve_admin_featured=resolve_admin_featured,
         select_admin_featured=select_admin_featured,
@@ -256,9 +350,11 @@ def create_api_v1_blueprint(
         set_admin_schedule=set_admin_schedule,
         set_admin_phases=set_admin_phases,
         publish_admin_report=publish_admin_report,
+        resolve_admin_report_preview=resolve_admin_report_preview,
     )
 
     @bp.get('/conversations')
+    @limiter.limit('120 per minute')
     def get_conversation_lane():
         space = request.args.get('space', 'real')
         if space not in {'real', 'demo'}:
@@ -327,7 +423,49 @@ def create_api_v1_blueprint(
             )
         return _no_store(jsonify({'data': data})), status
 
+    # A person's own reminder settings (#576 part b). Not under /conversations/<slug>:
+    # the page lists every consultation the caller joined, and both routes work on the
+    # caller's own participations only.
+    @bp.get('/reminder-settings')
+    @limiter.limit('120 per minute')
+    def get_reminder_settings():
+        return _no_store(jsonify({'data': resolve_reminder_settings()}))
+
+    @bp.put('/reminder-settings/<slug>')
+    @limiter.limit('30 per minute')
+    def put_reminder_settings(slug: str):
+        body = request.get_json(silent=True)
+        settings = body.get('settings') if isinstance(body, dict) else None
+        # Every channel and every message type, each true or false: the stored choices
+        # are replaced as a whole, so nothing is left to guess.
+        valid = (
+            isinstance(body, dict) and set(body) == {'settings'}
+            and isinstance(settings, dict) and set(settings) == set(REMINDER_CHANNELS)
+            and all(isinstance(types, dict) and set(types) == set(REMINDER_TYPES)
+                    and all(isinstance(on, bool) for on in types.values())
+                    for types in settings.values())
+        )
+        if not valid:
+            return error_response(
+                'validation_failed', 'Check the highlighted fields.', 400,
+                details={'fields': {'settings': [
+                    'Give true or false for every channel and message type.',
+                ]}},
+            )
+        return _no_store(jsonify({'data': set_reminder_settings(slug, body)}))
+
+    # "Check again" for the caller's own paused wiki-mail (#580). No id, no name and no
+    # body: the person checked is the signed-in caller. It can ask two wikis, so the
+    # limit is tight.
+    @bp.post('/reminder-mail-check')
+    @limiter.limit('3 per minute')
+    def post_reminder_mail_check():
+        return _no_store(jsonify({'data': check_reminder_mail()}))
+
     @bp.get('/conversations/<slug>/participation-entry')
+    # It may ask canivote for a signed-in account that has not joined (#406 part b), so
+    # it gets the pseudonym-suggestions budget; the key is the account.
+    @limiter.limit('30 per minute')
     def get_participation_entry(slug: str):
         return _no_store(jsonify({'data': resolve_participation_entry(slug)}))
 
@@ -347,7 +485,7 @@ def create_api_v1_blueprint(
                 'validation_failed', 'A JSON request body is required.', 400,
             )
         fields = {}
-        unknown = sorted(set(body) - {'pseudonym', 'notifyEmail', 'notifyTalkPage'})
+        unknown = sorted(set(body) - {'pseudonym', 'notifyEmail', 'notifyTalkPage', 'consent'})
         if unknown:
             fields['_request'] = [
                 f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.",
@@ -358,6 +496,11 @@ def create_api_v1_blueprint(
         for key in ('notifyEmail', 'notifyTalkPage'):
             if key in body and not isinstance(body[key], bool):
                 fields[key] = ['Use true or false.']
+        # The join page's consent tick also grants the CC0 licence on everything the
+        # participant writes, so the server checks it too; `required` in the form is
+        # only a browser nudge (#341).
+        if body.get('consent') is not True:
+            fields['consent'] = ['Tick the box to agree before you join.']
         if fields:
             return error_response(
                 'validation_failed', 'Check the highlighted fields.', 400,
@@ -376,6 +519,11 @@ def create_api_v1_blueprint(
             return error_response(
                 'pseudonym_unavailable',
                 'That pseudonym was just taken. Choose another.',
+                409,
+            )
+        except JoinClosed:
+            return error_response(
+                'join_closed', 'Joining has closed: there are no more rounds to take part in.',
                 409,
             )
         except EligibilityDenied as exc:
@@ -397,6 +545,48 @@ def create_api_v1_blueprint(
                 },
             )
         return _no_store(jsonify({'data': data})), status
+
+    @bp.post('/conversations/<slug>/practice-consent')
+    @limiter.limit('10 per minute')
+    def create_practice_consent(slug: str):
+        body = request.get_json(silent=True)
+        # The tick grants the CC0 licence, so only an explicit true counts (#341, #518).
+        if not isinstance(body, dict) or set(body) != {'consent'} or body['consent'] is not True:
+            return error_response(
+                'validation_failed', 'Tick the box to agree.', 400,
+                details={'fields': {'consent': ['Tick the box to agree.']}},
+            )
+        return _no_store(jsonify({'data': record_practice_consent(slug)}))
+
+    # Public and open to anyone, so it also counts against the site-wide ceiling for
+    # unauthenticated entry points: see access_code_page_limits.
+    @bp.get('/conversations/<slug>/access-code')
+    @access_code_page_limits
+    def get_access_code_page(slug: str):
+        return _no_store(jsonify({'data': resolve_access_code_page(slug)}))
+
+    # The code travels in the body, never in the address, and no answer repeats it
+    # (#663). The limits are the entry point's own: see access_code_entry_limits.
+    @bp.post('/conversations/<slug>/access-code')
+    @access_code_entry_limits
+    def enter_access_code_route(slug: str):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict)
+                or set(body) - {'code', 'confirm', 'linked'}
+                or not isinstance(body.get('code'), str)
+                or not isinstance(body.get('confirm', False), bool)
+                or not isinstance(body.get('linked', False), bool)):
+            return error_response(
+                'validation_failed',
+                'Send the access code as text; confirm and linked are true or false.',
+                400,
+            )
+        try:
+            data = enter_access_code(slug, body)
+        except AccessCodeRefused as exc:
+            code, message, status = _ACCESS_CODE_REFUSALS[exc.reason]
+            return error_response(code, message, status, details=exc.details)
+        return _no_store(jsonify({'data': data}))
 
     @bp.get('/conversations/<slug>/explore')
     @limiter.limit('180 per minute')
@@ -475,8 +665,7 @@ def create_api_v1_blueprint(
                 or set(body) - {'side', 'body'}
                 or body.get('side') not in {'pro', 'con'}
                 or not isinstance(body.get('body'), str)
-                or not body['body'].strip()
-                or len(body['body'].strip()) > 280):
+                or not fits(clean_text(body['body']))):
             return error_response(
                 'validation_failed', 'Check the argument side and text.', 400,
             )
@@ -577,6 +766,7 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data})), status
 
     @bp.put('/conversations/<slug>/statements/<int:statement_id>/vote')
+    @limiter.limit('180 per minute')
     def put_explore_vote(slug: str, statement_id: int):
         body = request.get_json(silent=True)
         choice = body.get('choice') if isinstance(body, dict) else None
@@ -602,6 +792,23 @@ def create_api_v1_blueprint(
             )
         return _no_store(jsonify({'data': data}))
 
+    @bp.post('/conversations/<slug>/statement-checks/<criterion>')
+    # One limit for every criterion together (one endpoint), per client identity: a Check runs
+    # all of them at once, so a single Check cannot throttle itself (#559 part a).
+    @limiter.limit('120 per minute')
+    def check_statement_draft(slug: str, criterion: str):
+        body = request.get_json(silent=True)
+        parent = body.get('derivedFromStatementId') if isinstance(body, dict) else None
+        if (not isinstance(body, dict) or 'text' not in body
+                or not set(body) <= {'text', 'derivedFromStatementId'}
+                or not isinstance(body['text'], str)
+                or (parent is not None
+                    and (not isinstance(parent, int) or isinstance(parent, bool)))):
+            return error_response(
+                'validation_failed', 'Send the draft as {"text": "..."}.', 400,
+            )
+        return _no_store(jsonify({'data': check_statement(slug, criterion, body['text'], parent)}))
+
     @bp.post('/conversations/<slug>/statements')
     @limiter.limit('20 per minute')
     def create_statement(slug: str):
@@ -611,7 +818,7 @@ def create_api_v1_blueprint(
             return error_response(
                 'validation_failed', 'A JSON request body is required.', 400,
             )
-        unknown = sorted(set(body) - {'text', 'derivedFromStatementId'})
+        unknown = sorted(set(body) - {'text', 'derivedFromStatementId', 'confirmedRewording'})
         if unknown:
             fields['_request'] = [
                 f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.",
@@ -619,11 +826,13 @@ def create_api_v1_blueprint(
         text_value = body.get('text')
         if not isinstance(text_value, str):
             fields['text'] = ['Write a statement.']
-        elif not text_value.strip() or len(text_value.strip()) > 280:
+        elif not fits(clean_text(text_value)):
             fields['text'] = ['Write between 1 and 280 characters.']
         parent = body.get('derivedFromStatementId')
         if parent is not None and (not isinstance(parent, int) or isinstance(parent, bool)):
             fields['derivedFromStatementId'] = ['Use a statement identifier.']
+        if 'confirmedRewording' in body and not isinstance(body['confirmedRewording'], bool):
+            fields['confirmedRewording'] = ['Use true or false.']
         if fields:
             return error_response(
                 'validation_failed', 'Check the highlighted fields.', 400,
@@ -651,6 +860,12 @@ def create_api_v1_blueprint(
                 'The original statement submission may still have succeeded. Do not retry with a new key.',
                 409,
             )
+        except NewStatementsClosed:
+            return error_response(
+                'new_statements_closed',
+                'New statements are closed in this conversation. A rewording is still accepted.',
+                409,
+            )
         except StatementQuotaExceeded:
             return error_response(
                 'statement_quota_exceeded',
@@ -662,6 +877,12 @@ def create_api_v1_blueprint(
                 'unknown_parent_statement',
                 'The original statement is not available in this conversation.',
                 400,
+            )
+        except MetaStatementNotRewordable:
+            return error_response(
+                'meta_not_rewordable',
+                'A meta statement cannot be reworded.',
+                409,
             )
         except DerivativeSimilarityTooLow as exc:
             return error_response(
@@ -679,6 +900,13 @@ def create_api_v1_blueprint(
                 'upstream_unavailable',
                 'The voting service is temporarily unavailable. It is safe to retry with the same key.',
                 502,
+            )
+        except StatementAlreadyExists:
+            return error_response(
+                'statement_exists',
+                'A statement with this exact text already exists in this conversation. '
+                'Nothing was added; retrying the same text will not help.',
+                409,
             )
         except ExploreUpstreamError:
             return error_response(
@@ -698,6 +926,7 @@ _HTTP_ERROR_CODES = {
     404: 'not_found',
     405: 'method_not_allowed',
     409: 'conflict',
+    413: 'payload_too_large',
     429: 'rate_limited',
 }
 
@@ -715,6 +944,10 @@ def is_api_request() -> bool:
 
 def http_exception_json(exc: HTTPException):
     """Render an HTTPException as the API's machine-readable error envelope."""
+    # A rate limit with its own answer (the access-code budget) already made the envelope.
+    own = getattr(exc, 'response', None)
+    if own is not None and own.is_json:
+        return own
     return error_response(
         _HTTP_ERROR_CODES.get(exc.code, 'http_error'), exc.description, exc.code,
     )
@@ -725,9 +958,19 @@ def register_api_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(CSRFError)
     def handle_csrf_error(exc):
+        # A log-out form from an expired session carries a stale token. Refusing it with a
+        # bare 400 is a dead end; going home without clearing anything is as safe against
+        # a cross-site post and leaves the visitor somewhere they can act (#514).
+        if request.method == 'POST' and request.path == url_for('logout'):
+            return redirect('/')
         if is_api_request():
             return error_response('csrf_failed', exc.description, 400)
-        return exc
+        # The branded page does not show the reason (#356), so keep it in the log: it
+        # tells an expired session apart from a missing Referer.
+        # %r: the path is percent-decoded, so a %0A in it must not start a new log line.
+        current_app.logger.info('csrf refused %s %r: %s',
+                                request.method, request.path, exc.description)
+        return render_error_page(400), 400
 
     @app.errorhandler(AccessRequired)
     def handle_access_required(exc):
@@ -739,6 +982,28 @@ def register_api_error_handlers(app: Flask) -> None:
                 details=exc.details(),
             )
         return exc
+
+    @app.errorhandler(PracticeConsentRequired)
+    def handle_practice_consent_required(exc):
+        # Every contribution write from a participation without a consent record (a
+        # practice auto-join, or a row from before #517) lands here until the participant
+        # ticks the consent; the SPA maps this code to the tick (#518, Q73).
+        # Only API writes raise it.
+        return error_response(
+            'consent_required',
+            'Tick the consent box before you take part.',
+            409,
+        )
+
+    @app.errorhandler(PseudonymSuggestionsUnavailable)
+    def handle_pseudonym_suggestions_unavailable(exc):
+        # The join form and its reroll get five suggestions or this, never a short list
+        # (#560). Only those two API reads raise it; the counts stay in the log.
+        return error_response(
+            'pseudonyms_unavailable',
+            'Could not generate pseudonym suggestions. Try again.',
+            503,
+        )
 
     @app.errorhandler(HTTPException)
     def handle_http_error(exc):

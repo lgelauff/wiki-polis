@@ -7,12 +7,15 @@ import {
   sessionQuery,
   type ConversationSpace,
 } from '../../api/queries';
+import {ConsultationFlow} from './consultation-flow';
 import {LegacyShell} from './legacy-shell';
+import {LoginGlobe} from './login-prompt';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {outputLabel, outputPending, outputTooltip, phaseLabel} from '../../i18n/server-labels';
 import {useDateFormat} from '../../i18n/dates';
+import {useLoginHref} from '../../login-href';
 
 type ConversationCard = components['schemas']['ConversationCard'];
 type ConversationOutput = components['schemas']['ConversationOutput'];
@@ -308,11 +311,7 @@ function AnonymousLane({
       <p style={{fontSize: 15, lineHeight: 1.6, color: 'var(--body)', maxWidth: 520}}>{msg('home-hero-body')}</p>
       <p style={{fontSize: 15, lineHeight: 1.6, color: 'var(--body)', maxWidth: 520}}>{msg('home-hero-detail')}</p>
       <InternalLink href={loginHref} className="login-btn" style={{marginTop: 18}}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeDasharray="1.4 1.6" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <ellipse cx="12" cy="12" rx="9" ry="3.5" />
-          <ellipse cx="12" cy="12" rx="3.5" ry="9" />
-        </svg>
+        <LoginGlobe />
         {msg('home-login-wikimedia')}
       </InternalLink>
       {developerLogins.length > 0 && <div style={{marginTop: '1.25rem', padding: '10px 14px', border: '1px dashed var(--spot)', borderRadius: 8, background: 'rgba(245,158,11,0.05)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}>
@@ -351,6 +350,7 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(conversationLaneQuery(space));
   const {data: session} = useSuspenseQuery(sessionQuery());
+  const login = useLoginHref(session.links.login);
   const [mode, setMode] = useState<'yours' | 'browse'>(() => {
     try {
       return localStorage.getItem('home-mode') === 'browse' ? 'browse' : 'yours';
@@ -413,13 +413,13 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
       <div className="container home-container">
         <div className="home-banner" dangerouslySetInnerHTML={richHtml(msg('home-banner-prototype',
           `<a href="https://github.com/lgelauff/wiki-polis/issues/new" target="_blank" rel="noopener">`
-          + `${escapeHtml(msg('home-banner-open-issue'))}<span class="sr-only">${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+          + `${escapeHtml(msg('home-banner-open-issue'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
 
         {!data.authenticated ? (
-          <AnonymousLane conversations={groups.available} developerLogins={session.developerLogins} loginHref={session.links.login} />
+          <AnonymousLane conversations={groups.available} developerLogins={session.developerLogins} loginHref={login} />
         ) : <>
           <h1 className="sr-only">{msg('home-heading')}</h1>
-          <img src="/static/wiki-polis-flow.svg" alt={msg('home-flow-alt')} style={{width: '100%', maxWidth: 900, display: 'block', margin: '0 auto 1.5rem'}} />
+          <ConsultationFlow />
           <PhaseLegend />
           <div className="home-mode-toggle" role="group" aria-label={msg('home-view-mode-aria')}>
             <button className={`home-mode-btn${mode === 'yours' ? ' home-mode-btn--active' : ''}`} data-target="yours" type="button" aria-pressed={mode === 'yours'} onClick={() => changeMode('yours')}>{msg('home-mode-yours')}</button>
@@ -436,6 +436,11 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
             <AvailableSection conversations={groups.available} onPending={openPending} />
           </div>
           <ModeratingSection conversations={groups.moderating} />
+          {/* A single-consultation (access-code) account is listed only its own consultation
+              (#405 part a): the way to more is another login, which replaces this one. */}
+          {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
+            <InternalLink href={login}>{msg('home-single-account-login-more')}</InternalLink>
+          </p>}
         </>}
       </div>
 

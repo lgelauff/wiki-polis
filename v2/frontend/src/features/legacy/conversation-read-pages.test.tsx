@@ -43,8 +43,8 @@ test('renders the public moderation accountability table', async () => {
   // and the machine-readable value dropping out of the <time> element.
   const when = [...document.querySelectorAll('tbody tr td:first-child time')];
   expect(when.map((node) => [node.getAttribute('datetime'), node.textContent])).toEqual([
-    ['2026-08-14T09:30:00Z', '14 Aug 2026, 09:30'],
-    ['2026-08-13T08:15:00Z', '13 Aug 2026, 08:15'],
+    ['2026-08-14T09:30:00Z', '14 Aug 2026, 09:30 UTC'],
+    ['2026-08-13T08:15:00Z', '13 Aug 2026, 08:15 UTC'],
   ]);
   expect(screen.getByText('quiet-otter')).toBeVisible();
   expect(screen.getByText('patient-fox')).toBeVisible();
@@ -99,7 +99,7 @@ test('under qqx, the About page carries no English but the consultation and the 
   // Catches hardcoded copy and any server label (phase, output, scheduled phase) rendered
   // as sent: the fixture's labels are all "SERVER ENGLISH", so one reaching the page shows.
   const page = document.querySelector('.container');
-  expect(untranslatedCopy([page], ['Community strategy', 'quiet-otter', '1 Oct 2026, 12:00'])).toEqual([]);
+  expect(untranslatedCopy([page], ['Community strategy', 'quiet-otter', '1 Oct 2026, 12:00 UTC'])).toEqual([]);
   expect(document.title).toBe('(about-doc-title: Community strategy)');
 });
 
@@ -120,7 +120,7 @@ test('the About page maps the scheduled phase and output names from their identi
   // marker the catalogue does not contain.
   expect(document.body.textContent).not.toContain('SERVER');
   const next = document.querySelector('time[datetime="2026-10-01T12:00:00Z"]')!.closest('p')!;
-  expect(next).toHaveTextContent('Next: Informed opinion on 1 Oct 2026, 12:00.');
+  expect(next).toHaveTextContent('Next: Informed opinion on 1 Oct 2026, 12:00 UTC.');
   expect(screen.getByText(/^Current phase:/).closest('p')).toHaveTextContent('Current phase: Explore');
   const outputs = [...document.querySelectorAll('.landing-section li')].map((node) => node.textContent);
   expect(outputs.at(-1)).toBe('Report — pending');
@@ -165,6 +165,22 @@ test('the About page pluralises each statistic by its own number', async () => {
   expect(screen.getByText('3 arguments rated')).toBeVisible();
 });
 
+test('before close, the argument contributors show as a range with a general plural unit', async () => {
+  const response = await fetch(url('/api/v1/conversations/community-strategy/about'));
+  const {data} = await response.json() as {data: {statistics: Record<string, unknown>}};
+  server.use(http.get(url('/api/v1/conversations/community-strategy/about'), () => HttpResponse.json({data: {
+    ...data, statistics: {...data.statistics, argumentContributors: {lower: 5, upper: 9}},
+  }})));
+  renderAsQqx();
+  renderRoute('/app/conversations/community-strategy/about');
+  await screen.findByRole('heading', {name: '(about-heading: Community strategy)'});
+
+  // Catches a range rendered as an object or a number, and a unit pluralised by a bound of
+  // the range: the range uses the shared range message and the unit takes the general plural.
+  const stats = [...document.querySelectorAll('.stat-row > span')].map((node) => node.textContent);
+  expect(stats.at(-1)).toBe('(results-count-range: 5, 9)(about-stat-argument-contributors: 100)');
+});
+
 test('under qqx, the moderation log carries no English but pseudonyms and moderators', async () => {
   renderAsQqx();
   renderRoute('/app/parity/conversations/community-strategy/moderation-log');
@@ -174,8 +190,71 @@ test('under qqx, the moderation log carries no English but pseudonyms and modera
   // server sends them. The allowed content is the fixture's data: title, pseudonyms, moderator
   // usernames, and the two timestamps as the en-GB date format writes them.
   expect(untranslatedCopy([document.querySelector('.container')], [
-    'Community strategy', 'quiet-otter', 'patient-fox', 'adminuser', 'mod-kestrel', '14 Aug 2026, 09:30', '13 Aug 2026, 08:15',
+    'Community strategy', 'quiet-otter', 'patient-fox', 'adminuser', 'mod-kestrel', '14 Aug 2026, 09:30 UTC', '13 Aug 2026, 08:15 UTC',
   ])).toEqual([]);
+});
+
+function moderationLogWithUnnamedRows() {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy',
+    anonymized: false,
+    events: [
+      {occurredAt: '2026-08-14T09:30:00Z', action: 'Banned', pseudonym: null, scope: 'conversation', actor: null, actorKind: null},
+      {occurredAt: '2026-08-13T08:15:00Z', action: 'Banned', pseudonym: 'quiet-otter', scope: 'conversation', actor: null, actorKind: 'site_admin'},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+}
+
+test('under qqx, the moderation log names an unknown participant or moderator from the catalogue', async () => {
+  moderationLogWithUnnamedRows();
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches a null name rendering as an empty cell, or the server's old English fallback.
+  const [unknown] = [...document.querySelectorAll('tbody tr')];
+  expect([unknown?.children[2]?.textContent, unknown?.children[4]?.textContent]).toEqual(
+    ['(modlog-unknown)', '(modlog-unknown)'],
+  );
+});
+
+test('under qqx, the moderation log names a site administrator without an account from the catalogue', async () => {
+  moderationLogWithUnnamedRows();
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches a ban by an env-listed admin, who has no username, shown as an unknown moderator.
+  const siteAdmin = [...document.querySelectorAll('tbody tr')][1];
+  expect(siteAdmin?.children[4]?.textContent).toBe('(modlog-actor-site-admin)');
+});
+
+test('a closed moderation log shows no times or pseudonyms, only a participant column', async () => {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy',
+    anonymized: true,
+    events: [
+      {occurredAt: null, action: 'Unbanned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: null, action: 'Banned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches the redacted log still rendering a "when" column, a time, or a pseudonym column
+  // after close: the order of events and the moderator stay, who and when do not.
+  expect(document.querySelector('time')).toBeNull();
+  expect(screen.getAllByRole('columnheader').map((node) => node.textContent)).toEqual([
+    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-scope)', '(modlog-th-moderator)',
+  ]);
+  const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ['(modlog-action-unbanned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-banned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+  ]);
 });
 
 test('the moderation log names each action from the catalogue', async () => {

@@ -1,13 +1,16 @@
 import {describe, expect, test} from 'vitest';
 
 import type {Message} from './messages';
-import {outputLabel, outputPending, outputTooltip, phaseLabel, routeLabel, tabLabel} from './server-labels';
+import {ApiContractError} from '../api/client';
+import {accessKindLabel, accessPolicyLabel, joinErrorCopy, outputLabel, outputPending, outputTooltip, phaseLabel, refusedFields, roleLabel, routeLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from './server-labels';
+import {maintenanceCopy} from '../maintenance';
 
 /** A catalogue whose values are deliberately UNLIKE the server's English. Every assertion
  *  below distinguishes "read the catalogue" from "echoed the server label" -- which the
  *  integration fixtures cannot do, because there the two sources are byte-identical. */
 const CATALOGUE: Record<string, string> = {
   'conv-tab-vote': 'CATALOGUE vote tab',
+  'conv-consent-needed': 'CATALOGUE consent needed',
   'phase-label-submission': 'CATALOGUE explore',
   'phase-label-closed': 'CATALOGUE closed',
   'phase-label-cleanup': 'CATALOGUE cleanup',
@@ -15,6 +18,18 @@ const CATALOGUE: Record<string, string> = {
   'output-report-label': 'CATALOGUE report',
   'output-report-tooltip': 'CATALOGUE report tooltip',
   'output-report-pending': 'CATALOGUE report pending',
+  'admin-common-policy-open': 'CATALOGUE anyone with an account',
+  'admin-common-policy-invited': 'CATALOGUE only people given access',
+  'admin-access-admission-invited': 'CATALOGUE invitation list',
+  'admin-access-admission-voucher': 'CATALOGUE access codes',
+  'admin-access-admission-wiki': 'CATALOGUE wiki activity',
+  'admin-shell-role-site-admin': 'CATALOGUE site admin',
+  'admin-shell-role-organizer': 'CATALOGUE organizer',
+  'admin-access-policy-refused-unlisted': 'CATALOGUE choose from the list',
+  'admin-access-policy-unavailable': 'CATALOGUE list cannot be loaded',
+  'admin-access-policy-not-configured': 'CATALOGUE list not configured',
+  'maintenance-error': 'CATALOGUE maintenance',
+  'errorpage-503-message': 'CATALOGUE maintenance page',
 };
 
 /** Stands in for banana: returns the key itself for a message it does not hold, which is
@@ -81,5 +96,99 @@ describe('server identifier -> message', () => {
     expect(outputTooltip(msg, 'report', 'After closing')).toBe('CATALOGUE report tooltip');
     expect(outputPending(msg, 'report', 'Published after cleanup')).toBe('CATALOGUE report pending');
     expect(outputLabel(msg, 'dataset', 'Dataset')).toBe('Dataset');
+  });
+
+  test('the role word is the console one, not the server one', () => {
+    // The server sends "Global admin" as both identifier and label; the console never says
+    // that on screen, so the table -- and not the server string -- decides what is shown.
+    expect(roleLabel(msg, 'Global admin')).toBe('CATALOGUE site admin');
+    expect(roleLabel(msg, 'Organizer')).toBe('CATALOGUE organizer');
+    // 'Moderator' is in the table; its message is absent from CATALOGUE above, so a naive
+    // implementation would render the bare key 'admin-shell-role-moderator'.
+    expect(roleLabel(msg, 'Moderator')).toBe('Moderator');
+  });
+
+  test('a role the table does not know keeps the server string rather than showing a key', () => {
+    // Same shape as moderationAction/roleLabel elsewhere: the server sends one string, so
+    // it is both the identifier to look up and the fallback when the table misses.
+    expect(roleLabel(msg, 'Some New Role')).toBe('Some New Role');
+    expect(roleLabel(msg, null)).toBe('');
+    // A prototype key must not reach msg() as a non-string.
+    expect(roleLabel(msg, 'constructor')).toBe('constructor');
+  });
+
+  test('an access-policy value is read from the catalogue, never printed raw', () => {
+    // The admin DTOs send no display label beside accessPolicy, so the identifier is the
+    // only fallback -- which is exactly the raw word this table exists to keep off screen.
+    expect(accessPolicyLabel(msg, 'public')).toBe('CATALOGUE anyone with an account');
+    expect(accessPolicyLabel(msg, 'invite_only')).toBe('CATALOGUE only people given access');
+    // 'demo' is in the table; its message is absent from CATALOGUE, so a naive
+    // implementation would render the bare key 'admin-common-policy-practice'.
+    expect(accessPolicyLabel(msg, 'demo')).toBe('demo');
+    expect(accessPolicyLabel(msg, null)).toBe('');
+  });
+
+  test('a gated consultation is named by its kind of restriction, not by the access policy', () => {
+    // accessPolicy is 'invite_only' for all three kinds; the gating type tells them apart.
+    expect(accessKindLabel(msg, 'invite_only', 'invite_only')).toBe('CATALOGUE invitation list');
+    expect(accessKindLabel(msg, 'invite_only', 'voucher')).toBe('CATALOGUE access codes');
+    expect(accessKindLabel(msg, 'invite_only', 'wiki_based')).toBe('CATALOGUE wiki activity');
+    // No gating type -- open, or a migrated row gated with no type yet -- keeps the
+    // access-policy words; so does a kind this table does not know, and a prototype key.
+    expect(accessKindLabel(msg, 'public', null)).toBe('CATALOGUE anyone with an account');
+    expect(accessKindLabel(msg, 'invite_only', null)).toBe('CATALOGUE only people given access');
+    expect(accessKindLabel(msg, 'invite_only', 'some_new_kind')).toBe('CATALOGUE only people given access');
+    expect(accessKindLabel(msg, 'invite_only', 'constructor')).toBe('CATALOGUE only people given access');
+    // A practice item is never gated: a gating type sent with it is not shown.
+    expect(accessKindLabel(msg, 'demo', 'voucher')).toBe('demo');
+  });
+});
+
+describe('a refused field, by its code (#454)', () => {
+  const refusal = (details: unknown) => new ApiContractError('Check the highlighted settings.', 'validation_failed', details);
+
+  test('each eligibility policy code is said from the catalogue, not in the server\'s English', () => {
+    for (const [code, text] of [
+      ['eligibility_policy_unlisted', 'CATALOGUE choose from the list'],
+      ['eligibility_policies_unavailable', 'CATALOGUE list cannot be loaded'],
+      ['eligibility_policies_not_configured', 'CATALOGUE list not configured'],
+    ] as const) {
+      expect(refusedFields(msg, refusal({
+        fields: {eligibilityEventId: ['SERVER english'], title: ['SERVER title']},
+        codes: {eligibilityEventId: code},
+      }))).toEqual({eligibilityEventId: [text], title: ['SERVER title']});
+    }
+  });
+
+  test('a code the console does not know, or none, keeps the server\'s text', () => {
+    expect(refusedFields(msg, refusal({fields: {eligibilityEventId: ['SERVER english']},
+      codes: {eligibilityEventId: 'something_new'}}))).toEqual({eligibilityEventId: ['SERVER english']});
+    expect(refusedFields(msg, refusal({fields: {title: ['SERVER title']}}))).toEqual({title: ['SERVER title']});
+  });
+
+  test('anything but a validation refusal has no field messages', () => {
+    expect(refusedFields(msg, new ApiContractError('x', 'slug_conflict', {codes: {slug: 'eligibility_policy_unlisted'}}))).toEqual({});
+    expect(refusedFields(msg, new Error('network'))).toEqual({});
+  });
+});
+
+describe('maintenance mode (#619)', () => {
+  const refused = new ApiContractError('server English', 'maintenance');
+
+  test('a refused write shows the maintenance notice, not the screen\'s own failure', () => {
+    expect(statementErrorCopy(msg, refused)).toBe('CATALOGUE maintenance');
+    expect(joinErrorCopy(msg, refused)).toBe('CATALOGUE maintenance');
+    expect(workspaceErrorCopy(msg, refused)).toBe('CATALOGUE maintenance page');
+    expect(maintenanceCopy(msg, refused)).toBe('CATALOGUE maintenance');
+  });
+
+  test('a statement refused for the missing consent tick says to tick it, not to try again', () => {
+    expect(statementErrorCopy(msg, new ApiContractError('server English', 'consent_required')))
+      .toBe('CATALOGUE consent needed');
+  });
+
+  test('any other error leaves the screen\'s own copy in place', () => {
+    expect(maintenanceCopy(msg, new ApiContractError('x', 'conflict'))).toBeNull();
+    expect(maintenanceCopy(msg, new Error('network'))).toBeNull();
   });
 });

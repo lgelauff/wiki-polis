@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen} from '@testing-library/react';
+import {render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -9,50 +9,137 @@ import type {components} from '../../api/schema';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
+import {renderAsQqx} from '../../test/i18n';
 import {server} from '../../test/server';
 
 type Statement = components['schemas']['ResultsReport']['statements'][number];
 
+type Tally = NonNullable<Statement['informed']>;
+
+/** The band the server puts a share in before the final report (reporting_rules.percent_band). */
+const band = (percent: number) => {
+  const lower = Math.min(Math.floor(percent / 10) * 10, 90);
+  return {lower, upper: lower + 10};
+};
+
+/** A tally as the preliminary results carry it: bands, no counts. */
+const banded = (agree: number, pass: number, disagree: number): Tally => ({
+  counts: null, percentages: {agree: band(agree), pass: band(pass), disagree: band(disagree)}, belowFloor: false,
+});
+
 function statement(id: number, viewerChoice: Statement['viewerChoice']): Statement {
   return {
     featuredStatementId: id, statement: `Statement ${id}`,
-    initial: {counts: {agree: 1, pass: 1, disagree: 1, voters: 3}, percentages: {agree: 33, pass: 33, disagree: 34}},
-    informed: {counts: {agree: 1, pass: 1, disagree: 1, voters: 3}, percentages: {agree: 33, pass: 33, disagree: 34}},
-    agreementShift: 0, viewerChoice,
+    // The preliminary view is one round: no initial tally and no shift.
+    initial: null, informed: banded(40, 30, 30),
+    agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
-test('the Yours column shows each recorded vote in the past tense, with the class that colours it', async () => {
+function serveResults(statements: Statement[], personalLens = false) {
   server.use(http.get(new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
     slug: 'community-strategy', title: 'Community strategy', publication: 'preliminary', resultsAvailable: true,
     openedAt: '2026-05-01T12:00:00Z', closedAt: null,
     context: {phase: 'Informed vote', status: 'provisional', method: 'Live comparison.'},
-    participation: {initialRound: 3, informedRound: 3, matchedRounds: null},
-    dataAvailability: {detailedCounts: true, opinionGroups: false},
+    participation: {initialRound: null, informedRound: 10, matchedRounds: null},
+    dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens, responseFloor: 10},
     moderation: {excludedStatements: 0, excludedParticipants: 0},
-    statements: [statement(1, 'agree'), statement(2, 'disagree'), statement(3, 'pass'), statement(4, null)],
+    statements,
     opinionGroups: [],
     viewer: {participating: true, pseudonym: 'quiet-otter', revealState: null},
     links: {self: '/api/v1/conversations/community-strategy/results', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
   }})));
+}
+
+function renderPanel(locale = 'en') {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
         <Suspense fallback={null}>
-          <MessageProvider locale="en"><LegacyPreliminaryResultsPanel slug="community-strategy" /></MessageProvider>
+          <MessageProvider locale={locale}><LegacyPreliminaryResultsPanel slug="community-strategy" /></MessageProvider>
         </Suspense>
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole('table');
+}
 
-  // Catches a choice shown as the button's present tense, the wrong choice's message, or a
-  // modifier class the stylesheet does not define (it colours --agreed/--disagreed/--passed).
-  const cells = [...document.querySelectorAll('tbody .p6-col-mine')].map((cell) => [cell.textContent, cell.querySelector('.p6-my-vote')?.className ?? '']);
-  expect(cells).toEqual([
-    ['Agreed', 'p6-my-vote p6-my-vote--agreed'],
-    ['Disagreed', 'p6-my-vote p6-my-vote--disagreed'],
-    ['Passed', 'p6-my-vote p6-my-vote--passed'],
-    ['—', ''],
-  ]);
+test('no own-vote line on the results, even for a participant with a recorded choice', async () => {
+  serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}]);
+  renderPanel();
+  await screen.findAllByText('Statement 1');
+
+  expect(document.querySelector('.p6-my-vote')).toBeNull();
+});
+
+test('preliminary results rank informed-vote consensus and contention without phase comparisons', async () => {
+  const rows = [
+    {...statement(1, null), informed: banded(10, 10, 80)},
+    {...statement(2, null), informed: banded(85, 5, 10)},
+    {...statement(3, null), informed: banded(45, 10, 45)},
+    {...statement(4, null), informed: banded(25, 10, 65)},
+  ];
+  serveResults(rows);
+  renderPanel();
+
+  const highest = await screen.findByRole('heading', {name: 'Highest agreement'});
+  const consensusSection = highest.closest<HTMLElement>('.report-section')!;
+  expect(within(consensusSection).getByText('Statement 2')).toBeVisible();
+  expect(within(consensusSection).queryByText('Statement 1')).not.toBeInTheDocument();
+
+  const divisive = screen.getByRole('heading', {name: 'Most divisive'});
+  const contentionSection = divisive.closest<HTMLElement>('.report-section')!;
+  expect(within(contentionSection).getByText('Statement 3')).toBeVisible();
+  expect(within(contentionSection).queryByText('Statement 2')).not.toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', {name: 'Initial vote'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', {name: 'Shift'})).not.toBeInTheDocument();
+});
+
+test('under qqx, each percentage is a band in the label and the tooltip, and the bar is drawn from the band middles', async () => {
+  // 63%, 13% and 25% as the server bands them. Under qqx every message renders as its key
+  // with its values, so this follows the wiring and not the wording.
+  renderAsQqx();
+  serveResults([{...statement(1, null), informed: banded(63, 13, 25)}]);
+  renderPanel('qqx');
+  await screen.findByRole('heading', {name: '(report-highest-agreement)'});
+
+  const agree = '(results-percent-band: 60%, 70%)';
+  const pass = '(results-percent-band: 10%, 20%)';
+  const disagree = '(results-percent-band: 20%, 30%)';
+  // Consensus and divisive each list the statement once.
+  expect(screen.getAllByText(`(conv-bar-shares: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
+  expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(2);
+  // Middles 65, 25 and 15 add up to 105 and are scaled to fill the bar.
+  const widths = (name: string) => Number.parseFloat(document.querySelector<HTMLElement>(`.p6-bar-${name}`)!.style.width);
+  expect(widths('agree')).toBeCloseTo(6500 / 105, 3);
+  expect(widths('disagree')).toBeCloseTo(2500 / 105, 3);
+  expect(widths('pass')).toBeCloseTo(1500 / 105, 3);
+  // No whole percent anywhere in the panel.
+  expect(document.querySelector('.results-section')?.textContent).not.toMatch(/63|13%|25%/);
+});
+
+test('when every statement is still below the floor, the panel says so instead of "no results"', async () => {
+  const withheld = {counts: null, percentages: null, belowFloor: true};
+  serveResults([{...statement(1, null), informed: withheld}, {...statement(2, null), informed: withheld}]);
+  renderPanel();
+
+  expect(await screen.findByText('fewer than 10 responses')).toBeVisible();
+  expect(screen.queryByText('No informed-vote results are available yet.')).toBeNull();
+  expect(document.querySelector('.p6-vote-bar')).toBeNull();
+});
+
+test('the support line is on the preliminary results, with own answers only when the server sent them', async () => {
+  serveResults([{...statement(1, 'agree'), informed: banded(90, 0, 10)}], true);
+  renderPanel();
+  await screen.findAllByText('Statement 1');
+
+  expect(document.querySelector('.lens-support .lens-mark--agree')).not.toBeNull();
+});
+
+test('the support line marks no own answer when the server sent none', async () => {
+  serveResults([{...statement(1, null), informed: banded(90, 0, 10)}]);
+  renderPanel();
+  await screen.findAllByText('Statement 1');
+
+  expect(document.querySelector('.lens-support .lens-mark--plain')).not.toBeNull();
+  expect(document.querySelector('.lens-legend')).toBeNull();
 });

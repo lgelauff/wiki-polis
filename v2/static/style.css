@@ -115,11 +115,6 @@ header {
   border-bottom: 1px solid var(--hairline);
 }
 
-.site-header--admin {
-  background: #f8fafc;
-  border-bottom-color: #cbd5e1;
-}
-
 .header-inner {
   width: 100%;
   max-width: 900px;
@@ -189,21 +184,20 @@ header {
   color: var(--muted);
 }
 
-.header-mode-badge,
+/* The title is the part that gives way: without min-width: 0 a nowrap span keeps its full
+   width and the crumb's overflow: hidden clips the About and Manage links after it. */
+.header-crumb > span:not(.header-crumb-sep) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .header-manage-link {
   flex-shrink: 0;
   font-size: 12px;
   line-height: 1.3;
   border-radius: 4px;
   text-decoration: none;
-}
-
-.header-mode-badge {
-  padding: 2px 7px;
-  color: #0f172a;
-  background: #e0f2fe;
-  border: 1px solid #7dd3fc;
-  font-weight: 700;
 }
 
 .header-manage-link {
@@ -270,6 +264,12 @@ header {
   color: var(--ink);
 }
 
+/* The kind of account a single-consultation (voucher) session is: a status, so plain text. */
+.header-account-kind {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .header-user-chip-dot {
   width: 6px;
   height: 6px;
@@ -316,7 +316,7 @@ header {
 .content-flag {
   display: inline-block;
   position: relative;
-  margin-left: 6px;
+  margin-inline-start: 6px;
   font-size: 12px;
 }
 
@@ -324,7 +324,7 @@ header {
   position: absolute;
   top: 14px;
   right: 16px;
-  margin-left: 0;
+  margin-inline-start: 0;
   z-index: 5;
 }
 
@@ -355,6 +355,31 @@ header {
   background: var(--hairline);
 }
 
+/* The label as a tooltip on keyboard focus and after a tap (#254), above the trigger so it
+   stays clear of the panel; it sides with the panel so it stays on screen too. */
+.content-flag-trigger--tip::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 21;
+  bottom: calc(100% + 4px);
+  right: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: var(--content-flag-width, 220px);
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.content-flag--opens-right .content-flag-trigger--tip::after {
+  right: auto;
+  left: 0;
+}
+
 .content-flag summary::-webkit-details-marker {
   display: none;
 }
@@ -373,12 +398,20 @@ header {
   z-index: 20;
   right: 0;
   top: 1.6rem;
-  width: 220px;
+  width: var(--content-flag-width, 220px); /* keep in sync with PANEL_WIDTH in legacy-content-flag.tsx */
   padding: .65rem;
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: 6px;
   box-shadow: 0 12px 28px -18px rgba(0, 0, 0, .35);
+}
+
+/* Set by the component when the leftward panel would be cut off (#254); it also sets
+   --content-flag-width when neither side has room for the full width. */
+.content-flag--opens-right form,
+.content-flag--opens-right .content-flag-thanks {
+  right: auto;
+  left: 0;
 }
 
 .content-flag select,
@@ -395,7 +428,7 @@ header {
   z-index: 20;
   right: 0;
   top: 1.6rem;
-  width: 220px;
+  width: var(--content-flag-width, 220px); /* keep in sync with PANEL_WIDTH in legacy-content-flag.tsx */
   padding: .65rem;
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -436,6 +469,8 @@ header {
   border-radius: 10px;
   padding: 1.25rem 1.5rem;
   margin-bottom: 1rem;
+  /* A long link (the contact URL on /privacy) breaks instead of widening the page (Q92). */
+  overflow-wrap: break-word;
 }
 
 .landing-section h2 { margin-bottom: 0.75rem; }
@@ -964,6 +999,24 @@ h3.conv-card-title-wrap {
 .vote-dot--pass     { background: var(--pass); }
 .vote-dot--disagree { background: var(--disagree); }
 
+/* Phone: a flex item does not shrink below its min-content width, so with the desktop
+   padding the three vote buttons pushed the card past a 390px screen and clipped
+   Disagree. Same fix as the Phase 6 card (#355). */
+@media (max-width: 640px) {
+  .statement-card { padding: 36px 18px 24px; }
+  .statement-card-header { padding-right: 24px; }  /* clear of the corner flag */
+  .vote-choice-row { gap: 6px; }
+  .vote-choice {
+    min-width: 0;
+    gap: 6px;
+    padding: 12px 4px;
+  }
+}
+/* Below 360px three labels and their dots no longer fit side by side: dot above label. */
+@media (max-width: 360px) {
+  .vote-choice { flex-direction: column; gap: 4px; }
+}
+
 /* ── Propose affordance (3 states) ── */
 
 .propose-below { margin-top: 14px; }
@@ -1201,6 +1254,14 @@ h3.conv-card-title-wrap {
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
 }
+/* A meta statement has no "Suggest different wording" card (#415). */
+.v2-triad-grid--two { grid-template-columns: repeat(2, 1fr); }
+
+.statement-meta-prompt {
+  font-size: 15px;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
 
 .v2-option-card {
   text-align: left;
@@ -1342,6 +1403,58 @@ h3.conv-card-title-wrap {
   font-size: 13px;
   color: var(--muted);
   margin-top: 2px;
+}
+/* Writing tips in the statement box (#462): ordinary content above the field. */
+.writing-tips {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 6px 0;
+}
+.writing-tips-list {
+  margin: 4px 0 0;
+  padding-inline-start: 1.25em;
+}
+.writing-tips-toggle,
+.writing-tips-dismiss {
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  /* A larger tap area on a phone without changing the line. */
+  padding: 6px 2px;
+  margin: -6px 0;
+}
+.writing-tips-toggle:focus-visible,
+.writing-tips-dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.writing-tips-nudge {
+  margin: 4px 0 0;
+}
+/* The Check step between drafting and submitting (#559 part a). */
+.statement-check {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, #ddd);
+}
+.statement-check-heading {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.statement-check-list {
+  margin: 0 0 8px;
+  padding-inline-start: 1.25em;
+}
+.statement-check-suggestion {
+  margin: 4px 0;
+}
+.statement-check-existing {
+  margin: 4px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border, #ddd);
 }
 
 .v2-composer-textarea {
@@ -1604,47 +1717,6 @@ h3.conv-card-title-wrap {
 
 .checkbox-label input[type="checkbox"] { margin-top: 4px; flex-shrink: 0; }
 
-/* Privacy details fold */
-
-.privacy-details {
-  margin: 0;
-}
-
-.privacy-summary {
-  font-size: 13px;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 1rem 0;
-  border-top: 1px solid var(--hairline);
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  user-select: none;
-}
-
-.privacy-summary::-webkit-details-marker { display: none; }
-
-.privacy-summary::before {
-  content: '›';
-  display: inline-block;
-  transition: transform 0.15s;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-details[open] .privacy-summary::before { transform: rotate(90deg); }
-
-.privacy-body {
-  padding: 0 0 1rem;
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-.privacy-body p { margin-bottom: .6rem; }
-.privacy-body p:last-child { margin-bottom: 0; }
-
 /* ── Consent label ── */
 
 .consent-label {
@@ -1745,6 +1817,21 @@ h3.section-heading {
 .toast--sticky  { background: #fff0f0; border: 1px solid #fca5a5; color: #7f1d1d; }
 .toast--success { background: #f0fdf4; border: 1px solid #86efac; color: #14532d; }
 .toast--info    { background: #f0f4ff; border: 1px solid #c7d3f5; color: #1e3a8a; }
+/* The one-time logout note (#514): a toast like the others, at the top right, under the
+   header, where it is seen on arrival. */
+.toast-container-top {
+  position: fixed;
+  top: 4.5rem;
+  right: 1.5rem;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  pointer-events: none;
+}
+@media (max-width: 600px) {
+  .toast-container-top { top: 5.5rem; right: 1rem; left: 1rem; align-items: flex-end; }
+}
 .toast__msg  { flex: 1; }
 .toast__close {
   background: none;
@@ -2337,6 +2424,9 @@ a { color: var(--pass); }
   padding: 4px;
   border-radius: 10px;
   width: fit-content;
+  /* At phone width the tabs wrap instead of widening the page (#254). */
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .tab-btn {
@@ -2601,36 +2691,6 @@ a { color: var(--pass); }
 .contribute-wrapper[data-state="submitted"] .contribute-submitted  { display: flex; }
 .contribute-wrapper[data-state="skipped"]   .contribute-skipped    { display: flex; }
 
-/* Idle dashed button */
-.contribute-affordance {
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 11px 14px;
-  border-radius: 9px;
-  font-family: var(--sans);
-  font-size: 13.5px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color .12s, background .12s;
-  margin-bottom: 8px;
-}
-
-.contribute-affordance--pro {
-  background: rgba(31,138,91,0.05);
-  border: 1.5px dashed rgba(31,138,91,0.45);
-  color: var(--agree);
-}
-.contribute-affordance--pro:hover { background: rgba(31,138,91,0.1); }
-
-.contribute-affordance--con {
-  background: rgba(196,74,74,0.05);
-  border: 1.5px dashed rgba(196,74,74,0.45);
-  color: var(--disagree);
-}
-.contribute-affordance--con:hover { background: rgba(196,74,74,0.1); }
-
 .contribute-glyph {
   width: 20px;
   height: 20px;
@@ -2693,6 +2753,13 @@ a { color: var(--pass); }
   white-space: nowrap;
 }
 
+.contribute-guidance {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--body);
+}
+
 .contribute-charcount {
   font-family: var(--mono);
   font-size: 11px;
@@ -2734,8 +2801,9 @@ a { color: var(--pass); }
   font-family: var(--sans);
   cursor: pointer;
 }
-.btn-primary:hover:not(:disabled) { opacity: 0.88; }
-.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary:hover:not(:disabled):not([aria-disabled="true"]) { opacity: 0.88; }
+.btn-primary:disabled,
+.btn-primary[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 
 .btn-secondary {
   background: var(--surface);
@@ -3183,11 +3251,30 @@ a { color: var(--pass); }
 
 /* Mobile: stack columns vertically */
 @media (max-width: 640px) {
+  /* minmax(0, …) and min-width: 0 let a track shrink below its content's min-content
+     width; with a bare 1fr the three vote buttons pushed the card past a 375px screen
+     and clipped Disagree (#355). */
+  .p6-card {
+    padding: 20px 16px;
+  }
   .p6-card-inner {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .p6-statement-col {
+    min-width: 0;
+  }
+  .p6-card .p6-vote-row {
+    gap: 6px;
+  }
+  .p6-card .vote-choice {
+    min-width: 0;
+    gap: 6px;
+    padding: 12px 4px;
   }
   .p6-args-panel {
     order: 1;  /* arguments follow statement on mobile — read statement first, then consider arguments */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-width: 0;
   }
 }
 
@@ -3281,6 +3368,7 @@ a { color: var(--pass); }
 }
 
 /* Results comparison table */
+.report-table-scroll { max-width: 100%; overflow-x: auto; }
 .p6-results-table {
   width: 100%;
   border-collapse: collapse;
@@ -3298,12 +3386,25 @@ a { color: var(--pass); }
   text-align: left;
   border-bottom: 1px solid var(--hairline);
 }
+/* A row header reads as the row's label, not as a column label (no uppercase: it breaks
+   the dotted and dotless i of Turkish). */
+.p6-results-table th[scope="row"] {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hairline-soft, var(--hairline));
+}
 .p6-results-table td {
   padding: 10px 8px;
   vertical-align: top;
   border-bottom: 1px solid var(--hairline-soft, var(--hairline));
 }
-.p6-results-row:last-child td { border-bottom: none; }
+.p6-results-row:last-child td,
+.p6-results-row:last-child th { border-bottom: none; }
 
 .p6-col-stmt  { width: 40%; min-width: 160px; line-height: 1.4; }
 .p6-col-phase { width: 22%; min-width: 120px; }
@@ -3404,6 +3505,26 @@ a { color: var(--pass); }
   color: var(--agree);
   background: rgba(31,138,91,.09);
   border: 1px solid rgba(31,138,91,.2);
+}
+
+/* A site admin's preview of the report: amber, so it never reads as the green "Final".
+   Darker than --spot (#b45309), which lands ~4.3:1 on its own tint at 10px, under AA;
+   #7c2d12 clears 4.5:1 there, as in redesign.css (#165). */
+.report-badge--preview {
+  color: #7c2d12;
+  background: color-mix(in srgb, var(--spot) 9%, transparent);
+  border-color: color-mix(in srgb, var(--spot) 28%, transparent);
+}
+
+.report-preview-banner {
+  margin: 0 0 1.25rem;
+  padding: .75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--spot) 35%, transparent);
+  border-inline-start-width: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--spot) 7%, var(--surface));
+  color: var(--ink);
+  font-size: .875rem;
 }
 
 .report-section {
@@ -3585,7 +3706,8 @@ a { color: var(--pass); }
   position: relative;
   border: 1px solid var(--hairline);
   border-radius: 14px;
-  overflow: hidden;
+  /* Clip sideways only: a flag panel opened on the last argument may hang below the card (#254). */
+  overflow-x: clip;
   background: var(--surface);
   box-shadow: 0 1px 2px rgba(0,0,0,.02), 0 14px 36px -22px rgba(0,0,0,.10);
   margin-bottom: 1rem;
@@ -3598,6 +3720,8 @@ a { color: var(--pass); }
   padding: 18px 22px;
   background: var(--surface2);
   border-bottom: 1px solid var(--hairline);
+  /* The panel no longer clips its corners vertically: round its first and last bands. */
+  border-radius: 13px 13px 0 0;
   align-items: flex-start;
   flex-wrap: wrap;
 }
@@ -3705,38 +3829,36 @@ a { color: var(--pass); }
   align-items: center;
   gap: 9px;
 }
-.at-contribute--idle {
-  border: 1.5px dashed var(--hairline);
-  color: var(--muted);
-  cursor: pointer;
-  background: transparent;
-  width: 100%;
-  text-align: left;
-  font-family: var(--sans);
-}
-.at-contribute--idle:hover { border-color: var(--muted); color: var(--body); }
+/* Idle: "Add …" and "Nothing to add" are two equal secondary buttons, stacked (#461). */
+.contribute-wrapper[data-state="idle"] { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.at-contribute--idle,
 .at-direct-skip {
-  align-items: center;
-  min-height: 32px;
-  margin: -6px 0 12px 1px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 14px;
+  /* Full --pass, not a tint: the edge is what says "button", so it needs 3:1 against the
+     fill and the page (WCAG 1.4.11); the .4 tint it had was about 1.75:1. */
+  border: 1px solid var(--pass);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--pass);
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
   cursor: pointer;
 }
-.at-direct-skip:hover { color: var(--blue-dark); text-decoration: underline; text-underline-offset: 3px; }
-.at-direct-skip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
+.at-contribute--idle:hover,
+.at-direct-skip:hover:not(:disabled) { background: rgba(61,109,186,.06); }
+.at-contribute--idle:focus-visible,
+.at-direct-skip:focus-visible { outline: 2px solid var(--pass); outline-offset: 2px; }
 .at-direct-skip:disabled {
   color: var(--muted);
+  border-color: var(--hairline);
   cursor: wait;
-  text-decoration: none;
 }
 .at-contribute--done {
   border: 1.5px solid var(--ink);
@@ -3852,6 +3974,7 @@ a { color: var(--pass); }
   padding: 14px 20px;
   background: var(--surface2);
   border-top: 1px solid var(--hairline);
+  border-radius: 0 0 13px 13px;
 }
 .at-navbtn {
   display: inline-flex;
@@ -3872,7 +3995,10 @@ a { color: var(--pass); }
 
 /* Progress circles */
 .at-circles { display: flex; align-items: center; gap: 10px; }
-.at-circle   { width: 34px; height: 34px; cursor: pointer; flex-shrink: 0; overflow: visible; }
+.at-circle   { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex-shrink: 0; }
+.at-circle svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* What the circle fills mean (#464): one line under the navigation footer, on its background. */
+.at-circles-legend { padding: 0 20px 12px; background: var(--surface2); text-align: center; font-size: 12px; color: var(--muted); }
 .at-circle-label { font-family: var(--mono); font-size: 11px; font-weight: 700; }
 
 /* All-complete interlude */
@@ -3904,6 +4030,7 @@ a { color: var(--pass); }
 .at-panel--done:not(.at-panel--expanded) .at-head,
 .at-panel--done:not(.at-panel--expanded) .at-cols,
 .at-panel--done:not(.at-panel--expanded) .at-nav,
+.at-panel--done:not(.at-panel--expanded) .at-circles-legend,
 .at-panel--done:not(.at-panel--expanded) .content-flag--corner { display: none; }
 .at-panel--done:not(.at-panel--expanded) { padding: 0; border: none; box-shadow: none; background: none; }
 
@@ -3915,6 +4042,11 @@ a { color: var(--pass); }
   .at-rule  { display: none; }
   .at-col + .at-col { border-top: 1px solid var(--hairline); }
   .at-navbtn { padding: 8px 12px; font-size: 12px; }
+  /* Narrower than these rows, the card pushed the page sideways (#254): the statement
+     column may shrink, and the circles take their own row above Previous and Next. */
+  .at-head-main { min-width: 0; }
+  .at-nav { flex-wrap: wrap; }
+  .at-circles { order: -1; flex: 1 0 100%; justify-content: center; flex-wrap: wrap; }
 }
 
 /* ── Identity-reveal timeline (#70) ───────────────────────────────────────── */
@@ -3991,6 +4123,194 @@ a { color: var(--pass); }
   line-height: 1.6;
 }
 .home-banner a { color: var(--pass); }
+
+/* ── Homepage: how a consultation process works ─────────────────────────────
+   Three rounds and their outcome, as HTML so the text comes from the catalogue and wraps in
+   any language. The cards share their rows through subgrid, so when one heading wraps to an
+   extra line in a translation, the drawings, lines and boxes below still line up. */
+
+.flow {
+  /* The pale blue of the learn and outcome boxes, mixed from --pass rather than fixed. */
+  --flow-tint: color-mix(in srgb, var(--pass) 9%, var(--surface));
+  --flow-tint-line: color-mix(in srgb, var(--pass) 28%, var(--surface));
+  max-width: 900px;
+  margin: 0 auto 1.5rem;
+  padding: 1.5rem 1.75rem 1.75rem;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+}
+.flow-title {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.flow-subtitle {
+  margin: .35rem 0 1.25rem;
+  font-size: 15px;
+  color: var(--muted);
+}
+.flow-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 1.75rem;
+  row-gap: 1.75rem;
+}
+.flow-step {
+  position: relative;
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding: 1rem 1.1rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+}
+/* The chevron between two rounds sits in the gap, pointing to the next one. Logical
+   properties, so that in a right-to-left page it sits on the right and points left. */
+.flow-step + .flow-step::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1.2rem;
+  top: 50%;
+  width: .6rem;
+  height: .6rem;
+  border-top: 2.4px solid var(--muted);
+  border-right: 2.4px solid var(--muted);
+  transform: translateY(-50%) rotate(45deg);
+}
+[dir="rtl"] .flow-step + .flow-step::before { transform: translateY(-50%) rotate(-135deg); }
+
+/* Decorative direction glyphs (← → between steps, on links and pager buttons). The arrow
+   characters are not bidi-mirrored by Unicode, so a right-to-left page has to flip them;
+   an arrow that lives inside a message is the translator's to mirror, not this rule's. */
+.dir-glyph { display: inline-block; }
+[dir="rtl"] .dir-glyph { transform: scaleX(-1); }
+.flow-step-title {
+  margin: 0 0 .6rem;
+  padding-bottom: .6rem;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.flow-glyph {
+  display: block;
+  width: 100%;
+  max-width: 190px;
+  height: auto;
+  margin: .25rem auto .5rem;
+}
+.flow-step-body {
+  margin: 0 0 .9rem;
+  font-size: 14px;
+  font-style: italic;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--muted);
+}
+.flow-learn {
+  padding: .6rem .75rem .7rem;
+  background: var(--flow-tint);
+  border: 1px solid var(--flow-tint-line);
+  border-radius: 10px;
+}
+.flow-learn-label {
+  display: block;
+  margin-bottom: .35rem;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--blue-dark);
+}
+.flow-learn-row {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.flow-learn-icon {
+  flex: none;
+  width: 40px;
+  height: 32px;
+}
+.flow-learn-row p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--body);
+}
+.flow-merge {
+  display: block;
+  width: 100%;
+  height: 48px;
+}
+.flow-outcome {
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  margin: 0;
+  padding: .8rem 1.25rem;
+  background: var(--flow-tint);
+  border: 1px solid var(--flow-tint-line);
+  border-radius: 14px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.flow-outcome-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--surface);
+  border: 1px solid var(--flow-tint-line);
+  border-radius: 9px;
+}
+.flow-outcome-icon svg { width: 22px; height: 22px; }
+
+/* The drawings' colours, from the tokens. Stroke widths and shapes stay in the markup. */
+.flow-svg-surface { fill: var(--surface); stroke: var(--hairline); }
+.flow-svg-copy { fill: none; stroke: #cfcdc6; }
+.flow-svg-pass { fill: var(--pass); }
+.flow-svg-spot { fill: var(--spot); }
+.flow-svg-ink { fill: var(--ink); }
+.flow-svg-line { fill: none; stroke: var(--pass); }
+.flow-svg-agree { fill: none; stroke: var(--agree); }
+.flow-svg-disagree { fill: none; stroke: var(--disagree); }
+.flow-svg-con { fill: none; stroke: var(--muted); }
+.flow-svg-agree-box { fill: color-mix(in srgb, var(--agree) 12%, transparent); stroke: var(--agree); }
+.flow-svg-pro-box { fill: color-mix(in srgb, var(--agree) 6%, transparent); stroke: var(--agree); }
+.flow-svg-disagree-box { fill: color-mix(in srgb, var(--disagree) 10%, transparent); stroke: var(--disagree); }
+.flow-svg-con-box { fill: var(--surface2); stroke: var(--muted); }
+.flow-svg-pro-fill { fill: color-mix(in srgb, var(--agree) 7%, transparent); }
+.flow-svg-con-fill { fill: var(--surface2); }
+
+@media (max-width: 680px) {
+  .flow { padding: 1.1rem 1rem 1.25rem; }
+  .flow-steps { grid-template-columns: minmax(0, 1fr); row-gap: 2rem; }
+  /* Stacked, the chevron points down into the next round. */
+  .flow-step + .flow-step::before,
+  [dir="rtl"] .flow-step + .flow-step::before {
+    inset-inline-start: auto;
+    left: 50%;
+    top: -1.35rem;
+    transform: translateX(-50%) rotate(135deg);
+  }
+  /* The three-into-one connector needs three columns; a single stroke replaces it. */
+  .flow-merge { width: 2px; height: 1.5rem; margin: 0 auto; background: var(--pass); }
+  .flow-merge g { display: none; }
+}
 
 /* ── Homepage: phase journey legend ───────────────────────────────────────── */
 
@@ -4441,6 +4761,17 @@ body[data-demo] {
   border-radius: 50%;
   background: var(--blue-dark);
 }
+/* The practice banner in the page holds a whole sentence. At 360 px it must wrap rather
+   than widen the page (Q92); the header pill keeps .mode-lock's single line. */
+.mode-lock--banner {
+  display: flex;
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+.mode-lock--banner .mode-lock-dot { flex-shrink: 0; margin-block-start: 0.45em; }
 
 /* Fork landing: the two lanes */
 .fork-grid {
@@ -4490,6 +4821,7 @@ body[data-demo] {
    lands on a conversation whose space (demo/real) they didn't explicitly choose. */
 .space-warn {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 12px;
   margin-bottom: 1rem;
@@ -4498,21 +4830,24 @@ body[data-demo] {
   font-size: 14px;
   line-height: 1.5;
 }
-.space-warn a { font-weight: 600; white-space: nowrap; }
+/* At 320 px the text and the button do not fit side by side: the text takes the row and
+   the button wraps below it, and a long link breaks rather than widening the page. */
+.space-warn > span { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.space-warn a { font-weight: 600; }
 .space-warn--real {
   border: 1px solid #e6c07a;
-  border-left: 3px solid var(--spot);
+  border-inline-start: 3px solid var(--spot);
   background: rgba(245, 158, 11, 0.08);
   color: var(--ink);
 }
 .space-warn--demo {
   border: 1px solid #b5d4f4;
-  border-left: 3px solid var(--blue-dark);
+  border-inline-start: 3px solid var(--blue-dark);
   background: #eaf1fb;
   color: var(--blue-dark);
 }
 .space-warn-ok {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
   align-self: center;
   padding: 5px 14px;
@@ -4568,6 +4903,8 @@ body[data-demo] {
   }
   .header-controls {
     flex-basis: 100%;
+    flex-wrap: wrap;
+    row-gap: 8px;
     margin-left: 0;
     order: 3;
     justify-content: space-between;
@@ -4578,4 +4915,93 @@ body[data-demo] {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* An account kind, not a username: cut short it says nothing, so it wraps instead. */
+  .header-account-kind {
+    max-width: 140px;
+    line-height: 1.25;
+  }
 }
+/* Below 360px the account would leave the crumb too little room for its About link:
+   logo and crumb get the first row to themselves. */
+@media (max-width: 360px) {
+  .header-left { flex-basis: 100%; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Results: support line (#229). No animation, so nothing to reduce.
+   ───────────────────────────────────────────────────────────────────────────── */
+.lens-note { font-size: 13px; margin: 0 0 .5rem; }
+.lens-line { margin: 1rem 4% .75rem; }
+.lens-line-plot {
+  position: relative;
+  border-bottom: 2px solid var(--muted);
+}
+.lens-line-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: .25rem;
+}
+.lens-mark {
+  position: absolute;
+  width: 8%;
+  margin-inline-start: -4%;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lens-mark-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 11px;
+  border: 2px solid var(--muted);
+  background: var(--bg, #fff);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1;
+}
+/* The viewer's own answer: a colour and an outline style each, never colour alone. */
+.lens-mark--agree .lens-mark-dot, .lens-mark-dot--agree { border: 2px solid var(--agree); background: var(--agree); color: #fff; }
+.lens-mark--disagree .lens-mark-dot, .lens-mark-dot--disagree { border: 3px double var(--disagree); color: var(--disagree); }
+.lens-mark--pass .lens-mark-dot, .lens-mark-dot--pass { border: 2px dashed var(--pass); color: var(--pass); }
+.lens-mark--none .lens-mark-dot, .lens-mark-dot--none { border: 1px dotted var(--muted); }
+.lens-mark[aria-pressed="true"] .lens-mark-dot { outline: 2px solid var(--ink); outline-offset: 2px; }
+.lens-legend { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: center; }
+.lens-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
+.lens-detail { min-height: 1rem; }
+.lens-table-details { margin-top: .5rem; font-size: 13px; }
+.lens-table th, .lens-table td { text-align: start; padding: .3rem .5rem; vertical-align: top; }
+.lens-table-statement { font-weight: 400; }
+
+/* Results: cross tables of answers (#229). */
+.lens-controls {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .4rem .6rem;
+  align-items: center;
+  font-size: 13px;
+  margin: .5rem 0 .75rem;
+}
+.lens-controls select { max-width: 100%; min-width: 0; font: inherit; padding: .25rem; }
+.lens-check { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: .35rem; }
+.lens-grid-scroll { overflow-x: auto; }
+.lens-grid { border-collapse: collapse; font-size: 13px; margin: .25rem 0 .5rem; }
+.lens-grid th, .lens-grid td { border: 1px solid var(--hairline); padding: .4rem .6rem; text-align: center; vertical-align: middle; }
+.lens-grid thead td { border: 0; }
+.lens-grid-title { font-weight: 600; max-width: 16rem; text-align: start; }
+.lens-cell-share { display: block; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.lens-cell-count { display: block; color: var(--muted); }
+/* The viewer's own cell: a thick border and a text label, never colour alone. */
+.lens-grid td.lens-cell--own { border: 3px solid var(--ink); background: var(--surface2); }
+.lens-cell-own { display: block; font-weight: 600; margin-top: .15rem; }

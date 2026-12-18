@@ -4,10 +4,13 @@ import {useLocation} from 'react-router-dom';
 
 import {sessionQuery} from '../../api/queries';
 import {InternalLink} from '../../internal-link';
+import {useLoginHref} from '../../login-href';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
+import {LogoutNotice} from './logout-notice';
+import {MaintenanceBanner} from '../../maintenance';
 
-type HeaderMode = 'fork' | 'demo' | 'real' | 'conversation-demo' | 'conversation-real' | 'admin' | 'plain';
+type HeaderMode = 'fork' | 'demo' | 'real' | 'conversation-demo' | 'conversation-real' | 'plain';
 
 function OrbitMark() {
   return (
@@ -78,8 +81,10 @@ function useLegacyDocument({demo, title}: {demo: boolean; title: string}) {
  *
  *  Hidden until a second language exists, so it is not a dead control on every page. */
 
-function localeHref(location: {pathname: string; search: string; hash: string}, code: string) {
+/** An access code (`v`) is a credential: it never rides along when the language changes. */
+export function localeHref(location: {pathname: string; search: string; hash: string}, code: string) {
   const params = new URLSearchParams(location.search);
+  params.delete('v');
   params.set('uselang', code);
   return `${location.pathname}?${params.toString()}${location.hash}`;
 }
@@ -87,6 +92,7 @@ function localeHref(location: {pathname: string; search: string; hash: string}, 
 function preserveParams(location: {search: string}) {
   const params = new URLSearchParams(location.search);
   params.delete('uselang');
+  params.delete('v');
   return [...params.entries()].map(([k, v]) => (
     <input key={k} type="hidden" name={k} value={v} />
   ));
@@ -138,19 +144,22 @@ export function LegacyShell({
   const msg = useMessage();
   const activeLocale = useLocale();
   const {data: session} = useSuspenseQuery(sessionQuery());
+  const login = useLoginHref(session.links.login);
   const authenticated = session.state === 'authenticated';
+  // A voucher account is signed in but has no username to show (#368): the header names
+  // the kind of account instead.
+  const signedIn = authenticated || session.state === 'voucher';
   useLegacyDocument({demo: headerMode === 'demo' || headerMode === 'conversation-demo', title});
 
   return (
     <>
-      <header className={`site-header ${headerMode === 'admin' ? 'site-header--admin' : 'site-header--participant'}`}>
+      <header className="site-header site-header--participant">
         <div className="header-inner">
           <div className="header-left">
             <InternalLink href="/" className="header-logo">
               <OrbitMark />
               <span className="header-title">Proto</span>
             </InternalLink>
-            {headerMode === 'admin' && <span className="header-mode-badge">{msg('base-admin-badge')}</span>}
             {headerCrumb}
             {!headerCrumb && crumb && (
               <span className="header-crumb">
@@ -161,7 +170,7 @@ export function LegacyShell({
           </div>
 
           <div className="header-controls">
-            {headerMode !== 'plain' && headerMode !== 'admin' && (
+            {headerMode !== 'plain' && (
               headerMode === 'conversation-demo' ? (
                 <span className="mode-lock mode-lock--demo">
                   <span className="mode-lock-dot" aria-hidden="true" />{msg('conv-demo-label')}
@@ -192,30 +201,41 @@ export function LegacyShell({
             )}
           </div>
           <div className="header-identity">
-            {authenticated ? (
+            {signedIn ? (
               <>
-                <span className="header-user-chip">
-                  <span className="header-user-chip-dot" />
-                  {session.user?.username}
-                </span>
+                {authenticated ? (
+                  <span className="header-user-chip">
+                    <span className="header-user-chip-dot" />
+                    {session.user?.username}
+                  </span>
+                ) : (
+                  // A status, not a name: plain text, no chip.
+                  <span className="header-account-kind">{msg('base-single-consultation-account')}</span>
+                )}
                 <form method="post" action={session.links.logout} style={{display: 'inline'}}>
                   <input type="hidden" name="csrf_token" value={session.csrfToken} />
                   <button type="submit" className="header-logout">{msg('base-log-out')}</button>
                 </form>
               </>
             ) : (
-              <InternalLink href={session.links.login} className="header-login-link">{msg('base-log-in')}</InternalLink>
+              <InternalLink href={login} className="header-login-link">{msg('base-log-in')}</InternalLink>
             )}
           </div>
         </div>
       </header>
+      <MaintenanceBanner session={session} msg={msg} />
 
       <main className="legacy-main" id="main" tabIndex={-1}>{children}</main>
       <div id="toast-container">{toast}</div>
+      {/* The one-time logout note (#514): the same toast, at the top right under the header. */}
+      <div className="toast-container-top"><LogoutNotice /></div>
       <footer style={{display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '.5rem 1rem', fontSize: 11, color: 'var(--muted)'}}>
         <span dangerouslySetInnerHTML={richHtml(msg('base-footer-licence',
           `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener" style="color:inherit">`
-          + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only">${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+          + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
+        {/* A person's own reminder settings (#576 part b): only a Wikimedia account gets reminders. */}
+        {authenticated && <InternalLink href="/reminders" style={{color: 'inherit'}}>{msg('reminder-settings-heading')}</InternalLink>}
+        <InternalLink href="/privacy" style={{color: 'inherit'}}>{msg('base-privacy-link')}</InternalLink>
         <code>{session.gitVersion}</code>
       </footer>
     </>

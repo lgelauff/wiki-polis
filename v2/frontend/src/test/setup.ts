@@ -23,3 +23,27 @@ afterEach(() => {
   }
 });
 afterAll(() => server.close());
+
+/** jsdom implements no `matchMedia`, so a component that asks about a viewport width
+ *  throws a TypeError instead of rendering. The stub answers "no match" — the desktop
+ *  case, which is the default the suites were written against — and a test that needs the
+ *  other answer replaces it (see `features/admin/admin-shell.test.tsx`). */
+if (typeof globalThis.matchMedia !== 'function') {
+  globalThis.matchMedia = ((query: string) => ({
+    media: query,
+    matches: false,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof globalThis.matchMedia;
+}
+
+/** jsdom implements no scrolling either. The informed-voting deck scrolls the next card, or
+ *  the completion panel, into view after a vote; without this stub that throws from a
+ *  timer, outside any test. */
+if (typeof Element.prototype.scrollIntoView !== 'function') {
+  Element.prototype.scrollIntoView = () => {};
+}

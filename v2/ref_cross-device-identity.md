@@ -334,3 +334,41 @@ recipe above (`DELETE FROM sessions` on the app DB — run with the venv interpr
 webservice shell so `sqlalchemy`/`DATABASE_URL` are present), so everyone re-binds per-conversation.
 The per-person uid minted by #245 on prod (uid 57, subject `480f…`) orphans the same way the stale
 staging rows did — acceptable (~1 day of test data, no anon→identity merge exists anyway).
+
+## Session expiry (7 days) and the re-bind
+
+Particiapi rejects its session cookie after `PERMANENT_SESSION_LIFETIME` (7 days upstream), but
+wiki-polis caches that cookie in its own 30-day session; an expired session reads as a 200 with an
+empty participant, so the deck re-showed answered statements and a re-answer overwrote the
+earlier vote (production, 2026-10-02). `ExploreGateway` (`v2/services/explore.py`) now stores
+`boundAt` with the cookie and re-binds when it is missing (state from before this change) or
+6 days old (`SESSION_MAX_AGE_SECONDS`), and re-binds once when a cached session reads as an
+all-empty participant; each re-bind logs its reason, phase and conversation id only. The progress
+queries in `v2/polis_admin.py` map the conversation-scoped subject through `particiapi_users`
+(issuer `wiki-polis`) instead of `xids`, which nothing writes under trusted-sub.
+
+## A stored session belongs to one participant (#354)
+
+The cached Particiapi sessions (Explore and Informed voting) are keyed by conversation in the
+wiki-polis session. The state also stores `owner`, the xid it was bound for, and
+`ExploreGateway` uses a state only for that participant: a state owned by someone else is
+dropped and bound afresh, and its cookie is never sent on (staging, 2026-09-05: after a dev-login
+switch the second test user voted under the first one's Polis uid). Both dev logins now empty
+the session like a real login. State stored before `owner` existed has none: the first
+participant to use it adopts it once (it is stamped and kept, not re-bound), so an unbound
+session keeps its anonymous uid across the deploy; from then on it is theirs alone. The owner is
+never logged.
+
+Whose an unowned state is cannot be read from it. In production every identity change (Wikimedia
+login, logout, access code) already emptied the session before #354, so an unowned state was
+stored for the participant holding that session. On staging one case differs: a browser that
+switched dev-login users before the #354 deploy, and is still the second user after it, holds
+the first user's unowned state and adopts it. Staging testers log in again through the dev login
+after the deploy, which empties the session.
+
+Unowned states are only used up, never made: each is stamped on first use, and an unused one
+goes when its wiki-polis session expires. That session lives 30 days from its last request
+(`PERMANENT_SESSION_LIFETIME`, renewed on every request), not 30 days from the deploy, so a
+session that stays in use can keep an unowned state for a conversation its holder has not
+reopened. The adoption in `ExploreGateway._adopt_unowned` has nothing left to do once no such
+session remains.

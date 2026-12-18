@@ -12,6 +12,10 @@ import {useMessage} from '../../i18n/messages';
 import {nodeSlot, withNodes} from '../../i18n/message-nodes';
 import {richHtml} from '../../i18n/rich-html';
 import {RevealTimeline} from './reveal-timeline';
+import {LoginPrompt} from './login-prompt';
+import {LogoutChoice} from './logout-choice';
+import {maintenanceCopy} from '../../maintenance';
+import {accessLostRefusalCopy} from './access-lost';
 
 function requiredSlug(value: string | undefined) {
   if (!value) throw new Error('Missing route parameter: slug');
@@ -25,7 +29,10 @@ function daysBetween(start: string, end: string) {
 export function IdentityRevealLegacyPage() {
   const slug = requiredSlug(useParams().slug);
   const {data: session} = useSuspenseQuery(sessionQuery());
-  if (session.state !== 'authenticated') return <NavigationRedirect href={session.links.login} />;
+  // A single-consultation (voucher) account is never offered a login here: the Wikimedia
+  // login would replace it, so it is asked to log out first (#514).
+  if (session.state === 'voucher') return <LogoutChoice />;
+  if (session.state !== 'authenticated') return <LoginPrompt />;
   return <AuthenticatedIdentityReveal slug={slug} csrfToken={session.csrfToken} />;
 }
 
@@ -68,7 +75,7 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
     )}>
       <div className="container" style={{maxWidth: 660}}>
         <p style={{marginBottom: '1.25rem'}}>
-          <InternalLink href={data.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{`← ${data.title}`}</InternalLink>
+          <InternalLink href={data.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><><span className="dir-glyph" aria-hidden="true">←</span> {data.title}</></InternalLink>
         </p>
 
         {data.state === 'revealed' ? (
@@ -124,7 +131,7 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
                 <input type="checkbox" name="confirm" value="1" required checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
                 <span>{withNodes(msg('reveal-consent', nodeSlot(0), nodeSlot(1)), <strong>{data.wikimediaUsername}</strong>, <strong>{data.pseudonym}</strong>)}</span>
               </label>
-              {mutation.error && <p className="error" role="alert">{refused ? msg('reveal-submit-unavailable') : msg('reveal-submit-unknown')}</p>}
+              {mutation.error && <p className="error" role="alert">{refused ? msg('reveal-submit-unavailable') : accessLostRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error) ?? msg('reveal-submit-unknown')}</p>}
               <div style={{display: 'flex', alignItems: 'center', gap: 16}}>
                 <button type="submit" className="participate-btn" style={{background: 'var(--ink)'}} disabled={mutation.isPending}>{msg('reveal-submit')}</button>
                 <InternalLink href={data.links.conversation} style={{color: 'var(--muted)', fontSize: 13, textDecoration: 'none'}}>{msg('common-cancel')}</InternalLink>

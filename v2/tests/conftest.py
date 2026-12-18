@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime, timezone
 import os
 from unittest.mock import patch
 
@@ -8,6 +9,14 @@ from cachelib.file import FileSystemCache
 import polis_admin
 from app import create_app
 from db import Conversation, Participant, db
+
+# A participation that joined through the join page has its consent recorded (#517); one
+# without a record is asked the tick before it may contribute (#518, Q73). Fixtures that
+# build a joined participation by hand spread this, so they stand for a joined participant.
+CONSENTED = {
+    'consent_at': datetime(2026, 1, 1, tzinfo=timezone.utc),
+    'consent_version': 'accept-consent@00000000',
+}
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +49,60 @@ def _disable_phase6_results_cache():
     _app._invalidate_phase6_results_cache()
     _app._p6_session_cache.clear()
     _app._p6_bootstrap_locks.clear()
+
+
+@pytest.fixture(autouse=True)
+def _clear_eligibility_policy_cache():
+    """canivote's policy list is cached per process (#530); no test sees another's."""
+    from services.eligibility_policies import POLICY_CACHE
+    POLICY_CACHE.clear()
+    yield
+    POLICY_CACHE.clear()
+
+
+# canivote's policies as a fake `GET /policies` (+ details) serves them, after
+# `fetch_policies` has normalised them (#530).
+CANIVOTE_POLICIES = [
+    {
+        'id': 'nlwiki-stemprocedure',
+        'title': 'Voting eligibility on Dutch Wikipedia',
+        'wiki': 'nl.wikipedia.org',
+        'rules': [
+            {'metric': 'has_global_account', 'operator': 'is', 'value': True},
+            {'metric': 'is_blocked', 'wiki': 'nl.wikipedia.org', 'operator': 'is', 'value': False},
+            {'metric': 'time_since_first_edit', 'wiki': 'nl.wikipedia.org',
+             'operator': 'at_least', 'value': {'amount': 2, 'unit': 'weeks'}},
+            {'metric': 'edit_count', 'wiki': 'nl.wikipedia.org',
+             'operator': 'more_than', 'value': 100},
+        ],
+        'sources': ['https://nl.wikipedia.org/wiki/Wikipedia:Stemprocedure'],
+    },
+    {
+        'id': 'meta-global',
+        'title': 'Not blocked anywhere in the movement',
+        'wiki': 'meta.wikimedia.org',
+        'rules': [
+            {'metric': 'is_globally_locked', 'operator': 'is', 'value': False},
+        ],
+        'sources': [],
+    },
+]
+
+
+@pytest.fixture
+def canivote_policies(app, monkeypatch):
+    """canivote configured and answering with `CANIVOTE_POLICIES`; returns a list that
+    records each fetch, so a test can tell the cache from a new request."""
+    from services import eligibility_policies
+    fetches = []
+
+    def fake_fetch(base_url, *, user_agent, get=None):
+        fetches.append(base_url)
+        return [dict(policy) for policy in CANIVOTE_POLICIES]
+
+    app.config['ACCOUNT_ELIGIBILITY_URL'] = 'https://canivote.example'
+    monkeypatch.setattr(eligibility_policies, 'fetch_policies', fake_fetch)
+    return fetches
 
 
 @pytest.fixture
@@ -80,6 +143,14 @@ def app(tmp_path):
             'POLIS_SERVER_URL': '',
             'POLIS_ADMIN_EMAIL': '',
             'POLIS_ADMIN_PASSWORD': '',
+            # The bot's real logins must never reach a test, even from a shell that
+            # exported them (#583); reminder tests set their own.
+            'REMINDERS_BOT_EMAIL_USERNAME': '', 'REMINDERS_BOT_EMAIL_PASSWORD': '',
+            'REMINDERS_BOT_TALK_USERNAME': '', 'REMINDERS_BOT_TALK_PASSWORD': '',
+            'REMINDERS_TEST_RECIPIENTS': [],
+            # Maintenance mode (#619) is off unless a test creates this file; never the
+            # developer's own ~/maintenance.flag.
+            'MAINTENANCE_FLAG_PATH': str(tmp_path / 'maintenance.flag'),
         })
     with a.app_context():
         db.create_all()
@@ -152,3 +223,21 @@ def admin_client(client, admin_participant):
     """Test client logged in as the global admin."""
     login(client, 'adminuser')
     return client
+
+
+def particiapi_state(cookie, csrf_token, *, bound_at=None, owner=None):
+    """A cached Particiapi session as wiki-polis stores it, fresh unless told otherwise.
+
+    State cached without ``boundAt`` is re-bound on first use (its age is unknown), so a
+    test that means "the participant already has a usable session" must seed this shape.
+    State is only used by the participant it was bound for (#354): ``owner`` defaults to
+    the ``participant`` fixture's xid.
+    """
+    import time
+
+    return {
+        'cookie': cookie,
+        'csrfToken': csrf_token,
+        'boundAt': time.time() if bound_at is None else bound_at,
+        'owner': _xid(99999) if owner is None else owner,
+    }

@@ -13,7 +13,7 @@ the pieces relate, and the handful of conventions that surprise people.
 
 ---
 
-## ⚠️ wiki-polis integration notes
+## wiki-polis integration notes
 
 These notes document where wiki-polis's assumptions need to agree with the Polis schema.
 
@@ -31,19 +31,20 @@ Agree = +1 in exports, but the raw table and the vote API use -1 = Agree.
 wiki-polis sends the **raw Polis sign** — `value: -1` for Agree, `value: 1` for Disagree,
 `0` for Pass — via Particiapi's `PUT /api/conversations/{id}/votes/{tid}`. **Particiapi does
 not translate it**; the value is written to `votes.vote` unmodified. `polis_admin.py` counts
-`-1` as agree, which only reconciles under pass-through. Both write paths agree:
-`app.py:2212` (Explore) and `app.py:2337` (informed vote), with `services/explore.py` putting
-the value on the wire as given, and the legacy Jinja route at `app.py:6591` forwarding the
-client's raw `data-vote` attribute.
+`-1` as agree, which only reconciles under pass-through. Both write paths agree: the Explore
+vote (`app.py:2838`) and the informed vote (`app.py:3002`) each build
+`{'agree': -1, 'pass': 0, 'disagree': 1}`, and `services/explore.py:151` puts the value on
+the wire as given.
 
 Until #328 the informed-vote route sent agree as `+1`, disagreeing with the Explore path in
 the same file. Rows stored under that inversion on production were repaired 2026-09-02 —
 both `votes` and `votes_latest_unique`, excluding author rows.
 
 The **only** sign flip anywhere in the system is Polis's own CSV export (see above). If vote
-data looks inverted, that export flip is the explanation to check first — see
-`guide_runbook.md:159-170`. Do not go looking for a translation layer inside Particiapi; there
-isn't one, and assuming there was is what caused the Phase 6 inversion fixed in #328.
+data looks inverted, that export flip is the explanation to check first — see the callout
+in `guide_runbook.md` under the Polis Postgres tables. Do not go looking for a translation
+layer inside Particiapi; there isn't one, and assuming there was is what caused the Phase 6
+inversion fixed in #328.
 
 ### tid and pid start at 0
 
@@ -88,6 +89,14 @@ lands 155 rows in `votes`, not 150.
 
 The moderator half was confirmed on production the same day: the one Phase 6 round there
 carried exactly 11 author rows, one per seeded statement, every one `pid=0, vote=0`.
+
+Proto seeds through the moderator path with its one Polis system account, the owner of
+every conversation it creates, so each seeded statement adds one pass from the owner's
+`pid`. Proto's reports leave that account out entirely (owner decision Q173, 2026-12-12;
+see spec_results-access.md, "The system account"). It is found by
+`participants.uid = conversations.owner` for the round's `zid`, never by assuming `pid=0`.
+Polis's math still counts and clusters it, so `math_main` figures are corrected after the
+read (`services/polis_math.py`); the clustering and repness cannot be.
 
 **This is a live divergence between the simulator and production.**
 `simulate_cats_vs_dogs.py` seeds **both** rounds through the *participant* endpoint — it
@@ -152,6 +161,21 @@ wiki-polis result queries (`get_phase6_vote_counts`, `get_phase6_participant_cou
 `get_personal_votes`) query `votes_latest_unique` to get one-vote-per-participant-per-statement,
 consistent with what Polis math uses. Filtering to confirmed featured statement tids and
 optionally excluding banned pids happens in the SQL `WHERE` clause — never post-hoc in Python.
+
+The informed-voting deck reads the participant's own answers the same way
+(`get_own_votes`, #327): by the participant's own subject for that consultation
+(`particiapi_users` → `participants` → `votes_latest_unique`), for one request, with a
+2 second limit on the statement and no retry. The answers go into that response and are
+not stored or logged; a failed read logs the exception class only, never the error text.
+The results do the same for the marks of a participant's own answers (#229).
+
+The results' table of two statements (`get_answer_pair_counts`, #229) joins
+`votes_latest_unique` with itself on the pid within one conversation and returns only the
+number of participants per combination of answers. No participant row leaves Postgres.
+The table of answers kept or changed (`get_answer_change_counts`, #229) joins the two
+rounds on the Polis uid a person has in both (`participants.uid`, as the matched-round
+count does) and returns only the number of people per (Explore answer, informed answer)
+for each statement.
 
 ### `participants` (keyed by `(zid, pid)`)
 

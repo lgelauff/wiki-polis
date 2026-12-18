@@ -9,99 +9,94 @@ we collect, how your participation is kept private, and how long we keep it.
 
 ## What we collect
 
-- Your Wikimedia login (username and user ID), through Wikimedia OAuth — no password.
-- A pseudonym you choose for each conversation.
-- The opinions you submit — your votes, and any statements or arguments. We call these
-  collectively your *opinions* below.
-- A notification preference, if you set one (see *Email and notifications*).
+- Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.
+- If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.
+- If an organizer invited you by username: that username, and your user ID once you have logged in.
+- When you log in, we may verify your eligibility through the canivote service.
+- A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.
+- The opinions you submit — your votes, and any statements or arguments. We call these collectively your *opinions* below.
+- If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.
+- When you tick the consent box: when you ticked it, and which wording you agreed to.
+- A notification preference, if you set one (see *Email and notifications*). The two options are wiki-mail and a message on your Wikimedia talk page.
 
 We never see or store your email address.
 
+## Your browser and this site
+
+- Everything your browser loads comes from this site. There are no third-party scripts, fonts, images or trackers, and we use no analytics. Logging in sends you to Wikimedia and back; that is navigation, not an embedded resource.
+- Details your browser sends, such as your network address and browser type, are used only to run and protect the service. They are not stored with your account, and not used for analytics or profiling. Rate limits use a keyed one-way code of your account or session.
+- We collect no personal data beyond what is listed under *What we collect*.
+
 ## What you write, and who may reuse it
 
-Statements and arguments you write are released under
-[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), which places them in the
-public domain. You agree to this on the join screen for a consultation you take part
-in directly. It does not cover a logged-in user who ends up authoring content by way
-of a demo conversation's frictionless auto-join — see #340 for closing that gap.
+Statements and arguments you write are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), which places them in the public domain. You agree to this on the join screen for a consultation you take part in directly.
 
-This is what makes the results shareable: a consultation only has a point if its outcome
-can be published, quoted in a community discussion, and reused by anyone who wants to
-build on it — without having to track down every contributor for permission first.
+This is what makes the results shareable: a consultation only has a point if its outcome can be published, quoted in a community discussion, and reused by anyone who wants to build on it — without having to track down every contributor for permission first. 
 
 What this does and does not mean:
 
-- **It covers what you write, not who wrote it.** Contributions are published under your
-  pseudonym. CC0 waives the requirement to credit you, so nobody has to name even that.
-- **Votes are not covered.** A vote is a fact rather than a work, and facts are not
-  copyrightable in the first place.
-- **It cannot be withdrawn.** CC0 is irrevocable. Deleting your account later does not
-  un-license text that has already been published.
-- **It does not change what is public.** Whether a statement is shown at all is governed
-  by moderation and by the sections above; the licence only governs reuse of what does
-  get published.
+- **It covers what you write, not who wrote it.** Published results do not show who wrote a statement or an argument. CC0 waives the requirement to credit you, so nobody has to name even your pseudonym.
+- **Votes are not covered.** A vote is a fact rather than a work, and facts are not copyrightable in the first place.
+- **It cannot be withdrawn.** CC0 is irrevocable. Deleting your account later does not un-license text that has already been published.
+- **It does not change what is public.** Whether a statement is shown at all is governed by moderation and by the sections below; the licence only governs reuse of what does get published.
 
 ## How your opinions stay private
 
-While a conversation is collecting opinions, no one can see who voted what — not other
-participants, not the public. Results are shown only in aggregate (opinion groups), and
-your opinions appear under your pseudonym, never your name. This keeps opinions
-independent.
+While a conversation is collecting opinions, no screen shows who voted what on statements — not to other participants, not to the public. Organizers and moderators can see, for each participant, how many statements they have voted on (not how), how many arguments they have written and prioritised, and when they last took part.
+
+Results are shown only in aggregate. Before a consultation closes, only the people who joined it see results, and only for voting rounds that have ended. While it is open, they see the number of participants as a range, such as 10–14. Its organizers and moderators and the site administrators see the results of ended rounds in their admin views.
+
+After close, anyone can see the public view: whole-number percentages per statement, the change between the two voting rounds, and the number of participants in each round, with no opinion groups. People who took part in a consultation, and its organizers and the site administrators, see a fuller view with exact counts and opinion groups.
+
+A figure based on fewer than 10 responses is left out. Opinion groups from the Explore round are shown before close only if at least 25 people took part and every group has at least 10 people. The organizer decides when results open and publishes the final report, which closes the consultation; nobody can join after that.
+
+Make sure to not give away your identity in the way you phrase your statements and arguments though.
+
+See [Results access and reporting](spec_results-access.md) for when consultation results become available and who can see them.
 
 ## Pseudonyms
 
-Each conversation gives you a different pseudonym from a generated list. A pseudonym is
-unique across the whole platform and is never reused, so it cannot be used to track you
-from one conversation to another.
+Each conversation gives you a different pseudonym, picked from a generated list of two-word names such as `quiet-otter`. A pseudonym is unique across the whole platform and is never reused, so others cannot use it to follow you from one conversation to another.
 
 ## What the pseudonym does — and does not — protect
 
-Your opinions are stored in the deliberation engine (Polis) under a one-way hash of your
-Wikimedia user ID, not your name. This is a separation, not anonymity: Wikimedia user
-IDs are public, so the hash is not cryptographically anonymous.
+Your votes are stored in the deliberation engine (Polis) under a one-way code, not your name. If you joined with a Wikimedia account, the code is made from your Wikimedia user ID and the conversation, with a secret key that only the platform holds, so it is different in every conversation and cannot be worked out from a public user ID alone. This is a separation, not anonymity: whoever holds the key and the databases could connect the two.
 
-Only the platform managers could theoretically connect your username with the opinions
-you have expressed. That link exists mainly for technical reasons — for example, making
-sure each person participates once (deduplication). It is never shown to other
-participants or to the public.
+For Wikimedia accounts, our own database keeps your username next to your pseudonym. That link exists mainly for technical reasons — for example, making sure each person participates once (deduplication), and letting you come back. It is never shown to other participants or to the public. It is shown to:
+
+- the organizers of a consultation and the site administrators, in that consultation's list of participants;
+- no one else on the site: a moderator who is not also an organizer sees pseudonyms only.
+
+Organizers and moderators also see each argument next to the pseudonym of the person who wrote it, so they can moderate. People with direct access to the databases and keys could connect more.
+
+## Moderation
+
+If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until the consultation closes, only the people who joined it, and its moderators and organizers, can read this log. After it closes, anyone can read it, without the dates and with "a participant" in place of each pseudonym; the moderator's username stays. The consultation's moderators and organizers still see the full log.
 
 ## Email and notifications
 
-If you opt in to email updates we do **not** receive your email address. We only learn
-from Wikimedia whether your account can be emailed, and any updates would be sent
-through Wikimedia's own email system, which never reveals your address to us.
-Notifications are opt-in and best-effort; today we record your preference but do not yet
-send any.
+If you opt in to email updates we do **not** receive your email address. We only learn from Wikimedia whether your account can be emailed, and any updates would be sent through Wikimedia's own email system (wiki-mail), from the account Protowikibot, which never reveals your address to us. A message on your talk page is public: anyone can read it. By default it does not name the consultation. Notifications are opt-in and best-effort; today we record your preference but do not yet send any.
+
+Replies to a reminder email are not read, and Proto does not collect them. For questions or requests, write on [Talk:Proto](https://meta.wikimedia.org/wiki/Talk:Proto) on Meta-Wiki.
+
+For each reminder we record whether it was sent to you, not what it said. That record is detached from your account two weeks after the consultation has ended and its last reminder has gone out.
 
 ## Showing your name (optional, after a conversation closes)
 
-After a conversation closes you may choose to publicly attach your Wikimedia username to
-your pseudonym for that conversation. This is voluntary — and once you do it the
-connection is permanent: it stays on the record and is not designed to be reversible. If
-you never choose this, no such public connection is ever made.
+Once a conversation has closed there is a waiting period of 30 days. After that, for another 30 days, you may choose to publicly attach your Wikimedia username to your pseudonym for that conversation. After those 30 days you can no longer do it. This is voluntary — and once you do it the connection is permanent: it stays on the record and is not designed to be reversible. If you never choose this, no such public connection is ever made.
 
 ## How long we keep things
 
-- Your opinions (under your pseudonym) are kept so results and any published datasets
-  stay valid.
-- The internal link between your Wikimedia account and your pseudonym — held only by the
-  platform managers, for the technical purposes above — is kept for up to 180 days after
-  a conversation closes, then removed. It is never public.
+- Your opinions (under your pseudonym) are kept forever so results and any published datasets stay valid. Because they are part of a community process, we are unable to delete them unless there are exceptional reasons to do so (e.g. a mistaken copypaste of private data or breach of the Code of Conduct)
+- The internal link between your Wikimedia account and your pseudonym is never public. We intend to remove it 180 days after a conversation closes. That removal is not automated yet; until it is, the link is kept.
 - A public connection you chose to make (above) is permanent, by your choice.
-- You cannot ask us to delete the internal link early: otherwise someone could influence
-  a consultation and then erase the evidence. The 180-day removal is the mechanism.
-
-> `pending` — confirm this model before publishing. As written, a voluntary reveal is
-> *permanent* and the 180-day limit applies only to the *internal* account↔pseudonym
-> link. The app no longer nullifies voluntary public reveals; a separate internal-link
-> removal workflow is still needed for the 180-day data-minimisation commitment.
+- You cannot ask us to delete the internal link early: otherwise someone could influence a consultation and then erase the evidence.
 
 ## Your choices
 
-- Whether to reveal your name after a conversation closes is entirely your choice — and
-  permanent if you do.
+- Whether to reveal your name after a conversation closes is entirely your choice — and permanent if you do.
 - Email updates are opt-in.
 
 ## Who runs this, and changes to this notice
 
-*(pending — data-controller identity, a contact, and how changes to this notice are announced.)*
+Please write on [Talk:Proto](https://meta.wikimedia.org/wiki/Talk:Proto) on Meta-Wiki for further questions. You can also contact https://meta.wikimedia.org/wiki/user:Effeietsanders.
