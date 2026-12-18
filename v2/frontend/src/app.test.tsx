@@ -1041,9 +1041,9 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · frozen at publication')).toBeVisible();
   expect(screen.getByText('+10%')).toBeVisible();
-  // 60% is below the 2/3 clear-majority line, so the Explore tally shows as most divisive and in the table only.
-  expect(screen.getAllByTitle('Agree 60% · Disagree 25% · Pass 15%')).toHaveLength(2);
-  expect(screen.getByTitle('Agree 70% · Disagree 10% · Pass 20%')).toBeVisible();
+  // Each round's bar shows on the statement's card and again in the round-comparison table.
+  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toHaveLength(2);
+  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%')).toHaveLength(2);
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });

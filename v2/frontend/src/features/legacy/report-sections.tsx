@@ -252,7 +252,7 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
 
 function CardList({report, statements, marked}: {report: Report; statements: Statement[]; marked?: boolean}) {
   const msg = useMessage();
-  const card = (statement: Statement) => <ResponseCard report={report} statement={statement} marked={marked} key={statement.featuredStatementId} />;
+  const card = (statement: Statement) => <ResponseCard report={report} statement={statement} marked={marked ?? false} key={statement.featuredStatementId} />;
   return <>
     {statements.slice(0, SECTION_ROWS).map(card)}
     {statements.length > SECTION_ROWS && <details className="report-more">
