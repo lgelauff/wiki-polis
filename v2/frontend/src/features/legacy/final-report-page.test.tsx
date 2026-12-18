@@ -166,37 +166,39 @@ test('the opinion-shift table scrolls inside its own box, so a phone page does n
   expect(table?.parentElement).toHaveClass('report-table-scroll');
 });
 
-test('the clear-majority list holds what the server listed: For then Against, a mark only on significant ones (#699)', async () => {
+test('the clear-majority list holds what the server listed: agree then disagree, each marked (#699)', async () => {
   const first = reportFixture.statements[0]!;
   const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text});
-  const listed = (side: 'for' | 'against', significant: boolean) => ({round: 'informed' as const, side, significant});
+  const listed = (side: 'for' | 'against') => ({round: 'informed' as const, side});
   const against = {counts: {agree: 1, pass: 1, disagree: 18, voters: 20}, percentages: {agree: 5, pass: 5, disagree: 90}, belowFloor: false};
   renderReport({...reportFixture, statements: [
-    {...statementAt(0, 'Against, marked.'), informed: against, clearMajority: listed('against', true)},
-    {...statementAt(1, 'For, marked.'), clearMajority: listed('for', true)},
-    {...statementAt(2, 'For, not marked.'), clearMajority: listed('for', false)},
+    {...statementAt(0, 'Against.'), informed: against, clearMajority: listed('against')},
+    {...statementAt(1, 'For, first.'), clearMajority: listed('for')},
+    {...statementAt(2, 'For, second.'), clearMajority: listed('for')},
     {...statementAt(3, 'Not listed.'), clearMajority: null},
   ]});
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!}, {timeout: 5000});
   const section = heading.closest<HTMLElement>('.report-section')!;
   const rows = Array.from(section.querySelectorAll<HTMLElement>('.report-stmt-text'));
-  // For first (70% each: ties in statement order), then Against; nothing the server did not list.
-  expect(rows.map((row) => row.firstChild?.textContent)).toEqual(['For, marked.', 'For, not marked.', 'Against, marked.']);
+  // Agree first (70% each: ties in statement order), then disagree; nothing the server did not list.
+  expect(rows.map((row) => row.firstChild?.textContent)).toEqual(['For, first.', 'For, second.', 'Against.']);
+  // Every listed statement is marked, a check on the agree side and a cross on the other.
   const marks = Array.from(section.querySelectorAll<HTMLElement>('.report-clear-majority-mark'));
   expect(marks.map((mark) => mark.className)).toEqual([
+    'report-clear-majority-mark report-clear-majority-mark--for',
     'report-clear-majority-mark report-clear-majority-mark--for',
     'report-clear-majority-mark report-clear-majority-mark--against',
   ]);
   // Named for screen readers, not by the glyph; each side has its own name.
   expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
-  expect(marks[1]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✗');
+  expect(marks[2]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✗');
   for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(mark.getAttribute('title'));
-  expect(marks[0]!.getAttribute('title')).not.toBe(marks[1]!.getAttribute('title'));
+  expect(marks[0]!.getAttribute('title')).not.toBe(marks[2]!.getAttribute('title'));
   // Each side under its own subheading, agree first.
   const subheadings = Array.from(section.querySelectorAll('h3')).map((node) => node.textContent);
   expect(subheadings).toEqual([testMessages['report-clear-majority-agree-heading'], testMessages['report-clear-majority-disagree-heading']]);
-  expect(section.querySelectorAll('h3')[1]!.nextElementSibling).toHaveTextContent('Against, marked.');
+  expect(section.querySelectorAll('h3')[1]!.nextElementSibling).toHaveTextContent('Against.');
   // The informed round set the list: each row also shows its Explore bar.
   expect(section.querySelectorAll('.report-stmt-row')[0]!.querySelectorAll('.p6-vote-bar')).toHaveLength(2);
 });
@@ -204,7 +206,7 @@ test('the clear-majority list holds what the server listed: For then Against, a 
 test('with no informed round, the Explore round sets the list and each row has one bar (#699)', async () => {
   const first = reportFixture.statements[0]!;
   renderReport({...reportFixture, statements: [
-    {...first, informed: null, agreementShift: null, clearMajority: {round: 'initial', side: 'for', significant: false}},
+    {...first, informed: null, agreementShift: null, clearMajority: {round: 'initial', side: 'for'}},
   ]});
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!}, {timeout: 5000});

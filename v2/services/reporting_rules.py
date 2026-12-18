@@ -193,46 +193,19 @@ def agreement(agree: int, disagree: int, *, floor: int | None = None,
 
 
 CLEAR_MAJORITY_SHARE = Fraction(2, 3)
-CLEAR_MAJORITY_ALPHA = Fraction(5, 100)
-
-
-def binomial_tail(k: int, n: int, share: Fraction = CLEAR_MAJORITY_SHARE) -> Fraction:
-    """P(X >= k) for X ~ Binomial(n, share), exactly: the one-sided p-value of k agrees
-    out of n responses against an agree share of ``share``. Exact fractions, so the
-    test gives the same answer on every machine and at every size."""
-    share = Fraction(share)
-    if k <= 0:
-        return Fraction(1)
-    if k > n:
-        return Fraction(0)
-    num, den = share.numerator, share.denominator
-    rest = den - num
-    # The terms comb(n, i) num^i rest^(n-i), from i = n down to k, each from the one before:
-    # term(i-1) = term(i) * i * rest / ((n - i + 1) * num). Integers throughout, and no
-    # binomial coefficient or power is computed twice.
-    term = num ** n
-    total = term
-    for i in range(n, k, -1):
-        term = term * i * rest // ((n - i + 1) * num)
-        total += term
-    return Fraction(total, den ** n)
 
 
 def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
     """The clear-majority list (#699; owner 2026-12-17 and 2026-12-18): which statements
-    are listed, on which side, and which of those are marked.
+    are listed, and on which side.
 
     ``counts`` maps a key (a statement) to (agree, disagree, responses), where responses
-    are all answers to it, pass included: the base the report's percentages already use.
-    A statement is listed FOR when at least two thirds of those responses agree, and
-    AGAINST when at least two thirds disagree (both cannot hold), with no condition per
-    opinion group, and only if its tally is shown (``floor``, #233).
-
-    Every listed statement is tested: a one-sided exact binomial test of its side's share
-    above two thirds (``binomial_tail``), with Holm's correction across both lists together
-    at ``CLEAR_MAJORITY_ALPHA``. The result maps each listed key to
-    ``{'side': 'for' | 'against', 'significant': bool}``; a key that is not listed is left
-    out. Deterministic: equal p-values keep the order of ``counts``.
+    are all answers to it, no opinion (pass) included: the base the report's percentages
+    already use. A statement is listed for (``'for'``) when at least two thirds of those
+    responses agree, and against (``'against'``) when at least two thirds disagree (both
+    cannot hold), with no condition per opinion group, and only if its tally is shown
+    (``floor``, #233). Observed shares only: no significance test (owner, 2026-12-18).
+    A key that is not listed is left out.
     """
     floor = min_total() if floor is None else floor
     listed = {}
@@ -241,17 +214,8 @@ def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
             continue
         for side, count in (('for', agree), ('against', disagree)):
             if Fraction(count, responses) >= CLEAR_MAJORITY_SHARE:
-                listed[key] = (side, binomial_tail(count, responses))
-    marks = {key: {'side': side, 'significant': False} for key, (side, _) in listed.items()}
-    # Holm: smallest p first; the i-th (from 0) must be at most alpha / (m - i), and the
-    # first one that is not ends the run. sorted() is stable, so ties keep the order of
-    # ``counts``.
-    ordered = sorted(listed, key=lambda key: listed[key][1])
-    for index, key in enumerate(ordered):
-        if listed[key][1] > CLEAR_MAJORITY_ALPHA / (len(ordered) - index):
-            break
-        marks[key]['significant'] = True
-    return marks
+                listed[key] = side
+    return listed
 
 
 def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int] | None:

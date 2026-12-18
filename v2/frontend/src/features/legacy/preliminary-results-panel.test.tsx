@@ -74,8 +74,8 @@ test('no own-vote line on the results, even for a participant with a recorded ch
 
 test('preliminary results rank the informed-vote clear majority and contention without phase comparisons', async () => {
   const rows = [
-    {...statement(1, null), informed: banded(10, 10, 80), clearMajority: {round: 'informed' as const, side: 'against' as const, significant: true}},
-    {...statement(2, null), informed: banded(85, 5, 10), clearMajority: {round: 'informed' as const, side: 'for' as const, significant: true}},
+    {...statement(1, null), informed: banded(10, 10, 80), clearMajority: {round: 'informed' as const, side: 'against' as const}},
+    {...statement(2, null), informed: banded(85, 5, 10), clearMajority: {round: 'informed' as const, side: 'for' as const}},
     {...statement(3, null), informed: banded(45, 10, 45)},
     {...statement(4, null), informed: banded(25, 10, 65)},
   ];
@@ -84,7 +84,7 @@ test('preliminary results rank the informed-vote clear majority and contention w
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-clear-majority']!});
   const majoritySection = heading.closest<HTMLElement>('.report-section')!;
-  // For first, then Against, each with its own mark; nothing the server did not list.
+  // Agree first, then disagree, each with its own mark; nothing the server did not list.
   const listed = Array.from(majoritySection.querySelectorAll('.report-stmt-text'));
   expect(listed.map((node) => node.firstChild?.textContent)).toEqual(['Statement 2', 'Statement 1']);
   expect(listed[0]!.querySelector('.report-clear-majority-mark--for')).not.toBeNull();
@@ -103,7 +103,7 @@ test('under qqx, each percentage is a band in the label and the tooltip, and the
   // 63%, 13% and 25% as the server bands them. Under qqx every message renders as its key
   // with its values, so this follows the wiring and not the wording.
   renderAsQqx();
-  serveResults([{...statement(1, null), informed: banded(63, 13, 25), clearMajority: {round: 'informed', side: 'for', significant: false}}]);
+  serveResults([{...statement(1, null), informed: banded(63, 13, 25), clearMajority: {round: 'informed', side: 'for'}}]);
   renderPanel('qqx');
   await screen.findByRole('heading', {name: '(report-clear-majority)'});
 

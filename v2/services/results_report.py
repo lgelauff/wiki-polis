@@ -176,14 +176,14 @@ def build_results_report(
         majority_round = None
     if majority_round is not None:
         row_key = ROUND_ROW[majority_round]
-        marks = reporting_rules.clear_majority({
+        sides = reporting_rules.clear_majority({
             index: (int((row.get(row_key) or {}).get('n_agree') or 0),
                     int((row.get(row_key) or {}).get('n_disagree') or 0),
                     int((row.get(row_key) or {}).get('n_voters') or 0))
             for index, row in enumerate(results.get('statements', []))
         })
-        for index, mark in marks.items():
-            statements[index]['clearMajority'] = {'round': majority_round, **mark}
+        for index, side in sides.items():
+            statements[index]['clearMajority'] = {'round': majority_round, 'side': side}
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:

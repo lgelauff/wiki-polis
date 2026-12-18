@@ -3556,8 +3556,6 @@ export interface components {
              * @enum {string}
              */
             side: "for" | "against";
-            /** @description The side's share is significantly above two thirds after Holm's correction across both lists. */
-            significant: boolean;
         };
         ResultsStatement: {
             featuredStatementId: number;
@@ -3566,7 +3564,7 @@ export interface components {
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
-            /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (pass included) agree or disagree. significant: a one-sided exact binomial test of that side's share above two thirds, Holm-corrected across both lists, at 5%. */
+            /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
             /** @enum {string|null} */
             viewerChoice: "agree" | "pass" | "disagree" | null;

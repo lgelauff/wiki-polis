@@ -18,7 +18,7 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
     };
   // As the server lists it (#699): at least two thirds of the responses agree or disagree.
   const side = voters < 10 ? null : 3 * agree >= 2 * voters ? 'for' as const : 3 * disagree >= 2 * voters ? 'against' as const : null;
-  const mark = side && {round: 'informed' as const, side, significant: false};
+  const mark = side && {round: 'informed' as const, side};
   return {
     featuredStatementId: id, statement: `Statement ${id}`, initial: tally, informed: tally,
     agreementShift: null, clearMajority: mark, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
@@ -68,7 +68,7 @@ function bandedRow(id: number, agree: number, pass: number, disagree: number, li
   };
   return {
     ...row(id, 0, 0, 0), initial: null, informed: tally,
-    clearMajority: listed ? {round: 'informed', side: listed, significant: false} : null,
+    clearMajority: listed ? {round: 'informed', side: listed} : null,
   };
 }
 
@@ -106,7 +106,7 @@ test('the list is drawn from the round the server named', () => {
   // Listed on the Explore round (no informed round): ranked on the initial tally.
   const explore = (id: number, agree: number): Statement => ({
     ...row(id, agree, 0, 10 - agree), informed: null,
-    clearMajority: {round: 'initial', side: 'for', significant: false},
+    clearMajority: {round: 'initial', side: 'for'},
   });
 
   expect(ids(rankClearMajority([explore(1, 7), explore(2, 9)]))).toEqual([2, 1]);

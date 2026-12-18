@@ -3,14 +3,13 @@ import {useMessage} from '../../i18n/messages';
 
 type Statement = components['schemas']['ResultsStatement'];
 
-/** The mark on a clear-majority statement whose side is significantly above two thirds
- *  (#699): a check (agree) or a cross (disagree) after the text, in the colour of its side's vote-bar segment,
- *  its meaning in the tooltip and for screen readers. A listed statement without it is
- *  shown the same way, unmarked. */
+/** The mark on every clear-majority statement (#699): a check (agree) or a cross
+ *  (disagree) after the text, in the colour of its side's vote-bar segment, its meaning in
+ *  the tooltip and for screen readers. No significance test (owner, 2026-12-18). */
 export function ClearMajorityMark({statement}: {statement: Statement}) {
   const msg = useMessage();
   const mark = statement.clearMajority;
-  if (!mark?.significant) return null;
+  if (!mark) return null;
   const label = mark.side === 'for'
     ? msg('report-clear-majority-for-mark')
     : msg('report-clear-majority-against-mark');
