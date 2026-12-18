@@ -190,6 +190,7 @@ test('the clear-majority list holds what the server listed: For then Against, a 
   ]);
   // Named for screen readers, not by the glyph; each side has its own name.
   expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
+  expect(marks[1]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✗');
   for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(mark.getAttribute('title'));
   expect(marks[0]!.getAttribute('title')).not.toBe(marks[1]!.getAttribute('title'));
   // Each side under its own subheading, agree first.
