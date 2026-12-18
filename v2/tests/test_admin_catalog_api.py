@@ -390,3 +390,38 @@ def test_openapi_documents_the_site_admin_refusals(client):
     assert 'already_configured_site_admin' in grant_409['description']
     row = spec['components']['schemas']['AdminCatalog']['properties']['globalAdmins']['items']
     assert 'self' in row['required']
+
+
+def test_the_catalog_names_the_kind_of_restriction_of_each_consultation(admin_client, conversation):
+    """``accessPolicy`` says ``invite_only`` for every gated consultation, so the row also
+    carries the gating type; an open one, a practice one and a migrated row gated with no
+    type yet carry none."""
+    def add(slug, **fields):
+        db.session.add(Conversation(
+            slug=slug, polis_id=f'polis-{slug}', title=slug, active=True, **fields,
+        ))
+    for kind in ('invite_only', 'voucher', 'wiki_based'):
+        add(f'kind-{kind}', access_policy='invite_only', gated=True, gating_type=kind)
+    add('kind-legacy-invite', access_policy='invite_only')
+    add('kind-migrated', access_policy='public', gated=True)
+    add('kind-practice', access_policy='demo')
+    db.session.commit()
+
+    rows = admin_client.get('/api/v1/admin').get_json()['data']['conversations']
+
+    assert {row['slug']: row['gatingType'] for row in rows} == {
+        conversation.slug: None,
+        'kind-invite_only': 'invite_only',
+        'kind-voucher': 'voucher',
+        'kind-wiki_based': 'wiki_based',
+        'kind-legacy-invite': 'invite_only',
+        'kind-migrated': None,
+        'kind-practice': None,
+    }
+
+
+def test_openapi_documents_the_catalog_gating_type(client):
+    spec = client.get('/api/v1/openapi.json').get_json()
+    row = spec['components']['schemas']['AdminCatalog']['properties']['conversations']['items']
+    assert 'gatingType' in row['required']
+    assert row['properties']['gatingType']['enum'] == ['invite_only', 'voucher', 'wiki_based', None]

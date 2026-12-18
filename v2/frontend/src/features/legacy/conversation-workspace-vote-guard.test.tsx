@@ -18,6 +18,7 @@ import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 
+import en from '../../../../i18n/en.json';
 import {App} from '../../app';
 import {server} from '../../test/server';
 import {createQueryClient} from '../../query-client';
@@ -43,6 +44,7 @@ const workspace = {
   viewer: {state: 'participant', pseudonym: 'quiet-otter'},
   spaceWarning: null,
   scheduledTransition: null,
+  cleanup: false,
   tabs: [{key: 'vote', label: 'Vote', dataHref: EXPLORE_URL}],
   defaultTab: 'vote',
   reveal: null,
@@ -64,7 +66,8 @@ const exploreState = (index: number, completed: number) => ({
     pseudonym: 'quiet-otter',
     currentStatement: STATEMENTS[index] ?? FIRST_CARD,
     progress: {completed, total: 12, remaining: 12 - completed, allDone: false},
-    newStatement: {unlocked: true, unlockAfter: 0, quota: 3, used: 0, remaining: 3},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 0, quota: 3, used: 0, remaining: 3},
+    statementChecks: [],
     capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
     links: {
       self: EXPLORE_URL,
@@ -80,7 +83,7 @@ function serveTwoCards() {
   const votes: {statementId: number; choice: string}[] = [];
   const reads = {count: 0};
   let card = 0;
-  let failing = false;
+  let failing: string | false = false;
   let held: Promise<void> | null = null;
   let release = () => {};
   server.use(
@@ -90,7 +93,7 @@ function serveTwoCards() {
       if (held) await held;
       if (failing) {
         return HttpResponse.json({
-          error: {code: 'upstream_unavailable', message: 'The voting service is unavailable.'},
+          error: {code: failing, message: 'The voting service is unavailable.'},
         }, {status: 503});
       }
       return HttpResponse.json(exploreState(card, 3 + card));
@@ -112,8 +115,8 @@ function serveTwoCards() {
     votes,
     reads,
     /** Every deck reload from now on fails with a 503. */
-    failDeck: () => {
-      failing = true;
+    failDeck: (code = 'upstream_unavailable') => {
+      failing = code;
     },
     /** What the deck serves next, the way advancing the queue would. */
     answerAndMoveOn: () => {
@@ -272,6 +275,18 @@ test('when the reload fails, the error is shown, the block is lifted and a vote 
     {statementId: 12, choice: 'agree'},
     {statementId: 12, choice: 'disagree'},
   ]);
+});
+
+test('when the reload is refused for maintenance, the maintenance notice is shown (#619)', async () => {
+  const deck = serveTwoCards();
+  renderApp();
+
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  await screen.findByText('Your response: Agree', {selector: '#voted-label'});
+  deck.failDeck('maintenance');
+  tap(screen.getByRole('button', {name: /Move on/}));
+
+  expect(await screen.findByText(en['maintenance-error'], {selector: '#conv-next-error p'})).toBeVisible();
 });
 
 test('a keyboard activation within 1.5 s of a new card is ignored, and one after it counts', async () => {

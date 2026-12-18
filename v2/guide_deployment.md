@@ -197,6 +197,93 @@ curl -s -o /dev/null -w "%{http_code}" http://<private-ip>:8000/
 
 > **Postgres data directory permissions:** Docker runs postgres as an internal user, so `~/particiapp-data/postgresql-data/` will be owned by that user, not by you. If you ever need to delete it (e.g. to re-initialise the database), use `sudo rm -rf ~/particiapp-data/postgresql-data/`.
 
+### Polis server: our patched image (#594)
+
+The Polis server image from particiapp does not stamp `comments.modified` when a
+statement is hidden, approved or marked meta, so Polis math never sees those changes
+(#594). `v2/ops/polis-server/Dockerfile` builds the same image with that one line fixed
+(upstream `f79f992be`). It starts from the image by digest, not `:latest`, and the build
+fails if the line does not match.
+
+These steps run on the Cloud VPS, not on Toolforge: Polis lives there, in two stacks
+side by side. "Staging" is the stack `wiki-polis-dev` talks to (project
+`wiki-polis-staging`, ports 8010/8011); "production" is the one `wiki-polis` talks to
+(project `particiapp-docker`, 8000/8001). See `guide_runbook.md` → *Staging environment*.
+The app itself is deployed on Toolforge as usual, after these steps.
+
+Do staging first, check it, then production. Each stack keeps its own image line, so
+changing one never moves the other. On each environment, switch the image and run the
+one-time stamp (steps 1–4) **before** deploying the app with meta statements (#593):
+otherwise a meta mark made in between does not reach math until step 4.
+
+1. Check that the stack runs the image the Dockerfile starts from. This must print
+   `registry.gitlab.com/particiapp/polis/server@sha256:adf9b8b4…`; if it prints anything
+   else, stop: the switch would change more than one line.
+
+   ```bash
+   docker image inspect -f '{{json .RepoDigests}}' "$(docker inspect -f '{{.Image}}' wiki-polis-staging_polis-server_1)"
+   ```
+
+2. Build the image. Use the branch name until it is merged, `main` after:
+
+   ```bash
+   docker build -t wiki-polis/polis-server:fd440c3e-594 https://github.com/lgelauff/wiki-polis.git#main:v2/ops/polis-server
+   ```
+
+3. Point the stack at it and restart only the Polis server:
+
+   ```bash
+   sed -i 's#image: registry.gitlab.com/particiapp/polis/server:latest#image: wiki-polis/polis-server:fd440c3e-594#' ~/particiapp-docker-staging/docker-compose.yaml
+   ```
+
+   This must show the new image; if it still shows the old one, stop:
+
+   ```bash
+   grep -n 'polis/server\|polis-server:' ~/particiapp-docker-staging/docker-compose.yaml
+   ```
+
+   ```bash
+   docker-compose -p wiki-polis-staging -f ~/particiapp-docker-staging/docker-compose.yaml up -d polis-server
+   ```
+
+4. Stamp what was moderated before the fix, once. It stamps every statement in every
+   conversation that has not been deleted, closed and archived consultations included
+   (the app sets a Polis conversation inactive only on delete). Math rereads their
+   moderation within a minute or so, so hides and meta marks made before the fix reach
+   the results, closed ones included. That is intended.
+
+   ```bash
+   docker exec wiki-polis-staging_postgres_1 psql -U polis -d polis -c "UPDATE comments c SET modified = now_as_millis() FROM conversations v WHERE v.zid = c.zid AND v.is_active"
+   ```
+
+5. Check: on a consultation with votes, hide one statement and mark another meta. Within
+   a minute or so, with no new votes needed, both are out of the opinion groups.
+
+For production, the same steps with `particiapp-docker_polis-server_1`,
+`~/particiapp-docker/docker-compose.yaml`, project `particiapp-docker` and
+`particiapp-docker_postgres_1`. Then record it with `ops/capture_stack_overview.sh`.
+
+**On production, pause participation around it with [maintenance mode](#maintenance-mode),
+not `toolforge webservice stop`.** The site stays up, participants see a page that says
+Proto is being updated and nothing is lost, and no votes, statements or arguments arrive
+while the backup is taken and Polis restarts. In order:
+
+1. On the Toolforge bastion, as the `wiki-polis` tool: turn maintenance mode on and check
+   that it took (see [Maintenance mode](#maintenance-mode) for the commands).
+2. Take the backups by hand: the production Polis Postgres and ToolsDB lines under
+   [Backups](#backups), run once now rather than waiting for cron.
+3. Steps 1–5 above, on the production stack.
+4. Deploy the app on Toolforge as usual (`deploy.sh`, with `--migrate` if the release has
+   migrations). Maintenance mode stays on through it; the webservice restart at the end
+   is the only moment the site itself is down, for a few seconds.
+5. Check the site as a site admin (the maintenance banner shows on every page), then turn
+   maintenance mode off. The next `phase-scheduler` run fires whatever came due.
+
+To undo: put the `image:` line back to the image the patch started from,
+`registry.gitlab.com/particiapp/polis/server@sha256:adf9b8b45e134ad4da3596cbdf1748cb3f9f0cbf88b6d77bef0fbee43c16c8e2`
+(not `:latest`, which could move), and run step 3's `up -d` again. The stamps already made
+are harmless.
+
 ### Security hardening (one-time, after stack is running)
 
 **Tighten `.env` permissions:**
@@ -221,20 +308,6 @@ docker exec -it particiapp-docker_postgres_1 psql -U polis polis -c "CREATE ROLE
 Use this role in the `POLIS_DATABASE_URL` Toolforge envvar: `postgresql://wiki_polis_ro:<password>@<private-ip>:5432/polis`
 
 > **Use the numeric IP, not the hostname.** Toolforge pods cannot resolve the WMCS internal hostname (`*.wikimedia.cloud`) — the DSN must use the VPS's private IP address directly (e.g. `172.16.19.44`). For staging, use the same IP with port `5442`.
-
-The same role also enqueues math recomputes by inserting into Polis'
-`worker_tasks` table when results are empty. Note that nothing consumes those rows on this
-deployment — the math container runs polismath's `full` mode, which does not instantiate
-the task poller — so the grant prevents an error, it does not cause a recompute. See
-[`ops/phase6-vote-sign-repair.md`](ops/phase6-vote-sign-repair.md) step 5b for routes that
-do. Grant only that extra write surface:
-
-```bash
-~/wiki-polis/v2/ops/grant_polis_worker_tasks.sh \
-  --container particiapp-docker_postgres_1 --role wiki_polis_ro
-```
-
-For staging, use `--container wiki-polis-staging_postgres_1`.
 
 ### Polis system account (one-time)
 
@@ -364,20 +437,34 @@ exit
 
 Wikimedia OAuth tokens exceed uWSGI's default 4 KB header buffer, causing silent failures. The webservice also needs **threaded workers** to handle concurrent voters — the app is I/O-bound (each request blocks on Particiapi / Polis Postgres), so threads clear far more in-flight requests than the default single-threaded workers.
 
-The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (record of truth). Toolforge reads it from `~/www/python/uwsgi.ini` — that is the required location, and `deploy.sh` does **not** copy it — so install it once per tool:
+The file also sets what uWSGI writes to `uwsgi.log` for each request: the method and the path, never the query string. A link with an access code (`/c/<slug>/v?v=<code>`) carries the code in the query string, so uWSGI's default request line would store it (#663).
+
+The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (record of truth). Toolforge reads it from `~/www/python/uwsgi.ini` — that is the required location, and `deploy.sh` does **not** copy it. So copy it by hand, on **both** tools (`wiki-polis` and `wiki-polis-dev`), once at setup and again after every change to the file:
 
 ```bash
+# on the tool account (after `become wiki-polis`, and again after `become wiki-polis-dev`)
 cp ~/wiki-polis/v2/ops/uwsgi.ini ~/www/python/uwsgi.ini
 cd ~ && toolforge webservice restart
 ```
 
-Or write it directly:
+Copy the whole file. Do not write a shorter one by hand: without the `log-format` line uWSGI logs the full address of every request, access codes included.
+
+Then check that the request log no longer holds the query string. Open `https://<tool>.toolforge.org/health?v=not-a-code` once, then run on the tool:
 
 ```bash
-printf '[uwsgi]\nbuffer-size = 65536\nenable-threads = true\nprocesses = 4\nthreads = 20\n' > ~/www/python/uwsgi.ini
+grep -ac 'not-a-code' ~/uwsgi.log          # must print 0
+grep -a 'GET /health => ' ~/uwsgi.log | tail -1   # must print one line: the new format is in use
 ```
 
+If the first command prints anything but `0`, or the second prints nothing, the tool is not using the copied file; do not hand out links with codes until that is solved.
+
+This covers the logs Proto controls. The Toolforge front proxy also sees the full address of every request; it is run by Wikimedia Cloud Services and is outside this file. Lines written to `uwsgi.log` before the change stay as they are.
+
 The `[uwsgi]` section header is mandatory; without it uWSGI silently ignores the file and uses its 4 KB default (and single-threaded workers). The `processes`/`threads` values are a starting point for ~1000 concurrent voters — **tune them with the load test** (`synthetic_traffic.py`), reconciling `processes × threads` with ToolsDB `max_user_connections`, the connection pools (`POLIS_HTTP_POOL_MAXSIZE` and `POLIS_PG_POOL_MAXCONN` default 20; `TOOLSDB_POOL_SIZE`+`TOOLSDB_MAX_OVERFLOW` default 10+10 = 20 total), and the pod's memory (raise with `toolforge webservice --mem 2Gi --cpu 1 python3.13 start`). See [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) for the full rationale.
+
+Opening a connection to Polis Postgres is limited to 5 seconds (`POLIS_PG_CONNECT_TIMEOUT`, in seconds), for every Polis Postgres read. Without it an unreachable database host holds each request for the system's TCP timeout. A `connect_timeout` written in `POLIS_DATABASE_URL` itself takes precedence.
+
+An open connection whose database stops answering without closing it (host gone, network partition) is limited separately, because neither the connect limit nor Postgres's own statement limit applies there: TCP keepalives (`keepalives_idle=30`, `keepalives_interval=10`, `keepalives_count=3`) and `tcp_user_timeout=10000` (10 seconds without an acknowledgement). Such a read gives up after about 10 seconds, or up to about a minute when the database disappears after receiving the query. Requests that wait for a connection during an outage queue behind each other, so under load a request can wait longer. Each of these settings written in `POLIS_DATABASE_URL` takes precedence.
 
 ### Set secrets
 
@@ -435,7 +522,7 @@ Values to enter at the prompts:
 - `TRUSTED_HOSTS` — comma-separated allowed request hostnames, for example `wiki-polis.toolforge.org`; add explicit staging hostnames on staging deployments
 - `ACCOUNT_ELIGIBILITY_URL` — canivote **base URL** (for example `https://canivote.toolforge.org`) for the optional join-time eligibility gate. This is a base, not an endpoint: the app calls `<base>/check?user=&policy=`. Leave it blank (the default) to keep the gate offline; set it only where conversations carry a canivote **policy id** as their eligibility id, not a legacy event id.
 
-Toolforge exposes shared Redis through the global `TOOL_REDIS_URI` environment variable, so production does not normally need a `RATELIMIT_STORAGE_URI` envvar. If running the Flask frontend directly on a Wikimedia VPS or overriding Toolforge Redis, set `RATELIMIT_STORAGE_URI` to a Redis URL such as `redis://<vps-private-ip>:6379/0`; production startup rejects local limiter backends such as `memory://`. Toolforge proxy headers are trusted automatically. On a Wikimedia VPS, set `TRUST_PROXY_HEADERS=1` only when the Flask app is behind a reverse proxy that overwrites incoming forwarding headers.
+Toolforge exposes shared Redis through the global `TOOL_REDIS_URI` environment variable, so production does not normally need a `RATELIMIT_STORAGE_URI` envvar. If running the Flask frontend directly on a Wikimedia VPS or overriding Toolforge Redis, set `RATELIMIT_STORAGE_URI` to a Redis URL such as `redis://<vps-private-ip>:6379/0`; production startup rejects local limiter backends such as `memory://`. On Toolforge, rate limits are keyed on the signed-in account or the browser session, never on forwarded headers: the staging measurement in #411 showed that Toolforge passes no address that tells visitors apart. On a Wikimedia VPS, set `TRUST_PROXY_HEADERS=1` only when the Flask app is behind a reverse proxy that overwrites incoming forwarding headers.
 
 > `toolforge envvars list` shows names only, not values. Keep a local record.
 
@@ -515,6 +602,115 @@ guessed.
 > checkout it also pulls into, and writing tracked files there would collide with the next
 > deploy.
 
+## Maintenance mode
+
+One switch pauses participation without stopping the site (#619): a flag file in the
+tool's home. The app checks it on every request, so turning it on or off needs no deploy
+and no restart.
+
+While it is on:
+
+- **Every write is refused, for everyone, site admins included**: votes, statements,
+  arguments, flags, joining, identity reveal and every admin command answer `503` with
+  error code `maintenance` and `Retry-After: 300`. The SPA shows "Proto is being updated"
+  in place of its own error. No participation data changes, so a backup taken now has
+  every vote, statement and argument there is. Some rows still change: login sessions
+  are stored in the database, logging in creates or updates the participant's row, and a
+  site admin who opens a voucher link still redeems it.
+- **Participants** who open a consultation (`/c/<slug>`, the voucher page, an invitation
+  link, the reveal page) get the branded 503 page: Proto is being updated, nothing they
+  entered is lost, try again in a few minutes.
+- **Organizers and moderators** get the same notice on the console screens that need Polis
+  (statements, featured statements, report preview, ending a consultation).
+- **Reading stays possible** where it needs no Polis call: the front page, the
+  consultation lists, about pages, the moderation log, the published report and
+  outputs, the help pages. Logging in and out still works.
+- **Site admins** can still open every page, and see a banner that maintenance mode is
+  on, so it is not left on by mistake.
+- **The `phase-scheduler` job, `process-reminders` and `check-talk-posts`** skip their run and log
+  `Skipping: maintenance mode is on (<path of the flag file>).` The first run after the
+  switch is off handles whatever came due.
+- **Open pages come back by themselves**: a screen showing the maintenance notice asks
+  again every 30 seconds, and so does a site admin's banner.
+
+Not covered: the few seconds of the webservice restart at the end of a deploy.
+
+The commands run on the Toolforge bastion, from any folder.
+
+### Production (`wiki-polis`)
+
+Become the tool:
+
+```bash
+become wiki-polis
+```
+
+Turn it on:
+
+```bash
+touch /data/project/wiki-polis/maintenance.flag
+```
+
+Check that the app sees it. It must print `True`. A webservice that is down answers
+`503` too, so this asks the app itself rather than looking at a status code:
+
+```bash
+curl -s https://wiki-polis.toolforge.org/api/v1/session | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["maintenance"])'
+```
+
+Turn it off:
+
+```bash
+rm -f /data/project/wiki-polis/maintenance.flag
+```
+
+Check that it is off. It must print `False`:
+
+```bash
+curl -s https://wiki-polis.toolforge.org/api/v1/session | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["maintenance"])'
+```
+
+### Staging (`wiki-polis-dev`)
+
+Become the tool:
+
+```bash
+become wiki-polis-dev
+```
+
+Turn it on:
+
+```bash
+touch /data/project/wiki-polis-dev/maintenance.flag
+```
+
+Check that the app sees it. It must print `True`:
+
+```bash
+curl -s https://wiki-polis-dev.toolforge.org/api/v1/session | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["maintenance"])'
+```
+
+Turn it off:
+
+```bash
+rm -f /data/project/wiki-polis-dev/maintenance.flag
+```
+
+Check that it is off. It must print `False`:
+
+```bash
+curl -s https://wiki-polis-dev.toolforge.org/api/v1/session | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["maintenance"])'
+```
+
+### Where the file lives
+
+The app reads `maintenance.flag` in the tool's home (`$TOOL_DATA_DIR`, or the home
+directory where that is not set). The webservice, the scheduled jobs and the bastion must
+all see the same file: the session check above shows the webservice does, and a job's
+`Skipping:` line names the file it read. A flag file that cannot be read (a permission
+error, say) counts as off, and the app logs a warning. The `MAINTENANCE_FLAG_PATH` envvar
+moves the file, which is not normally needed.
+
 ## Ongoing deploys
 
 > **Budget four to five minutes.** `deploy.sh` is not instant and gives little output
@@ -522,6 +718,8 @@ guessed.
 > build: on a Toolforge bastion there is no `npm`, so the script opens an ephemeral
 > `node20` runtime shell and runs `npm ci` plus `npm run build` inside it. Dependency
 > sync, `toolforge jobs load` and the webservice restart account for the rest.
+> When the lock files are unchanged, the installs are skipped (see
+> [Skipped installs](#skipped-installs) below) and only the build itself remains.
 >
 > Wait it out rather than interrupting — a deploy killed midway can leave dependencies
 > synced against a revision whose assets were never built. The `--expect` guard only
@@ -587,11 +785,60 @@ Python dependencies are installed from `v2/requirements-deploy.txt`, an exact
 production snapshot exported from `v2/uv.lock`; the editable app install then uses
 `--no-deps` so pip cannot silently re-resolve a different graph on Toolforge.
 
+### Skipped installs
+
+`deploy.sh` skips installs whose inputs have not changed since the last successful
+install (#536 part a). The helpers are in `v2/ops/deps-stamp.sh`; a stamp file holds a
+sha256 of the inputs and is written only after the install succeeds.
+
+| Install | Skipped when unchanged | Stamp file |
+|---|---|---|
+| Both `pip install` commands | `v2/requirements-deploy.txt`, `v2/pyproject.toml`, the venv's `python -VV` and the packages installed in the venv (the names of its `*.dist-info` entries, which carry the versions) | `~/www/python/venv/.wiki-polis-deps.sha256` |
+| `npm ci` (in `v2/bin/build-spa.sh`) | `v2/frontend/package.json`, `v2/frontend/package-lock.json` and `node --version` | `~/wiki-polis/v2/frontend/node_modules/.wiki-polis-lock.sha256` |
+
+`npm run build` runs on every deploy. A skipped install prints "requirements unchanged;
+skipping pip install" or "package.json and package-lock.json unchanged; skipping npm ci".
+If hashing fails (no `sha256sum`, an unreadable file), the deploy does a full install, as
+before. A new venv or a deleted `node_modules` has no stamp, so it also gets a full install.
+A failed install removes the stamp first, so the next deploy installs again.
+
+Because the pip stamp includes what is installed, a venv changed by anything other than this
+`deploy.sh` gets a full install on the next deploy: an older revision's `deploy.sh` (deploying
+a revision from before #536, for a rollback or with `--pr`, re-runs that revision's script,
+which installs its own requirements and leaves the stamp alone), or the manual `pip install`
+steps above when they change what is installed. The npm stamp has no such check: it lives in
+`node_modules`, which `npm ci` replaces, and `build-spa.sh` removes it before running `npm ci`.
+
+To force a full install anyway, for instance after editing files inside the venv or
+`node_modules` by hand, delete the stamp before deploying:
+
+```bash
+rm -f ~/www/python/venv/.wiki-polis-deps.sha256                          # pip
+rm -f ~/wiki-polis/v2/frontend/node_modules/.wiki-polis-lock.sha256      # npm ci
+```
+
+The manual steps above always run both `pip install` commands and do not touch the stamps.
+
+Run one deploy at a time. `deploy.sh` takes a lock on `~/.wiki-polis-deploy.lock` before it
+fetches, and a second `deploy.sh` started while the first is still running stops at once with
+"another deploy.sh is running" and changes nothing. The lock only covers `deploy.sh`: do not run
+the manual steps above while a deploy is in progress.
+
 `deploy.sh` also runs `toolforge jobs load ~/wiki-polis/jobs.yaml` on every deploy, re-asserting
 the `phase-scheduler` scheduled job (see [One-time tool setup](#one-time-tool-setup) above). This
 step is non-fatal but loud — if `toolforge jobs load` fails, the script prints an error and
 continues the web deploy, but scheduled phase transitions won't fire until the job is reloaded
 manually.
+
+The job keeps running during a deploy. Between the checkout and `flask db upgrade` the code
+expects a newer schema than the database has, so `process-phase-schedules` compares the
+database's Alembic revision with the code's head first: if the database is behind the code, it
+prints "Skipping: migrations pending" and exits 0 without touching any conversation. The first
+run after the migration fires whatever came due in the meantime. A database the code does not
+know (ahead of it, after a rollback) runs as before. A skipped run sends no failure email, so if
+a revision with a new migration was deployed without `--migrate`, or its migration failed,
+scheduled transitions stay silently paused until the database is at head: run
+`deploy.sh --migrate` again.
 
 The script also builds the React frontend on every deploy. When `npm` is available it builds
 directly; on a Toolforge bastion, where application runtimes are intentionally absent, it
@@ -605,9 +852,11 @@ A Node security release on 2026-10-20 (relayed via a WMCS notice) fixed Node 22.
 and 26.12.1. Node 20 reached end of life in April 2026 and gets no fix, so the `node20` shell
 that `deploy.sh` opens stays below the patched versions. Toolforge only offers the runtimes WMCS
 ships: on 2026-10-23 its registry had `toolforge-node20-*` images and no node22 or node24 ones.
+Last checked on 2026-10-23; #536 part a (2026-12) did not check again and kept `node20`.
+Check on the bastion with `toolforge jobs images`, which lists the available runtime images.
 
 The exposure is limited because the shell is **build-only**: it runs `v2/bin/build-spa.sh`
-(`npm ci`, then `npm run build`) with the tool's home mounted, and exits. It starts no server
+(`npm ci` unless the lock file is unchanged, then `npm run build`) with the tool's home mounted, and exits. It starts no server
 process, listens on no port and handles no user input. Its only outside input is the npm
 registry download, pinned by the integrity hashes in `v2/frontend/package-lock.json`. The app
 itself is served by the Python webservice. CI (`.github/workflows/test.yml`) builds and tests
@@ -669,7 +918,7 @@ The chain is linear except for one fork: rows 25 and 26 both descend from row 24
 | 9 | `e3f4a5b6c7d8` | Adds `statement_provenance` and `statement_similarity_scores` tables for derivative-statement tracking (#143). |
 | 10 | `4b6c7d8e9f01` | Adds `participants.xid_key_version` (legacy plain-sha256 vs. HMAC-keyed xid) (#96). |
 | 11 | `5c7d8e9f0123` | Adds `arguments.proposer_pseudonym`, backfills it, and drops `arguments.proposer_id` (#113). |
-| 12 | `6d8e9f012345` | Adds conversation/participation eligibility-gate columns (`eligibility_event_id`, `eligibility_label`, `eligibility_status`, `eligibility_checked_at`, `eligibility_detail`) (#146). |
+| 12 | `6d8e9f012345` | Adds conversation/participation eligibility-gate columns (`eligibility_event_id`, `eligibility_label`, `eligibility_status`, `eligibility_checked_at`, `eligibility_detail`) (#146). The three `participations.eligibility_*` columns are deprecated since `e2f3a4b5c6d7` (#406): kept, no longer read or written. |
 | 13 | `7e9f01234567` | Adds `participants.is_demo` marker (#223). |
 | 14 | `a4b5c6d7e8f9` | Adds `conversations.recommended_quantities` (JSON) (#160). |
 | 15 | `b5c6d7e8f9a0` | Adds `conversations.phase_route` (default `default_7`) (#173). |
@@ -769,6 +1018,13 @@ exit
 
 Then revert the code change and follow the guarded restart steps above.
 
+Rolling back the code with `deploy.sh` (an older branch, commit or `--pr`) needs nothing extra for
+the install stamps (see [Skipped installs](#skipped-installs)). If the older revision has other
+lock files, its dependencies are installed as on any deploy. If it predates #536, its own
+`deploy.sh` runs and installs its requirements without updating the stamp; the next deploy of a
+newer revision sees the changed venv and installs again. A manual `pip install` that changes
+what is installed likewise forces a full install on the next deploy.
+
 ### Toolforge gotchas specific to migrations
 
 | Symptom | Cause | Fix |
@@ -819,6 +1075,7 @@ export DATABASE_URL
 | `webservice restart` fails | Must run from `~`, not from inside the repo |
 | Frontend build dies with "JavaScript heap out of memory" in the `node20` shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
 | A change to `deploy.sh` itself had no effect on the deploy that brought it | bash keeps reading the copy of the script it started with. `deploy.sh` now notices when the checkout changed it and restarts itself once (`DEPLOY_REEXEC=1`), pinned to the same revision with `--expect` |
+| `error: Your local changes to the following files would be overwritten by checkout: v2/frontend/src/api/schema.ts` | The frontend build regenerates that tracked file in place (`api:generate`). `deploy.sh` now restores it before switching revisions. Any other file named in that message is a local edit: commit, stash or discard it by hand, then deploy again |
 | No SQLite CLI on Toolforge | Use `python3 -c 'import sqlite3; ...'` if needed |
 | Replica DBs unavailable locally | `get_polis_stats()` already handles missing `POLIS_DATABASE_URL` gracefully |
 | "lseek: Illegal seek" in logs | uWSGI stdout rotation noise — safe to ignore |
@@ -861,12 +1118,13 @@ export DATABASE_URL
 | `DEV_FAKE_LOGIN` | dev only | Set to `1` to show hardcoded test-user badges on the home page; never set in production |
 | `STAGING_DEV_TOKEN` | staging only | HMAC secret for `/dev/login/<username>?token=...` on `wiki-polis-dev`; never set on production |
 | `FLASK_DEBUG` | dev only | Enables debug mode; never set in production |
-| `REMINDERS_BOT_EMAIL_USERNAME` | no | Wiki-mail login of the Proto bot account for participant reminders (#577), as a bot password name (the full login name the BotPasswords page shows, e.g. `Protowikibot@protowikibot-wikimail`; a bot password works on every wiki, wherever it was made). Set as a Toolforge secret. Unset → every wiki-mail is a dry run |
+| `REMINDERS_BOT_EMAIL_USERNAME` | no | Wiki-mail login of the Proto bot account for participant reminders (#577), as a bot password name (the full login name the BotPasswords page shows, e.g. `Protowikibot@protowikibot-wikimail`; a bot password works on every wiki, wherever it was made). Set as a Toolforge secret. Unset → every test wiki-mail is a dry run, and "Send for real" to a consultation's staff (#576, super admins only, on the consultation's admin overview) is not available: it needs both logins, this one and the talk-page one, and `OAUTH_REDIRECT_URI` as an `https://` address with a plain host name, whose address is used for the links in the messages |
 | `REMINDERS_BOT_EMAIL_PASSWORD` | no | The bot password for `REMINDERS_BOT_EMAIL_USERNAME` (Special:BotPasswords) with only the grant *Send email to other users*. The bot account itself needs a confirmed email address, or the wiki refuses every wiki-mail. Set as a Toolforge secret |
 | `REMINDERS_BOT_TALK_USERNAME` | no | Talk-page login of the same bot account: a second bot password name (e.g. `Protowikibot@protowikibot-talkpages`). Set as a Toolforge secret. Unset → every talk-page post is a dry run |
 | `REMINDERS_BOT_TALK_PASSWORD` | no | The bot password for `REMINDERS_BOT_TALK_USERNAME` with only the grants *Edit existing pages* and *Create, edit, and move pages* (a talk page may not exist yet). Set as a Toolforge secret |
 | `REMINDERS_TEST_RECIPIENTS` | no | Comma-separated Wikimedia usernames that may receive test messages (`flask send-test-reminder`, the Reminder test section on `/site-admin`). Nobody else can receive anything while the bot is tested. Test sends work on every wiki the bot knows (`nlwiki`, `metawiki`), approved or not; this list is the guard. `REMINDERS_LIVE_WIKIS` is no longer read. Running `flask send-test-reminder` outside Toolforge (on a workstation, for a trial) also needs `MIGRATION_MODE=1`, or the app refuses to start without its Toolforge-only settings |
-| `REMINDERS_PAUSED` | no | Emergency stop for `flask process-reminders`: any true value (`1`, `true`) makes the next run handle nothing, on every wiki. It is read when a run starts, so no deploy is needed, but a run that is already going doesn't see the change: to stop one, stop its job (`toolforge jobs delete <job>`, or end the shell command). What it already sent stays recorded; the rest stays `pending`. Reminders on approved wikis whose day passed while paused are recorded as `skipped_expired` by the next run; on other wikis they keep waiting for a super admin |
+| `REMINDERS_PAUSED` | no | Emergency stop for `flask process-reminders` and for a super admin's staff dry run and "Send for real" (both are refused while it is set): any true value (`1`, `true`) makes the next run handle nothing, on every wiki. It is read when a run starts, so no deploy is needed, but a run that is already going doesn't see the change: to stop one, stop its job (`toolforge jobs delete <job>`, or end the shell command). What it already sent stays recorded; the rest stays `pending`. Reminders on approved wikis whose day passed while paused are recorded as `skipped_expired` by the next run; on other wikis they keep waiting for a super admin |
 | `REMINDERS_EMAIL_DAILY_CAP` | no | Wiki-mails the batch may send per UTC day (default `5`; at most `20`; a value that is not a whole number counts as `5`). Wikimedia allows an unflagged bot 20 a day, 5 until the account is autoconfirmed. Over the cap, the least recently mailed go first; the rest are recorded as `not_sent_limit` and not retried. `flask process-reminders` exits 0 when done, 1 when a wiki was unknown or the bot was blocked, 2 when it refused (another run in progress, a trigger without `--by`), 3 when it broke off, for instance when it lost its run lock (it stops before the next message; what it sent stays recorded) |
+| `REMINDERS_UNANSWERED_THRESHOLD` | no | The site-wide number for the "unanswered items" reminder (#602): it goes to people who have **more than** this many statements left to respond to, and its text says "more than" this number, never how many a person has left (default `5`; a value that is empty, not a whole number or below `5` counts as `5`, with an error in the log). Read when the app starts. How many a person has left is looked up in the Polis database when the reminder is due (`POLIS_DATABASE_URL` and `PARTICIAPI_SUB_SECRET` must be set, or nobody gets this reminder) and is not stored |
 
 The earlier single bot login, `REMINDERS_BOT_USERNAME`/`_PASSWORD`, is no longer read. If it was set anywhere, remove it, and revoke its bot password on Special:BotPasswords so only the two narrower ones remain.

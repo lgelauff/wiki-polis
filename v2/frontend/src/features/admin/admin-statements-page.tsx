@@ -10,6 +10,7 @@ import {
   adminStatementWorkspaceQuery,
   postAdminSeedStatement,
   postAdminStatementImport,
+  putAdminStatementMeta,
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {sortByBasedOn} from './admin-based-on';
@@ -22,6 +23,7 @@ import {StatementProvenance} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
+import {countCharacters, fitsLimit} from '../../text-rules';
 
 type Workspace = components['schemas']['AdminStatementWorkspace'];
 type Statement = components['schemas']['AdminStatement'];
@@ -55,6 +57,10 @@ function moderationError(msg: Message, error: Error): string {
   return error instanceof ApiContractError && error.code === 'last_featured_statement_protected'
     ? msg('flash-last-featured-hide') : msg('flash-moderation-failed');
 }
+
+/** More meta statements than this (not counting hidden ones) gets the quiet note (#322).
+ *  stmts-meta-many and its qqq entry say the same number in words. */
+const META_QUIET_LIMIT = 3;
 
 /** Which statements the page shows, chosen by the state switch. Approved is the default
  *  here: on the Content side the question is what the consultation says, not what is
@@ -103,15 +109,59 @@ function sortStatements(rows: Statement[], sort: Sort): Statement[] {
  *  suffix (what "↳ #N", Featured's add by number and "Corrects statement #" refer to),
  *  where it came from, its votes and what can be done to it. The row's id is the target of
  *  "↳ #N" on the rows derived from it. */
-function StatementRow({conversationId, statement, sourceShown, csrfToken, move, onError}: {
+function StatementRow({conversationId, statement, sourceShown, csrfToken, move, onMeta, onError}: {
   conversationId: number;
   statement: Statement;
   sourceShown: boolean;
   csrfToken: string;
   move: (statement: Statement, status: Status) => void;
+  onMeta: (statement: Statement, meta: boolean) => void;
   onError: (message: string) => void;
 }) {
   const msg = useMessage();
+  // Once someone else has responded, a meta change is said first and confirmed (2026-11-07).
+  const [confirming, setConfirming] = useState(false);
+  const meta = useMutation({
+    mutationFn: (acknowledgeResponses: boolean) => putAdminStatementMeta(
+      conversationId, statement.id, {meta: !statement.meta, acknowledgeResponses}, csrfToken,
+    ),
+    onSuccess: (receipt) => {
+      setConfirming(false);
+      onMeta(statement, receipt.meta);
+    },
+    onError: (error: Error) => {
+      if (error instanceof ApiContractError && error.code === 'meta_has_responses') {
+        setConfirming(true);
+      } else {
+        setConfirming(false);
+        onError(msg('adminconv-command-failed'));
+      }
+    },
+  });
+  // Seeds only (owner, 2026-09-24); a featured statement is an opinion, so it is never marked.
+  const canToggle = statement.seed && (statement.meta || !statement.featured);
+  const toggleLabel = statement.meta ? msg('stmts-meta-unmark') : msg('stmts-meta-mark');
+  // One square [m] toggle (#620): black when the statement is meta, grey and struck through
+  // when it is not, so the state does not rest on colour alone. A toggle keeps one name and
+  // says its state with aria-pressed (owner, 2026-11-20); the hover text says what a press
+  // does. No aria-expanded: when people have responded a press opens the warning below,
+  // which announces itself (role=alert), and the toggle is still a toggle.
+  const toggle = canToggle ? (
+    <button
+      type="button"
+      className="admin-row__glyph admin-row__meta-toggle"
+      title={toggleLabel}
+      aria-label={msg('meta-statement-label')}
+      aria-pressed={statement.meta}
+      disabled={meta.isPending}
+      onClick={() => {
+        if (statement.hasResponses) setConfirming(true);
+        else meta.mutate(false);
+      }}
+    >
+      <span aria-hidden="true">m</span>
+    </button>
+  ) : null;
   return (
     <li className="admin-row" id={`statement-${statement.id}`} data-row-id={statement.id}>
       <div className="admin-row__text">
@@ -123,6 +173,10 @@ function StatementRow({conversationId, statement, sourceShown, csrfToken, move, 
         )}
         {statement.text}
         <span className="admin-row__suffix">{` #${statement.id}`}</span>
+        {/* A meta statement without the toggle (one made meta outside Proto) still says so. */}
+        {statement.meta && !canToggle && (
+          <span className="admin-row__suffix">{` · ${msg('meta-statement-label')}`}</span>
+        )}
         {statement.provenance && (
           <StatementProvenance provenance={statement.provenance} linked={sourceShown} />
         )}
@@ -139,9 +193,21 @@ function StatementRow({conversationId, statement, sourceShown, csrfToken, move, 
         conversationId={conversationId}
         csrfToken={csrfToken}
         withUnmoderate
+        leading={toggle}
         onMoved={move}
         onError={(error) => onError(moderationError(msg, error))}
       />
+      {confirming && (
+        <div className="admin-row__note" role="alert">
+          <p>{msg('stmts-meta-warn-responses', statement.id)}</p>
+          <div className="admin-form__actions">
+            <button type="button" className="admin-button admin-button--primary"
+              disabled={meta.isPending} onClick={() => meta.mutate(true)}>{toggleLabel}</button>
+            <button type="button" className="admin-button"
+              onClick={() => setConfirming(false)}>{msg('common-cancel')}</button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -177,7 +243,14 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   // Toasts are for the row actions only.
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const [seedText, setSeedText] = useState('');
+  // A seed over the limit is kept as typed, never cut (#558); Add waits until it fits.
+  const seedCharacters = countCharacters(seedText);
+  const seedOverLimit = Math.max(0, seedCharacters - 280);
+  // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
+  const seedFits = fitsLimit(seedText, 280);
+  const seedTooBig = !seedFits && seedOverLimit === 0 && seedCharacters > 0;
   const [derivedFrom, setDerivedFrom] = useState('');
+  const [seedMeta, setSeedMeta] = useState(false);
   const [importText, setImportText] = useState('');
   const dismissToast = useCallback(() => setToast(null), []);
   const announcer = useAnnouncer();
@@ -194,7 +267,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   const seedMutation = useMutation({
     mutationFn: () => postAdminSeedStatement(
       conversationId,
-      {text: seedText, derivedFromId: derivedFrom === '' ? null : Number(derivedFrom)},
+      {text: seedText, derivedFromId: derivedFrom === '' ? null : Number(derivedFrom), isMeta: seedMeta},
       csrfToken,
     ),
     onSuccess: (receipt) => {
@@ -203,11 +276,15 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
       if (receipt.provenanceRecorded === false) {
         error = true;
         message = msg('flash-seed-added-no-link');
+      } else if (receipt.metaRecorded === false) {
+        error = true;
+        message = msg('flash-seed-added-meta-failed', receipt.statementId ?? '');
       } else if (receipt.derivedFromId !== null) {
         message = msg('flash-seed-added-corrected', receipt.derivedFromId);
       }
       setSeedText('');
       setDerivedFrom('');
+      setSeedMeta(false);
       setSeedFeedback(lines([{error, message}]));
       void queryClient.invalidateQueries({queryKey: options.queryKey});
     },
@@ -270,6 +347,21 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     announcer.announce(msg(MOVED[status], statement.id));
   }
 
+  function markMeta(statement: Statement, meta: boolean) {
+    queryClient.setQueryData<Workspace>(options.queryKey, (workspace) => {
+      if (!workspace) return workspace;
+      const mark = (rows: Statement[]) => rows.map((row) => (
+        row.id === statement.id ? {...row, meta} : row));
+      return {...workspace, statements: {
+        pending: mark(workspace.statements.pending),
+        approved: mark(workspace.statements.approved),
+        hidden: mark(workspace.statements.hidden),
+      }};
+    });
+    setToast(null);
+    announcer.announce(meta ? msg('flash-meta-marked', statement.id) : msg('flash-meta-unmarked', statement.id));
+  }
+
   function submitImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const rows = importText.split(/\r?\n/)
@@ -323,6 +415,11 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     sort,
   );
 
+  // Meta statements are not limited; from the fourth one that is not hidden, one quiet line
+  // says so (decision 2026-11-07, #322). Hidden ones are not counted.
+  const metaInPlay = [...data.statements.approved, ...data.statements.pending]
+    .filter((statement) => statement.meta).length;
+
   const shown = new Set(rows.map((row) => row.id));
   const {listRef, emptyRef, rowRemoved} = useRowFocus(rows.map((row) => row.id));
 
@@ -340,6 +437,9 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
         <h1>{msg('admin-shell-content')}</h1>
         <AdminTabStrip label={msg('admin-content-tabs-aria')}
           tabs={contentTabs(conversationId, msg)} current="statements" />
+        {metaInPlay > META_QUIET_LIMIT && (
+          <p className="admin-note">{msg('stmts-meta-many', metaInPlay)}</p>
+        )}
 
         <div className="admin-toolbar">
           <div className="admin-switch">
@@ -387,6 +487,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                   && shown.has(statement.provenance.derivedFromId)}
                 csrfToken={csrfToken}
                 move={moveStatement}
+                onMeta={markMeta}
                 onError={showRowError}
               />
             ))}
@@ -405,16 +506,16 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
           <>
             <h2>{msg('stmts-seed-heading')}</h2>
             <div className="admin-form">
-              <form onSubmit={(event) => { event.preventDefault(); seedMutation.mutate(); }}>
+              <form onSubmit={(event) => { event.preventDefault(); if (seedFits) seedMutation.mutate(); }}>
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <label className="admin-field">{msg('stmts-seed-label')}
                   <textarea
                     name="txt"
                     rows={3}
-                    maxLength={280}
                     id="seed-txt"
                     required
                     aria-describedby="seed-count"
+                    aria-invalid={seedOverLimit > 0 || seedTooBig || undefined}
                     value={seedText}
                     onChange={(event) => setSeedText(event.target.value)}
                   />
@@ -430,9 +531,18 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                     onChange={(event) => setDerivedFrom(event.target.value)}
                   />
                 </label>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    name="is_meta"
+                    checked={seedMeta}
+                    onChange={(event) => setSeedMeta(event.target.checked)}
+                  />
+                  {msg('stmts-seed-meta-label')}
+                </label>
                 <div className="admin-form__actions">
-                  <button type="submit" className="admin-button admin-button--primary" disabled={seedMutation.isPending}>{msg('stmts-seed-submit')}</button>
-                  <span id="seed-count" className="admin-form__count">{seedText.length} / 280</span>
+                  <button type="submit" className="admin-button admin-button--primary" disabled={seedMutation.isPending || !seedFits}>{msg('stmts-seed-submit')}</button>
+                  <span id="seed-count" className="admin-form__count">{seedOverLimit > 0 ? msg('conv-composer-over-limit', seedOverLimit) : seedTooBig ? msg('conv-composer-too-big') : `${seedCharacters} / 280`}</span>
                 </div>
                 <FormFeedback lines={seedFeedback} />
               </form>
@@ -462,7 +572,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
 
         {/* Arguments are a page in the spec and not one here: there is no admin list endpoint
             for them yet (#473). */}
-        <AdminComing what="the arguments of this consultation as a list of their own" issue={473} />
+        <AdminComing what="the arguments of this consultation as a list of their own" issue={664} />
 
         {/* The Approval control (strict moderation) lives on Settings › Basics (#478): it is a
             setting of the consultation, not of the statement list. */}

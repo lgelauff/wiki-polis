@@ -30,7 +30,7 @@ export class ResultsAccessBoundary extends Component<
 export function ResultsPage({slug}: {slug: string}) {
   const {data} = useSuspenseQuery(resultsReportQuery(slug));
   return data.publication === 'preliminary'
-    ? <ConversationWorkspacePage />
+    ? <ConversationWorkspacePage initialTab="p6-results" />
     : <FinalReportLegacyPage report={data} />;
 }
 

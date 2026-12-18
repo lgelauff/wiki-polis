@@ -1,6 +1,7 @@
 """Explore-phase read and vote API contract tests."""
 
 import json
+import logging
 import re
 import time
 from unittest.mock import MagicMock, patch
@@ -15,7 +16,7 @@ from polis_admin import PolisParticipantError, PolisServerError
 from services.explore import (ExploreGateway, ExploreUpstreamError,
                               ParticiapiSessionState, StatementAlreadyExists,
                               build_explore_state)
-from tests.conftest import particiapi_state
+from tests.conftest import CONSENTED, particiapi_state
 
 
 def _response(payload=None, *, status=200, cookies=None):
@@ -29,7 +30,7 @@ def _response(payload=None, *, status=200, cookies=None):
 
 
 def _join(participant, conversation):
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym='explore-otter',
@@ -60,6 +61,7 @@ def test_explore_projection_prioritises_seed_and_hides_completed_statements():
     }
     assert state['newStatement'] == {
         'unlocked': False,
+        'closed': False,
         'unlockAfter': 3,
         'quota': 3,
         'used': 1,
@@ -304,9 +306,11 @@ def test_explore_gateway_refreshes_stale_session_for_reads_and_votes():
     gateway = ExploreGateway(
         base_url='https://particiapi.example',
         transport=transport,
-        state=ParticiapiSessionState('stale-cookie', 'stale-csrf', bound_at=time.time()),
+        state=ParticiapiSessionState('stale-cookie', 'stale-csrf', bound_at=time.time(),
+                                     owner='owner-xid'),
         subject='scoped-subject',
         subject_secret='binding-secret',
+        owner='owner-xid',
     )
 
     participant = gateway.read_participant('conversation-id')
@@ -432,6 +436,56 @@ def test_statement_command_creates_once_and_replays_completed_receipt(
     ).one()
     assert decision.target_id == '41'
     assert decision.detail == {'decision': 0, 'policy': 'moderate'}
+
+
+def test_a_submitted_statement_logs_the_paused_checks_by_name_only(
+    auth_client, participant, conversation, caplog,
+):
+    """The paused word-rule checks run on a submitted statement and are logged by name,
+    never with the text (owner, 2026-12-17)."""
+    conversation.language = 'en'
+    db.session.commit()
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    caplog.set_level(logging.INFO)
+    with patch('app.polis_http.post', return_value=_response({'id': 42}, status=201)):
+        response = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': 'Wikipedia should be better.'},
+            headers={'Idempotency-Key': 'statement-key-42'},
+        )
+    assert response.status_code == 201
+    lines = [r.getMessage() for r in caplog.records
+             if r.getMessage().startswith('paused statement checks:')]
+    assert lines == [f'paused statement checks: conversation_id={conversation.id} '
+                     'statement_id=42 would_notice=specific']
+    assert 'Wikipedia should be better' not in caplog.text
+
+
+def test_statement_text_is_cleaned_and_counted_as_displayed(
+    auth_client, participant, conversation,
+):
+    """#616: 280 flags (560 code points) fit; the text goes to Polis as typed, with only
+    the invisible direction override removed; 281 characters do not fit."""
+    _join(participant, conversation)
+    _store_upstream_session(auth_client, conversation)
+    flags = '\U0001F1F3\U0001F1F1' * 279
+    with patch(
+        'app.polis_http.post', return_value=_response({'id': 42}, status=201),
+    ) as post:
+        fits = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': flags + '&\u202e'},
+            headers={'Idempotency-Key': 'statement-key-42'},
+        )
+        too_long = auth_client.post(
+            '/api/v1/conversations/test-conv/statements',
+            json={'text': flags + '&<'},
+            headers={'Idempotency-Key': 'statement-key-43'},
+        )
+    assert fits.status_code == 201
+    assert post.call_args.kwargs['json'] == {'text': flags + '&'}
+    assert too_long.status_code == 400
 
 
 def test_statement_command_bootstraps_safe_policy_when_settings_are_unavailable(
@@ -653,7 +707,7 @@ def test_statement_command_parent_lookup_failure_is_safe_to_retry(
     _join(participant, conversation)
     _store_upstream_session(auth_client, conversation)
     with (
-        patch('app._statement_text_map', side_effect=PolisParticipantError('down')),
+        patch('app._statement_text_and_meta', side_effect=PolisParticipantError('down')),
         patch('app.polis_http.post') as upstream_post,
     ):
         response = auth_client.post(
@@ -679,7 +733,7 @@ def test_derivative_statement_records_provenance_without_consuming_quota(
     server = MagicMock()
 
     with (
-        patch('app._statement_text_map', return_value={7: 'Original claim'}),
+        patch('app._statement_text_and_meta', return_value=({7: 'Original claim'}, set())),
         patch('app._statement_similarity_scores', return_value={
             'char': 0.88, 'semantic-v1': 0.91,
         }),
@@ -793,7 +847,7 @@ def test_identical_derivative_records_no_provenance(
 
     with (
         caplog.at_level('WARNING'),
-        patch('app._statement_text_map', return_value={7: 'Original claim'}),
+        patch('app._statement_text_and_meta', return_value=({7: 'Original claim'}, set())),
         patch('app._statement_similarity_scores', return_value={'char': 0.9}),
         patch('app.polis_http.post', return_value=_response(
             _STATEMENT_EXISTS_PROBLEM, status=409,
@@ -912,7 +966,7 @@ def test_gateway_reads_problem_body_defensively():
         transport.post.return_value = response
         gateway = ExploreGateway(
             base_url='http://particiapi', transport=transport, state=state,
-            subject=None, subject_secret=None,
+            subject=None, subject_secret=None, owner='owner-xid',
         )
         with pytest.raises(ExploreUpstreamError) as raised:
             gateway.submit_statement('conv', 'text')

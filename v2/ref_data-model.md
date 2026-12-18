@@ -55,10 +55,14 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 - `phase_route` str(32)='default_7' · `recommended_quantities` JSON nullable, default `{}`.
 - `scheduled_transition_at` (nullable) · `scheduled_transition_target` str(32) nullable ·
   `scheduled_transition_frozen` bool=F.
-- `report_filter_snapshot` JSON nullable.
+- `report_filter_snapshot` JSON nullable. Stores `excluded_tids` and `excluded_pids` for the
+  reported Polis round. Explore-only publications add `round: "submission"`. For older
+  Explore-only publications without that marker, the report reads the current moderation
+  decisions from Explore, since the original snapshot only covered informed voting.
 - **Join-time eligibility gate (#146):** `eligibility_event_id` str(80) nullable ·
-  `eligibility_label` str(255) nullable. Empty event id = open to any logged-in user
-  allowed by `access_policy`. Since #530 the id is a canivote policy id chosen from
+  `eligibility_label` str(255) nullable. The policy is checked only when the consultation's
+  access is wiki-based (`gating_type='wiki_based'`); a save under any other access clears
+  both (#406 part b). Since #530 the id is a canivote policy id chosen from
   canivote's `GET /policies`; a save refuses any other new value. The label names the
   policy for participants: the policy's title unless the organizer rewords it.
 - **Phase 6 Polis mapping:** `phase6_polis_conversation_id` str(50) nullable — the
@@ -78,10 +82,11 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
 ### `participations` — one row per (participant, conversation)
 `id` PK · `participant_id` FK→participants (**RESTRICT**) · `conversation_id`
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
-bool=F · `notify_talk_page` bool=F · `public_username` (nullable) · `revealed_at`
+bool=F (deprecated) · `notify_talk_page` bool=F (deprecated) · `public_username` (nullable) · `revealed_at`
 (nullable) · `new_stmt_ids` JSON=[] · `last_engagement` nullable · `phase6_card_order`
-JSON nullable · `eligibility_status` str(16) nullable · `eligibility_checked_at`
-nullable · `eligibility_detail` JSON nullable.
+JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
+`eligibility_checked_at` nullable (deprecated) · `eligibility_detail` JSON nullable
+(deprecated) · `consent_at` nullable · `consent_version` str(80) nullable.
 - **Constraints:** unique `(participant_id, conversation_id)`; unique `pseudonym`
   (platform-wide, never reused/deleted); check `pseudonym = LOWER(pseudonym)`.
 - `public_username` / `revealed_at` record the opt-in reveal. Per D-PRIV, a reveal is
@@ -92,9 +97,25 @@ nullable · `eligibility_detail` JSON nullable.
 - `phase6_card_order` = list of `FeaturedStatement` IDs in the order shown to this
   participant in the informed-voting tab; set once on first visit and stable across
   reloads (same pattern as `ArgumentSideState.argument_order`).
-- `eligibility_status` (`eligible`|`not_required`), `eligibility_checked_at`,
-  `eligibility_detail` cache the join-time eligibility verdict (#146); only set when the
-  conversation has an `eligibility_event_id` — actions do not re-check after joining.
+- `eligibility_status`, `eligibility_checked_at`, `eligibility_detail` are **deprecated**
+  (#406): the old join-time eligibility copy (#146). The application no longer reads or
+  writes them; new rows leave them NULL, older rows keep their values. The verdict lives
+  in `eligibility_verdicts`. A later migration drops them once that table is proven in
+  production.
+- `consent_at` / `consent_version` record when the participant ticked the join page's
+  consent box (which grants the CC0 licence) and to which wording:
+  `<message key>@<first 8 hex of the sha256 of the English text>`, e.g.
+  `accept-consent@1a2b3c4d` (#517). The key is the one the account kind is shown, chosen
+  on the server: `accept-consent` for a Wikimedia account, `accept-consent-voucher` for a
+  code account (#454b). NULL on rows from before #517 (no backfill).
+  A practice (demo) auto-join stays NULL until the participant ticks the consent in the
+  conversation, which is asked once, before the next contribution; until then every
+  contribution write is refused (`consent_required`, #518). A row from before #517 in a
+  real conversation, including one carried over when a practice conversation became real,
+  is asked the same way: what it contributed stands, and the tick is asked once, before
+  its next contribution (Q73). A practice guest or code account is recorded against
+  `accept-consent-voucher`, which has no Wikimedia-username clause. A NULL row does not
+  block switching a practice conversation to a real one.
 
 ### `conversation_bans`
 `id` PK · `conversation_id` FK (CASCADE) · `participant_id` FK (CASCADE) ·
@@ -152,6 +173,33 @@ enum(`personal_attack`, `privacy`, `off_topic`, `other`) · `detail` nullable ·
   never re-bound. Names are compared in Python, not by the column collation, which on
   MariaDB ignores case and accents ("Alice" and "ALICE" are different accounts).
 
+### `eligibility_verdicts` — canivote's last answer per (participant, policy) (#406)
+`id` PK · `participant_id` FK (CASCADE) · `policy_id` str(80) · `verdict` str(16)
+nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answered) ·
+`failed_rules` JSON=[] · `unmeasured_rules` JSON=[] · `checked_at` nullable ·
+`attempted_at` · `retry_at` nullable. Unique `(participant_id, policy_id)`; index on
+`attempted_at`.
+- Written by `services.eligibility.check_eligibility`, called by the wiki-based access
+  provider (`services/access.py`): for someone who has joined, and on the entry page,
+  pseudonym suggestions and the join for someone who has not; any other read answers from
+  a fresh stored row and never calls. Once the consultation is closed (`closed_at` set)
+  nobody is called; joined people keep their last verdict (R11). One row serves every consultation with the same
+  policy.
+- **One call at a time:** a request claims the row (moves `attempted_at`, committed) before
+  it calls; another that finds a claim under 15 s old does not call. After a 429, a 5xx or
+  no answer, no account is called before the Retry-After (shared per process).
+- **Reuse:** `eligible` until the next UTC day; `not_eligible` and `indeterminate` for an
+  hour. A failed call (network, HTTP status, unreadable body) keeps the stored verdict and
+  sets `retry_at` (60 s, or canivote's Retry-After up to an hour); no call is made before it.
+  For someone who has joined and is stored `eligible`, an `indeterminate` answer is a
+  failed re-check: `eligible` stays and `retry_at` is set an hour on (R10).
+- `failed_rules` / `unmeasured_rules` list `{index, metric}`: the criterion's position in
+  canivote's `criteria` list and its metric id. `not_eligible` with both lists empty is
+  canivote's "no such account".
+- **Not stored:** the username, the observed values, canivote's prose.
+- **Retention:** a row that is not `eligible` and whose `attempted_at` is over 30 days old
+  is deleted on the next write to the table.
+
 ### `admin_roles`
 `id` PK · `participant_id` FK (CASCADE) · `conversation_id` FK (CASCADE) · `role`
 enum(`moderator`, `organizer`) · `granted_at` · `granted_by` FK→participants (**SET NULL**). Unique
@@ -185,9 +233,10 @@ WHERE p2.zid = <phase 2 zid> AND p6.zid = <phase 6 zid>
 
 Verified on staging 2026-09-06: one participant voting in both rounds appeared once in
 `particiapi_users` with participant rows in both zids, as did four earlier participants.
-This is what `matched_participants` (`app.py`, currently hardcoded `None`) and the
-change-of-opinion figures in #230/#231 need, and **it requires no stored mapping on the
-Toolforge side** — see the boundary below.
+The full report's `matchedRounds` count uses this join inside Polis, restricted to people
+with a recorded response in each round. The report's informed-round moderation exclusions
+apply to that round's pids. No participant IDs or mapping leave Polis, and the count appears
+only in the full report after close (#230).
 
 **Keeping opinions away from identity — a direction, with known exceptions.** The Phase-6
 subject mechanism is designed so that no single store links a person to a vote:
@@ -202,7 +251,7 @@ the ToolsDB side:
 |---|---|---|
 | `statement_pass_signals` | Row presence *is* the vote value — the row is created on a pass and deleted on any other choice (`services/explore_votes.py`) — keyed to `participant_id`, plus a `reason` that exists nowhere else. | #287 |
 | `arguments.proposer_pseudonym` | `pub_privacy.md` defines "opinions" to include arguments. `participations.pseudonym` is globally unique, so `arguments → participations → participants.mw_username` completes the join inside ToolsDB alone. | — |
-| `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. | #359 |
+| `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. Argument ratings are stored in ToolsDB as a deliberate exception, because Polis has no place for them. | #359 |
 | `participations.new_stmt_ids` | Polis statement ids this participant authored; joins to public statement text. | — |
 | `participants.xid` | Stored here **and** in Polis `xids.xid`, and used as a cross-database join key (`polis_admin.py`). So `PARTICIAPI_SUB_SECRET` is not a necessary third factor. `xid_key_version = 1` rows are plain `sha256(mw_user_id)` over a sequential public id space. | #96 |
 | server-side `sessions` | Stored in ToolsDB (`SESSION_TYPE = 'sqlalchemy'`), holding `_p6_pa` — a live Particiapi credential for that participant's bound Polis identity, for up to 30 days. | — |
@@ -229,7 +278,7 @@ Treat it as a tripwire on one known path, not as enforcement of the property abo
 
 ### `arguments`
 `id` PK · `featured_statement_id` FK (CASCADE) · `proposer_pseudonym` str(80) nullable
-(no FK) · `body` str(280) · `side` enum(`pro`/`con`) · `hidden` bool=F · `created_at`.
+(no FK) · `body` str(1000) (280 characters as displayed, stored as typed, not HTML-escaped; #616) · `side` enum(`pro`/`con`) · `hidden` bool=F · `created_at`.
 Unique `(featured_statement_id, proposer_pseudonym, side)` — one argument per side per
 pseudonym; a **NULL `proposer_pseudonym` (seeded argument) is exempt** (SQL
 `NULL != NULL`), so multiple seeds per side are allowed.
@@ -292,7 +341,7 @@ name/version, e.g. `char`, `semantic-v1`) · `value` float (similarity in `[0, 1
 
 ### `reminders` — one row per send action (#577)
 `id` PK · `conversation_id` FK→conversations (CASCADE) · `reminder_type` str(32)
-(`phase_opened`|`phase_closing`|`results`; a string so a new type needs no migration) ·
+(`phase_opened`|`phase_closing`|`results`|`unanswered`; a string so a new type needs no migration) ·
 `phase_key` str(32)='' (the phase it is about; '' for the final message) ·
 `send_day` date (UTC, no time) · `created_by_id` FK→participants (**SET NULL**, nullable) ·
 `created_at` · `triggered_by_id` FK→participants (**SET NULL**, nullable) / `triggered_at`
@@ -305,7 +354,7 @@ nullable (when the batch recorded its deliveries). Unique
 ### `reminder_deliveries` — one row per (reminder, participation, channel) (#577)
 `id` PK · `reminder_id` FK→reminders (CASCADE) · `participation_id` FK→participations
 (**SET NULL**, nullable) · `channel` (`email`|`talk`) · `status`
-(`pending`|`sent`|`dry_run`|`combined`|`skipped_expired`|`skipped_optout`|`not_sent_limit`|`failed`) ·
+(str(32): `pending`|`sent`|`dry_run`|`combined`|`skipped_expired`|`skipped_optout`|`not_sent_limit`|`failed`|`delayed_not_emailable`) ·
 `reason` (only on `failed`, then required: `not_emailable`|`refused`|`nobots`|`throttled`|`blocked`|`lagged`|`outcome_unknown`|`api_error`,
 the reasons the bot client raises) · `error_code` str(64) nullable, only on `failed` (the wiki's code) · `sent_via` str(32) nullable (the wiki that
 sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, participation_id, channel)`.
@@ -316,6 +365,61 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   `attempted_at` cleared) and kept, so the totals stay. Removing a participation clears
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
+- `unanswered` reminders (#602): a row exists only for a person who had more statements
+  left to answer than the site-wide number when the reminder was recorded. How many they
+  had left is never stored, here or anywhere. These rows are unlinked from the person
+  earlier than the others: by the next reminder run on a later day than the one they were
+  handled on (they stay linked that one day for the daily cap and the one-message-a-day
+  rule). A row still waiting unclaimed from an earlier day is first settled as
+  `skipped_expired`; a claimed row with no outcome is settled by the stale-claim rule and
+  unlinked by the run after that. A paused run unlinks too. The limit: it is a run that
+  unlinks, at its end (or at its start when paused), so with no run nothing is unlinked,
+  and a run that loses its lock or breaks off leaves it to the next one.
+- A staff dry run does not count an `unanswered` row as the person's message of the day:
+  its result is shown by username, and "held back" would give the row away.
+
+- `delayed_not_emailable` (#579): a wiki-mail the account could not receive, held back one
+  day. It has no `reason`. The next day's run tries it once more (it becomes `pending`
+  again when claimed); if no run does, or the consultation has ended and the row is
+  unlinked, it is dropped as `skipped_expired`. A miss pauses wiki-mail only on a later
+  UTC day than the note and at least 20 hours after it.
+
+### `reminder_mail_states` — one row per person whose account could not receive wiki-mail (#579)
+`id` PK · `participant_id` FK→participants (CASCADE), unique · `note_claimed_at` (the first
+miss: when the person's one talk-page note was claimed) · `note_wiki` str(32) (the wiki whose
+talk page it went to) · `note_status` nullable (`sent`|`dry_run`|`failed`; empty while the
+note is being posted) · `note_reason` nullable (only on `failed`, then required; the same
+reasons as `reminder_deliveries.reason`) · `paused_at` nullable (set on a miss on a later
+day: wiki-mail is paused for the person, for every consultation).
+- The row is written and committed before the note is posted and is never removed, so a
+  person gets the note once, ever. Clearing `paused_at` ends the pause; the row stays.
+- The pause ends in one way: the person presses "check again" on their reminder settings
+  page and a wiki answers that the account can receive wiki-mail (#580). Only `paused_at`
+  changes then; the date the pause ended is not kept.
+- Per person, not per consultation: it names no consultation and holds no username and no
+  message text. It is not unlinked by the reminder retention rule (it is what keeps the
+  note to one) and goes only with the participant. Nothing shows it to organizers or admins;
+  the person sees on their own settings page whether their wiki-mail is paused.
+
+### `reminder_optins` — one row per (participation, channel, message type) a person asked for (#576 part b)
+`id` PK · `participation_id` FK→participations (CASCADE) · `channel` (`email`|`talk`) ·
+`reminder_type` str(32) (`phase_opened`|`phase_closing`|`results`|`unanswered`; a string, so
+a new type needs no migration). Unique `(participation_id, channel, reminder_type)`.
+- A row means yes, no row means no. The join ticks create rows for `phase_opened`,
+  `phase_closing` and `results` of a ticked channel, never for `unanswered` (#602: only the
+  person's own tick on the settings page switches that on, per channel); the person changes
+  them on their reminder settings page (`/reminders`).
+  The send path reads them when a reminder is recorded and again just before it is sent.
+- Replaces `participations.notify_email` / `notify_talk_page`, which the application no
+  longer reads or writes (kept until this table is proven in production). They still hold
+  their values from the upgrade: rolling the code back needs the migration's downgrade
+  first, which writes the choices back (a tick only when all three types are on).
+- Nothing else is stored: not who changed a choice or when, and not whether a talk-page
+  note names the consultation (the organizer's setting, read when the note is sent).
+  Nobody but the person sees these rows, with one exception: the super-admin staff dry
+  run shows staff members' own choices for the message type it is run for.
+- A practice consultation never has recipients, whatever rows exist (a consultation can
+  be switched to practice after people opted in, and the settings page does not list it).
 
 ## Foreign-key delete behaviour
 
@@ -325,6 +429,7 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   participant or conversation).
 - `reminders.created_by_id` → **SET NULL** (a reminder outlives the account that made it).
 - `reminder_deliveries.participation_id` → **SET NULL** (the row keeps counting in the totals).
+- `reminder_mail_states.participant_id` → **CASCADE** (the row is about the person only).
 - `voucher_codes.participant_id` → **SET NULL** (the code row outlives a deleted account,
   and stays unusable).
 - `arguments.proposer_pseudonym` has **no FK** (see `arguments` above).
@@ -340,7 +445,7 @@ proposer_pseudonym)`, `argument_votes(argument_id, participant_id)`,
 `voucher_codes(batch_id)` / `voucher_codes(status)` (`voucher_codes.participant_id` is
 covered by its unique constraint), `reminders(conversation_id)` / `reminders(send_day)`,
 `reminder_deliveries(status)` / `reminder_deliveries(participation_id)`
-(`reminder_id` columns are covered by their unique constraints). (See also the `audit_events` indexes noted in
+(`reminder_id` columns and `reminder_optins.participation_id` are covered by their unique constraints). (See also the `audit_events` indexes noted in
 its own section above.)
 
 ## Known discrepancies

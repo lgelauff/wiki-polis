@@ -180,6 +180,21 @@ const ACCESS_POLICY_MESSAGES: Record<string, string> = {
 export const accessPolicyLabel = (msg: Message, id: string | null | undefined) =>
   resolve(ACCESS_POLICY_MESSAGES, msg, id, id);
 
+/** The kind of restriction of a gated consultation (`gatingType`), in the words the
+ *  Settings > Access radio uses for the same answer. */
+const GATING_TYPE_MESSAGES: Record<string, string> = {
+  invite_only: 'admin-access-admission-invited',
+  voucher: 'admin-access-admission-voucher',
+  wiki_based: 'admin-access-admission-wiki',
+};
+
+/** Who gets in, for a list of consultations: a gated one is named by its kind of
+ *  restriction, because `accessPolicy` says `invite_only` for all three kinds. A row with
+ *  no gating type -- not gated, practice, or a migrated row gated with no type yet -- keeps
+ *  the access-policy words. */
+export const accessKindLabel = (msg: Message, accessPolicy: string | null | undefined, gatingType: string | null | undefined) =>
+  resolve(GATING_TYPE_MESSAGES, msg, accessPolicy === 'demo' ? null : gatingType, accessPolicyLabel(msg, accessPolicy));
+
 /** The operator's role on one consultation, as `_conversation_role_label` (app.py) words
  *  it. The server string is the display label as well as the identifier, and the console
  *  does not use it: it says "Site admin" where the server says "Global admin" (spec: the
@@ -209,7 +224,9 @@ function apiErrorCode(error: unknown) {
 /** `POST /conversations/<slug>/statements`, from the Explore composer. */
 const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   statement_quota_exceeded: 'conv-err-proposal-limit',
-  derivative_similarity_too_low: 'conv-err-similarity',
+  // Closed by the organizer while the composer was open (#304 part a): the text stays in
+  // the box, and a rewording is still possible.
+  new_statements_closed: 'conv-err-new-statements-closed',
   unknown_parent_statement: 'conv-err-original-unavailable',
   // Identical text is already in the consultation, so nothing was added and resending the
   // same wording is refused every time. Say it is already there rather than inviting a retry.
@@ -228,6 +245,10 @@ const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   forbidden: 'conv-err-submissions-closed',
   // A session that expired mid-consultation: a retry fails the same way, so say to log in.
   unauthorized: 'common-err-nologin',
+  // Maintenance mode (#619): nothing was saved, and a retry after the pause will work.
+  maintenance: 'maintenance-error',
+  // Refused until the consent is ticked (#518, Q73); the tick takes the focus.
+  consent_required: 'conv-consent-needed',
   _fallback: 'conv-err-submit-statement',
 };
 
@@ -236,16 +257,20 @@ const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
  *  here, so it has no entry. */
 const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
   not_found: 'errorpage-404-message',
+  // Maintenance mode (#619), under the heading errorpage-503-title.
+  maintenance: 'errorpage-503-message',
   _fallback: 'conv-unavailable-body',
 };
 
-/** `POST /conversations/<slug>/participation`, on the join form. The eligibility refusals
- *  never reach this: they replace the form with the not-eligible page. */
+/** `POST /conversations/<slug>/participation`, on the join form. An access refusal
+ *  (`access_required`) replaces the form with the refusal page; the join's own eligibility
+ *  codes get the general line while the entry page is read again. */
 const JOIN_ERROR_MESSAGES: Record<string, string> = {
   pseudonym_unavailable: 'accept-js-taken',
   join_closed: 'accept-err-closed',
   // The session expired while the form was open.
   unauthorized: 'common-err-nologin',
+  maintenance: 'maintenance-error',
   _fallback: 'accept-err-join',
 };
 

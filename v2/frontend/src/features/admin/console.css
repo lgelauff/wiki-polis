@@ -40,6 +40,12 @@
   line-height: 1.5;
 }
 
+/* The maintenance banner (#619) sits between the top bar and the body: a row of its own, so it
+   takes its text's height and the body keeps the stretching row. */
+.admin-shell:has(> .maintenance-banner) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
 .admin-shell :is(a, button, select, input, [tabindex]):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -560,6 +566,37 @@
   cursor: pointer;
 }
 
+/* The meta toggle on a seed row (#620): a square [m]. Pressed (meta) is a black m; not
+   pressed is a grey m with a diagonal line through it, so the state does not rest on
+   colour alone. Size, border and font weight are the same in both states and on hover,
+   so the row never shifts. */
+.admin-shell .admin-row__meta-toggle {
+  position: relative;
+  inline-size: 2rem;
+  padding: 0;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.admin-shell .admin-row__meta-toggle[aria-pressed="true"] {
+  color: var(--shell-ink);
+}
+
+.admin-shell .admin-row__meta-toggle[aria-pressed="false"] {
+  color: var(--shell-muted);
+}
+
+.admin-shell .admin-row__meta-toggle[aria-pressed="false"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 25%;
+  inline-size: 50%;
+  border-block-start: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+
 .admin-shell .admin-row__text-button {
   min-block-size: 2rem;
   padding: .25rem .5rem;
@@ -678,6 +715,13 @@
   color: var(--shell-body);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* The rules a check found not met (Participants), one per line beside their label. */
+.admin-shell .admin-row__facts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .admin-shell .admin-row__star {
@@ -934,6 +978,75 @@
 /* A form on a page: no box around it (boxes are for the controls), only room above. */
 .admin-shell .admin-page .admin-form {
   margin-block: 1rem 1.5rem;
+}
+
+/* Settings › Access codes: the new codes of a batch, shown once. One code per line with
+   its link under it, in the monospace face so that 0 and O, 1 and I can be told apart. */
+.admin-shell .admin-page .admin-codes__list {
+  margin: .5rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.admin-shell .admin-page .admin-codes__list > li {
+  padding-block: .25rem;
+  break-inside: avoid;
+}
+
+.admin-shell .admin-page .admin-codes__code {
+  display: block;
+  font-size: 15px;
+  letter-spacing: .04em;
+}
+
+.admin-shell .admin-page .admin-codes__link {
+  display: block;
+  color: var(--shell-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The consultation's title heads the printed list; on screen the page already says it. */
+.admin-shell .admin-page .admin-codes__print-title {
+  display: none;
+}
+
+/* Printing a list of new codes prints that list alone: everything that is not the list,
+   inside it, or around it is taken out of the page. Only while one list is marked for
+   printing, so printing any other console page is unchanged. */
+@media print {
+  body:has(.admin-codes__sheet--printing) :not(
+    :has(.admin-codes__sheet--printing),
+    .admin-codes__sheet--printing,
+    .admin-codes__sheet--printing *
+  ) {
+    display: none !important;
+  }
+
+  .admin-shell .admin-page .admin-codes__sheet--printing .admin-codes__screen-only {
+    display: none !important;
+  }
+
+  .admin-shell .admin-page .admin-codes__sheet--printing .admin-codes__print-title {
+    display: block;
+  }
+
+  .admin-shell .admin-page .admin-codes__sheet--printing .admin-codes__list > li {
+    padding-block: .6rem;
+    border-bottom: 1px dashed currentColor;
+  }
+}
+
+/* Settings › Access codes: lines of an imported list that are not codes. Plain text, set
+   in the monospace face so that 0 and O, 1 and I can be told apart. */
+.admin-shell .admin-page .admin-codes__rejected {
+  margin: .25rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 /* A group of checkboxes: its legend is a label like any other, the boxes in one line. */

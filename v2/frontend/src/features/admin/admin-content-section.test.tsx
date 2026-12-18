@@ -22,7 +22,7 @@ const STATEMENTS_URL = new URL(
 
 function statement(id: number, overrides: Partial<Statement> = {}): Statement {
   return {
-    id, text: `Statement number ${id}.`, moderation: 'approved', seed: false, featured: false,
+    id, text: `Statement number ${id}.`, moderation: 'approved', seed: false, meta: false, hasResponses: false, featured: false,
     votes: {agree: 1, pass: 0, disagree: 0}, provenance: null, ...overrides,
   };
 }
@@ -304,7 +304,27 @@ test('seeding and importing are still on this page', async () => {
   expect(screen.getByRole('button', {name: 'Add seed statement'})).toBeVisible();
   expect(screen.getByRole('button', {name: 'Import statements'})).toBeVisible();
   // The Approval control is a setting, and lives on Settings > Basics (#478).
-  expect(screen.queryByRole('checkbox', {name: /Strict moderation/})).toBeNull();
+  expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
+});
+
+test('a seed statement over 280 characters is kept in full and waits at Add until it fits', async () => {
+  serveWorkspace({pending: [], approved: [], hidden: []});
+  renderContent(<AdminStatementsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/statements');
+
+  // Catches the browser cutting a pasted seed silently (#558).
+  const text = await screen.findByLabelText('Statement text (max 280 characters)', {}, {timeout: 10_000});
+  const add = screen.getByRole('button', {name: 'Add seed statement'});
+  expect(text).not.toHaveAttribute('maxlength');
+  const over = 'x'.repeat(281);
+  fireEvent.change(text, {target: {value: over}});
+  expect(text).toHaveValue(over);
+  expect(add).toBeDisabled();
+  expect(text).toHaveAttribute('aria-invalid', 'true');
+  expect(document.getElementById('seed-count')).not.toHaveTextContent('281 / 280');
+  fireEvent.change(text, {target: {value: over.slice(1)}});
+  expect(add).toBeEnabled();
+  expect(text).not.toHaveAttribute('aria-invalid');
 });
 
 test('a seed statement\'s result and refusal are said under its form, never as a toast', async () => {
@@ -380,7 +400,7 @@ test('the statement page names the one thing it cannot show yet', async () => {
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
     'Also coming: the arguments of this consultation as a list of their own'
-    + ' — not available yet (#473)',
+    + ' — not available yet (#664)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
 });
@@ -426,7 +446,7 @@ test('participants says once what the roster cannot answer yet', async () => {
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveTextContent(
     'Also coming: the moderator and organizer roles per person, their batch,'
-    + ' and the day they joined — not available yet (#473)',
+    + ' and the day they joined — not available yet (#664)',
   );
   expect(lines[0]).toHaveAttribute('lang', 'en');
 });
@@ -446,6 +466,6 @@ test('under a key-id catalogue Statements is all keys, but for its data and comi
   await screen.findByRole('heading', {name: '(admin-shell-content)', level: 1}, {timeout: 10_000});
   expect(untranslatedCopy([document.querySelector('.admin-page')], [
     'Statement number 5.',
-    'Also coming: the arguments of this consultation as a list of their own — not available yet (#473)',
+    'Also coming: the arguments of this consultation as a list of their own — not available yet (#664)',
   ])).toEqual([]);
 });

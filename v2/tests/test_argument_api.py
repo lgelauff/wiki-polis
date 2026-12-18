@@ -6,6 +6,7 @@ from unittest.mock import patch
 from db import (Argument, ArgumentSideState, ArgumentVote, AuditEvent,
                 ContentFlag, Conversation, ConversationBan, FeaturedStatement,
                 Participation, db)
+from tests.conftest import CONSENTED
 
 
 def _argument_fixture(participant):
@@ -16,7 +17,7 @@ def _argument_fixture(participant):
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='careful-heron',
     )
@@ -161,6 +162,53 @@ def test_argument_mapping_api_exposes_hidden_arguments_to_moderators(
         'flag': False,
         'moderate': True,
     }
+
+
+def test_moderators_can_flag_visible_arguments_but_not_their_own(
+    auth_client, participant,
+):
+    """#347: moderation rights must not remove the per-argument flag."""
+    _conversation, _participation, _featured, arguments = _argument_fixture(participant)
+    participant.is_global_admin = True
+    arguments[1].hidden = True
+    arguments[2].proposer_pseudonym = 'careful-heron'
+    db.session.commit()
+
+    with patch('app._statement_text_map', return_value={}):
+        data = auth_client.get(
+            '/api/v1/conversations/argument-api/arguments',
+        ).get_json()['data']
+
+    by_id = {
+        argument['id']: argument
+        for argument in data['featuredStatements'][0]['sides']['pro']['arguments']
+    }
+    assert by_id[arguments[0].id]['capabilities']['flag'] is True
+    assert by_id[arguments[1].id]['capabilities']['flag'] is False
+    assert by_id[arguments[2].id]['own'] is True
+    assert by_id[arguments[2].id]['capabilities']['flag'] is False
+
+
+def test_participants_can_flag_others_arguments_but_not_their_own(
+    auth_client, participant,
+):
+    _conversation, _participation, _featured, arguments = _argument_fixture(participant)
+    arguments[2].proposer_pseudonym = 'careful-heron'
+    db.session.commit()
+
+    with patch('app._statement_text_map', return_value={}):
+        data = auth_client.get(
+            '/api/v1/conversations/argument-api/arguments',
+        ).get_json()['data']
+
+    by_id = {
+        argument['id']: argument
+        for argument in data['featuredStatements'][0]['sides']['pro']['arguments']
+    }
+    assert data['capabilities']['moderate'] is False
+    assert by_id[arguments[0].id]['capabilities']['flag'] is True
+    assert by_id[arguments[2].id]['own'] is True
+    assert by_id[arguments[2].id]['capabilities']['flag'] is False
 
 
 def test_argument_mapping_api_rejects_closed_phase_before_building_state(
@@ -332,8 +380,26 @@ def test_content_flag_api_creates_and_deduplicates_argument_flag(
     assert replay.status_code == 200
     assert first.get_json()['data']['created'] is True
     assert replay.get_json()['data']['created'] is False
-    assert ContentFlag.query.one().detail == 'Needs review'
+    assert ContentFlag.query.one().detail == '<b>Needs review</b>'   # #616: as typed
     assert AuditEvent.query.filter_by(operation='content_flag.create').count() == 1
+
+
+def test_content_flag_api_refuses_a_flag_on_your_own_argument(
+    auth_client, participant,
+):
+    """#347: the flag control is hidden on your own argument; the endpoint refuses it too."""
+    _conversation, participation, _featured, arguments = _argument_fixture(participant)
+    arguments[1].proposer_pseudonym = participation.pseudonym
+    db.session.commit()
+
+    response = auth_client.post(
+        '/api/v1/conversations/argument-api/flags',
+        json={'contentType': 'argument', 'targetId': arguments[1].id, 'category': 'off_topic'},
+    )
+
+    assert response.status_code == 409
+    assert ContentFlag.query.count() == 0
+    assert AuditEvent.query.filter_by(operation='content_flag.create').count() == 0
 
 
 def test_content_flag_api_requires_explanation_for_other(

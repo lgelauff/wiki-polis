@@ -13,6 +13,10 @@ type Rule = components['schemas']['EligibilityPolicyRule'];
 /** The eligibility pair a form holds: the canivote policy id ('' for none) and its label. */
 export type EligibilityChoice = {eventId: string; label: string};
 
+/** The canivote policy the picker starts on when the organizer chooses wiki-based access and
+ *  no policy is stored or chosen yet. Only ever applied when canivote's list carries it. */
+export const DEFAULT_POLICY_ID = 'meta-global';
+
 /** A length of time from canivote (`{amount, unit}`), in words. */
 function spanText(msg: Message, span: unknown): string | null {
   if (!span || typeof span !== 'object') return null;
@@ -76,7 +80,7 @@ export function ruleText(msg: Message, rule: Rule): string | null {
 
 /** canivote's rule as it is written, for a rule there are no words for yet: shown as code,
  *  so it is never hidden and never passed off as a sentence. */
-function ruleCode(rule: Rule): string {
+export function ruleCode(rule: Rule): string {
   const parts = [rule.metric, rule.operator, JSON.stringify(rule.value)];
   if (rule.namespace) parts.push(`namespace=${rule.namespace}`);
   if (rule.within) parts.push(`within=${JSON.stringify(rule.within)}`);

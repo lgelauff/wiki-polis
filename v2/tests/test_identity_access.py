@@ -3,7 +3,6 @@
 import hashlib
 import hmac
 import importlib.util
-import logging
 import os
 from pathlib import Path
 from unittest.mock import patch
@@ -136,49 +135,6 @@ def test_toolforge_limiter_separates_anonymous_sessions(app):
     assert first != second
 
 
-def test_temporary_toolforge_probe_never_logs_raw_addresses(app, caplog):
-    app.config['RATELIMIT_IDENTITY_SECRET'] = 's' * 32
-    with patch.dict(os.environ, {
-        'TOOL_TOOLFORGE_API_URL': 'https://toolforge.example.test',
-        'TOOL_NAME': 'wiki-polis-dev',
-    }, clear=False):
-        with app.test_request_context('/', headers={
-            'X-Forwarded-For': '203.0.113.10, 172.16.0.4',
-        }, environ_base={'REMOTE_ADDR': '192.0.2.10'}):
-            with caplog.at_level(logging.INFO):
-                _ratelimit_identity_key()
-
-    assert 'TEMPORARY ratelimit proxy probe' in caplog.text
-    assert '203.0.113.10' not in caplog.text
-    assert '172.16.0.4' not in caplog.text
-    assert '192.0.2.10' not in caplog.text
-
-
-def test_temporary_toolforge_probe_is_sample_capped(app, caplog, monkeypatch):
-    import app as app_module
-
-    app.config['RATELIMIT_IDENTITY_SECRET'] = 's' * 32
-    monkeypatch.setattr(app_module, '_ratelimit_proxy_probe_count', 0)
-    monkeypatch.setattr(app_module, '_RATELIMIT_PROXY_PROBE_MAX_SAMPLES', 2)
-    with patch.dict(os.environ, {
-        'TOOL_TOOLFORGE_API_URL': 'https://toolforge.example.test',
-        'TOOL_NAME': 'wiki-polis-dev',
-    }, clear=False):
-        with caplog.at_level(logging.INFO):
-            for _ in range(3):
-                with app.test_request_context('/'):
-                    _ratelimit_identity_key()
-
-    probe_records = [
-        record for record in caplog.records
-        if 'TEMPORARY ratelimit proxy probe' in record.getMessage()
-    ]
-    assert len(probe_records) == 2
-    assert 'sample=1/2' in probe_records[0].getMessage()
-    assert 'sample=2/2' in probe_records[1].getMessage()
-    assert 'remove_after=2026-10-02' in probe_records[0].getMessage()
-
-
 def test_voucher_path_redaction_covers_the_credential():
     code = '0123456789AB'
     redacted = _redact(f'GET /v/{code}?next=/c/demo')
@@ -188,10 +144,10 @@ def test_voucher_path_redaction_covers_the_credential():
 
 
 def test_voucher_paths_use_a_no_referrer_policy(client, conversation):
-    """/c/<slug>/v carries the voucher credential: never sent to other sites."""
-    response = client.get(f'/c/{conversation.slug}/v')
-
-    assert response.headers['Referrer-Policy'] == 'strict-origin'
+    """/c/<slug>/v can carry the voucher credential in its address: never sent to
+    other sites."""
+    for address in (f'/c/{conversation.slug}/v', f'/c/{conversation.slug}/v?v=X7F3K9M2ABCD'):
+        assert client.get(address).headers['Referrer-Policy'] == 'strict-origin'
 
 
 def test_identity_migration_keeps_existing_wikimedia_rows_and_adds_scope():

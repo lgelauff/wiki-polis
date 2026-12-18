@@ -97,6 +97,83 @@ export async function deleteAdminInvitation(
   ).data;
 }
 
+/** The batches of access codes with their counts (#544). Counts only: no answer of this
+ *  query holds a code, so it is safe in the query cache. */
+export const adminAccessCodeBatchesQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-access-code-batches', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/access-code-batches', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+/** Make a batch of codes. The answer is the only one that ever holds them, so this is
+ *  called directly, never through a React Query mutation or query: both caches would
+ *  keep the answer after the page is left. */
+export async function postAdminAccessCodeBatch(
+  conversationId: number,
+  body: components['schemas']['AdminAccessCodeBatchRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/admin/conversations/{conversationId}/access-code-batches', {
+      params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+/** Import the organizers' own codes. Called directly, never through a React Query
+ *  mutation: the mutation cache keeps a mutation's variables, and these hold codes. */
+export async function postAdminAccessCodeImport(
+  conversationId: number,
+  body: components['schemas']['AdminAccessCodeImportRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/admin/conversations/{conversationId}/access-code-imports', {
+      params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+export async function postAdminAccessCodeBatchWithdrawal(
+  conversationId: number, batchId: number, csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST(
+      '/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal',
+      {params: {path: {conversationId, batchId}}, headers: {'X-CSRFToken': csrfToken}},
+    ))
+  ).data;
+}
+
+/** Withdraw one code by typing it. Called directly, never through a React Query
+ *  mutation: the mutation cache keeps a mutation's variables, and this one is a code. */
+export async function postAdminAccessCodeWithdrawal(
+  conversationId: number,
+  body: components['schemas']['AdminAccessCodeWithdrawalRequest'],
+  csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST('/admin/conversations/{conversationId}/access-code-withdrawals', {
+      params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+export async function postAdminParticipantAccessWithdrawal(
+  conversationId: number, participantId: number, csrfToken: string,
+) {
+  return (
+    await requireApiData(api.POST(
+      '/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal',
+      {params: {path: {conversationId, participantId}}, headers: {'X-CSRFToken': csrfToken}},
+    ))
+  ).data;
+}
+
 export const adminRoleRosterQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-role-roster', conversationId],
   queryFn: async () => (await requireApiData(api.GET('/admin/conversations/{conversationId}/roles', {params: {path: {conversationId}}}))).data,
@@ -168,6 +245,90 @@ export async function postReminderTestSend(
   return (await requireApiData(api.POST('/admin/reminder-test-sends', {
     body, headers: {'X-CSRFToken': csrfToken},
   }))).data;
+}
+
+export const staffReminderQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-staff-reminder', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/reminder-dry-run', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+export async function postStaffReminderDryRun(
+  conversationId: number,
+  body: components['schemas']['StaffReminderDryRunRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/reminder-dry-runs', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function postStaffReminderSend(
+  conversationId: number,
+  body: components['schemas']['StaffReminderSendRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/reminder-staff-sends', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export const participantRemindersQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-participant-reminders', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/participant-reminders', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+export async function postParticipantReminder(
+  conversationId: number,
+  body: components['schemas']['ParticipantReminderQueueRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participant-reminders', {
+    params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function postParticipantReminderRun(conversationId: number, reminderId: number, csrfToken: string) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs', {
+    params: {path: {conversationId, reminderId}}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export const updatesDownloadQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-updates-download', conversationId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/updates-download', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 10_000,
+});
+
+/** One file of who agreed to updates (#323). A POST with the CSRF token, so the file is
+ *  read into memory here. The caller hands it to the browser at once and must not put it
+ *  in query or mutation state, where it would stay. The name comes from the server: it
+ *  carries the consultation and the UTC time the file was made. */
+export async function postUpdatesDownload(
+  conversationId: number,
+  file: components['schemas']['UpdatesDownloadRequest']['file'],
+  csrfToken: string,
+): Promise<{blob: Blob; filename: string}> {
+  const result = await api.POST('/admin/conversations/{conversationId}/updates-downloads', {
+    params: {path: {conversationId}}, body: {file}, headers: {'X-CSRFToken': csrfToken},
+    parseAs: 'blob',
+  });
+  const blob = await requireApiData<Blob>(Promise.resolve(result));
+  const named = /filename="([^"]+)"/.exec(result.response.headers.get('Content-Disposition') ?? '');
+  return {blob, filename: named?.[1] ?? (file === 'csv' ? 'updates-agreed.csv' : 'updates-talk-pages.txt')};
 }
 
 export const adminLifecycleQuery = (conversationId: number) => queryOptions({
@@ -289,6 +450,30 @@ export async function putAdminRecommendationTier(
   ))).data;
 }
 
+/** Close or reopen new participant statements by hand (#304 part a). */
+export async function putAdminNewStatements(
+  conversationId: number,
+  body: components['schemas']['AdminNewStatementsRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/new-statements',
+    {params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
+/** Which channels this consultation's reminders may use (owner Q161, Q162). */
+export async function putAdminReminderChannels(
+  conversationId: number,
+  body: components['schemas']['AdminReminderChannelsRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/reminder-channels',
+    {params: {path: {conversationId}}, body, headers: {'X-CSRFToken': csrfToken}},
+  ))).data;
+}
+
 /** A site admin's preview of the results report, or, once the report is published, the
  *  published report's path to go to instead. */
 export type AdminReportPreview =
@@ -374,6 +559,22 @@ export async function putAdminStatementModeration(
 ) {
   return (await requireApiData(api.PUT(
     '/admin/conversations/{conversationId}/statements/{statementId}/moderation',
+    {
+      params: {path: {conversationId, statementId}},
+      body,
+      headers: {'X-CSRFToken': csrfToken},
+    },
+  ))).data;
+}
+
+export async function putAdminStatementMeta(
+  conversationId: number,
+  statementId: number,
+  body: components['schemas']['AdminStatementMetaRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/statements/{statementId}/meta',
     {
       params: {path: {conversationId, statementId}},
       body,

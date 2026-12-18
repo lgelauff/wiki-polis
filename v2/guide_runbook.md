@@ -14,12 +14,49 @@ them:
 - **Deploy a new version** → [Ongoing deploys](guide_deployment.md#ongoing-deploys) (or `bash ~/wiki-polis/deploy.sh`).
 - **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (must run inside the webservice shell).
 - **Toolforge quirks** → [Toolforge gotchas](guide_deployment.md#toolforge-gotchas).
-- **Create voucher codes** → [Voucher codes](#voucher-codes) below (until the organizer screens exist).
+- **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
+
+## Seeds stored escaped before #616
+
+Until #616, organizer seed statements were HTML-escaped before they were sent to Polis,
+so some show "&amp;", "&lt;" or "&nbsp;" there. Deploy #616 with the webservice stopped
+during `flask db upgrade`: the old code still escapes, and a row it writes between the
+migration and the restart stays escaped. If it was not stopped, check rows created since
+the migration for "&amp;", "&lt;" and "&gt;".
+
+After the migration, list the escaped seeds once, inside the webservice shell like a
+migration, and correct each one in Polis by hand:
+
+```bash
+# Read-only. Tab-separated: slug, place, statement id, text as stored, as it should read.
+flask --app app escaped-seeds > escaped-seeds.tsv        # every consultation
+flask --app app escaped-seeds <slug>                    # one consultation
+
+# Once those seeds are fixed in Polis (Round 6 copies too): copy the fixed text into
+# Proto's own copies.
+flask --app app escaped-seeds --refresh-cache
+```
+
+Places:
+
+- **polis**: the seed in the consultation's Polis conversation.
+- **round6**: its copy in the Round 6 conversation. Fix these too: the Round 6 re-sync
+  matches featured statements to Round 6 by text.
+- **cache**: Proto's own copy of a featured statement, used by informed voting and the
+  results. It only fills while empty, so `--refresh-cache` replaces it.
+- **polis-unflagged**, **round6-unflagged**: Polis did not say whether the statement is a
+  seed. Check by hand; it may be a participant's own text.
+
+Tabs, newlines and other unprintable characters in the text are printed as escapes
+(`\t`, `\n`, `\xa0`). `--refresh-cache` only copies a seed that is no longer escaped
+in Polis and whose own Round 6 copy is fixed too; other Round 6 statements don't matter.
+It refreshes nothing for a consultation whose Round 6 conversation could not be read. It
+says why on stderr for each row it leaves.
 
 ## Voucher codes
 
-Until the organizer screens exist (#368), codes for a voucher-gated process are created
-from the shell. On Toolforge, run these inside the webservice shell, like a migration
+Organizers make and import codes in the admin console (Settings › Access codes, #544).
+The same can be done from the shell; setting a link end date can only be done there. On Toolforge, run these inside the webservice shell, like a migration
 ([Database migrations](guide_deployment.md#database-migrations)): the database settings
 only exist there.
 
@@ -30,7 +67,20 @@ flask --app app vouchers generate <slug> 200 --label "Workshop Utrecht 12 Oct" >
 
 # Import the organizers' own codes, one per line (a file, or - for stdin).
 flask --app app vouchers import <slug> organizer-codes.txt --label "Printed cards"
+
+# Optional: the last day (UTC) on which a link signs a returning holder back in (#412).
+# Set it when creating a batch, or change it later; never-ends removes the date.
+flask --app app vouchers generate <slug> 200 --label "Event" --link-resume-until 2026-12-01
+flask --app app vouchers set-link-resume <slug> 2026-12-01 --label "Event"
+flask --app app vouchers set-link-resume <slug> never-ends
 ```
+
+- **Links and their last day (#412).** Every code works as a link (`/c/<slug>/v?v=<code>`)
+  and typed. Without a date, a link signs its holder back in for as long as the code
+  lives. After the batch's last day, a link to a code that is already in use opens the
+  code page and asks for the code to be typed; typing it still signs the holder back in,
+  and a first use by link still joins. `set-link-resume` without `--label` changes every
+  batch of the process.
 
 - **Same codes in several processes:** import the same list into each process. Each
   process stores its own HMACs, and each code makes a separate account per process.
@@ -63,11 +113,20 @@ flask --app app vouchers import <slug> organizer-codes.txt --label "Printed card
   Sequential or patterned lists (`ROOM001`, `ROOM002`) are guessable at any length. For
   organizer-made codes, ask for 8 or more random letters and digits; short codes are
   only safe with IP lockout (#458) or for low-stakes processes.
-- **If guessing happens,** it shows as a spike in 429s on `/c/<slug>/v` and in
+- **If guessing happens,** it shows as a spike in 429s on
+  `POST /api/v1/conversations/<slug>/access-code` and in
   unauthenticated traffic generally. Revoke and reissue the batch with longer codes.
 - **Handle the output as credentials.** Whoever holds a code is that participant.
   Delete `codes.txt` from the shell once it has been handed over.
-- **Revoking** has no command yet (`services.vouchers.revoke_voucher` exists).
+- **Withdrawing** is done in the admin console, by an organizer or a site admin; there is
+  no command. Settings › Access codes withdraws the unused codes of a batch, or one code
+  typed in (in use or not: an account that joined with it is logged out on its next
+  request). Content › Participants withdraws the code a participant joined with, by
+  pseudonym. Neither screen links a code to a pseudonym. A withdrawn code cannot be
+  brought back; what the participant contributed stays.
+- The console also generates and imports codes (same tab). Generated codes are shown once.
+  If the connection drops while the new codes are on their way, the batch exists and
+  nobody has its codes: withdraw that batch's unused codes and generate again.
 
 ## Monitoring & health
 
@@ -96,6 +155,9 @@ flask --app app vouchers import <slug> organizer-codes.txt --label "Printed card
   `toolforge jobs list` shows whether `phase-scheduler` is registered and its last run; the job
   is configured with `emails: onfailure`, so a crashed run should also show up as an email to
   the tool's maintainers.
+- **The reminder run (`process-reminders`).** No job exists yet. The job line to add, its
+  timeout, and the steps for a stuck run are in
+  [`docs/guide_reminder-run.md`](docs/guide_reminder-run.md).
 
 ## Logs
 
@@ -104,6 +166,16 @@ flask --app app vouchers import <slug> organizer-codes.txt --label "Printed card
   **force text mode with `grep -a`** or matches are silently hidden ("binary file
   matches"). Filter rotation noise: `tail -50 …/uwsgi.log | grep -av lseek`. See
   [Investigating a 5xx](#investigating-a-5xx) for reading the status code correctly.
+  The file holds two kinds of lines: uWSGI's own request line (method, path, status,
+  time; no query string, so no access code from a link, #663) and the app's JSON lines.
+  The request-line format comes from `v2/ops/uwsgi.ini`, which is copied to the tool by
+  hand (`guide_deployment.md`, "Add uwsgi.ini").
+  **A uWSGI request line is not trusted input.** Its path is percent-decoded and
+  written as it is: a request with `%0a` in the path starts a new line, which can look
+  like any other line in the file. A code sent in the path (`/c/<slug>/v/<code>`, not a
+  link we hand out) is written in full. The app's JSON line, with its `request_id`, is
+  the record to rely on. `werr` and `ioerr` on the request line count failed writes and
+  reads: a client that went away before the answer was sent.
 - **VPS (Polis / Particiapi / Postgres):** `docker logs <container>`, or
   `docker-compose logs <service>` from the `particiapp-docker` directory for
   **production**. For **staging** the stack runs under a non-default compose project
@@ -166,11 +238,13 @@ When a 5xx is reported (by a soak run, monitoring, or a user), work outside-in:
 
        grep -a "<path fragment>" /data/project/<tool>/uwsgi.log | tail -20
 
-   **Read the status correctly.** A uwsgi access line ends with the real status in
-   `(HTTP/1.1 NNN)`. The `req: 503/1521` field near the *start* of the line is uwsgi's
-   request counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
-   - request appears with `(HTTP/1.1 5xx)` → the app (or a backend it proxied to)
-     produced it → go to step 2.
+   **Read the status correctly.** A uwsgi request line has the status after `=>`:
+   `[pid: 12] GET /c/demo => 200 in 41 ms, 5120 bytes, werr 0, ioerr 0 [...]`.
+   The path has no query string (#663). Lines from before that format was installed end with the status in
+   `(HTTP/1.1 NNN)`; their `req: 503/1521` field near the *start* is uwsgi's request
+   counter — **not** an HTTP 503. Don't be fooled by grepping for `503`.
+   - request appears with `=> 5xx` (older lines: `(HTTP/1.1 5xx)`) → the app (or a
+     backend it proxied to) produced it → go to step 2.
    - request is **absent** (its neighbours are logged, it isn't) → **Toolforge's front
      proxy** returned the 5xx (usually 503) because the webservice pod was momentarily
      unavailable/saturated. The app never saw it. Transient; if frequent, raise the
@@ -238,63 +312,36 @@ docker exec -it $CID psql -U polis -d polis -c \
     ORDER BY created DESC LIMIT 20;"
 ```
 
-## Diagnosing empty results
+## Diagnosing unavailable intermediate results
 
-The Results tab shows "Results will appear here once enough votes have been cast."
-when Particiapi returns all-empty arrays (`{"groups":[],"majority":{"agree":[],"disagree":[]}}`).
-This is normal Polis behaviour — clustering only runs once there is enough data.
+The intermediate-results page reads the saved initial-round snapshot in Polis
+Postgres. It shows "Intermediate results are currently unavailable" when there is
+no snapshot or when the snapshot has no positions that satisfy the
+[reporting rules](pub_privacy.md#how-your-opinions-stay-private).
 
-**Check the vote count for a conversation:**
+If the admin stats panel is also blank, check `POLIS_DATABASE_URL` first. Toolforge
+pods require the VPS private IP directly because they cannot resolve WMCS internal
+hostnames. Use port `5442` for staging.
 
-```bash
-# Staging
-CID=wiki-polis-staging_postgres_1
-# Production
-CID=particiapp-docker_postgres_1
-
-docker exec -it $CID psql -U polis -d polis -c \
-  "SELECT COUNT(*) FROM votes WHERE zid = (SELECT zid FROM zinvites WHERE zinvite='<ZINVITE>');"
-```
-
-Polis typically requires **≥ 7 participants** and a reasonable spread of votes before
-the math worker produces clusters. A conversation with only 2–4 participants will
-always return empty results.
-
-**Check `vis_type`** — Polis gates `/results/` on `vis_type <> 0`. If results are empty
-even with plenty of votes, `vis_type` may be 0 (not set). Fix: open the admin Phases
-form for that conversation and hit **Save** — this triggers `set_vis_type(1)`.
+Check how many participants responded and when Polis last processed the round:
 
 ```bash
-docker exec -it $CID psql -U polis -d polis -c \
-  "SELECT vis_type FROM conversations WHERE zinvite = '<ZINVITE>';"
+CID=wiki-polis-staging_postgres_1 # Use particiapp-docker_postgres_1 for production.
+docker exec -it "$CID" psql -U polis -d polis -c "
+  SELECT count(DISTINCT v.pid) AS voters,
+         to_timestamp(max(v.created) / 1000.0) AS latest_vote
+  FROM votes v JOIN zinvites z ON z.zid = v.zid
+  WHERE z.zinvite = '<ZINVITE>';
+
+  SELECT m.math_tick, to_timestamp(m.last_vote_timestamp / 1000.0) AS processed_vote
+  FROM math_main m JOIN zinvites z ON z.zid = m.zid
+  WHERE z.zinvite = '<ZINVITE>' AND m.math_env = 'prod';"
 ```
 
-Expected: `1`. If `0`, re-save Phases in the admin UI.
-
-**Auto-recompute trigger** — when the Results tab shows "Results will appear here once enough votes have been cast." but votes clearly exist, the app automatically inserts a `worker_tasks` row to wake the polismath worker (rate-limited to once per 10 minutes per conversation). This requires `POLIS_DATABASE_URL` to be set correctly on the Toolforge tool. If the admin stats panel is blank, `POLIS_DATABASE_URL` is misconfigured — the most common cause is using the WMCS hostname instead of the numeric IP. Toolforge pods cannot resolve `*.wikimedia.cloud` hostnames; the DSN must use the private IP directly (e.g. `172.16.19.44`). For staging, same IP, port `5442`.
-
-Verify a recompute was queued:
-
-```bash
-CID=wiki-polis-staging_postgres_1   # or particiapp-docker_postgres_1 for prod
-docker exec -it $CID psql -U polis -d polis -c \
-  "SELECT task_type, task_data, created, finished_time, attempts
-   FROM worker_tasks
-   WHERE task_data->>'zid' = (SELECT zid::text FROM zinvites WHERE zinvite='<ZINVITE>')
-   ORDER BY created DESC LIMIT 5;"
-```
-
-**That query cannot tell you whether the worker ran.** No code in polis writes
-`attempts` (it is the schema default), and no `update_math` dispatch path sets
-`finished_time` — so both columns look identical whether the row was consumed or ignored.
-Worse, on our deployment nothing consumes it at all: the math container runs polismath's
-`full` mode, and only `tasks` mode instantiates the poller that reads this table. Use the
-query to confirm the row was *written* (which is what the privilege grant below is about),
-never to conclude it was *processed*.
-
-To check a recompute actually happened, read `math_tick` in `math_main` for that zid before
-and after — it must advance. To force one, see the routes in
-[`ops/phase6-vote-sign-repair.md`](ops/phase6-vote-sign-repair.md) step 5b.
+The deployed math worker refreshes snapshots through its vote and moderation
+pollers. If math lags after votes or an operator needs to rebuild a snapshot, use
+the manual recompute procedure in
+[phase6-vote-sign-repair.md](ops/phase6-vote-sign-repair.md) step 5b.
 
 ### Did a repair actually reach the clusters?
 
@@ -310,26 +357,6 @@ So after a repair: open the Phase 6 results and read one opinion group against a
 whose direction you know. If it reads correctly, you are done. If not, work through the
 routes in [`ops/phase6-vote-sign-repair.md`](ops/phase6-vote-sign-repair.md) step 5b and
 look again after each — the page, not the tick.
-
-If rows are absent and the admin stats panel is blank, fix `POLIS_DATABASE_URL` first.
-
-If rows are absent and Flask logs `queue_math_recompute lacks worker_tasks privileges`,
-the `POLIS_DATABASE_URL` role can read Polis stats but cannot enqueue math work. Grant the
-minimum additional privileges on the VPS:
-
-```bash
-# Production
-~/wiki-polis/v2/ops/grant_polis_worker_tasks.sh \
-  --container particiapp-docker_postgres_1 --role wiki_polis_ro
-
-# Staging
-~/wiki-polis/v2/ops/grant_polis_worker_tasks.sh \
-  --container wiki-polis-staging_postgres_1 --role wiki_polis_ro
-```
-
-Then reload `/c/<slug>` after the 10-minute recompute cooldown or clear the cooldown by
-restarting the Flask pod. A successful trigger creates a fresh `worker_tasks` row — which
-confirms the grant works, and nothing more.
 
 ## Migration fails with "Duplicate column" (alembic drift)
 
@@ -415,6 +442,11 @@ side by side; staging and production never share a database:
 |---|---|---|---|---|
 | **production** | 8000 | 8001 | 5432 | `particiapp-docker` (dir default) |
 | **staging** | 8010 | 8011 | 5442 | `wiki-polis-staging` |
+
+Each stack runs our patched Polis server image (`wiki-polis/polis-server:fd440c3e-594`,
+#594) once it has been switched; the image is set per stack in its `docker-compose.yaml`,
+so check there which one a stack runs. To build it, switch a stack or undo, see
+`guide_deployment.md` → *Polis server: our patched image (#594)*.
 
 `wiki-polis-dev`'s `PARTICIAPI_BASE_URL` points at `…:8010` (the staging particiapi), so
 staging conversation/vote data lives in the **staging** Polis Postgres. Mutating staging —

@@ -83,6 +83,24 @@ DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DEPLOY_SCRIPT_DIR/v2/ops/toolforge-account-guard.sh"
 wiki_polis_require_tool_account 'deploy.sh' || exit 1
 
+# One deploy at a time: two concurrent runs would fight over the checkout, and
+# one could write a dependency stamp for the other's install. The lock is an
+# open file descriptor (9) on a file in the tool's home. The self-restart below
+# uses exec, which keeps fd 9 and so the lock; the new run checks that it
+# still holds it instead of opening the file again.
+DEPLOY_LOCK="$HOME/.wiki-polis-deploy.lock"
+if ! command -v flock >/dev/null 2>&1; then
+  echo "!!  ERROR: flock is not available; cannot make sure no other deploy is running." >&2
+  exit 1
+fi
+if [ -z "${DEPLOY_REEXEC:-}" ] || ! { true >&9; } 2>/dev/null; then
+  exec 9>>"$DEPLOY_LOCK"
+fi
+if ! flock -n 9; then
+  echo "!!  ERROR: another deploy.sh is running (lock: $DEPLOY_LOCK). Wait for it to finish; nothing was changed." >&2
+  exit 1
+fi
+
 echo "==> Resolving deployment revision..."
 cd ~/wiki-polis
 if [ -n "$PULL_REQUEST" ]; then
@@ -111,6 +129,17 @@ if [ -n "$EXPECTED_REV" ] && [[ "$TARGET_REV" != "$EXPECTED_REV"* ]]; then
   echo "!!  No dependencies were installed and the webservice was not restarted." >&2
   exit 1
 fi
+
+# Files the frontend build rewrites in place (package.json "api:generate").
+# Restore them so a previous build cannot block the checkout; any other
+# local modification still aborts the deploy with git's own message.
+GENERATED_FILES="v2/frontend/src/api/schema.ts"
+for path in $GENERATED_FILES; do
+  if git ls-files --error-unmatch -- "$path" >/dev/null 2>&1 && ! git diff --quiet -- "$path"; then
+    echo "    Restoring generated file $path (rewritten by the previous build)"
+    git checkout -- "$path"
+  fi
+done
 
 SELF_HASH_BEFORE=$(git hash-object "$SELF_PATH")
 if [ -n "$PULL_REQUEST" ]; then
@@ -141,16 +170,32 @@ echo "    Source : $DEPLOY_LABEL"
 echo "    Last   : $LAST_HASH $LAST_MSG ($LAST_AGO)"
 
 echo "==> Syncing dependencies (v2)..."
-~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt
-~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2
+# Skip both pip installs when requirements-deploy.txt, pyproject.toml, the
+# venv's Python and what is installed in the venv are all unchanged since the
+# last successful install. The editable install is metadata only
+# ([tool.setuptools] packages = []), hence pyproject in the hash. The installed
+# state catches a venv changed by something other than this script (an older
+# deploy.sh after a rollback or --pr deploy, a manual pip step). The stamp lives
+# in the venv, so a new venv gets a full install; delete the stamp to force one.
+# See v2/ops/deps-stamp.sh.
+source ~/wiki-polis/v2/ops/deps-stamp.sh
+PIP_VENV=~/www/python/venv
+PIP_STAMP="$PIP_VENV/.wiki-polis-deps.sha256"
+PIP_INPUTS=(~/wiki-polis/v2/requirements-deploy.txt ~/wiki-polis/v2/pyproject.toml)
+if wiki_polis_stamp_matches "$PIP_STAMP" "$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"; then
+  echo "    requirements unchanged; skipping pip install"
+else
+  rm -f -- "$PIP_STAMP"
+  ~/www/python/venv/bin/pip install -r ~/wiki-polis/v2/requirements-deploy.txt
+  ~/www/python/venv/bin/pip install --no-deps -e ~/wiki-polis/v2
+  # Hash again: the stamp records the installed state after this install.
+  wiki_polis_write_stamp "$PIP_STAMP" "$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"
+fi
 
 echo "==> Building React frontend..."
 if command -v npm >/dev/null 2>&1; then
-  (
-    cd ~/wiki-polis/v2/frontend
-    npm ci
-    npm run build
-  )
+  # Same script as the Node pod below: it skips `npm ci` when the lock file is unchanged.
+  bash ~/wiki-polis/v2/bin/build-spa.sh
 elif command -v toolforge >/dev/null 2>&1; then
   # Toolforge bastions intentionally do not provide application runtimes. Run
   # the build in an ephemeral Node pod; the shared home mount makes the output
@@ -203,6 +248,12 @@ else
   echo "!!  ERROR: 'toolforge jobs load' FAILED — scheduled jobs (phase-scheduler) are NOT registered." >&2
   echo "!!  Web deploy will still finish, but scheduled phase transitions will NOT fire until you" >&2
   echo "!!  run 'toolforge jobs load ~/wiki-polis/jobs.yaml' manually and check 'toolforge jobs list'." >&2
+fi
+
+# Warning only, it installs nothing: without v2/ops/uwsgi.ini in place, uWSGI's default
+# request line logs coded links (/c/<slug>/v?v=<code>) in ~/uwsgi.log.
+if ! cmp -s "$HOME/wiki-polis/v2/ops/uwsgi.ini" "$HOME/www/python/uwsgi.ini"; then
+  echo "!!  ~/www/python/uwsgi.ini differs from v2/ops/uwsgi.ini: uWSGI may log access codes. Copy it (guide_deployment.md 'Add uwsgi.ini') before handing out links." >&2
 fi
 
 echo "==> Restarting web service..."

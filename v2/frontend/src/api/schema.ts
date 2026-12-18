@@ -135,7 +135,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return what the reminder test can use: wikis, the test accounts, whether the bot login is set */
+        /** Return what the reminder test can use (wikis, the test accounts, whether the bot login is set) and the result of the last check of the bot's talk-page posts */
         get: operations["getReminderTest"];
         put?: never;
         post?: never;
@@ -156,6 +156,141 @@ export interface paths {
         put?: never;
         /** Send one test message from the Proto bot to a configured test account, on any wiki the bot knows; a channel without a bot login gives a dry run */
         post: operations["postReminderTestSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/reminder-dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Super admins only (#576): who a staff-only reminder would reach, per channel, and whether the bot is approved for automatic sends on the consultation's wiki */
+        get: operations["getStaffReminder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/reminder-dry-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576): record one reminder for today and run the batch for it in dry run, to the consultation's organizers, moderators and super admins who joined and asked for this message on a channel; nothing is sent */
+        post: operations["postStaffReminderDryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/reminder-staff-sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576): record one reminder for today and send it for real, through the Proto bot, to the consultation's organizers, moderators and super admins who joined and ticked a channel, and to nobody else. Needs both bot logins on the server */
+        post: operations["postStaffReminderSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participant-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Super admins only (#576 part c): how many participants asked for each message type that is due, per channel, the room under the daily wiki-mail cap, whether the bot is approved for automatic sends on the consultation's wiki, and the consultation's queued reminders with counts per outcome; never a name */
+        get: operations["getParticipantReminders"];
+        put?: never;
+        /** Super admins only (#576 part c): queue one reminder to participants for a day (UTC); nothing is recorded per person and nothing is handed out until a run does that, in dry run */
+        post: operations["postParticipantReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participant-reminders/{reminderId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                reminderId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super admins only (#576 part c): hand out one of this consultation's queued reminders now, on any wiki the bot knows, in dry run; nothing is sent */
+        post: operations["postParticipantReminderRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/updates-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Site admins only (#323): how many accounts agreed to updates for this consultation, per channel; counts only, no names */
+        get: operations["getUpdatesDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/updates-downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Site admins only (#323): one file of the usernames that agreed to updates for this consultation, built for this request and never stored; every download writes an audit row without usernames */
+        post: operations["postUpdatesDownload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -239,7 +374,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return the public conversation ban and unban history */
+        /** Return conversation ban and unban history with identities and times redacted at close */
         get: operations["getModerationLog"];
         put?: never;
         post?: never;
@@ -260,6 +395,59 @@ export interface paths {
         get: operations["getConversationOutput"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own reminder choices (#576 part b): every consultation they joined, with each channel and message type on or off. Only the caller's own participations are read */
+        get: operations["getReminderSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-settings/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the caller's own reminder choices for one consultation they joined (#576 part b). Works on the caller's own participation only */
+        put: operations["putReminderSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminder-mail-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Check again" for the caller's own paused wiki-mail (#580). Takes no id, no name and no body: the account asked about is the signed-in caller's. A wiki is asked only while the caller is paused, and the pause ends only when a wiki answers that the account can receive wiki-mail */
+        post: operations["postReminderMailCheck"];
         delete?: never;
         options?: never;
         head?: never;
@@ -406,7 +594,7 @@ export interface paths {
         };
         /**
          * Return privacy-safe preliminary or final aggregate results
-         * @description Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
+         * @description Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
          */
         get: operations["getResultsReport"];
         put?: never;
@@ -424,7 +612,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return privacy-safe initial-round consensus and opinion groups */
+        /** Return initial-round results to joined participants between the end of Explore and close */
         get: operations["getIntermediateResults"];
         put?: never;
         post?: never;
@@ -514,6 +702,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/practice-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the consent tick in the conversation
+         * @description Practice conversations skip the join page, and participations from before #517 joined without the tick, so a participation without a consent record ticks it in the conversation, once, before its next contribution (#518). Until then every contribution write (votes, statements, arguments, skips, priorities, flags) answers 409 with error code `consent_required`. Idempotent: a repeat keeps the first record and answers recorded false.
+         */
+        post: operations["createPracticeConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/access-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * What the code page shows before a code is entered
+         * @description Public. The code page is /c/{slug}/v. Answers 404 unless the consultation exists and takes access codes.
+         */
+        get: operations["getAccessCodePage"];
+        put?: never;
+        /**
+         * Enter an access code: join with it, or log back in to its account
+         * @description Public. The code travels in the request body only, never in the address, and no answer repeats it. A first use creates the code's single-consultation account; a later use logs its holder back in. On success the session is replaced, so the client loads the next page afresh. Refusals by error code: `access_code_required` (400, nothing was sent), `access_code_too_short` (400, details AccessCodeTooShortDetails), `access_code_invalid` (403, details AccessCodeInvalidDetails; one answer for a wrong, withdrawn, expired or in-use code), `access_code_link_ended` (403, the code came from a link that no longer logs in: it has to be typed), `access_code_already_joined` (409, this browser already takes part here with another code), `access_code_switch_required` (409, details AccessCodeSwitchDetails: another account is logged in; send the code again with confirm true to log it out) and `access_code_throttled` (429 with Retry-After, details AccessCodeThrottledDetails: too many refused codes from this browser session). Only refused codes count towards that limit.
+         */
+        post: operations["enterAccessCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/flags": {
         parameters: {
             query?: never;
@@ -548,6 +782,29 @@ export interface paths {
          */
         put: operations["putExploreVote"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/statement-checks/{criterion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One check on a draft statement at the Check step (#559 part a)
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.
+         */
+        post: operations["checkStatementDraft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -692,6 +949,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/access-code-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Return the batches of access codes with their counts
+         * @description Counts only. No answer of this route holds an access code, a part of one, or the account that joined with one.
+         */
+        get: operations["getAdminConversationAccessCodeBatches"];
+        put?: never;
+        /**
+         * Make a labelled batch of access codes and return them once
+         * @description The answer is the only one that ever holds these codes: only their keyed hashes are stored, so no later request can return them. The client keeps them in memory only. There is no idempotency key: a repeated request makes a second batch. At most 5 requests per minute, and at most 20000 codes a request.
+         */
+        post: operations["postAdminConversationAccessCodeBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-batches/{batchId}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                batchId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the codes of one batch that nobody has joined with
+         * @description A code somebody joined with is not touched. Repeating the request withdraws nothing more. The batch must belong to the consultation in the path. At most 10 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeBatchWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw one access code by typing it, in use or not
+         * @description The code travels in the request body only and no answer repeats it. The answer is the same for a code this consultation never had, a code withdrawn before, and a code withdrawn now: afterwards nobody gets in with it. It adds only whether somebody had joined with the code, in which case that account is logged out on its next request; it never says which account. A code that cannot be one (empty, or shorter than any code) is refused with 400. At most 10 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/participants/{participantId}/access-withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                participantId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the access code one participant joined with
+         * @description For an account that joined with an access code. The account is refused and logged out on its next request; what it contributed stays. The answer is the same whether the code was valid until now or withdrawn before, and holds nothing about the code: not the code, not its batch, no time. At most 30 requests per minute.
+         */
+        post: operations["postAdminConversationParticipantAccessWithdrawal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/access-code-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the organizers' own access codes as one labelled batch
+         * @description The codes travel in the request body only. Lines that are not a code are listed in the answer; duplicates and easily guessed codes are counted and never listed. Nothing is saved when no line is a valid new code (the answer then has batchId null). A line may also be a line of the console's own CSV download (code,url): it is read up to its first comma, and a first line code,url is skipped. At most 5 requests per minute.
+         */
+        post: operations["postAdminConversationAccessCodeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -810,6 +1183,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/reminder-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the channels this consultation's reminders may use
+         * @description Organizers and site admins only (owner Q161, Q162). A participant gets a reminder only on the channels they asked for that this allows.
+         */
+        put: operations["putAdminConversationReminderChannels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/new-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Close or reopen new participant statements
+         * @description Organizers and site admins only (#304 part a). While closed, a new statement is refused with new_statements_closed; rewordings, votes and staff seeding are not affected.
+         */
+        put: operations["putAdminConversationNewStatements"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/recommendation-tier": {
         parameters: {
             query?: never;
@@ -861,6 +1278,26 @@ export interface paths {
         get?: never;
         /** Set the default decision for future statements without reinterpreting existing statements */
         put: operations["putAdminStatementModerationPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/statements/{statementId}/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                statementId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark or unmark a seed statement as a meta statement */
+        put: operations["putAdminStatementMeta"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1151,6 +1588,8 @@ export interface components {
                 title: string;
                 /** @enum {string} */
                 accessPolicy: "public" | "invite_only" | "demo";
+                /** @enum {string|null} */
+                gatingType: "invite_only" | "voucher" | "wiki_based" | null;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived" | "closed";
                 /** Format: date-time */
@@ -1248,6 +1687,20 @@ export interface components {
         };
         ReminderTestResponse: {
             data: {
+                /** @description The last scheduled check of the bot's talk-page posts (#589): counts only */
+                talkCheck: {
+                    /**
+                     * Format: date-time
+                     * @description null: the check has not run yet
+                     */
+                    ranAt: string | null;
+                    /** @description Logged posts compared with the wiki */
+                    checked: number;
+                    /** @description Of those, posts not found on the wiki */
+                    missing: number;
+                    /** @description A wiki could not be read, or had more edits than one request returns */
+                    incomplete: boolean;
+                };
                 wikis: {
                     key: string;
                     host: string;
@@ -1265,6 +1718,174 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "talk";
             recipient: string;
+        };
+        /** @description Per message type: whether the person asked for it */
+        ReminderTypeSettings: {
+            phase_opened: boolean;
+            phase_closing: boolean;
+            results: boolean;
+            /** @description The unanswered-items reminder; never switched on by the join ticks */
+            unanswered: boolean;
+        };
+        /** @description Per channel (wiki-mail, talk page), per message type */
+        ReminderSettings: {
+            email: components["schemas"]["ReminderTypeSettings"];
+            talk: components["schemas"]["ReminderTypeSettings"];
+        };
+        ReminderSettingsConsultation: {
+            slug: string;
+            title: string;
+            settings: components["schemas"]["ReminderSettings"];
+        };
+        ReminderSettingsResponse: {
+            data: {
+                /** @description The consultations the caller joined, by title; practice consultations are left out */
+                consultations: components["schemas"]["ReminderSettingsConsultation"][];
+                /** @description Whether the caller's own wiki-mail is paused, because their account could not receive it (#579). Shown to the person only */
+                mailPaused: boolean;
+                /** @description The site-wide number in the unanswered-items reminder (more than this many); the same for everyone */
+                unansweredThreshold: number;
+            };
+        };
+        ReminderSettingsRequest: {
+            settings: components["schemas"]["ReminderSettings"];
+        };
+        ReminderSettingsUpdateResponse: {
+            data: components["schemas"]["ReminderSettingsConsultation"];
+        };
+        /** @description outcome is not_paused (the caller's wiki-mail was not paused; no wiki was asked), resumed (a wiki says the account can receive wiki-mail; the pause has ended), still_paused (the account still cannot receive wiki-mail) or check_failed (no usable answer; the pause stays) */
+        ReminderMailCheckResponse: {
+            data: {
+                /** @enum {string} */
+                outcome: "not_paused" | "resumed" | "still_paused" | "check_failed";
+            };
+        };
+        UpdatesDownloadResponse: {
+            /** @description Accounts that agreed to every message type on the channel for this consultation */
+            data: {
+                email: number;
+                talk: number;
+            };
+        };
+        UpdatesDownloadRequest: {
+            /** @enum {string} */
+            file: "csv" | "talk_list";
+        };
+        StaffReminderResponse: {
+            data: {
+                wiki: string;
+                wikiHost: string | null;
+                /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS */
+                automatedSendApproved: boolean;
+                /** @description Whether a real send is set up on this server: both bot logins and Proto's public address */
+                sendAvailable: boolean;
+                reminderTypes: components["schemas"]["StaffReminderType"][];
+                /** @description Staff who joined and asked for the message on each channel, for the message types in reminderTypes only (a type that is not due has no count) */
+                counts: {
+                    phase_opened?: components["schemas"]["StaffReminderCounts"];
+                    phase_closing?: components["schemas"]["StaffReminderCounts"];
+                    results?: components["schemas"]["StaffReminderCounts"];
+                };
+            };
+        };
+        StaffReminderCounts: {
+            email: number;
+            talk: number;
+        };
+        /** @enum {string} */
+        StaffReminderType: "phase_opened" | "phase_closing" | "results";
+        /**
+         * @description A message a super admin can queue for participants: the staff run's three, and the unanswered-items reminder (#602)
+         * @enum {string}
+         */
+        ParticipantReminderType: "phase_opened" | "phase_closing" | "results" | "unanswered";
+        StaffReminderDryRunRequest: {
+            reminderType: components["schemas"]["StaffReminderType"];
+        };
+        StaffReminderSendRequest: {
+            reminderType: components["schemas"]["StaffReminderType"];
+            /** @description The recipients per channel the super admin saw in the confirm step; the send is refused if they changed */
+            confirmedCounts: {
+                email: number;
+                talk: number;
+            };
+        };
+        StaffReminderDryRunResponse: {
+            data: {
+                reminderId: number;
+                rows: {
+                    username: string | null;
+                    /** @enum {string} */
+                    channel: "email" | "talk";
+                    /** @enum {string} */
+                    status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed";
+                    /** @enum {string|null} */
+                    reason: "not_emailable" | "refused" | "nobots" | "throttled" | "blocked" | "lagged" | "outcome_unknown" | "api_error" | null;
+                    errorCode: string | null;
+                }[];
+            };
+        };
+        ParticipantRemindersResponse: {
+            data: {
+                wiki: string;
+                wikiHost: string | null;
+                /** @description Whether the wiki is on AUTOMATED_SEND_WIKIS; the scheduled run hands out nothing on a wiki that is not */
+                automatedSendApproved: boolean;
+                /** @description Today as YYYY-MM-DD (UTC): the first day a reminder can be queued for */
+                today: string;
+                /** @description The last day a reminder can be queued for, as YYYY-MM-DD (UTC) */
+                lastDay: string;
+                reminderTypes: components["schemas"]["ParticipantReminderType"][];
+                /** @description Participants who asked for the message on each channel at this moment, for the message types in reminderTypes only */
+                counts: {
+                    phase_opened?: components["schemas"]["StaffReminderCounts"];
+                    phase_closing?: components["schemas"]["StaffReminderCounts"];
+                    results?: components["schemas"]["StaffReminderCounts"];
+                    unanswered?: components["schemas"]["StaffReminderCounts"];
+                };
+                /** @description The daily wiki-mail cap, shared by all consultations */
+                emailCap: number;
+                /** @description How many more wiki-mails fit under the cap today (UTC) */
+                emailRoomToday: number;
+                /** @description This consultation's reminders that are for today or later, or still waiting to be handed out */
+                reminders: components["schemas"]["ParticipantReminder"][];
+            };
+        };
+        ParticipantReminder: {
+            reminderId: number;
+            reminderType: components["schemas"]["ParticipantReminderType"];
+            /** @description YYYY-MM-DD (UTC) */
+            sendDay: string;
+            /** @description Whether a run has recorded who gets it */
+            handled: boolean;
+            outcomes: components["schemas"]["ParticipantReminderOutcome"][];
+        };
+        ParticipantReminderOutcome: {
+            /** @enum {string} */
+            channel: "email" | "talk";
+            /** @enum {string} */
+            status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed";
+            count: number;
+        };
+        ParticipantReminderQueueRequest: {
+            reminderType: components["schemas"]["ParticipantReminderType"];
+            /** @description YYYY-MM-DD (UTC): today up to 31 days ahead */
+            sendDay: string;
+        };
+        ParticipantReminderQueueResponse: {
+            data: {
+                reminderId: number;
+                reminderType: components["schemas"]["ParticipantReminderType"];
+                sendDay: string;
+            };
+        };
+        ParticipantReminderRunResponse: {
+            data: {
+                reminderId: number;
+                reminderType: components["schemas"]["ParticipantReminderType"];
+                sendDay: string;
+                outcomes: components["schemas"]["ParticipantReminderOutcome"][];
+            };
         };
         ReminderTestSendResponse: {
             data: {
@@ -1336,15 +1957,35 @@ export interface components {
                 };
             };
         };
+        AdminStatementMetaRequest: {
+            meta: boolean;
+            /** @default false */
+            acknowledgeResponses: boolean;
+        };
+        AdminStatementMetaResponse: {
+            data: {
+                statementId: number;
+                meta: boolean;
+                changed: boolean;
+                links: {
+                    statements: string;
+                };
+            };
+        };
         AdminSeedStatementRequest: {
+            /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromId: number | null;
+            /** @default false */
+            isMeta: boolean;
         };
         AdminSeedStatementResponse: {
             data: {
                 statementId: number | null;
                 derivedFromId: number | null;
                 provenanceRecorded: boolean | null;
+                /** @description null: not asked to be meta; false: added, but not marked meta. */
+                metaRecorded: boolean | null;
                 links: {
                     statements: string;
                 };
@@ -1530,6 +2171,10 @@ export interface components {
             /** @enum {string} */
             moderation: "approved" | "pending" | "hidden";
             seed: boolean;
+            /** @description A meta statement asks about the participant, not the topic (#415). */
+            meta: boolean;
+            /** @description Someone other than its author has responded; a meta change then needs acknowledgeResponses. */
+            hasResponses: boolean;
             featured: boolean;
             votes: {
                 agree: number;
@@ -1570,6 +2215,29 @@ export interface components {
             data: {
                 changed: boolean;
                 changedFields: string[];
+                settings: components["schemas"]["AdminSettings"];
+            };
+        };
+        /**
+         * @description Which channels reminders may use: wiki-mail only, talk page only, or both.
+         * @enum {string}
+         */
+        ReminderChannels: "email" | "talk" | "both";
+        AdminReminderChannelsRequest: {
+            channels: components["schemas"]["ReminderChannels"];
+        };
+        AdminNewStatementsRequest: {
+            closed: boolean;
+        };
+        AdminNewStatementsResponse: {
+            data: {
+                changed: boolean;
+                settings: components["schemas"]["AdminSettings"];
+            };
+        };
+        AdminReminderChannelsResponse: {
+            data: {
+                changed: boolean;
                 settings: components["schemas"]["AdminSettings"];
             };
         };
@@ -1632,6 +2300,8 @@ export interface components {
                 phaseRoute: string;
                 phaseRouteLabel: string;
                 polisId: string;
+                reminderChannels: components["schemas"]["ReminderChannels"];
+                newStatementsClosed: boolean;
             };
             recommendations: components["schemas"]["AdminRecommendations"];
             eligibility: {
@@ -1643,13 +2313,14 @@ export interface components {
             };
             capabilities: {
                 edit: boolean;
-                /** @description Whether this viewer may move the consultation into or out of demo (site admins only). */
+                /** @description Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started). */
                 switchDemo: boolean;
             };
-            locks: {
-                gated: boolean;
-                gatingType: boolean;
-                showUsernames: boolean;
+            accessChange: {
+                /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
+                roundStarted: boolean;
+                /** @description Whether a narrower admission answer could take access away from anybody: someone has joined, an invitation is stored, or an access code has been redeemed. */
+                peopleAffected: boolean;
             };
             links: {
                 self: string;
@@ -1804,7 +2475,8 @@ export interface components {
                     statementCount: number;
                     largestShift: null | {
                         text: string;
-                        shift: number;
+                        /** @description Whole points; null before the final report (the statement is named without its exact shift). */
+                        shift: number | null;
                     };
                     excludedStatementCount: number;
                     excludedParticipantCount: number;
@@ -1944,6 +2616,7 @@ export interface components {
             invitations: components["schemas"]["AdminInvitation"][];
             capabilities: {
                 manageInvitations: boolean;
+                addInvitations: boolean;
             };
             links: {
                 self: string;
@@ -1986,6 +2659,120 @@ export interface components {
             links: {
                 invitations: string;
             };
+        };
+        AdminAccessCodeBatchesResponse: {
+            data: components["schemas"]["AdminAccessCodeBatches"];
+        };
+        AdminAccessCodeBatches: {
+            conversation: {
+                id: number;
+                slug: string;
+                title: string;
+            };
+            /** @description Newest first. */
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+            capabilities: {
+                /** @description Whether the caller may make, import and withdraw codes (an organizer or a site admin). A moderator reads the counts only. */
+                manage: boolean;
+            };
+            limits: components["schemas"]["AdminAccessCodeLimits"];
+            links: {
+                self: string;
+                conversation: string;
+                /** @description Path of the page where a code is entered. A link to hand out is this path with ?v=<code>. */
+                entry: string;
+            };
+        };
+        AdminAccessCodeBatch: {
+            id: number;
+            /** @description Null for a batch made on the command line without a label. */
+            label: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The three counts add up to the size of the batch. A code withdrawn after someone joined with it stays under redeemed, so withdrawing one participant's access moves no count. */
+            counts: {
+                /** @description Nobody has joined with the code yet. */
+                unused: number;
+                /** @description Somebody joined with the code. */
+                redeemed: number;
+                /** @description Withdrawn before anybody joined with it. */
+                withdrawn: number;
+            };
+        };
+        AdminAccessCodeLimits: {
+            /** @description The most codes one request may make or import. */
+            codesPerRequest: number;
+            codeMinLength: number;
+            codeMaxLength: number;
+            /** @description An imported code shorter than this, or of digits only, is counted as easy to guess. */
+            weakCodeLength: number;
+        };
+        AdminAccessCodeBatchRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
+            label: string;
+            count: number;
+        };
+        AdminAccessCodeBatchCreatedResponse: {
+            data: components["schemas"]["AdminAccessCodeBatchCreated"];
+        };
+        AdminAccessCodeBatchCreated: {
+            batchId: number;
+            /** @description The new codes. Returned by this answer only. */
+            codes: string[];
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
+        };
+        AdminAccessCodeBatchWithdrawalResponse: {
+            data: {
+                batchId: number;
+                /** @description How many codes this request withdrew. */
+                withdrawn: number;
+                batches: components["schemas"]["AdminAccessCodeBatch"][];
+            };
+        };
+        AdminAccessCodeWithdrawalRequest: {
+            /** @description As typed: capitals, spaces and hyphens do not matter. */
+            code: string;
+        };
+        AdminAccessCodeWithdrawalResponse: {
+            data: {
+                /**
+                 * @description Nobody gets in with this code. Also true for a code that never existed here or was withdrawn before.
+                 * @constant
+                 */
+                withdrawn: true;
+                /** @description Somebody had joined with this code; that account is logged out on its next request. Never says which account. */
+                accountLoggedOut: boolean;
+            };
+        };
+        AdminParticipantAccessWithdrawalResponse: {
+            data: {
+                participantId: number;
+                /** @constant */
+                withdrawn: true;
+            };
+        };
+        AdminAccessCodeImportRequest: {
+            /** @description Shown to organizers, also in print. No control characters (such as line breaks) and no format characters (such as direction overrides), except the zero-width joiner and non-joiner. */
+            label: string;
+            /** @description One line of the organizer's list per item. */
+            codes: string[];
+        };
+        AdminAccessCodeImportResponse: {
+            data: components["schemas"]["AdminAccessCodeImportReceipt"];
+        };
+        AdminAccessCodeImportReceipt: {
+            /** @description The new batch, or null when no line was a valid new code and nothing was saved. */
+            batchId: number | null;
+            outcome: {
+                added: number;
+                /** @description Lines left out because the code is listed twice or exists in this consultation already. Counted, never listed. */
+                duplicates: number;
+                /** @description Imported codes that are easy to guess. Counted, never listed. */
+                weak: number;
+                /** @description Lines that are not a code, as read (capitals; spaces and hyphens removed). They were not saved. */
+                rejected: string[];
+            };
+            batches: components["schemas"]["AdminAccessCodeBatch"][];
         };
         AdminFlagQueueResponse: {
             data: components["schemas"]["AdminFlagQueue"];
@@ -2076,6 +2863,8 @@ export interface components {
         };
         AdminParticipant: {
             participantId: number;
+            /** @description Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch. */
+            canWithdrawAccess: boolean;
             /** @description The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only. */
             username: string | null;
             pseudonym: string;
@@ -2087,6 +2876,19 @@ export interface components {
             /** Format: date-time */
             lastEngagementAt: string | null;
             access: components["schemas"]["AdminParticipantAccess"];
+            eligibility?: components["schemas"]["AdminParticipantEligibility"];
+        };
+        /** @description On a consultation with wiki-based access, for a viewer who organizes it or is a site admin: this person's eligibility labels and what explains them, from the invitation list and the stored checks only. Absent for a viewer who moderates but does not organize (who sees pseudonyms only), and on every other consultation. Never an observed value. */
+        AdminParticipantEligibility: {
+            /** @description Zero or more of: invited (on the invitation list), eligible (the stored check counts as eligible), no_longer_eligible (not invited, and a stored check that does not count as eligible). Empty when not invited and no check has answered yet. */
+            labels: ("invited" | "eligible" | "no_longer_eligible")[];
+            /** @description The policy's rules the stored check found not met, each once, when the label is no_longer_eligible; null when there are none to name or they cannot be paired with the policy. */
+            rulesNotMet: components["schemas"]["EligibilityPolicyRule"][] | null;
+            /**
+             * Format: date
+             * @description The UTC day (YYYY-MM-DD) of the stored check, when a label rests on it (eligible or no_longer_eligible); otherwise null. Only the day: a check runs on the person's own page view, so its time of day is not sent.
+             */
+            checkedOn: string | null;
         };
         AdminStatementProgress: {
             total: number;
@@ -2136,6 +2938,8 @@ export interface components {
             /** @description Once, on the first page after a logout: which note to show (logged-out: any account; voucher: a single-consultation account, with how to come back to it; revoked: logged out because its code was withdrawn). Null on every other request. */
             logoutNotice?: ("logged-out" | "voucher" | "revoked") | null;
             capabilities: components["schemas"]["SiteCapabilities"];
+            /** @description Maintenance mode is on (#619): participation is paused. Writes answer 503 with error code `maintenance` and a Retry-After header, for everyone; reads of the participation pages do too, except for site admins. */
+            maintenance: boolean;
             csrfToken: string;
             developerLogins: components["schemas"]["DeveloperLogin"][];
             gitVersion: string;
@@ -2215,6 +3019,8 @@ export interface components {
         ModerationLog: {
             slug: string;
             title: string;
+            /** @description Participant pseudonyms and event times are withheld after close. */
+            anonymized: boolean;
             events: components["schemas"]["ModerationLogEvent"][];
             links: components["schemas"]["ParticipantPageLinks"];
         };
@@ -2271,13 +3077,31 @@ export interface components {
             /** @enum {string|null} */
             spaceWarning: "real" | "demo" | null;
             scheduledTransition: components["schemas"]["ScheduledTransition"] | null;
+            /** @description True while an open consultation is in the Cleanup phase (the phase_cleanup stage after arguments, not the report-pending cleanup window), a quiet pause in which participants have nothing to do. */
+            cleanup: boolean;
             tabs: components["schemas"]["ConversationWorkspaceTab"][];
             /** @enum {string|null} */
             defaultTab: "vote" | "results" | "arguments" | "informed-voting" | "p6-results" | null;
             reveal: components["schemas"]["ConversationWorkspaceReveal"] | null;
+            /** @description Set while the participation has no consent record, in practice or from before #517 (#518): the message key to show next to the tick. Null otherwise. */
+            practiceConsent?: components["schemas"]["PracticeConsentPrompt"] | null;
+            /** @description Set for a participant who joined and then lost access (#405 part c): the process loads read-only with a notice, and every action is refused with the access reason. Null otherwise. */
+            accessLost?: components["schemas"]["ConversationWorkspaceAccessLost"] | null;
             statementContribution: components["schemas"]["ConversationWorkspaceStatementContribution"];
             capabilities: components["schemas"]["ConversationWorkspaceCapabilities"];
             links: components["schemas"]["ConversationWorkspaceLinks"];
+        };
+        ConversationWorkspaceAccessLost: {
+            /** @enum {string} */
+            gatingType: "invite_only" | "wiki_based";
+            /** @description The refusal reason key of the gating type, as in the access_required refusal. */
+            reason: string;
+            /** @description The organizer's How to ask for access text, shown as written. */
+            requestText: string | null;
+        };
+        PracticeConsentPrompt: {
+            /** @enum {string} */
+            messageKey: "accept-consent" | "accept-consent-voucher";
         };
         ConversationWorkspaceViewer: {
             /** @enum {string} */
@@ -2417,6 +3241,21 @@ export interface components {
                 home: string;
                 manageInvites: string | null;
             };
+            eligibility?: components["schemas"]["ParticipationEntryEligibility"];
+        };
+        /** @description Why a wiki-based check refused this person, sent only to them and only on a wiki-based refusal (#529). Never an observed value. */
+        ParticipationEntryEligibility: {
+            /** @enum {string} */
+            outcome: "not_eligible" | "no_account" | "indeterminate" | "unavailable";
+            /** @description The policy's rules not met (not_eligible) or not measured (indeterminate), each once; null when there are none to name or they cannot be paired with the policy. */
+            rules: components["schemas"]["EligibilityPolicyRule"][] | null;
+            /**
+             * Format: date-time
+             * @description When the check can run again, when that is later than now.
+             */
+            retryAt: string | null;
+            /** @description False when no later visit can run the check (no checker configured, or the consultation is closed): then retryAt is null and the page offers no Try again. */
+            checksAgain: boolean;
         };
         ParticipationEntryResponse: {
             data: components["schemas"]["JoinParticipationEntry"] | components["schemas"]["RedirectParticipationEntry"] | components["schemas"]["InviteDeniedParticipationEntry"];
@@ -2444,8 +3283,6 @@ export interface components {
                 email: boolean;
                 talkPage: boolean;
             };
-            /** @enum {string|null} */
-            eligibilityStatus: "eligible" | "not_required" | null;
             links: {
                 conversation: string;
                 about: string;
@@ -2454,7 +3291,26 @@ export interface components {
         ExploreStateResponse: {
             data: components["schemas"]["ExploreState"];
         };
+        StatementCheckRequest: {
+            text: string;
+            /** @description For a rewording: the similar check compares it with the other rewordings of this statement (#561). */
+            derivedFromStatementId?: number | null;
+        };
+        StatementCheckResponse: {
+            data: {
+                criterion: string;
+                noticed: boolean;
+                /** @description The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one. */
+                existing: null | {
+                    text: string;
+                };
+                /** @description A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark). */
+                suggestion: string | null;
+            };
+        };
         ExploreState: {
+            /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
+            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -2478,6 +3334,8 @@ export interface components {
         };
         NewStatementAvailability: {
             unlocked: boolean;
+            /** @description The organizer closed new statements by hand (#304 part a). Rewordings are still accepted. */
+            closed: boolean;
             unlockAfter: number;
             quota: number;
             used: number;
@@ -2535,6 +3393,11 @@ export interface components {
             statement: string;
             canVote: boolean;
             voted: boolean;
+            /**
+             * @description The participant's own answer to this card, read from the voting service's database for this request and not stored. Null when the card is not answered, or when the answer cannot be read.
+             * @enum {string|null}
+             */
+            choice: "agree" | "pass" | "disagree" | null;
             arguments: {
                 for: components["schemas"]["InformedVotingArgument"][];
                 against: components["schemas"]["InformedVotingArgument"][];
@@ -2568,15 +3431,30 @@ export interface components {
                 informedVoting: string;
             };
         };
+        /** @description A live participant range, an exact count in admin or post-close views, or null when unavailable. */
+        ReportedParticipantCount: number | {
+            lower: number;
+            upper: number;
+        } | null;
+        /** @description A percentage of responses before the final report: the band of ten points the exact share falls in, lower edge included (0-10, 10-20, ..., 90-100; 100 is in 90-100). Provisional band edges (owner decision, 2026-12-11). Agree, pass and disagree add up to 100, so when all three shares are multiples of ten the exact shares can be inferred from the three bands. */
+        PercentageBand: {
+            lower: number;
+            upper: number;
+        };
+        /** @description A percentage of responses: a whole percent in the final report, a band before it (preliminary results and a site admin's preview). */
+        ReportedPercentage: number | components["schemas"]["PercentageBand"];
         IntermediateResultsResponse: {
             data: components["schemas"]["IntermediateResults"];
         };
         IntermediateResults: {
             slug: string;
             title: string;
-            /** @enum {string} */
-            state: "ready" | "recomputing" | "pending";
-            participantCount: number | null;
+            /**
+             * @description Pending when there are no intermediate results available to show.
+             * @enum {string}
+             */
+            state: "ready" | "pending";
+            participantCount: components["schemas"]["ReportedParticipantCount"];
             smallSample: boolean;
             consensus: components["schemas"]["IntermediateResultPosition"][];
             groups: components["schemas"]["IntermediateResultGroup"][];
@@ -2586,7 +3464,7 @@ export interface components {
             /** @enum {string} */
             choice: "agree" | "disagree";
             statement: string;
-            percentage: number;
+            percentage: components["schemas"]["PercentageBand"];
         };
         IntermediateResultGroup: {
             label: string;
@@ -2610,30 +3488,46 @@ export interface components {
             openedAt: string;
             /** Format: date-time */
             closedAt: string | null;
+            /** @description One row per phase on the consultation's route, in route order. Preparation and the phases the route skips are left out. The dates come from the audit log (#599). */
+            phases: components["schemas"]["ResultsReportPhase"][];
             context: {
                 phase: string;
                 /** @enum {string} */
                 status: "provisional" | "final";
                 method: string;
+                /** @description Site-admin preview only: the rounds whose results the preview shows, as phase identifiers, in phase order. Empty without results. */
+                sources?: ("submission" | "argument_mapping" | "informed_voting")[];
             };
             participation: {
-                initialRound: number | null;
-                informedRound: number | null;
-                matchedRounds: number | null;
+                initialRound: components["schemas"]["ReportedParticipantCount"];
+                informedRound: components["schemas"]["ReportedParticipantCount"];
+                /** @description Count of people who responded in both rounds. Present only in the full report after close (null there when the count is not available); absent from every other view. */
+                matchedRounds?: number | null;
             };
             dataAvailability: {
                 detailedCounts: boolean;
                 opinionGroups: boolean;
+                /** @description True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement. */
                 personalLens: boolean;
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
+                /**
+                 * @description Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it.
+                 * @enum {string}
+                 */
+                informedRound?: "included" | "pending" | "skipped";
             };
             moderation: {
-                excludedStatements: number;
-                excludedParticipants: number;
+                excludedStatements: number | null;
+                excludedParticipants: number | null;
             };
             statements: components["schemas"]["ResultsStatement"][];
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
+            /** @description Finished Explore groups in the site-admin preview. */
+            initialOpinionGroups?: components["schemas"]["ResultsOpinionGroup"][];
+            /** @description Overall answers to the Explore round's meta statements (statements about the participant, not the topic). Present only in the full report after close and in the site-admin preview once Explore has ended; absent from every other view, and when the answers cannot be read. */
+            metaStatements?: components["schemas"]["ResultsMetaStatement"][];
+            metaStatementsByGroup?: components["schemas"]["ResultsMetaStatementsByGroup"];
             viewer: {
                 participating: boolean;
                 pseudonym: string | null;
@@ -2641,20 +3535,123 @@ export interface components {
                 revealState: "pending" | "open" | "revealed" | "expired" | null;
             };
             links: components["schemas"]["ResultsLinks"];
+            answerPairs?: components["schemas"]["AnswerPairs"];
+            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            answerChanges?: {
+                featuredStatementId: number;
+                table: components["schemas"]["AnswerTable"];
+            }[];
+        };
+        ResultsMetaStatement: {
+            statement: string;
+            tally: components["schemas"]["VoteTally"];
+        };
+        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
+        ResultsMetaStatementsByGroup: {
+            /**
+             * @description Withheld, with no statements, when any Explore opinion group has fewer than 10 members, when moderation excluded a participant, or when the groups cannot be read.
+             * @enum {string}
+             */
+            status: "shown" | "withheld";
+            /** @description A cell with display small holds a count from 1 to one less than this (5). */
+            smallCountLimit: number;
+            statements: {
+                statement: string;
+                /**
+                 * @description Withheld, with no groups, when a group has fewer than 10 responses to this statement or when no safe choice of hidden cells exists.
+                 * @enum {string}
+                 */
+                status: "shown" | "withheld";
+                /** @description One entry per Explore opinion group, in group order. */
+                groups: {
+                    agree: components["schemas"]["ResultsGroupCell"];
+                    disagree: components["schemas"]["ResultsGroupCell"];
+                    pass: components["schemas"]["ResultsGroupCell"];
+                }[];
+            }[];
+        };
+        /** @description One cell of a table that crosses answers with opinion groups. The server hides small counts, and further cells so that no hidden count can be worked out from the totals. */
+        ResultsGroupCell: {
+            /**
+             * @description exact: the percentage is given, and the count too in the final report (before it, in a site admin's preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
+             * @enum {string}
+             */
+            display: "exact" | "small" | "withheld";
+            count: number | null;
+            /** @description Share of the group's responses to the statement: a whole percent in the final report, a band before it; null unless display is exact. */
+            percentage: components["schemas"]["ReportedPercentage"] | null;
+        };
+        ResultsReportPhase: {
+            /** @enum {string} */
+            key: "submission" | "featured_selection" | "argument_mapping" | "cleanup" | "informed_voting" | "public_results";
+            /** @enum {string} */
+            state: "not_started" | "running" | "ended";
+            /**
+             * Format: date-time
+             * @description Null when the phase has not started, or when its start was not recorded.
+             */
+            startedAt: string | null;
+            /**
+             * Format: date-time
+             * @description Null when the phase has not ended, or when its end was not recorded.
+             */
+            endedAt: string | null;
         };
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses. */
+            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
-            /** @enum {string|null} */
+            /**
+             * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
+             * @enum {string|null}
+             */
             viewerChoice: "agree" | "pass" | "disagree" | null;
-            /** @enum {string|null} */
+            /**
+             * @description Not used: always null. Opinion groups are not part of the personal view.
+             * @enum {string|null}
+             */
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
+            /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
+            /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
+            arguments?: {
+                for: string[];
+                against: string[];
+            };
+        };
+        /** @description A cross table of answers over many participants. Rows and columns follow the order named where the table is used. Withheld as a whole, without any number, when fewer people than the reporting floor are in it (belowFloor). No single cell is suppressed: a table is shown whole or not at all. */
+        AnswerTable: {
+            /** @description Fewer people in the table than the reporting floor (10): base, percentages and counts are null. */
+            belowFloor: boolean;
+            /** @description How many people the table counts: exact after close, a range of five before. */
+            base: components["schemas"]["ReportedParticipantCount"];
+            /** @description Each cell as a percentage of the base: a whole percent, rounded once by the server, after close; a band of ten points before close, as every percentage before the final report. */
+            percentages: components["schemas"]["ReportedPercentage"][][] | null;
+            /** @description Each cell as an exact number of people; null before close, where the results show no exact counts. */
+            counts: number[][] | null;
+        };
+        /** @description How the answers to two featured statements combine in the informed opinion round, for every two statements. Present only in the full view (joined participants from the Report phase; after close also organizers and site admins) of a consultation in which at least 25 people took part in the informed opinion round; absent everywhere else, including previews and the public report, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from viewerChoice on the two statements. */
+        AnswerPairs: {
+            pairs: {
+                /** @description Featured statement id of the rows. */
+                a: number;
+                /** @description Featured statement id of the columns. */
+                b: number;
+                /** @description Three by three, in the order agree, pass, disagree, over everyone who answered both statements. */
+                grid: components["schemas"]["AnswerTable"];
+                /** @description Two by two, in the order agree, disagree, over everyone who agreed or disagreed with both statements. */
+                quadrants: components["schemas"]["AnswerTable"];
+            }[];
+            /** @description The pair the view opens on: among the statements the reader answered, the pair whose quadrants are closest to a quarter each; for a reader without own answers, or without such a pair, the most even pair of all. Always a pair whose tables are shown; null when no pair is shown. */
+            default: {
+                a: number;
+                b: number;
+            } | null;
         };
         PersonalDelta: {
             /** @enum {string} */
@@ -2666,30 +3663,36 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
             counts: {
-                agree: number;
-                pass: number;
-                disagree: number;
-                voters: number;
+                agree: number | null;
+                pass: number | null;
+                disagree: number | null;
+                /** @description The number of responses: exact in the final report, a range of five before it. */
+                voters: number | {
+                    lower: number;
+                    upper: number;
+                };
             } | null;
-            /** @description Whole percent of all responses, rounded half up once by the server; null below the floor. */
+            /** @description Share of all responses; null below the floor. In the final report a whole percent, rounded half up once by the server; before it (preliminary results and a preview) a band. */
             percentages: {
-                agree: number;
-                pass: number;
-                disagree: number;
+                agree: components["schemas"]["ReportedPercentage"];
+                pass: components["schemas"]["ReportedPercentage"];
+                disagree: components["schemas"]["ReportedPercentage"];
             } | null;
         };
         ResultsOpinionGroup: {
             label: string;
-            memberCount: number | null;
+            memberCount: components["schemas"]["ReportedParticipantCount"];
+            /** @description Small group shown in the admin preview without its size or positions. */
+            belowFloor?: boolean;
             positions: components["schemas"]["ResultsGroupPosition"][];
         };
         ResultsGroupPosition: {
             /** @enum {string} */
             choice: "agree" | "disagree";
             statement: string;
-            percentage: number | null;
+            percentage: components["schemas"]["ReportedPercentage"] | null;
         };
         ResultsLinks: {
             self: string;
@@ -2757,6 +3760,7 @@ export interface components {
         };
         ArgumentItem: {
             id: number;
+            /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             body: string;
             own: boolean;
             selected: boolean;
@@ -2783,6 +3787,7 @@ export interface components {
         CreateArgumentRequest: {
             /** @enum {string} */
             side: "pro" | "con";
+            /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             body: string;
         };
         ArgumentCommandLinks: {
@@ -2832,6 +3837,77 @@ export interface components {
             category: "personal_attack" | "privacy" | "off_topic" | "other";
             detail?: string | null;
         };
+        PracticeConsentRequest: {
+            /** @constant */
+            consent: true;
+        };
+        PracticeConsentResponse: {
+            data: components["schemas"]["PracticeConsentReceipt"];
+        };
+        PracticeConsentReceipt: {
+            slug: string;
+            /** @description False when the consent was already recorded. */
+            recorded: boolean;
+            links: {
+                conversation: string;
+            };
+        };
+        AccessCodePageResponse: {
+            data: components["schemas"]["AccessCodePage"];
+        };
+        AccessCodePage: {
+            /** @description The consultation's title, as its organizers wrote it. */
+            title: string;
+            links: {
+                conversation: string;
+            };
+        };
+        AccessCodeEntryRequest: {
+            /** @description The access code as typed or as it came in a link. Capitals, spaces and hyphens do not matter. */
+            code: string;
+            /** @description True after the visitor agreed that the account logged in in this browser is logged out. */
+            confirm?: boolean;
+            /** @description True when the code came from a link (?v=) and was not typed. */
+            linked?: boolean;
+        };
+        AccessCodeEntryResponse: {
+            data: components["schemas"]["AccessCodeEntryReceipt"];
+        };
+        AccessCodeEntryReceipt: {
+            links: {
+                /** @description The consultation's page, to load afresh. */
+                conversation: string;
+            };
+        };
+        AccessCodeTooShortDetails: {
+            /** @description The fewest letters and digits an access code can have. */
+            minLength: number;
+        };
+        AccessCodeInvalidDetails: {
+            /** @description True when what was sent contains I, L, O or U, which generated codes never use. It depends on what was sent only, never on whether a code exists. */
+            excludedLetters: boolean;
+        };
+        AccessCodeThrottledDetails: {
+            retryAfterSeconds: number;
+        };
+        AccessCodeSwitchDetails: {
+            /**
+             * @description The kind of account that continuing logs out of this browser.
+             * @enum {string}
+             */
+            current: "wikimedia" | "access-code";
+            /** @description For an access-code account: the consultation it belongs to. Null for a Wikimedia account. */
+            currentConsultation: {
+                title: string;
+                href: string;
+            } | null;
+            /** @description The consultation the code is for. */
+            consultation: {
+                title: string;
+                /** @description The start of its introduction as plain text; empty when it has none. */
+                excerpt: string;
+            };
+        };
         ContentFlagResponse: {
             data: components["schemas"]["ContentFlagReceipt"];
         };
@@ -2849,8 +3925,11 @@ export interface components {
             };
         };
         CreateStatementRequest: {
+            /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromStatementId?: number | null;
+            /** @description The participant confirmed a rewording that is far from its original (#469). Without it, such a rewording answers 409 derivative_similarity_too_low as a question; the server records the confirmation from the score, not from this flag. */
+            confirmedRewording?: boolean;
         };
         StatementCreationResponse: {
             data: components["schemas"]["StatementCreationReceipt"];
@@ -2877,10 +3956,10 @@ export interface components {
             phases: components["schemas"]["ConversationPhase"][];
             scheduledTransition: components["schemas"]["ScheduledTransition"] | null;
             pseudonym: string | null;
-            statistics: components["schemas"]["ConversationStatistics"];
+            statistics: components["schemas"]["ConversationStatistics"] | null;
             personal: components["schemas"]["PersonalContributions"] | null;
             outputs: components["schemas"]["ConversationOutput"][];
-            moderation: components["schemas"]["ConversationModeration"];
+            moderation: components["schemas"]["ConversationModeration"] | null;
             capabilities: components["schemas"]["ConversationAboutCapabilities"];
             links: components["schemas"]["ConversationAboutLinks"];
         };
@@ -2888,12 +3967,14 @@ export interface components {
             key: string;
             label: string;
         };
+        /** @description Joined participants receive the full figures. After close, the public receives participant counts per round. */
         ConversationStatistics: {
-            participants: number | null;
-            statementVotes: number | null;
-            statements: number | null;
-            arguments: number;
-            argumentContributors: number;
+            participants: components["schemas"]["ReportedParticipantCount"];
+            informedParticipants?: components["schemas"]["ReportedParticipantCount"];
+            statementVotes?: number | null;
+            statements?: number | null;
+            arguments?: number;
+            argumentContributors?: components["schemas"]["ReportedParticipantCount"];
         };
         PersonalContributions: {
             statementsSuggested: number;
@@ -2903,7 +3984,7 @@ export interface components {
             argumentsRated: number;
         };
         ConversationModeration: {
-            eventCount: number;
+            eventCount: number | null;
             href: string;
         };
         ConversationAboutCapabilities: {
@@ -3421,6 +4502,551 @@ export interface operations {
             };
         };
     };
+    getStaffReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Staff reminder state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReminderResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postStaffReminderDryRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffReminderDryRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Per person and channel: the username and the delivery row's outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReminderDryRunResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing recorded: this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postStaffReminderSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffReminderSendRequest"];
+            };
+        };
+        responses: {
+            /** @description Per person and channel: the username and the delivery row's outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReminderDryRunResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing recorded or sent: sending is not set up on this server (send_unavailable), the recipients per channel differ from confirmedCounts (counts_changed), this message was already recorded today (reminder_exists), it is not due now (not_due), no staff member joined and ticked a channel (no_recipients), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getParticipantReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Participant reminder state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantRemindersResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postParticipantReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParticipantReminderQueueRequest"];
+            };
+        };
+        responses: {
+            /** @description The queued reminder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantReminderQueueResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing queued: this message is already recorded for that day (reminder_exists), it is not due now (not_due), the day is before today or more than 31 days ahead (day_not_allowed), reminders are paused (reminders_paused), or the wiki is unknown to the bot (unknown_wiki) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Maintenance mode is on */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postParticipantReminderRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                reminderId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reminder's rows per channel and outcome, as counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantReminderRunResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Super admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or no such reminder on it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Nothing handed out: the reminder's day has not come (not_yet), reminders are paused (reminders_paused), the wiki is unknown to the bot (unknown_wiki), or another run is in progress (batch_busy) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many runs */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Maintenance mode is on */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUpdatesDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts per channel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdatesDownloadResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postUpdatesDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatesDownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description The file, as an attachment (Content-Disposition) named by consultation and UTC time made, with Cache-Control: no-store. csv: UTF-8 with a byte order mark; columns username, agreed_to_wiki_mail, agreed_to_talk_page, consultation, made_utc, statements_left (statements the person has not answered yet in the phase that is open now; empty when no such phase is open; the word error when the number could not be looked up); a username that a spreadsheet program would read as a formula has a single quote in front. talk_list: one User talk:Name per line, talk-page opt-ins only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid request: no such file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many downloads */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getAdminConversationTermination: {
         parameters: {
             query?: never;
@@ -3601,13 +5227,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Public moderation history */
+            /** @description Joined participant or anonymized public moderation history */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ModerationLogResponse"];
+                };
+            };
+            /** @description Authentication required before close */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Conversation access denied */
@@ -3680,6 +5315,171 @@ export interface operations {
             };
             /** @description Participation required */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getReminderSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's consultations and choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putReminderSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsUpdateResponse"];
+                };
+            };
+            /** @description Invalid request: every channel and message type must be given as true or false */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No consultation with this slug that the caller joined (the two cases answer alike) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postReminderMailCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the check found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderMailCheckResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An access-code or practice account: it gets no reminders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3820,6 +5620,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getPseudonymSuggestions: {
@@ -3844,6 +5653,15 @@ export interface operations {
             };
             /** @description Authentication required */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No five free pseudonym suggestions could be generated (code `pseudonyms_unavailable`); never a shorter list */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4118,7 +5936,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResultsReportResponse"];
                 };
             };
-            /** @description Authentication required for personal-only results */
+            /** @description Authentication required before close */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4167,7 +5985,7 @@ export interface operations {
                     "application/json": components["schemas"]["IntermediateResultsResponse"];
                 };
             };
-            /** @description Authentication required for personal-only results */
+            /** @description Authentication required before close */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4481,6 +6299,188 @@ export interface operations {
             };
         };
     };
+    createPracticeConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Consent recorded, or already recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeConsentResponse"];
+                };
+            };
+            /** @description The tick is missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No conversation with this slug */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No participation: the conversation was not opened (practice) or joined */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAccessCodePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The consultation's title */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCodePageResponse"];
+                };
+            };
+            /** @description No consultation with this slug that takes access codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    enterAccessCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessCodeEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Logged in with the code's account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCodeEntryResponse"];
+                };
+            };
+            /** @description Malformed body, no code, or shorter than any code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The code cannot be used, or its link no longer logs in */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No consultation with this slug that takes access codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Another account is logged in in this browser */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many refused codes; wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     createContentFlag: {
         parameters: {
             query?: never;
@@ -4550,7 +6550,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Participation missing or flags closed */
+            /** @description Participation missing, flags closed, or the argument is your own */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4642,6 +6642,78 @@ export interface operations {
             };
         };
     };
+    checkStatementDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description What the check noticed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementCheckResponse"];
+                };
+            };
+            /** @description Not a text of 1 to 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No access to this consultation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown criterion, or not for this consultation's language */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Join the consultation first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     createStatement: {
         parameters: {
             query?: never;
@@ -4704,7 +6776,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Quota, derivative similarity, identical statement already in the conversation, idempotency conflict, or unknown outcome */
+            /** @description Quota, new statements closed by the organizer (new_statements_closed), derivative similarity, identical statement already in the conversation, a meta statement as parent (meta_not_rewordable), idempotency conflict, or unknown outcome */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5030,6 +7102,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description No invitation can be added: the last participation phase has ended (join_closed), or access is neither invite-only nor wiki-based (invitations_not_in_effect) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Invitations could not be saved atomically */
             503: {
                 headers: {
@@ -5082,6 +7163,416 @@ export interface operations {
             };
             /** @description Conversation or invitation not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminConversationAccessCodeBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batches and counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchesResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation moderation permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The new codes, once, and the refreshed batches */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchCreatedResponse"];
+                };
+            };
+            /** @description No label, or a count outside 1 to 20000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; no code was made */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeBatchWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                batchId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many codes were withdrawn, and the refreshed batches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeBatchWithdrawalResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or no such batch in it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeWithdrawalRequest"];
+            };
+        };
+        responses: {
+            /** @description The one answer */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeWithdrawalResponse"];
+                };
+            };
+            /** @description Nothing that can be a code; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationParticipantAccessWithdrawal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                participantId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Access withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminParticipantAccessWithdrawalResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found, or the participant has not joined it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The participant did not join with an access code (not_a_code_account) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminConversationAccessCodeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAccessCodeImportRequest"];
+            };
+        };
+        responses: {
+            /** @description What was imported, and the refreshed batches */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccessCodeImportResponse"];
+                };
+            };
+            /** @description No label, or no list of lines; the refusal does not repeat the body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The batch could not be saved; nothing was imported */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5508,6 +7999,112 @@ export interface operations {
             };
         };
     };
+    putAdminConversationReminderChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReminderChannelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReminderChannelsResponse"];
+                };
+            };
+            /** @description Not one of the three choices */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationNewStatements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNewStatementsRequest"];
+            };
+        };
+        responses: {
+            /** @description Update receipt and refreshed settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNewStatementsResponse"];
+                };
+            };
+            /** @description closed is not a boolean */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     putAdminConversationRecommendationTier: {
         parameters: {
             query?: never;
@@ -5761,6 +8358,87 @@ export interface operations {
             };
         };
     };
+    putAdminStatementMeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                statementId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminStatementMetaRequest"];
+            };
+        };
+        responses: {
+            /** @description Meta receipt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStatementMetaResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation moderation permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation or statement not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a seed statement, a featured statement, or responses not acknowledged */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Statement service unavailable; nothing was changed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     putAdminStatementModeration: {
         parameters: {
             query?: never;
@@ -5996,7 +8674,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Command outcome unknown */
+            /** @description Command outcome unknown, or the statement is a meta statement (meta_not_featurable) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6420,7 +9098,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Archive receipt and refreshed lifecycle */
+            /** @description Archive receipt and refreshed lifecycle; archiving or reopening cancels any pending phase schedule */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6509,7 +9187,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Global admin permission required */
+            /** @description Organizer permission required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6518,7 +9196,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The current transition cannot be scheduled */
+            /** @description The current transition cannot be scheduled, or the consultation is archived; reported before a past date-time. Cancelling (null) is always accepted */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6582,6 +9260,15 @@ export interface operations {
             };
             /** @description Publication state or readiness conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Explore moderation data unavailable for an Explore-only report; publication can be retried */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

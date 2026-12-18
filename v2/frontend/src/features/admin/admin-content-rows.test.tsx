@@ -3,7 +3,7 @@ import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {AdminParticipantsPage} from './admin-participants-page';
@@ -11,6 +11,7 @@ import {AdminStatementsPage} from './admin-statements-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {testMessages} from '../../test/handlers';
+import {createMessage} from '../../i18n/messages';
 import {server} from '../../test/server';
 
 /** Content rows (pr-check #524 items): the statement number on every row, a moderation
@@ -29,7 +30,7 @@ const m = (key: string, ...params: (string | number)[]) => params.reduce<string>
 
 function statement(id: number, moderation: Statement['moderation']): Statement {
   return {
-    id, text: `Statement text ${id}.`, moderation, seed: false, featured: false,
+    id, text: `Statement text ${id}.`, moderation, seed: false, meta: false, hasResponses: false, featured: false,
     votes: {agree: 1, pass: 0, disagree: 0}, provenance: null,
   };
 }
@@ -126,7 +127,7 @@ test('Participants names a person by pseudonym when the roster sends no username
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     participants: [{
       participantId: 31, username: null, pseudonym: 'blue-heron', statementProgress: null,
-      arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null,
+      arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null, canWithdrawAccess: false,
       access: {banned: false, changedAt: null, summary: null},
     }],
     dataAvailability: {statementProgress: true},
@@ -137,6 +138,52 @@ test('Participants names a person by pseudonym when the roster sends no username
 
   const button = await screen.findByRole('button', {name: /— blue-heron$/}, {timeout: 10_000});
   expect(button.closest('li')).toHaveTextContent(/^blue-heron/);
+});
+
+test('withdrawing access asks by pseudonym, sends the participant only, and is not offered twice', async () => {
+  const person = (participantId: number, pseudonym: string, canWithdrawAccess: boolean) => ({
+    participantId, username: null, pseudonym, statementProgress: null,
+    arguments: {submitted: 0, prioritized: 0}, lastEngagementAt: null, canWithdrawAccess,
+    access: {banned: false, changedAt: null, summary: null},
+  });
+  server.use(http.get(PEOPLE_URL, () => HttpResponse.json({data: {
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
+    participants: [person(31, 'blue-heron', true), person(32, 'wiki-person', false)],
+    dataAvailability: {statementProgress: true},
+    capabilities: {setParticipantAccess: true},
+    links: {self: PEOPLE_URL, conversation: '/admin/conversations/7'},
+  }})));
+  const sent: Array<{url: string; body: string; csrf: string | null}> = [];
+  server.use(http.post(`${PEOPLE_URL}/:participantId/access-withdrawal`, async ({request}) => {
+    sent.push({url: request.url, body: await request.text(), csrf: request.headers.get('X-CSRFToken')});
+    return HttpResponse.json({data: {participantId: 31, withdrawn: true}});
+  }));
+  const asked: string[] = [];
+  let answer = false;
+  vi.stubGlobal('confirm', (question: string) => { asked.push(question); return answer; });
+  renderPage(<AdminParticipantsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/participants');
+  const label = m('participants-btn-withdraw-access');
+
+  const button = await screen.findByRole('button', {name: `${label} — blue-heron`}, {timeout: 10_000});
+  // Offered only on the row the roster marks; red, because it cannot be undone.
+  expect(screen.getAllByRole('button', {name: new RegExp(`^${label}`)})).toEqual([button]);
+  expect(button).toHaveClass('admin-row__text-button--danger');
+
+  fireEvent.click(button);
+  expect(asked).toEqual([m('participants-withdraw-access-confirm', 'blue-heron')]);
+  expect(sent).toEqual([]);
+  answer = true;
+  fireEvent.click(button);
+
+  const row = button.closest('li')!;
+  await waitFor(() => expect(within(row).queryByRole('button', {name: new RegExp(`^${label}`)})).toBeNull());
+  expect(sent).toEqual([{url: `${PEOPLE_URL}/31/access-withdrawal`, body: '', csrf: 't'}]);
+  // Plain text takes the button's place, and takes the focus the button had.
+  const done = within(row).getByText(m('participants-access-withdrawn'));
+  expect(done.tagName).toBe('SPAN');
+  await waitFor(() => expect(done).toHaveFocus());
+  await waitFor(() => expect(polite()).toHaveTextContent(m('participants-access-withdrawn')));
+  vi.unstubAllGlobals();
 });
 
 test('a link to one statement opens Statements on the list that holds it', async () => {
@@ -158,4 +205,202 @@ test('moving a statement back to unmoderated is said too', async () => {
   await screen.findByText('Statement text 21.', {}, {timeout: 10_000});
   fireEvent.click(within(rowOf(21)).getByRole('button', {name: /unmoderated|pending/i}));
   await waitFor(() => expect(polite()).toHaveTextContent(m('admin-moderation-statement-unmoderated', 21)));
+});
+
+/** Meta statements (#415): seeds only, a warning before changing one people answered. */
+function seedRow(id: number, extra: Partial<Statement> = {}): Statement {
+  return {...statement(id, 'approved'), seed: true, ...extra};
+}
+
+function serveMeta(onPut: (body: {meta: boolean; acknowledgeResponses?: boolean}) => Response) {
+  server.use(http.put(url('/api/v1/admin/conversations/7/statements/:statementId/meta'),
+    async ({request}) => onPut(await request.json() as {meta: boolean; acknowledgeResponses?: boolean})));
+}
+
+/** The meta toggle (#620): one square [m] whose name stays the same and whose aria-pressed
+ *  says the state; the hover text says what a press does. */
+const toggleOf = (id: number) => within(rowOf(id)).getByRole('button', {name: m('meta-statement-label')});
+
+test('only a seed statement offers the meta toggle, and the toggle alone says a row is meta (#620)', async () => {
+  serveWorkspace({approved: [seedRow(12), statement(13, 'approved'), seedRow(14, {meta: true})]});
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  const off = toggleOf(12);
+  expect(off).toBeVisible();
+  expect(off).toHaveAttribute('aria-pressed', 'false');
+  expect(off).toHaveAttribute('title', m('stmts-meta-mark'));
+  expect(off).toHaveTextContent(/^m$/);
+  expect(within(rowOf(13)).queryByRole('button', {name: m('meta-statement-label')})).toBeNull();
+  const on = toggleOf(14);
+  expect(on).toBeVisible();
+  expect(on).toHaveAttribute('aria-pressed', 'true');
+  expect(on).toHaveAttribute('title', m('stmts-meta-unmark'));
+  expect(on).toHaveTextContent(/^m$/);
+  // The "· Meta statement" suffix is gone from a row with the toggle: the pressed m says it.
+  expect(within(rowOf(14)).queryByText(m('meta-statement-label'), {exact: false})).toBeNull();
+  expect(within(rowOf(12)).queryByText(m('meta-statement-label'), {exact: false})).toBeNull();
+});
+
+test('a meta statement without the toggle still says it is meta', async () => {
+  serveWorkspace({approved: [{...statement(15, 'approved'), meta: true}]});
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  await screen.findByText('Statement text 15.', {}, {timeout: 10_000});
+  expect(within(rowOf(15)).queryByRole('button', {name: m('meta-statement-label')})).toBeNull();
+  expect(within(rowOf(15)).getByText(m('meta-statement-label'), {exact: false})).toBeVisible();
+});
+
+test('a featured seed cannot be marked meta', async () => {
+  serveWorkspace({approved: [seedRow(12, {featured: true})]});
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  expect(within(rowOf(12)).queryByRole('button', {name: m('meta-statement-label')})).toBeNull();
+});
+
+test('marking a seed nobody answered yet goes through at once and is said', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({approved: [seedRow(12)]});
+  serveMeta((body) => {
+    bodies.push(body);
+    return HttpResponse.json({data: {statementId: 12, meta: true, changed: true, links: {statements: STATEMENTS_URL}}});
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  fireEvent.click(toggleOf(12));
+  await waitFor(() => expect(polite()).toHaveTextContent(m('flash-meta-marked', 12)));
+  expect(bodies).toEqual([{meta: true, acknowledgeResponses: false}]);
+  expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'true');
+  expect(toggleOf(12)).toHaveAttribute('title', m('stmts-meta-unmark'));
+});
+
+test('a seed with responses warns first, and changes only when confirmed', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({approved: [seedRow(12, {hasResponses: true})]});
+  serveMeta((body) => {
+    bodies.push(body);
+    return HttpResponse.json({data: {statementId: 12, meta: true, changed: true, links: {statements: STATEMENTS_URL}}});
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'false');
+  // A toggle, not a disclosure: opening the warning does not make it "expanded".
+  expect(toggleOf(12)).not.toHaveAttribute('aria-expanded');
+  fireEvent.click(toggleOf(12));
+  const warning = within(rowOf(12)).getByRole('alert');
+  expect(warning).toHaveTextContent(m('stmts-meta-warn-responses', 12));
+  expect(bodies).toEqual([]);
+  // Asking is not changing: the toggle stays unpressed until the change is confirmed.
+  expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'false');
+
+  fireEvent.click(within(warning).getByRole('button', {name: m('common-cancel')}));
+  expect(within(rowOf(12)).queryByRole('alert')).toBeNull();
+  expect(bodies).toEqual([]);
+
+  fireEvent.click(toggleOf(12));
+  fireEvent.click(within(within(rowOf(12)).getByRole('alert')).getByRole('button', {name: m('stmts-meta-mark')}));
+  await waitFor(() => expect(bodies).toEqual([{meta: true, acknowledgeResponses: true}]));
+  await waitFor(() => expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'true'));
+  expect(within(rowOf(12)).queryByRole('alert')).toBeNull();
+});
+
+test('unmarking a meta seed with responses warns first too', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({approved: [seedRow(12, {meta: true, hasResponses: true})]});
+  serveMeta((body) => {
+    bodies.push(body);
+    return HttpResponse.json({data: {statementId: 12, meta: false, changed: true, links: {statements: STATEMENTS_URL}}});
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(toggleOf(12));
+  const warning = within(rowOf(12)).getByRole('alert');
+  expect(bodies).toEqual([]);
+  expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'true');
+
+  fireEvent.click(within(warning).getByRole('button', {name: m('stmts-meta-unmark')}));
+  await waitFor(() => expect(bodies).toEqual([{meta: false, acknowledgeResponses: true}]));
+  await waitFor(() => expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'false'));
+});
+
+test('the seed form can add a meta statement, and says when the mark failed', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({});
+  server.use(http.post(STATEMENTS_URL, async ({request}) => {
+    bodies.push(await request.json());
+    return HttpResponse.json({data: {
+      statementId: 42, derivedFromId: null, provenanceRecorded: null, metaRecorded: false,
+      links: {statements: STATEMENTS_URL},
+    }}, {status: 201});
+  }));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  const text = await screen.findByLabelText(m('stmts-seed-label'), {}, {timeout: 10_000});
+  fireEvent.change(text, {target: {value: 'I would stand as a candidate'}});
+  fireEvent.click(screen.getByRole('checkbox', {name: m('stmts-seed-meta-label')}));
+  fireEvent.submit(text.closest('form')!);
+
+  await waitFor(() => expect(bodies).toEqual([
+    {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true},
+  ]));
+  expect(await screen.findByText(m('flash-seed-added-meta-failed', 42))).toBeVisible();
+});
+
+/** A quiet note from the fourth meta statement (#322, decision 2026-11-07): counted over the
+ *  statements that are not hidden, plain text rather than an alert, and nothing is blocked. */
+// The message has {{PLURAL}}, so it is rendered the way the page renders it.
+const metaNote = (count: number) => screen.queryByText(createMessage('en', testMessages)('stmts-meta-many', count));
+
+test('three meta statements get no note; a fourth, approved or waiting, does', async () => {
+  serveWorkspace({
+    approved: [seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3)],
+    pending: [{...statement(4, 'pending'), meta: true}],
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
+  expect(document.querySelector('.admin-note')).toBeNull();
+});
+
+test('the fourth meta statement brings the note, as text and not as an alert', async () => {
+  serveWorkspace({
+    approved: [seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3, {meta: true})],
+    pending: [{...statement(4, 'pending'), meta: true}],
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
+  const note = metaNote(4)!;
+  expect(note).toBeVisible();
+  expect(note).not.toHaveAttribute('role');
+  expect(note.closest('[role="alert"], [aria-live]')).toBeNull();
+  // Advice only: the seed form and the toggles still work.
+  expect(toggleOf(1)).toBeEnabled();
+});
+
+test('hidden meta statements are not counted', async () => {
+  serveWorkspace({
+    approved: [seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3, {meta: true})],
+    hidden: [{...seedRow(5, {meta: true}), moderation: 'hidden'}],
+  });
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
+  expect(document.querySelector('.admin-note')).toBeNull();
+});
+
+test('marking the fourth meta statement shows the note without a reload', async () => {
+  serveWorkspace({approved: [
+    seedRow(1, {meta: true}), seedRow(2, {meta: true}), seedRow(3, {meta: true}), seedRow(12),
+  ]});
+  serveMeta(() => HttpResponse.json({data: {
+    statementId: 12, meta: true, changed: true, links: {statements: STATEMENTS_URL},
+  }}));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
+  expect(document.querySelector('.admin-note')).toBeNull();
+  fireEvent.click(toggleOf(12));
+  await waitFor(() => expect(metaNote(4)).toBeVisible());
 });

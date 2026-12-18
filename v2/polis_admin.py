@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 import requests
 
 from http_pool import session as _http
+from services.polis_math import RoundOpinionMath, parse_round_opinion_math
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,39 @@ _PG_POOLS_LOCK = threading.Lock()
 _PG_FALLBACK_MAX = int(os.environ.get('POLIS_PG_FALLBACK_MAX', str(_PG_POOL_MAXCONN)))
 _pg_fallback_sem = threading.BoundedSemaphore(_PG_FALLBACK_MAX)
 
+# How long opening a connection to Polis Postgres may take, in seconds. Without a limit
+# an unreachable host holds the request for the system's TCP timeout (minutes). It
+# applies to every Polis Postgres read, so it is generous: a connect over the private
+# network takes milliseconds. Override with POLIS_PG_CONNECT_TIMEOUT. A connect_timeout
+# written in the database URL itself wins.
+_PG_CONNECT_TIMEOUT = int(os.environ.get('POLIS_PG_CONNECT_TIMEOUT', '5'))
+
+# Once a connection is open, connect_timeout no longer applies and statement_timeout is
+# enforced by the server, so neither helps when the server stops answering without
+# closing the connection (a host gone or a network partition). A read then waits in the
+# kernel until TCP gives up, about 15 minutes on Linux defaults. tcp_user_timeout closes
+# the connection when data sent to the server stays unacknowledged for 10 seconds: the
+# server's kernel acknowledges a query within milliseconds, however long the statement
+# runs, so this ends only dead connections; 10 s is twice the connect limit, long enough
+# for a retransmission or two on a congested link. Keepalives (first probe after 30 s idle,
+# then every 10 s) close a connection whose server vanished after it received the query.
+# A key written in the database URL itself wins.
+_PG_TCP_KWARGS = {
+    'keepalives': 1,
+    'keepalives_idle': 30,
+    'keepalives_interval': 10,
+    'keepalives_count': 3,
+    'tcp_user_timeout': 10000,
+}
+
+
+def _pg_connect_kwargs(db_url: str) -> dict:
+    """Extra connect arguments: the connect timeout and the TCP limits on a dead
+    connection, each unless the URL sets its own."""
+    wanted = {'connect_timeout': _PG_CONNECT_TIMEOUT, **_PG_TCP_KWARGS}
+    return {k: v for k, v in wanted.items()
+            if not re.search(rf'(^|[?&\s]){k}\s*=', db_url or '')}
+
 
 class PgFallbackExhausted(Exception):
     """Both the pool and the bounded one-off fallback are saturated — shed load
@@ -75,7 +109,9 @@ def _get_pg_pool(db_url: str):
         pool = _PG_POOLS.get(db_url)
         if pool is None:
             try:
-                pool = psycopg2.pool.ThreadedConnectionPool(1, _PG_POOL_MAXCONN, db_url)
+                pool = psycopg2.pool.ThreadedConnectionPool(
+                    1, _PG_POOL_MAXCONN, db_url, **_pg_connect_kwargs(db_url),
+                )
             except Exception:
                 logger.exception('Postgres connection pool init failed')
                 return None
@@ -121,7 +157,7 @@ def _pg_connection(db_url: str):
             if not _pg_fallback_sem.acquire(blocking=False):
                 raise PgFallbackExhausted(db_url)
             fallback_held = True
-            conn = psycopg2.connect(db_url)
+            conn = psycopg2.connect(db_url, **_pg_connect_kwargs(db_url))
         yield conn
     except Exception:
         if conn is not None and from_pool and pool is not None:
@@ -166,12 +202,28 @@ _STATEMENTS_SQL = """
       c.is_seed,
       COALESCE(vs.agree_count,    0) AS agree_count,
       COALESCE(vs.disagree_count, 0) AS disagree_count,
-      COALESCE(vs.pass_count,     0) AS pass_count
+      COALESCE(vs.pass_count,     0) AS pass_count,
+      c.is_meta,
+      EXISTS (
+        SELECT 1 FROM votes_latest_unique o
+        WHERE o.zid = c.zid AND o.tid = c.tid AND o.pid <> c.pid
+      ) AS has_responses
     FROM comments c
     JOIN z ON c.zid = z.zid
     LEFT JOIN vote_stats vs ON c.tid = vs.tid
     WHERE c.active = TRUE
     ORDER BY c.tid
+"""
+
+# The flags Polis's PUT /api/v3/comments overwrites. That endpoint requires
+# active, mod, is_meta and velocity together and stores the first three, so a
+# change to one of them must send the current value of the others (#415, #416).
+# No active filter: a statement deactivated upstream must stay deactivated.
+_STATEMENT_FLAGS_SQL = """
+    SELECT c.tid, c.active, c.mod, c.is_meta, c.is_seed
+    FROM comments c
+    JOIN zinvites z ON z.zid = c.zid
+    WHERE z.zinvite = %s AND c.tid = %s
 """
 
 _FEATURED_CANDIDATES_SQL = """
@@ -196,7 +248,8 @@ _FEATURED_CANDIDATES_SQL = """
     FROM comments c
     JOIN z ON c.zid = z.zid
     LEFT JOIN vote_stats vs ON c.tid = vs.tid
-    WHERE c.active = TRUE AND c.mod >= 0
+    -- A meta statement asks about the participant, not the topic: never featured (#415).
+    WHERE c.active = TRUE AND c.mod >= 0 AND c.is_meta = FALSE
     ORDER BY
       c.is_seed DESC,
       (COALESCE(vs.n_votes, 0) - COALESCE(vs.n_pass, 0) >= 3) DESC,
@@ -205,6 +258,22 @@ _FEATURED_CANDIDATES_SQL = """
     LIMIT %s
 """
 
+# The Polis system account (Q173, owner 2026-12-12). Proto creates every Polis
+# conversation with one system account, the conversation's owner (conversations.owner).
+# Seeding a statement through the moderator path casts an author pass from the owner's
+# own pid (ref_polis-data-model.md, "Submitting a statement casts a vote"). Those passes
+# are not responses, so the owner's pid is left out of every reported figure. It is
+# found only by uid = conversations.owner in that zid, never by a fixed pid; when the
+# owner has no participant row nothing is left out. NOT EXISTS, unlike NOT IN or
+# NOT (pid = ANY(...)), stays true when the lookup finds nothing.
+def _not_system_account(pid: str, zid: str) -> str:
+    return (
+        'NOT EXISTS (SELECT 1 FROM conversations sc'
+        ' JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner'
+        f' WHERE sc.zid = {zid} AND sp.pid = {pid})'
+    )
+
+
 # Per-statement vote counts for a Phase 6 (informed voting) conversation.
 # Uses votes_latest_unique (one vote per participant per statement) — the same
 # table Polis math uses — so counts are deduplicated and authoritative.
@@ -212,8 +281,9 @@ _FEATURED_CANDIDATES_SQL = """
 # are excluded by passing only the non-moderated set from the caller.
 # excluded_pids is an array of Polis participant IDs (ints) to exclude from counts
 # (banned participants); pass an empty array when no bans are in effect.
+# The system account's votes are always left out (see _not_system_account).
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
-_PHASE6_VOTE_COUNTS_SQL = """
+_PHASE6_VOTE_COUNTS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT
       v.tid,
@@ -225,17 +295,48 @@ _PHASE6_VOTE_COUNTS_SQL = """
     WHERE v.zid = z.zid
       AND v.tid = ANY(%s)
       AND NOT (v.pid = ANY(%s))
+      AND {_not_system_account('v.pid', 'v.zid')}
     GROUP BY v.tid
 """
 
 # Total distinct participant count for a Phase 6 conversation, optionally
-# excluding banned pids. Used as the denominator for participation rate.
-_PHASE6_PARTICIPANT_COUNT_SQL = """
+# excluding banned pids, and never counting the system account.
+# Used as the denominator for participation rate.
+_PHASE6_PARTICIPANT_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(DISTINCT v.pid)
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
       AND NOT (v.pid = ANY(%s))
+      AND {_not_system_account('v.pid', 'v.zid')}
+"""
+
+# A pid is scoped to its zid. Match the shared Polis uid and count only people
+# with a recorded response in both rounds, as in the per-round participant counts.
+# Each round's system account is left out, by that round's own owner.
+_MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
+    WITH rounds AS (
+        SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
+        FROM zinvites z2 CROSS JOIN zinvites z6
+        WHERE z2.zinvite = %s AND z6.zinvite = %s AND z2.zid <> z6.zid
+    )
+    SELECT (
+        SELECT COUNT(DISTINCT p2.uid)
+        FROM participants p2
+        JOIN participants p6 ON p6.zid = rounds.p6_zid AND p6.uid = p2.uid
+        WHERE p2.zid = rounds.p2_zid
+          AND NOT (p2.pid = ANY(%s))
+          AND NOT (p6.pid = ANY(%s))
+          AND {_not_system_account('p2.pid', 'p2.zid')}
+          AND {_not_system_account('p6.pid', 'p6.zid')}
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
+          )
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p6.zid AND v.pid = p6.pid
+          )
+    )
+    FROM rounds
 """
 
 # Participant identity in Polis Postgres: wiki-polis binds each participant to Particiapi
@@ -348,6 +449,20 @@ _STATEMENT_PROGRESS_BY_SUBJECT_SQL = """
     LEFT JOIN voted vd USING (subject)
 """
 
+# Which statements each of many participants has answered in one conversation (#689).
+# Every vote counts, a pass too, as in the participant's own list of votes.
+_VOTED_STATEMENTS_BY_SUBJECT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    req AS (SELECT UNNEST(%s::text[]) AS subject)
+    SELECT req.subject, v.tid
+    FROM req
+    JOIN particiapi_users pu ON pu.subject = req.subject
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN z ON TRUE
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+"""
+
 # Personal votes: the logged-in participant's own votes in a given conversation,
 # keyed by statement tid. Used to show "You: Agreed / Disagreed / Passed" on
 # the results surfaces. Requires the participant's Polis pid.
@@ -358,11 +473,116 @@ _PERSONAL_VOTES_SQL = """
     WHERE v.zid = z.zid AND v.pid = %s
 """
 
-_POLIS_STATS_SQL = """
+# One participant's own votes in one conversation, found by their conversation-scoped
+# subject (the same subject -> uid -> pid path as the progress counts above), limited to
+# the statements asked for. Params: zinvite, subject, issuer, int[] of tids. No row when
+# the subject has no binding or no participant record in this conversation.
+_OWN_VOTES_BY_SUBJECT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
+    SELECT v.tid, v.vote
+    FROM z
+    JOIN particiapi_users pu ON pu.subject = %s
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+    WHERE v.tid = ANY(%s)
+"""
+
+# How many responses one participant gave over the given rounds of a consultation, by
+# their conversation-scoped subject: every statement they answered counts once, passes
+# included. Params: text[] of zinvites, subject, issuer. Only the count leaves Postgres.
+_OWN_RESPONSE_COUNT_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = ANY(%s))
+    SELECT COUNT(*)
+    FROM z
+    JOIN particiapi_users pu ON pu.subject = %s
+    JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+    JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+    JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+"""
+
+# The own-votes read runs inside a participant's page load, so it gives up early. This
+# limits the statement; _PG_CONNECT_TIMEOUT limits opening the connection, and
+# _PG_TCP_KWARGS a connection whose server stopped answering: about 10 s when the query
+# is never acknowledged, up to about a minute when the server vanished after receiving
+# it. Requests waiting for a connection during an outage queue behind each other, so
+# under load the wait can be longer still.
+_OWN_VOTES_TIMEOUT_MS = 2000
+
+# How the answers to two statements combine, for every two of the given statements in
+# one conversation: one row per (statement, statement, vote, vote) with the number of
+# participants who gave that combination. Params: zinvite, int[] of tids, int[] of
+# excluded pids. Only counts leave Postgres; no participant row does.
+# Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
+# The Polis system account (the participant whose uid is conversations.owner) is left
+# out: seeding gives it a pass on every statement, which is not a response (Q173). NOT
+# EXISTS, so a round without an owner row excludes nobody.
+_ANSWER_PAIR_COUNTS_SQL = """
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    v AS (
+        SELECT v.pid, v.tid, v.vote
+        FROM votes_latest_unique v, z
+        WHERE v.zid = z.zid
+          AND v.tid = ANY(%s)
+          AND NOT (v.pid = ANY(%s))
+          AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                          WHERE sc.zid = v.zid AND sp.pid = v.pid)
+    )
+    SELECT a.tid, b.tid, a.vote, b.vote, COUNT(*)
+    FROM v a
+    JOIN v b ON b.pid = a.pid AND b.tid > a.tid
+    GROUP BY a.tid, b.tid, a.vote, b.vote
+"""
+
+# Kept or changed, per featured statement: the answer in the Explore round against the
+# answer in the informed round, for people who answered that statement in both rounds.
+# The two rounds are two conversations; a person is matched by the Polis uid they share
+# (as in the matched-round count above), never by a pid, which is scoped to its round.
+# Params: Explore zinvite, informed zinvite, int[] of Explore tids and int[] of informed
+# tids (parallel: the same statement in each round), excluded Explore pids, excluded
+# informed pids. One row per (informed tid, Explore vote, informed vote) with the number
+# of people. Only counts leave Postgres. The system account of each round is left out,
+# as in the pair counts above (Q173).
+_ANSWER_CHANGE_COUNTS_SQL = """
+    WITH rounds AS (
+        SELECT z2.zid AS p2_zid, z6.zid AS p6_zid
+        FROM zinvites z2 CROSS JOIN zinvites z6
+        WHERE z2.zinvite = %s AND z6.zinvite = %s AND z2.zid <> z6.zid
+    ),
+    statements AS (
+        SELECT s.p2_tid, s.p6_tid
+        FROM UNNEST(%s::int[], %s::int[]) AS s(p2_tid, p6_tid)
+    )
+    SELECT statements.p6_tid, v2.vote, v6.vote, COUNT(*)
+    FROM rounds
+    CROSS JOIN statements
+    JOIN votes_latest_unique v2 ON v2.zid = rounds.p2_zid AND v2.tid = statements.p2_tid
+    JOIN participants p2 ON p2.zid = v2.zid AND p2.pid = v2.pid
+    JOIN participants p6 ON p6.zid = rounds.p6_zid AND p6.uid = p2.uid
+    JOIN votes_latest_unique v6
+      ON v6.zid = p6.zid AND v6.pid = p6.pid AND v6.tid = statements.p6_tid
+    WHERE NOT (p2.pid = ANY(%s))
+      AND NOT (p6.pid = ANY(%s))
+      AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                      WHERE sc.zid = p2.zid AND sp.pid = p2.pid)
+      AND NOT EXISTS (SELECT 1 FROM conversations sc JOIN participants sp ON sp.zid = sc.zid AND sp.uid = sc.owner
+                      WHERE sc.zid = p6.zid AND sp.pid = p6.pid)
+    GROUP BY statements.p6_tid, v2.vote, v6.vote
+"""
+
+# The cross tables are an extra on the results page: a slow one is left out, not waited for.
+_ANSWER_TABLES_TIMEOUT_MS = 5000
+
+# The About figures. Participants and votes leave out the system account; the
+# statement counts still count the statements it seeded.
+_POLIS_STATS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
     vd AS (
-      SELECT pid, COUNT(*) FILTER (WHERE vote != 0) AS n
-      FROM votes WHERE zid = (SELECT zid FROM z) GROUP BY pid
+      SELECT v.pid, COUNT(*) FILTER (WHERE v.vote != 0) AS n
+      FROM votes v
+      WHERE v.zid = (SELECT zid FROM z)
+        AND {_not_system_account('v.pid', 'v.zid')}
+      GROUP BY v.pid
     ),
     vs AS (
       SELECT
@@ -386,6 +606,73 @@ _VALID_VOTE_COUNT_SQL = """
     SELECT COUNT(*)::int
     FROM votes_latest_unique v, z
     WHERE v.zid = z.zid
+"""
+
+
+def _jsonb_array(value: str) -> str:
+    """The jsonb value when it is an array, else an empty one: never a failed read."""
+    return f"CASE WHEN jsonb_typeof({value}) = 'array' THEN {value} ELSE '[]'::jsonb END"
+
+
+# Read only the aggregate fields from the same math environment as the Polis server.
+# math_main.data is jsonb. Three more columns describe the system account only, so
+# Python can take it out of the figures (services/polis_math.py):
+# - the ids of the group clusters its pid sits in, worked out here from
+#   data -> 'base-clusters' (parallel arrays 'id' and 'members'; members are pids) and
+#   data -> 'group-clusters' (each {id, members}; members are base-cluster ids). No other
+#   pid and no cluster membership leaves Postgres;
+# - whether the saved math counted it: data -> 'user-vote-counts' is an object keyed by
+#   the pid as text, over the same participants as data -> 'n'. Read from the snapshot,
+#   not from the live votes, so a vote cast after the last math run changes nothing;
+# - its votes as the saved math saw them, as [tid, vote] pairs: per statement its last
+#   vote in the history (votes, by created) up to the math's last_vote_timestamp. The math
+#   reads votes by created up to that point, so a vote or re-vote cast after the last math
+#   run is not taken out of numbers that never held it.
+_ROUND_OPINION_MATH_SQL = f"""
+    WITH m AS (
+        SELECT m.zid, m.data, m.last_vote_timestamp,
+               m.data -> 'base-clusters' AS base_clusters,
+               m.data -> 'group-clusters' AS group_clusters,
+               m.data -> 'user-vote-counts' AS vote_counts
+        FROM math_main m JOIN zinvites z ON z.zid = m.zid
+        WHERE z.zinvite = %s AND m.math_env = 'prod'
+    ),
+    system_pid AS (
+        SELECT p.pid
+        FROM m
+        JOIN conversations c ON c.zid = m.zid
+        JOIN participants p ON p.zid = c.zid AND p.uid = c.owner
+    )
+    SELECT m.data -> 'n', m.group_clusters, m.data -> 'group-votes',
+           m.data -> 'repness', m.data -> 'consensus',
+           (SELECT COALESCE(jsonb_agg(DISTINCT g.cluster -> 'id'), '[]'::jsonb)
+            FROM system_pid s
+            CROSS JOIN LATERAL jsonb_array_elements(
+                {_jsonb_array("m.base_clusters -> 'id'")}
+            ) WITH ORDINALITY AS b(id, i)
+            JOIN LATERAL jsonb_array_elements(
+                {_jsonb_array("m.base_clusters -> 'members'")}
+            ) WITH ORDINALITY AS bm(members, i) ON bm.i = b.i
+            CROSS JOIN LATERAL jsonb_array_elements(
+                {_jsonb_array("m.group_clusters")}
+            ) AS g(cluster)
+            WHERE jsonb_typeof(bm.members) = 'array'
+              AND bm.members @> to_jsonb(s.pid)
+              AND jsonb_typeof(g.cluster -> 'members') = 'array'
+              AND (g.cluster -> 'members') @> b.id),
+           EXISTS (SELECT 1 FROM system_pid s
+                   WHERE jsonb_typeof(m.vote_counts) = 'object'
+                     AND m.vote_counts ? s.pid::text),
+           (SELECT COALESCE(jsonb_agg(jsonb_build_array(v.tid, v.vote) ORDER BY v.tid),
+                            '[]'::jsonb)
+            FROM system_pid s
+            CROSS JOIN LATERAL (
+                SELECT DISTINCT ON (h.tid) h.tid, h.vote
+                FROM votes h
+                WHERE h.zid = m.zid AND h.pid = s.pid AND h.created <= m.last_vote_timestamp
+                ORDER BY h.tid, h.created DESC, h.vote
+            ) v)
+    FROM m
 """
 
 
@@ -642,10 +929,35 @@ class PolisServerClient:
 
     # ── Statements ────────────────────────────────────────────────────────────
 
-    def moderate(self, conversation_id: str, tid: int, mod: int) -> None:
-        """Set mod value on a statement (1=approved, 0=pending, -1=hidden)."""
+    def get_statement_flags(self, zinvite: str, tid: int) -> dict | None:
+        """Return {active, mod, is_meta, is_seed} for one statement, or None.
+
+        None means the flags could not be read (no Postgres, a bad zinvite, a failed
+        query) or the statement does not exist. Callers that write must then refuse.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        rows = self._pg_query(_STATEMENT_FLAGS_SQL, (zinvite, int(tid)),
+                              'get_statement_flags')
+        if not rows:
+            return None
+        _tid, active, mod, is_meta, is_seed = rows[0]
+        return {'active': bool(active), 'mod': int(mod),
+                'is_meta': bool(is_meta), 'is_seed': bool(is_seed)}
+
+    def _put_statement(self, conversation_id: str, tid: int, *,
+                       mod: int, active: bool, is_meta: bool, action: str) -> None:
         sess, auth_headers = self._login()
-        headers = {**self._HEADERS, **auth_headers}
+        self._put_statement_with(
+            sess, {**self._HEADERS, **auth_headers}, conversation_id, tid,
+            mod=mod, active=active, is_meta=is_meta, action=action,
+        )
+
+    def _put_statement_with(
+        self, sess, headers: dict, conversation_id: str, tid: int, *,
+        mod: int, active: bool, is_meta: bool, action: str,
+    ) -> None:
+        """PUT mod, active and is_meta for one statement on a logged-in session."""
         try:
             resp = sess.put(
                 f'{self._base}/api/v3/comments',
@@ -653,8 +965,9 @@ class PolisServerClient:
                     'conversation_id': conversation_id,
                     'tid':             tid,
                     'mod':             mod,
-                    'active':          True,
-                    'is_meta':         False,
+                    'active':          active,
+                    'is_meta':         is_meta,
+                    # Required by Polis, but not stored (it updates active, mod, is_meta).
                     'velocity':        0.5,
                 },
                 headers=headers,
@@ -664,11 +977,41 @@ class PolisServerClient:
             raise PolisServerError(str(exc)) from exc
         if not resp.ok:
             raise PolisServerError(
-                f'Polis moderation failed (HTTP {resp.status_code}): {resp.text[:300]}'
+                f'Polis {action} failed (HTTP {resp.status_code}): {resp.text[:300]}'
             )
 
-    def _post_seed(self, sess, headers: dict, conversation_id: str, text: str) -> requests.Response:
-        """POST a single seed statement to Polis. Raises PolisServerError on failure."""
+    def _require_flags(self, conversation_id: str, tid: int) -> dict:
+        flags = self.get_statement_flags(conversation_id, tid)
+        if flags is None:
+            raise PolisServerError(
+                f'The current state of statement {tid} could not be read; nothing was changed.',
+                admin_message=POLIS_UNREACHABLE_MESSAGE,
+            )
+        return flags
+
+    def moderate(self, conversation_id: str, tid: int, mod: int) -> None:
+        """Set mod value on a statement (1=approved, 0=pending, -1=hidden).
+
+        Reads the statement's current active and is_meta first and sends them back
+        unchanged, so moderation never clears a meta mark or reactivates a statement
+        (#416). Refuses when they cannot be read.
+        """
+        flags = self._require_flags(conversation_id, tid)
+        self._put_statement(conversation_id, tid, mod=mod, active=flags['active'],
+                            is_meta=flags['is_meta'], action='moderation')
+
+    def set_meta(self, conversation_id: str, tid: int, is_meta: bool) -> None:
+        """Mark or unmark a statement as meta, keeping its mod and active values (#415)."""
+        flags = self._require_flags(conversation_id, tid)
+        self._put_statement(conversation_id, tid, mod=flags['mod'], active=flags['active'],
+                            is_meta=bool(is_meta), action='meta change')
+
+    def _post_seed(self, sess, headers: dict, conversation_id: str, text: str) -> int | None:
+        """POST a single seed statement to Polis and return its tid.
+
+        Raises PolisServerError when the statement was not created. A 2xx response
+        without a usable tid returns None: Polis has created the statement, so raising
+        would invite a retry that adds it a second time (#240)."""
         try:
             resp = sess.post(
                 f'{self._base}/api/v3/comments',
@@ -690,57 +1033,96 @@ class PolisServerClient:
                 f'Polis seed statement creation failed (HTTP {resp.status_code}): '
                 f'{resp.text[:300]}'
             )
-        return resp
+        try:
+            return int(resp.json()['tid'])
+        except (ValueError, TypeError, KeyError, AttributeError):
+            logger.warning(
+                'Seed statement in %s was created but Polis returned no usable tid '
+                '(HTTP %s); it cannot be approved here', conversation_id, resp.status_code,
+            )
+            return None
 
-    def add_seed(self, conversation_id: str, text: str) -> None:
-        """Add a seed statement via the Polis admin API, marked is_seed=True.
-        Raises PolisServerError on non-2xx response or network failure.
-        Does not require a tid in the response (fire-and-record semantics)."""
-        sess, auth_headers = self._login()
-        self._post_seed(sess, {**self._HEADERS, **auth_headers}, conversation_id, text)
+    def _approve_seed(self, sess, headers: dict, conversation_id: str, tid: int) -> bool:
+        """Approve an organizer seed explicitly (#240), so its state does not depend
+        on whether the Polis account happens to moderate this conversation.
+        Returns False, and logs, when the statement exists but approval failed."""
+        try:
+            # A seed that was just created is active and not meta, so those values
+            # are sent as they are; no flag read is needed for a new statement.
+            self._put_statement_with(sess, headers, conversation_id, tid, mod=1,
+                                     active=True, is_meta=False, action='moderation')
+        except PolisServerError:
+            logger.warning(
+                'Seed statement %s in %s was created but not approved',
+                tid, conversation_id, exc_info=True,
+            )
+            return False
+        return True
 
-    def bulk_add_seeds(
-        self, conversation_id: str, texts: list[str]
-    ) -> tuple[int, list[tuple[str, PolisServerError]]]:
-        """Add multiple seed statements with a single login.
+    def add_seed(self, conversation_id: str, text: str) -> tuple[int | None, bool]:
+        """Add an organizer seed statement (is_seed=True) and approve it.
 
-        Returns (successes, failures) where failures is a list of (text, exc)
-        pairs. Raises PolisServerError only if login itself fails.
+        Returns (tid, approved). Raises PolisServerError when the statement could
+        not be created; an approval failure after creation returns approved=False.
+        A statement created without a usable tid returns (None, False): it exists,
+        but cannot be approved without its id.
         """
         sess, auth_headers = self._login()
         headers = {**self._HEADERS, **auth_headers}
-        successes = 0
+        tid = self._post_seed(sess, headers, conversation_id, text)
+        if tid is None:
+            return None, False
+        return tid, self._approve_seed(sess, headers, conversation_id, tid)
+
+    def bulk_add_seeds(
+        self, conversation_id: str, texts: list[str]
+    ) -> tuple[int, list[tuple[str, PolisServerError]], int]:
+        """Add and approve multiple seed statements with a single login.
+
+        Returns (successes, failures, failed_approvals): successes counts created
+        statements, failures is a list of (text, exc) pairs for statements that
+        were not created, and failed_approvals counts created statements whose
+        approval failed. Raises PolisServerError only if login itself fails.
+        """
+        sess, auth_headers = self._login()
+        headers = {**self._HEADERS, **auth_headers}
+        successes = failed_approvals = 0
         failures: list[tuple[str, PolisServerError]] = []
         for text in texts:
             try:
-                self._post_seed(sess, headers, conversation_id, text)
-                successes += 1
+                tid = self._post_seed(sess, headers, conversation_id, text)
             except (requests.RequestException, PolisServerError) as exc:
                 failures.append((text, PolisServerError(str(exc)) if not isinstance(exc, PolisServerError) else exc))
-        return successes, failures
+                continue
+            successes += 1
+            if tid is None or not self._approve_seed(sess, headers, conversation_id, tid):
+                failed_approvals += 1
+        return successes, failures, failed_approvals
 
     def add_seed_return_id(self, conversation_id: str, text: str) -> int:
         """Add a seed statement and return the Polis statement ID (tid).
         Raises PolisServerError if the response is not JSON or does not include a tid."""
         sess, auth_headers = self._login()
-        resp = self._post_seed(sess, {**self._HEADERS, **auth_headers}, conversation_id, text)
-        try:
-            tid = resp.json().get('tid')
-        except ValueError:
-            raise PolisServerError(
-                f'Polis returned non-JSON response: {resp.text[:100]}'
-            )
+        tid = self._post_seed(sess, {**self._HEADERS, **auth_headers}, conversation_id, text)
         if tid is None:
-            raise PolisServerError('Polis returned no tid for seed statement.')
-        return int(tid)
+            raise PolisServerError('Polis returned no usable tid for seed statement.')
+        return tid
 
     # ── Direct Postgres reads ─────────────────────────────────────────────────
 
-    def _pg_query(self, sql: str, params: tuple, label: str) -> list[tuple] | None:
+    def _pg_query(self, sql: str, params: tuple, label: str, *,
+                  timeout_ms: int | None = None,
+                  log_error_text: bool = True) -> list[tuple] | None:
         """Run a parameterised Postgres query and return all rows, or None on failure.
 
         Returns None when db_url is absent, psycopg2 is unavailable, or the
         query raises. Callers are responsible for their own zinvite guard.
+        With ``timeout_ms`` the query is cancelled by Postgres after that long and the
+        result is None. Such a read is made inside a page load, so nothing is retried:
+        not a cancelled query, and not a broken or refused connection either.
+        With ``log_error_text=False`` a failure is logged as the label and the exception
+        class only. A Postgres error text can quote the statement with its parameters
+        filled in, so a read whose parameters name a participant must not log it.
         """
         try:
             import psycopg2  # importability check; used in _pg_connection
@@ -757,17 +1139,30 @@ class PolisServerClient:
             try:
                 with _pg_connection(self._db_url) as conn:
                     with conn.cursor() as cur:
+                        if timeout_ms:
+                            # SET LOCAL lasts until the rollback below, so the limit
+                            # never follows the connection back into the pool.
+                            cur.execute('SET LOCAL statement_timeout = %s', (int(timeout_ms),))
                         cur.execute(sql, params)
                         rows = cur.fetchall()
                     conn.rollback()  # end the implicit read-only txn before reuse
                 return rows
-            except (psycopg2.OperationalError, psycopg2.InterfaceError):
-                if attempt == 1:
+            except psycopg2.extensions.QueryCanceledError:
+                logger.warning('Postgres %s timed out', label)
+                return None
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+                if attempt == 1 and not timeout_ms:
                     logger.warning('Postgres %s hit a stale/broken connection; retrying once', label)
                     continue
+                if not log_error_text:
+                    logger.warning('Postgres %s failed: %s', label, type(exc).__name__)
+                    return None
                 logger.exception('Postgres %s failed after retry', label)
                 return None
-            except Exception:
+            except Exception as exc:
+                if not log_error_text:
+                    logger.warning('Postgres %s failed: %s', label, type(exc).__name__)
+                    return None
                 logger.exception('Postgres %s failed', label)
                 return None
 
@@ -793,6 +1188,9 @@ class PolisServerClient:
                 'agree_count':    r[4],
                 'disagree_count': r[5],
                 'pass_count':     r[6],
+                'is_meta':        bool(r[7]),
+                # Someone other than the author has responded (seeds carry the author's pass).
+                'has_responses':  bool(r[8]),
             }
             if r[2] == 1:
                 approved.append(s)
@@ -821,6 +1219,13 @@ class PolisServerClient:
              'n_agree': r[3], 'n_disagree': r[4], 'n_pass': r[5], 'n_votes': r[6]}
             for r in rows
         ]
+
+    def get_round_opinion_math(self, zinvite: str) -> RoundOpinionMath | None:
+        """Return server-internal opinion aggregates for a Polis round."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        rows = self._pg_query(_ROUND_OPINION_MATH_SQL, (zinvite,), 'get_round_opinion_math')
+        return parse_round_opinion_math(*rows[0]) if rows else None
 
     def get_polis_stats(self, zinvite: str) -> dict | None:
         """Return conversation stats from Polis Postgres, or None if unavailable."""
@@ -923,6 +1328,100 @@ class PolisServerClient:
             return None
         return int(rows[0][0]) if rows else 0
 
+    def get_matched_round_participant_count(
+        self,
+        p2_zinvite: str,
+        p6_zinvite: str,
+        *,
+        p2_excluded_pids: list[int] | None = None,
+        p6_excluded_pids: list[int] | None = None,
+    ) -> int | None:
+        """Count shared Polis users who responded in both rounds.
+
+        Each exclusion list contains pids from its own round. Only the count
+        leaves Postgres. Return None if either round or Postgres is unavailable.
+        """
+        if (not self._db_url or p2_zinvite == p6_zinvite
+                or not _SAFE_ZINVITE.fullmatch(p2_zinvite or '')
+                or not _SAFE_ZINVITE.fullmatch(p6_zinvite or '')):
+            return None
+        rows = self._pg_query(
+            _MATCHED_ROUND_PARTICIPANT_COUNT_SQL,
+            (p2_zinvite, p6_zinvite, list(p2_excluded_pids or []), list(p6_excluded_pids or [])),
+            'get_matched_round_participant_count',
+        )
+        return int(rows[0][0]) if rows else None
+
+    def get_answer_pair_counts(
+        self,
+        zinvite: str,
+        tids: list[int],
+        excluded_pids: list[int] | None = None,
+    ) -> dict[tuple[int, int], dict[tuple[int, int], int]] | None:
+        """Count, for every two of the given statements, each combination of answers.
+
+        Returns {(tid_a, tid_b): {(vote_a, vote_b): participants}} with tid_a < tid_b;
+        a participant counts for a pair when they answered both statements. Votes are
+        Polis's: -1 (agree), 1 (disagree), 0 (pass). Only these counts leave Postgres.
+        Returns None when Postgres is unavailable or the read fails or times out.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        tids = sorted({int(tid) for tid in tids})
+        if len(tids) < 2:
+            return {}
+        rows = self._pg_query(
+            _ANSWER_PAIR_COUNTS_SQL,
+            (zinvite, tids, list(excluded_pids or [])),
+            'get_answer_pair_counts',
+            timeout_ms=_ANSWER_TABLES_TIMEOUT_MS,
+        )
+        if rows is None:
+            return None
+        counts: dict[tuple[int, int], dict[tuple[int, int], int]] = {}
+        for tid_a, tid_b, vote_a, vote_b, people in rows:
+            counts.setdefault((int(tid_a), int(tid_b)), {})[(int(vote_a), int(vote_b))] = int(people)
+        return counts
+
+    def get_answer_change_counts(
+        self,
+        p2_zinvite: str,
+        p6_zinvite: str,
+        tid_pairs: list[tuple[int, int]],
+        *,
+        p2_excluded_pids: list[int] | None = None,
+        p6_excluded_pids: list[int] | None = None,
+    ) -> dict[int, dict[tuple[int, int], int]] | None:
+        """Count, per statement, each (Explore answer, informed answer) combination.
+
+        ``tid_pairs`` lists (Explore tid, informed tid) of the same statement. Returns
+        {informed tid: {(explore vote, informed vote): people}}, counting only people
+        who answered the statement in both rounds, matched by their shared Polis uid.
+        Votes are Polis's: -1 (agree), 1 (disagree), 0 (pass). Only these counts leave
+        Postgres. Returns None when either round or Postgres is unavailable, or the
+        read fails or times out.
+        """
+        if (not self._db_url or p2_zinvite == p6_zinvite
+                or not _SAFE_ZINVITE.fullmatch(p2_zinvite or '')
+                or not _SAFE_ZINVITE.fullmatch(p6_zinvite or '')):
+            return None
+        pairs = sorted({(int(p2_tid), int(p6_tid)) for p2_tid, p6_tid in tid_pairs})
+        if not pairs:
+            return {}
+        rows = self._pg_query(
+            _ANSWER_CHANGE_COUNTS_SQL,
+            (p2_zinvite, p6_zinvite, [pair[0] for pair in pairs], [pair[1] for pair in pairs],
+             list(p2_excluded_pids or []), list(p6_excluded_pids or [])),
+            'get_answer_change_counts',
+            timeout_ms=_ANSWER_TABLES_TIMEOUT_MS,
+        )
+        if rows is None:
+            return None
+        counts: dict[int, dict[tuple[int, int], int]] = {}
+        for p6_tid, explore_vote, informed_vote, people in rows:
+            counts.setdefault(int(p6_tid), {})[(int(explore_vote), int(informed_vote))] = int(people)
+        return counts
+
     def get_statements_remaining_bulk(
         self,
         subjects_by_zinvite: dict[str, str | None],
@@ -1023,6 +1522,35 @@ class PolisServerClient:
             for r in rows
         }
 
+    def get_voted_statements_for_participants(
+        self,
+        zinvite: str,
+        subjects: list[str | None],
+    ) -> dict[str, set[int]] | None:
+        """Return the statement ids (tids) each participant has answered, in one query.
+
+        Same input as get_statement_progress_for_participants. Returns
+        dict[subject -> set of tids], or None if Postgres is unavailable ({} when no
+        subject is left). Every requested subject appears, with an empty set when it has
+        no recorded votes.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        subjects = [subject for subject in subjects if subject]
+        if not subjects:
+            return {}
+        rows = self._pg_query(
+            _VOTED_STATEMENTS_BY_SUBJECT_SQL,
+            (zinvite, subjects, PARTICIAPI_ISSUER),
+            'get_voted_statements_for_participants',
+        )
+        if rows is None:
+            return None
+        voted: dict[str, set[int]] = {subject: set() for subject in subjects}
+        for subject, tid in rows:
+            voted[subject].add(int(tid))
+        return voted
+
     def get_personal_votes(
         self,
         zinvite: str,
@@ -1044,63 +1572,61 @@ class PolisServerClient:
             return None
         return {int(r[0]): int(r[1]) for r in rows}
 
-    def queue_math_recompute(self, zinvite: str) -> bool:
-        """Insert a worker_tasks row to trigger a polismath recompute for one conversation.
+    def get_own_response_count(
+        self,
+        zinvites: list[str],
+        subject: str | None,
+    ) -> int | None:
+        """How many responses one participant gave over the given rounds, passes included.
 
-        **Only the `tasks` run mode consumes these rows, and our math container runs
-        `full`.** In polismath's `system.clj`, `full-system` merges `poller-system` alone
-        — the vote and moderation pollers — while the `TaskPoller` that reads
-        `worker_tasks` belongs to `task-system`. Upstream carries the merge of the two as
-        commented-out code. So against a `full`-mode container this queues a row that is
-        never claimed: `attempts` stays 0 forever and no recompute happens.
-
-        The return value therefore means "the row was written", not "a recompute will
-        happen" — the caller cannot distinguish the two. Verified 2026-09-02 by reading
-        `system.clj` inside the deployed image, which is byte-identical to upstream for
-        that file.
-
-        Scope this carefully when debugging: recomputes still happen constantly via the
-        vote and moderation pollers in the same process, and the process restarts every
-        four hours. So absent results are NOT by themselves evidence that this row was the
-        problem. What this row cannot do is force one on demand.
-
-        The queue table also cannot confirm any of it. Nothing in polis writes `attempts`
-        (schema default), and no `update_math` dispatch path sets `finished_time`, so a
-        consumed row and an ignored one are indistinguishable. Check `math_tick` in
-        `math_main` instead.
-
-        Returns True if the task was queued, False if unavailable or failed. No-op when
-        db_url is absent.
+        The participant is named by their conversation-scoped Particiapi subject, never by
+        a pid; every statement they answered in a round counts once. Returns None when
+        there is no subject or round, Postgres is unavailable, or the read fails or times
+        out; it never raises. Nothing is stored here, and a failure is logged as the query
+        label and the exception class only, as for get_own_votes.
         """
-        if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
-            return False
-        sql = """
-            INSERT INTO worker_tasks (task_type, task_data, task_bucket, math_env)
-            SELECT 'update_math',
-                   jsonb_build_object('zid', zid),
-                   zid,
-                   'prod'
-            FROM zinvites WHERE zinvite = %s
+        zinvites = [zinvite for zinvite in zinvites if zinvite]
+        if (not self._db_url or not subject or not zinvites
+                or not all(_SAFE_ZINVITE.match(zinvite) for zinvite in zinvites)):
+            return None
+        rows = self._pg_query(
+            _OWN_RESPONSE_COUNT_SQL,
+            (zinvites, subject, PARTICIAPI_ISSUER),
+            'get_own_response_count',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+            log_error_text=False,
+        )
+        if not rows:
+            return None
+        return int(rows[0][0])
+
+    def get_own_votes(
+        self,
+        zinvite: str,
+        subject: str | None,
+        tids: list[int],
+    ) -> dict[int, int] | None:
+        """Return one participant's own votes on the given statements, keyed by tid.
+
+        The participant is named by their conversation-scoped Particiapi subject, never
+        by a pid. Values are Polis's: -1 (agree), 1 (disagree), 0 (pass). A statement
+        without a vote has no key. Returns None when there is no subject, Postgres is
+        unavailable, or the read fails or times out; it never raises. Nothing is stored
+        here. A failure is logged as the query label and the exception class, without
+        the error text, because that text can quote the subject.
         """
-        try:
-            import psycopg2
-        except ImportError:
-            logger.exception('psycopg2 not available — queue_math_recompute unavailable')
-            return False
-        try:
-            with _pg_connection(self._db_url) as conn:
-                with conn.cursor() as cur:
-                    cur.execute(sql, (zinvite,))
-                conn.commit()
-        except psycopg2.errors.InsufficientPrivilege:
-            logger.exception(
-                'queue_math_recompute lacks worker_tasks privileges for %s; '
-                'grant INSERT on worker_tasks and USAGE on its sequence to the '
-                'POLIS_DATABASE_URL role',
-                zinvite,
-            )
-            return False
-        except Exception:
-            logger.exception('queue_math_recompute failed for %s', zinvite)
-            return False
-        return True
+        if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        tids = sorted({int(tid) for tid in tids})
+        if not tids:
+            return {}
+        rows = self._pg_query(
+            _OWN_VOTES_BY_SUBJECT_SQL,
+            (zinvite, subject, PARTICIAPI_ISSUER, tids),
+            'get_own_votes',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+            log_error_text=False,
+        )
+        if rows is None:
+            return None
+        return {int(r[0]): int(r[1]) for r in rows}

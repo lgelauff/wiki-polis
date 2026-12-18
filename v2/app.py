@@ -15,6 +15,7 @@ import re
 import secrets
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import NoReturn
@@ -26,12 +27,13 @@ from urllib.parse import unquote
 
 import requests
 from dotenv import load_dotenv
-from flask import (Flask, abort, current_app, g, jsonify, make_response,
+from flask import (Flask, abort, current_app, g, jsonify,
                    has_request_context, redirect, request, send_from_directory, session, url_for)
 from flask_migrate import Migrate
 from flask_session import Session
 from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
+from flask_limiter.util import get_qualified_name, get_remote_address
+from limits import RateLimitItem
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 from sqlalchemy import text as _sa_text
 from sqlalchemy.engine import make_url
@@ -41,18 +43,21 @@ from sqlalchemy.orm import joinedload
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, FeaturedStatement, Participant,
-                Participation, Reminder, ReminderDelivery, StatementProvenance,
-                StatementSimilarityScore, VoucherBatch, db)
+                Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
+                StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
+from services import similar_statements, statement_checks
+from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
-from error_pages import render_error_page
+import maintenance
+from error_pages import maintenance_message, render_error_page
 from api.v1 import (
-    create_api_v1_blueprint, http_exception_json, is_api_request,
+    create_api_v1_blueprint, error_response, http_exception_json, is_api_request,
     register_api_error_handlers,
 )
 from services.identity import (
@@ -66,18 +71,22 @@ from services.identity_reveal import (
     reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
-from services import reporting_rules
+from services import meta_report, opinion_results, reporting_rules
+from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
+from services import answer_views
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
-    InvitationNotInConversation, add_conversation_invites, build_invitation_roster,
-    claim_username_invites,
-    remove_conversation_invite,
+    InvitationNotInConversation, InvitationsClosed, InvitationsNotInEffect,
+    add_conversation_invites, build_invitation_roster, claim_username_invites,
+    invitations_in_effect, remove_conversation_invite,
 )
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
-from services.participations import (join_conversation)
+from services.participations import (PseudonymSuggestionsUnavailable, join_conversation,
+                                     practice_consent_key, practice_consent_needed,
+                                     record_practice_consent, require_practice_consent)
 from services.participation_entry import build_participation_entry
 from services.explore import (ExploreGateway, ParticiapiSessionState,
                               ExploreUpstreamError, StatementAlreadyExists,
@@ -91,13 +100,16 @@ from services.argument_commands import (
 )
 from services.content_flags import submit_content_flag
 from services.vouchers import (
-    CODE_MIN_LENGTH, WEAK_CODE_LENGTH, classify_voucher, generate_voucher_codes,
+    BATCH_MAX_CODES, CODE_MAX_LENGTH, CODE_MIN_LENGTH, WEAK_CODE_LENGTH,
+    AccessCodeRefused, AccessCodeSaveFailed, batch_summaries, classify_voucher,
+    codes_from_lines,
+    generate_voucher_codes, withdraw_code, withdraw_unused_codes,
     has_excluded_letters, import_voucher_codes, is_too_short, redeem_voucher_code,
     weak_codes,
 )
 from services.admin_participants import (
     ParticipantNotInConversation, build_admin_participant_roster,
-    set_participant_access,
+    set_participant_access, withdraw_participant_access,
 )
 from services.admin_moderation import (
     FlagNotInConversation, build_admin_flag_queue, resolve_content_flag,
@@ -108,9 +120,12 @@ from services.admin_roles import (
 )
 from services.admin_settings import (
     apply_demo_access_settings, build_admin_settings,
-    update_conversation_settings, update_recommendation_tier,
+    update_conversation_settings, update_new_statements_closed, update_recommendation_tier,
+    update_reminder_channels,
 )
-from services.eligibility_policies import POLICY_CACHE, resolve_policy_choice
+from services import MW_USER_AGENT
+from services.eligibility_policies import POLICY_CACHE, find_policy, public_policy, rules_at
+from services.eligibility import refusal_detail as eligibility_refusal_detail
 from services.admin_termination import (
     build_termination_state,
     delete_empty_conversation,
@@ -120,8 +135,10 @@ from services.admin_statements import (
     ModerationPolicySaveFailed, ModerationPolicyUpstreamFailed,
     ModerationPolicyVerificationUnavailable,
     SeedImportValidationFailed, SeedStatementValidationFailed,
+    StatementMetaUpstreamFailed,
     add_seed_statement, build_statement_workspace, import_seed_statements,
-    moderate_statement, resolved_moderation_policy, set_statement_moderation_policy,
+    moderate_statement, resolved_moderation_policy, set_statement_meta,
+    set_statement_moderation_policy,
 )
 from services.admin_featured import (
     ArgumentNotInFeaturedWorkspace,
@@ -145,21 +162,35 @@ from services.idempotency import (complete_command, release_reservation,
                                   request_digest, reserve_command)
 from services.statements import (DerivativeSimilarityTooLow,
                                  StatementPreparationUnavailable,
+                                 MetaStatementNotRewordable,
+                                 NewStatementsClosed,
                                  StatementQuotaExceeded,
                                  UnknownParentStatement)
 from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     ReminderSettings, ReminderTestMessage,
                                     ReminderTestRefused, default_client_factory,
                                     login_settings, missing_login_parts, send_test_message)
-from services.reminder_batch import (BatchBusy, DryRunSender, ReminderNotFound,
+from services.reminder_batch import (BatchBusy, ReminderNotFound, StaffRunReminder,
                                      UnknownReminderWiki, email_cap_from)
-from services.reminders import can_send_reminders
-from services.reminder_batch import run_batch as run_reminder_batch
+from services.reminders import (can_send_reminders, over_unanswered_threshold,
+                                unanswered_threshold_from)
+from services import reminder_mail_check, reminder_mail_state, reminder_settings
+from services.reminder_talk_check import (WINDOW_HOURS as TALK_CHECK_WINDOW_HOURS,
+                                          default_client_for as talk_check_client_for,
+                                          run_talk_check)
+from services.reminder_messages import MessageSettings
+from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
+                                         run_staff_send,
+                                         staff_state as staff_reminder_state)
+from services import reminder_participant_run, reminder_wikis
+# The command's run: for participants, so in dry run (#576 part c). It takes no sender.
+from services.reminder_participant_run import run as run_reminder_batch
+from services import updates_download
 from services.wiki_bot import WIKI_HOSTS
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
 
-_MW_USER_AGENT   = 'wiki-polis/2.0 (Toolforge tool; https://wiki-polis.toolforge.org)'
+_MW_USER_AGENT   = MW_USER_AGENT
 _SPA_BUILD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'spa')
 
 # ── SPA shell: locale bootstrap ───────────────────────────────────────────────
@@ -262,111 +293,6 @@ def _spa_shell_response():
     return response.make_conditional(request)
 
 
-# Copy for the voucher entry page, each with the English it falls back to (same
-# discipline as _spa_bootstrap_text: a missing catalogue must not put ⧼key⧽ on the page).
-_VOUCHER_MESSAGES = {
-    'doc-title': ('voucher-page-doc-title', 'Access code — $1'),
-    'intro': ('voucher-page-intro', 'You need an access code to take part in this consultation.'),
-    'label': ('voucher-page-label', 'Access code'),
-    'hint': ('voucher-page-hint', 'Capitals, spaces and hyphens do not matter.'),
-    'submit': ('voucher-page-submit', 'Continue'),
-    'empty': ('voucher-error-empty', 'Enter an access code.'),
-    'too-short': ('voucher-error-too-short', 'Access codes are at least $1 characters long.'),
-    'invalid': ('voucher-invalid', 'That code is not valid for this consultation.'),
-    'throttled': ('voucher-throttled',
-                  'That was too many wrong codes. Wait $1 seconds and try again.'),
-    'invalid-excluded': ('voucher-invalid-excluded-letters',
-                         'That code is not valid for this consultation. If it contains '
-                         'I, L, O or U, check whether those should be the numbers 1 and 0.'),
-    'joined': ('voucher-already-joined',
-               'You already take part in this consultation with an access code in this browser. '
-               'Log out first to use a different code.'),
-    'switch-heading': ('voucher-switch-heading', 'Continue with this code?'),
-    'switch-body': ('voucher-switch-body',
-                    'This code gives you a separate account for this consultation only, '
-                    'not linked to your Wikimedia account. To use it, you are logged out of '
-                    'your Wikimedia account here, in this browser; you stay logged in at '
-                    'Wikimedia itself.'),
-    'switch-confirm': ('voucher-switch-confirm', 'Log out and continue with the code'),
-    'switch-cancel': ('voucher-switch-cancel', 'Cancel and stay logged in'),
-    'switch-voucher-body': ('voucher-switch-voucher-body',
-                            'You are logged in with a single-consultation account for '
-                            '<strong>$1</strong>. Continuing logs you out of it; this code then '
-                            'gives you a separate account for <strong>$2</strong> only.'),
-    'switch-voucher-cancel': ('voucher-switch-voucher-cancel',
-                              'Cancel and stay with your current account'),
-    # The one-time note on the page a logout lands on (#514); the SPA shows the same keys.
-    'logout-notice': ('logout-notice', 'You are logged out.'),
-    'logout-notice-voucher': ('logout-notice-voucher',
-                              'To come back to this account later, use the link or code you '
-                              "received again. Don't share it: anyone with it can take part "
-                              'as you.'),
-    'logout-notice-revoked': ('logout-notice-revoked',
-                              'Your code is no longer valid. You are logged out.'),
-    'dismiss': ('base-dismiss', 'Close'),
-}
-
-_VOUCHER_PAGE = (
-    '<!DOCTYPE html><html lang="{lang}" dir="{dir}"><head>'
-    '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    '<meta name="robots" content="noindex,nofollow">'
-    '<title>{doc_title}</title>'
-    '<style>'
-    'body{{font-family:system-ui,-apple-system,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#222}}'
-    'h1{{font-size:1.25rem;font-weight:600;margin-bottom:.5rem}}'
-    'p{{color:#555;margin-top:0}}'
-    'label{{display:block;font-weight:500;margin-bottom:.25rem}}'
-    'input{{width:100%;box-sizing:border-box;padding:.5rem;font-size:1rem;border:1px solid #767676;border-radius:4px}}'
-    'input:focus{{border-color:#36c;outline:2px solid #36c;outline-offset:1px}}'
-    '.hint{{font-size:.875rem;margin:.25rem 0 0}}'
-    '.error{{color:#b32424;font-size:.875rem;margin:.25rem 0 0}}'
-    'button{{margin-top:.75rem;padding:.5rem 1.25rem;font-size:1rem;border:none;border-radius:4px;background:#36c;color:#fff;cursor:pointer}}'
-    'button:hover{{background:#25a}}'
-    'a{{color:#36c}}'
-    '.lead{{color:#222;margin:0 0 1.5rem}}'
-    '.lead p{{margin:.25rem 0 0}}'
-    # The logout toast: the same look as the SPA's LegacyToast (static/style.css .toast).
-    '#toast-container{{position:fixed;top:1rem;right:1rem;left:1rem;z-index:9999;display:flex;flex-direction:column;align-items:flex-end;pointer-events:none}}'
-    '.toast{{pointer-events:all;display:flex;align-items:flex-start;gap:.75rem;padding:.75rem 1rem;border-radius:8px;font-size:13px;line-height:1.5;max-width:340px;box-shadow:0 2px 12px rgba(0,0,0,.12)}}'
-    '.toast--info{{background:#f0f4ff;border:1px solid #c7d3f5;color:#1e3a8a}}'
-    '.toast__msg{{flex:1}}'
-    '.toast__close{{margin:0;padding:0;background:none;border:none;cursor:pointer;color:inherit;opacity:.5;font-size:16px;line-height:1;min-width:24px;min-height:24px}}'
-    '.toast__close:hover{{background:none;opacity:1}}'
-    '</style></head><body><main>'
-    '{notice}'
-    '{lead}'
-    '<h1>{heading}</h1>'
-    '{body}'
-    '</main></body></html>'
-)
-
-
-def _voucher_text(name: str, *params) -> str:
-    """Escaped copy for the voucher page in this request's locale."""
-    key, english = _VOUCHER_MESSAGES[name]
-    text = i18n.resolve(key, g.get('locale') or i18n.SOURCE_LOCALE, params)
-    if text.startswith(i18n._MISSING_L):
-        text = english
-        for index, value in enumerate(params, start=1):
-            text = text.replace(f'${index}', str(value))
-    return html.escape(text)
-
-
-def _voucher_rich_text(name: str, *params) -> str:
-    """Like :func:`_voucher_text`, keeping the message's own <strong> tags.
-
-    Parameters go in escaped after the message is escaped, so a title can never add
-    markup of its own.
-    """
-    slots = [f'\x00{index}\x00' for index in range(1, len(params) + 1)]
-    text = _voucher_text(name, *slots)
-    for tag in ('strong', '/strong'):
-        text = text.replace(f'&lt;{tag}&gt;', f'<{tag}>')
-    for slot, value in zip(slots, params):
-        text = text.replace(slot, html.escape(str(value)))
-    return text
-
-
 class _FirstParagraph(HTMLParser):
     """Collects the text of the first paragraph of sanitised introduction HTML."""
 
@@ -401,29 +327,6 @@ def _intro_excerpt(intro_html: str | None, limit: int = 300) -> str:
     return cut.rstrip(' ,.;:') + '…'
 
 
-def _voucher_lead(conv) -> str:
-    """The consultation's title and the start of its introduction, escaped."""
-    excerpt = _intro_excerpt(conv.intro_text)
-    return (
-        f'<div class="lead"><strong>{html.escape(conv.title)}</strong>'
-        + (f'<p>{html.escape(excerpt)}</p>' if excerpt else '')
-        + '</div>'
-    )
-
-
-def _voucher_response(conv, heading: str, body: str, *, lead: str = ''):
-    """Self-contained page: it carries a credential, so it is never cached."""
-    locale = g.get('locale') or i18n.SOURCE_LOCALE
-    response = make_response(_VOUCHER_PAGE.format(
-        lang=html.escape(locale), dir=i18n.text_direction(locale),
-        doc_title=_voucher_text('doc-title', conv.title),
-        heading=heading, body=body, lead=lead, notice=_take_logout_notice_html(),
-    ))
-    response.headers['Cache-Control'] = 'no-store'
-    response.headers['Vary'] = 'Cookie'
-    return response
-
-
 def _keep_other_params(path: str, **first) -> str:
     """*path* with *first*, then this request's query parameters except the code.
 
@@ -437,79 +340,16 @@ def _keep_other_params(path: str, **first) -> str:
     return f'{path}?{urlencode(pairs)}' if pairs else path
 
 
-def _voucher_form_action(conv) -> str:
-    """Post back without the code, so a ?v=<code> in the address never rides
-    along as the Referer of the form post."""
-    return _keep_other_params(_path_conversation(conv.slug, page='v'))
-
-
-def _voucher_form_page(conv, *, error: str | None = None, code_value: str = '',
-                       error_params: tuple = ()):
-    """The typed-code form. The error is tied to the field for assistive tech."""
-    described_by = 'code-hint code-error' if error else 'code-hint'
-    invalid_attr = ' aria-invalid="true"' if error else ''
-    body = (
-        f'<p>{_voucher_text("intro")}</p>'
-        f'<form method="post" action="{html.escape(_voucher_form_action(conv))}"'
-        ' autocomplete="off" novalidate>'
-        f'<input type="hidden" name="csrf_token" value="{html.escape(generate_csrf())}">'
-        f'<label for="code">{_voucher_text("label")}</label>'
-        f'<input id="code" name="code" type="text" value="{html.escape(code_value)}"'
-        ' autocapitalize="characters" spellcheck="false"'
-        f' aria-describedby="{described_by}"'
-        f'{invalid_attr} autofocus>'
-        f'<p class="hint" id="code-hint">{_voucher_text("hint")}</p>'
-        + (f'<p class="error" id="code-error">{_voucher_text(error, *error_params)}</p>'
-           if error else '')
-        + f'<button type="submit">{_voucher_text("submit")}</button>'
-        '</form>'
-    )
-    return _voucher_response(conv, html.escape(conv.title), body)
-
-
-def _voucher_switch_page(conv, code: str):
-    """Ask before a voucher replaces the identity already in this browser.
-
-    The texts depend on what would be logged out: a Wikimedia account (which stays
-    logged in at Wikimedia itself) or another single-consultation account, which is
-    named by its own consultation.
-    """
-    current_voucher = _signed_in_voucher_account()
-    own = (db.session.get(Conversation, current_voucher.conversation_id)
-           if current_voucher is not None else None)
-    if own is not None:
-        body_text = _voucher_rich_text('switch-voucher-body', own.title, conv.title)
-        # Cancel keeps the account: back to the consultation it belongs to.
-        cancel_href, cancel_key = _path_conversation(own.slug), 'switch-voucher-cancel'
-    else:
-        body_text = _voucher_text('switch-body')
-        # Cancel keeps the current account and leaves this consultation's door: the
-        # consultations list, not the consultation page that would ask again.
-        cancel_href, cancel_key = '/consultations', 'switch-cancel'
-    body = (
-        f'<p>{body_text}</p>'
-        f'<form method="post" action="{html.escape(_voucher_form_action(conv))}"'
-        ' autocomplete="off">'
-        f'<input type="hidden" name="csrf_token" value="{html.escape(generate_csrf())}">'
-        f'<input type="hidden" name="code" value="{html.escape(code)}">'
-        '<input type="hidden" name="confirm" value="1">'
-        f'<button type="submit">{_voucher_text("switch-confirm")}</button>'
-        '</form>'
-        f'<p><a href="{html.escape(_keep_other_params(cancel_href))}">'
-        f'{_voucher_text(cancel_key)}</a></p>'
-    )
-    return _voucher_response(conv, _voucher_text('switch-heading'), body,
-                             lead=_voucher_lead(conv))
-
-
 _CONVERSATION_PAGE_RE = re.compile(r'/c/([^/]+)')
+_ACCESS_CODE_PAGE_RE = re.compile(r'/c/[^/]+/v')
 
 
 def _linked_voucher_redirect():
     """Accept a voucher link on the conversation page itself: /c/<slug>?v=<code>.
 
-    The code is handed to the entry route (/c/<slug>/v), so rate limits, gating
-    and the identity checks stay in one place. On a conversation that is not
+    The code is handed to the code page (/c/<slug>/v), which takes it out of the
+    address and sends it to the entry API, so rate limits, gating and the identity
+    checks stay in one place. Nothing is redeemed here. On a conversation that is not
     voucher-gated the parameter is dropped, so a stray code never lingers in the
     address bar. Returns None when the request carries no code.
     """
@@ -530,8 +370,7 @@ def _linked_voucher_redirect():
 # that its code is no longer valid. The session keeps only which note to show, never a
 # code or a consultation: the database holds only a code's HMAC, and neither the session,
 # a log line nor a page carries the plaintext after redemption. The note is taken out of
-# the session by whichever page shows it first: the SPA through /api/v1/session, or a
-# Flask-rendered voucher page.
+# the session by the page that shows it: the SPA, through /api/v1/session.
 LOGOUT_NOTICE_KEY = 'logout_notice'
 LOGOUT_NOTICES = ('logged-out', 'voucher', 'revoked')
 
@@ -582,38 +421,6 @@ def take_logout_notice() -> str | None:
     return kind if kind in LOGOUT_NOTICES else None
 
 
-def _take_logout_notice_html() -> str:
-    """The queued logout note as a toast for a Flask-rendered voucher page, or ''.
-
-    The same toast as the SPA's: "You are logged out." closes itself after 5 seconds;
-    the code-account reminder and the withdrawn-code note stay until closed. The close
-    button needs a few lines of script, which the CSP admits through this request's nonce.
-    """
-    kind = take_logout_notice()
-    if kind is None:
-        return ''
-    if kind == 'revoked':
-        text = _voucher_text('logout-notice-revoked')
-    else:
-        text = _voucher_text('logout-notice')
-        if kind == 'voucher':
-            text += ' ' + _voucher_text('logout-notice-voucher')
-    sticky = kind != 'logged-out'
-    nonce = html.escape(g.get('csp_nonce', ''))
-    return (
-        '<div id="toast-container">'
-        f'<div class="toast toast--info" role="status"{" data-sticky" if sticky else ""}>'
-        f'<span class="toast__msg">{text}</span>'
-        f'<button class="toast__close" type="button" aria-label="{_voucher_text("dismiss")}">'
-        '×</button></div></div>'
-        f'<script nonce="{nonce}">'
-        "document.querySelectorAll('#toast-container .toast').forEach(function(t){"
-        "t.querySelector('.toast__close').addEventListener('click',function(){t.remove();});"
-        "if(!t.hasAttribute('data-sticky')){setTimeout(function(){t.remove();},5000);}"
-        '});</script>'
-    )
-
-
 def _without_voucher_code(path: str) -> str:
     """*path* without a ``v`` query parameter: a code never rides along to a next page."""
     parts = urlparse(path)
@@ -644,25 +451,22 @@ def _voucher_identity_conflict(conv, target) -> str | None:
     return 'switch'
 
 
-def _voucher_not_valid(conv, code: str):
+def _voucher_not_valid(code: str) -> AccessCodeRefused:
     """One answer for wrong, revoked, expired-unused and in-flight codes alike.
 
     Codes may be imported in any shape, so nothing is refused before the lookup.
-    The only variation depends on what was typed, never on the code's state: a
-    code with I, L, O or U gets a hint about 1 and 0 and stays in the field to
-    correct; any other miss is not echoed back.
+    The only variation depends on what was sent, never on the code's state: a
+    code with I, L, O or U gets a hint about 1 and 0.
     """
-    g.voucher_attempt_failed = True  # spends the failed-attempt budgets below
-    if has_excluded_letters(code):
-        return _voucher_form_page(conv, error='invalid-excluded', code_value=code)
-    return _voucher_form_page(conv, error='invalid')
+    g.voucher_attempt_failed = True  # spends the failed-attempt budget below
+    return AccessCodeRefused('invalid', {'excludedLetters': has_excluded_letters(code)})
 
 
 # Failed-attempt budget for voucher entry (#368): it locks out the guesser,
 # never the consultation. Only misses are counted, so people entering valid
 # codes never trip it. After 3 wrong codes in a minute a browser session (or
 # signed-in account) waits until the minute is up, per consultation; the answer
-# is voucher-throttled (429 + Retry-After), no code is locked or invalidated.
+# is access_code_throttled (429 + Retry-After), no code is locked or invalidated.
 # It does not depend on the client address, which Toolforge may not pass (#411);
 # an IP-based lockout is tracked in #458. Someone who discards their cookie can
 # keep guessing, capped only by the site-wide unauthenticated limit.
@@ -677,17 +481,17 @@ def _voucher_session_failure_limit() -> str:
     return _voucher_limit_setting('VOUCHER_SESSION_FAILURE_LIMIT', _VOUCHER_SESSION_FAILURE_LIMIT)
 
 
-def _voucher_budget_exempt() -> bool:
-    """The blank form (a GET without ?v=) is never throttled: it tests nothing."""
-    return request.method == 'GET' and not request.args.get('v', '').strip()
-
-
 def _voucher_slug() -> str:
     return (request.view_args or {}).get('slug', '')
 
 
 def _voucher_session_budget_key() -> str:
     """This browser session (or signed-in account) on this process."""
+    # The budget follows the browser session, so a browser that has none yet gets one
+    # here: a CSRF token in the session makes it last beyond this request. The code
+    # page already has one from /api/v1/session; the server-rendered form used to
+    # start it the same way.
+    generate_csrf()
     identity = _ratelimit_digest(_ratelimit_account_or_session_identity())
     return f'session:{_voucher_slug()}:{identity}'
 
@@ -697,49 +501,125 @@ def _voucher_attempt_failed(_response) -> bool:
 
 
 def _voucher_throttled(request_limit):
-    """The voucher page's own 429: the form, with how long to wait.
-
-    What was typed (or linked) stays in the field, so it can be sent again once
-    the wait is over. That depends only on the input, not on the code's state.
-    """
-    conv = Conversation.query.filter_by(slug=_voucher_slug()).first()
-    if conv is None:
-        return None  # fall back to the generic 429
+    """The entry route's own 429: how long to wait, and nothing about the code."""
     wait = max(1, int(request_limit.reset_at - time.time()))
-    typed = request.form.get('code', '') or request.args.get('v', '')
-    response = _voucher_form_page(conv, error='throttled', code_value=typed,
-                                  error_params=(wait,))
-    response.status_code = 429
+    response, status = error_response(
+        'access_code_throttled', 'Too many wrong access codes. Wait and try again.', 429,
+        details={'retryAfterSeconds': wait},
+    )
+    response.status_code = status
     response.headers['Retry-After'] = str(wait)
     return response
 
 
-def _voucher_submit(conv, code: str, *, confirmed: bool):
-    """Redeem or resume *code* on *conv*, then send the holder to the process.
+def _link_resume_ended(voucher) -> bool:
+    """True once the code's batch no longer lets a link sign its holder back in (#412)."""
+    until = voucher.batch.link_resume_until if voucher.batch is not None else None
+    if until is None:
+        return False
+    if until.tzinfo is not None:
+        until = until.astimezone(timezone.utc).replace(tzinfo=None)
+    return datetime.now(timezone.utc).replace(tzinfo=None) >= until
 
-    The code leaves the address bar on success: the redirect target carries none.
+
+def _voucher_switch_details(conv) -> dict:
+    """What the switch question shows: which account would be logged out, and which
+    consultation the code is for.
+
+    A Wikimedia account stays logged in at Wikimedia itself. Another
+    single-consultation account is named by its own consultation, which is also where
+    Cancel goes.
+    """
+    current_voucher = _signed_in_voucher_account()
+    own = (db.session.get(Conversation, current_voucher.conversation_id)
+           if current_voucher is not None else None)
+    return {
+        'current': 'access-code' if own is not None else 'wikimedia',
+        'currentConsultation': (
+            {'title': own.title, 'href': _path_conversation(own.slug)}
+            if own is not None else None),
+        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(conv.intro_text)},
+    }
+
+
+def _access_code_page_limits(view):
+    """The limits on the code page's read: its own, and the site-wide ceiling for
+    unauthenticated entry points. The read's own limit is counted per browser session,
+    so a visitor who drops the cookie starts afresh; the ceiling is one shared count."""
+    return _unauthenticated_site_limit()(limiter.limit('120 per minute')(view))
+
+
+def _access_code_entry_limits(view):
+    """The limits on entering a code: the site-wide ceiling for unauthenticated entry
+    points, and the failed-attempt budget."""
+    budget = limiter.limit(
+        _voucher_session_failure_limit, key_func=_voucher_session_budget_key,
+        scope='voucher-failures-session', deduct_when=_voucher_attempt_failed,
+        on_breach=_voucher_throttled)
+    return _unauthenticated_site_limit()(budget(view))
+
+
+def _voucher_conversation(slug: str):
+    """The consultation behind *slug* if it takes access codes; 404 otherwise."""
+    conv = Conversation.query.filter_by(slug=slug).first()
+    if (conv is None or not is_gated_conversation(conv)
+            or conversation_gating_type(conv) != 'voucher'):
+        abort(404)
+    return conv
+
+
+def _access_code_page_api_payload(slug: str) -> dict:
+    """What the code page shows before a code is entered: the consultation's title."""
+    conv = _voucher_conversation(slug)
+    return {
+        'title': conv.title,
+        'links': {'conversation': _path_conversation(conv.slug)},
+    }
+
+
+def _enter_access_code_api_payload(slug: str, body: dict) -> dict:
+    conv = _voucher_conversation(slug)
+    return _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
+                           linked=body.get('linked') is True)
+
+
+def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -> dict:
+    """Redeem or resume *code* on *conv* and start its session.
+
+    Returns where the holder goes next. Raises :class:`AccessCodeRefused` when nobody
+    is signed in; no refusal carries the code. *linked* is a code that arrived in an
+    address (?v=); after its batch's link_resume_until it no longer resumes an
+    account, it has to be typed (#412).
     """
     if not code.strip():
-        return _voucher_form_page(conv, error='empty')
+        raise AccessCodeRefused('empty')
     # Shorter than any code can be: say so, and don't count it as a guess.
     if is_too_short(code):
-        return _voucher_form_page(conv, error='too-short', code_value=code,
-                                  error_params=(CODE_MIN_LENGTH,))
+        raise AccessCodeRefused('too-short', {'minLength': CODE_MIN_LENGTH})
 
     entry = classify_voucher(code, conv.id)
     if entry.outcome == 'invalid':
-        return _voucher_not_valid(conv, code)
+        raise _voucher_not_valid(code)
+
+    # A link past its batch's resume date asks for the code to be typed, unless this
+    # browser is already that account. The answer reveals that the code is valid, so
+    # it spends the failed-attempt budget like a miss.
+    if linked and entry.outcome == 'resume' and _link_resume_ended(entry.voucher):
+        current = _current_participant()
+        if current is None or current.id != entry.participant.id:
+            g.voucher_attempt_failed = True
+            raise AccessCodeRefused('link-ended')
 
     # Both answers below reveal that the code is valid without using it, so they
-    # spend the failed-attempt budgets like a miss: otherwise a signed-in browser
+    # spend the failed-attempt budget like a miss: otherwise a signed-in browser
     # could test codes unthrottled.
     conflict = _voucher_identity_conflict(conv, entry.participant)
     if conflict == 'joined':
         g.voucher_attempt_failed = True
-        return _voucher_form_page(conv, error='joined')
+        raise AccessCodeRefused('already-joined')
     if conflict == 'switch' and not confirmed:
         g.voucher_attempt_failed = True
-        return _voucher_switch_page(conv, code)
+        raise AccessCodeRefused('switch-required', _voucher_switch_details(conv))
 
     # The account this switch logs out gets the logout note on the next page (#514).
     previous = _current_participant() if conflict == 'switch' else None
@@ -754,12 +634,12 @@ def _voucher_submit(conv, code: str, *, confirmed: bool):
             ),
         )
         if participant is None:
-            return _voucher_not_valid(conv, code)
+            raise _voucher_not_valid(code)
 
     _start_voucher_session(participant)
     if conflict == 'switch' and (previous is None or previous.xid != participant.xid):
         _leave_logout_notice(previous_kind)
-    return redirect(_keep_other_params(_path_conversation(conv.slug)))
+    return {'links': {'conversation': _path_conversation(conv.slug)}}
 
 
 _TEXT_ALLOWED_TAGS  = {'p', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'br'}
@@ -836,7 +716,6 @@ ADMIN_USERS = [u.strip() for u in _read_secret('admin-users').split(',') if u.st
 
 _REVEAL_COOLDOWN_DAYS = REVEAL_COOLDOWN_DAYS
 _REVEAL_WINDOW_DAYS = REVEAL_WINDOW_DAYS
-_MATH_RECOMPUTE_COOLDOWN = 600  # seconds between auto-triggered recomputes per conversation
 _DEMO_MW_ID_MIN = -2_000_000_000
 _DEMO_MW_ID_MAX = -1_000_000_000
 _LAST_ENGAGEMENT_THROTTLE = timedelta(minutes=5)
@@ -949,11 +828,13 @@ def _invalidate_phase6_results_cache(conv=None) -> None:
     with _phase6_agg_lock:
         if conv is None:
             _phase6_agg_cache.clear()
+            _answer_read_failures.clear()
             return
         z = conv.phase6_polis_conversation_id
         if z:
-            for k in [k for k in _phase6_agg_cache if k and k[0] == z]:
-                _phase6_agg_cache.pop(k, None)
+            for cache in (_phase6_agg_cache, _answer_read_failures):
+                for k in [k for k in cache if k and k[0] == z]:
+                    cache.pop(k, None)
 
 
 def _sort_by_shift(statements: list[dict]) -> None:
@@ -968,6 +849,8 @@ def _build_phase6_results(
     conv,
     participation,
     results_filter: 'Phase6ResultsFilter | None' = None,
+    *,
+    include_initial: bool = True,
 ) -> dict | None:
     """Build the unified Phase 6 results object used by all result surfaces.
 
@@ -982,13 +865,12 @@ def _build_phase6_results(
                                      #   services.results_report applies the reporting rules
           'shift': int | None,       # aggregate: P6 minus P2 agree share in whole points, None
                                      #   below the floor in either round (population comparison,
-                                     #   NOT individual-level delta — see 'matched_participants')
+                                     #   rather than individual-level change)
           'my_p2_vote': int | None,  # raw Polis vote; None if participation absent or PG unavail
           'my_p6_vote': int | None,
         }],
         'p6_participants': int | None,
         'p2_participants': int | None,
-        'matched_participants': None,  # Report-only matched-round aggregate; not computed here.
         'filter': Phase6ResultsFilter,
         'source_divergence': float | None,  # abs diff between PG count and Particiapi count
         'is_preliminary': bool,   # True while conversation is still active
@@ -1028,7 +910,10 @@ def _build_phase6_results(
     client = _polis_server_client()
 
     # Phase 2 counts keyed by polis_statement_id (Phase 2 tid).
-    p2_tids = [fs.polis_statement_id for fs in confirmed if fs.polis_statement_id is not None]
+    p2_tids = (
+        [fs.polis_statement_id for fs in confirmed if fs.polis_statement_id is not None]
+        if include_initial else []
+    )
 
     # ── Aggregate fetches (cached) ────────────────────────────────────────────
     # ~5 Postgres/Particiapi round trips, identical for every viewer. Memoise them
@@ -1067,9 +952,10 @@ def _build_phase6_results(
     p2_total_participants = _agg['p2_total']
     pa_results            = _agg['pa_results']
 
-    # The personal group comparison is a privacy-gated metric. Its release criterion
-    # is still unresolved in the stability policy (#233), so do not resolve or query
-    # participant/group identities here until that gate is defined.
+    # No own answers here: this builder serves every viewer and the site-admin preview.
+    # The participant results route adds the requesting participant's own answers to
+    # its own copy of the rows (_with_own_answers, #229). Opinion groups stay out of the
+    # personal view: nothing here reads group membership.
     my_p2_votes: dict[int, int] = {}
     my_p6_votes: dict[int, int] = {}
     personal_lens_available = False
@@ -1087,7 +973,10 @@ def _build_phase6_results(
             if groups:
                 pa_n = sum(g.get('n_members', 0) for g in groups)
         if pa_n and p6_total_participants:
-            source_divergence = abs(pa_n - p6_total_participants) / max(p6_total_participants, 1)
+            # Particiapi's groups can still hold the Polis system account, which the
+            # Postgres count leaves out (Q173): allow for that one participant.
+            excess = pa_n - p6_total_participants
+            source_divergence = min(abs(excess), abs(excess - 1)) / max(p6_total_participants, 1)
             if source_divergence > 0.05:
                 current_app.logger.warning(
                     'Phase 6 source divergence %.1f%% for conv %s '
@@ -1133,7 +1022,7 @@ def _build_phase6_results(
         'statements':            statements,
         'p6_participants':       p6_total_participants,
         'p2_participants':       p2_total_participants,
-        'matched_participants': None,  # report-only aggregate, not computed in this slice.
+        'initial_round':         include_initial,
         'personal_lens_available': personal_lens_available,
         'filter':                filt,
         'source_divergence':     source_divergence,
@@ -1143,72 +1032,191 @@ def _build_phase6_results(
     }
 
 
-def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
-    """Build the current moderation filter for Phase 6 report surfaces.
+def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = None) -> dict | None:
+    """The report's results before the informed opinion round (#598).
 
-    Hidden Phase 6 statements are sourced from the Polis stats DB when available.
-    Participant exclusions are reserved for #60; the field is intentionally present
-    in snapshots now so final reports do not need another schema change later.
+    Same shape as ``_build_phase6_results``, from the Explore round alone: the confirmed
+    featured statements with their Explore counts ('p2', exact and unfloored, like the
+    Phase 6 builder's; services.results_report applies the reporting rules), no 'p6'.
+    ``results_filter`` holds the Explore round's exclusions. Returns None without
+    confirmed featured statements.
     """
-    excluded_tids: set[int] = set()
-    if conv.phase6_polis_conversation_id:
-        try:
-            rows = _polis_server_client().get_statements(conv.phase6_polis_conversation_id)
-        except Exception:
-            current_app.logger.exception(
-                'Could not build Phase 6 report filter for %s', conv.slug)
-            rows = None
-        if rows:
-            _, _, hidden = rows
-            excluded_tids = {
-                int(row['tid']) for row in hidden
-                if row.get('tid') is not None
-            }
-    return Phase6ResultsFilter(excluded_tids=frozenset(excluded_tids),
-                               excluded_pids=frozenset())
+    filt = results_filter or Phase6ResultsFilter.empty()
+    confirmed = [
+        fs for fs in FeaturedStatement.query.filter_by(
+            conversation_id=conv.id, confirmed_by_admin=True,
+        ).order_by(FeaturedStatement.id).all()
+        if fs.polis_statement_id is not None
+        and fs.polis_statement_id not in filt.excluded_tids
+        and fs.statement_text
+    ]
+    if not confirmed:
+        return None
+    zinvite = conv.polis_id
+    tids = [fs.polis_statement_id for fs in confirmed]
+    excluded_pids = list(filt.excluded_pids)
+    client = _polis_server_client()
+
+    def _fetch_explore_aggregate():
+        counts = client.get_phase6_vote_counts(zinvite, tids, excluded_pids)
+        total = (client.get_phase6_participant_count(zinvite, excluded_pids)
+                 if counts is not None else None)
+        return {'counts': counts, 'total': total}
+
+    agg = _phase6_agg_cached(
+        ('explore', zinvite, tuple(sorted(tids)), tuple(sorted(excluded_pids))),
+        _fetch_explore_aggregate,
+        cacheable=lambda v: v['counts'] is not None,
+    )
+    counts = agg['counts']
+    empty = {'n_agree': 0, 'n_disagree': 0, 'n_pass': 0, 'n_voters': 0}
+    return {
+        'statements': [{
+            'text': fs.statement_text,
+            'fs_id': fs.id,
+            'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
+            'p6': None,
+            'shift': None,
+            'my_p2_vote': None,
+            'my_p6_vote': None,
+            'my_group_votes': None,
+        } for fs in confirmed],
+        'p6_participants': None,
+        'p2_participants': agg['total'],
+        'personal_lens_available': False,
+        'filter': filt,
+        'source_divergence': None,
+        'is_preliminary': bool(conv.active),
+        'clusters': None,
+        'pg_available': counts is not None,
+        'informed_round': False,
+    }
+
+
+_REPORT_ARGUMENTS_PER_SIDE = 3
+
+
+def _attach_report_arguments(results: dict | None) -> None:
+    """Add each report row's arguments: the visible ones with the most support per side.
+
+    Ranked as the informed opinion cards rank them (support, then age). Only the text
+    leaves here: no author, and no support counts.
+    """
+    if not results or not results.get('statements'):
+        return
+    fs_ids = [row['fs_id'] for row in results['statements']]
+    arguments = (
+        Argument.query
+        .filter(Argument.featured_statement_id.in_(fs_ids), Argument.hidden.is_(False))
+        .options(joinedload(Argument.votes))
+        .all()
+    )
+    ranked = sorted(arguments, key=lambda argument: (-len(argument.votes), argument.id))
+    for row in results['statements']:
+        sides = {'pro': [], 'con': []}
+        for argument in ranked:
+            side = sides.get(argument.side)
+            if (argument.featured_statement_id == row['fs_id'] and side is not None
+                    and len(side) < _REPORT_ARGUMENTS_PER_SIDE):
+                side.append(argument.body)
+        row['arguments'] = sides
+
+
+def _build_preview_results(conv, phases) -> dict | None:
+    """Preview the finished rounds and arguments available so far."""
+    initial_finished = _round_finished(conv, phases, 'submission')
+    results = None
+    if _round_finished(conv, phases, 'informed_voting'):
+        results = _build_phase6_results(
+            conv, participation=None, results_filter=_current_phase6_results_filter(conv),
+            include_initial=initial_finished,
+        )
+    if results is None and initial_finished:
+        results = _build_explore_results(conv, _hidden_statements_filter(conv, conv.polis_id))
+    if _round_finished(conv, phases, 'argument_mapping'):
+        _attach_report_arguments(results)
+    return results
+
+
+def _read_hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter | None:
+    """Read hidden statements for one Polis round, distinguishing an unavailable read."""
+    if not zinvite:
+        return None
+    try:
+        rows = _polis_server_client().get_statements(zinvite)
+    except Exception:
+        current_app.logger.exception('Could not build the report filter for %s', conv.slug)
+        return None
+    if rows is None:
+        return None
+    return _hidden_filter_from_statement_rows(rows)
+
+
+def _hidden_filter_from_statement_rows(rows) -> Phase6ResultsFilter:
+    """Build the moderation filter from one get_statements result."""
+    _, _, hidden = rows
+    return Phase6ResultsFilter(
+        excluded_tids=frozenset(int(row['tid']) for row in hidden if row.get('tid') is not None),
+        excluded_pids=frozenset(),
+    )
+
+
+def _hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter:
+    """Best-effort moderation filter for existing preview and informed-round callers."""
+    return _read_hidden_statements_filter(conv, zinvite) or Phase6ResultsFilter.empty()
+
+
+def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
+    """Build the current moderation filter for Phase 6 report surfaces."""
+    return _hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
 
 
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
+    if not _route_has_phase(conv, 'informed_voting'):
+        filt = _read_hidden_statements_filter(conv, conv.polis_id)
+        if filt is None:
+            abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
+        conv.report_filter_snapshot = {'round': 'submission', **filt.to_snapshot()}
+        return filt
     filt = _current_phase6_results_filter(conv)
     conv.report_filter_snapshot = filt.to_snapshot()
     return filt
 
 
-_math_recompute_last: dict[int, float] = {}  # conv.id → epoch of last trigger
+def _published_explore_results(conv) -> dict | None:
+    snapshot = conv.report_filter_snapshot
+    if isinstance(snapshot, dict) and snapshot.get('round') == 'submission':
+        filt = Phase6ResultsFilter.from_snapshot(snapshot)
+    else:
+        # Older publications saved only a Phase 6 filter. Recover with the current
+        # Explore moderation decisions and keep the published record read-only.
+        filt = _read_hidden_statements_filter(conv, conv.polis_id)
+    return _build_explore_results(conv, filt) if filt is not None else None
 
 
-def _load_intermediate_results(conv) -> tuple[dict | None, dict | None, bool]:
-    """Load the Phase 2 result surfaces with the legacy recompute throttle."""
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        return None, None, False
-    raw = PolisParticipantClient(
-        current_app.config['PARTICIAPI_BASE'],
-    ).get_results(conv.polis_id)
-    results = raw if (
-        raw and (
-            raw.get('groups')
-            or raw.get('majority', {}).get('agree')
-            or raw.get('majority', {}).get('disagree')
-        )
-    ) else None
-    polis_stats = _polis_server_client().get_polis_stats(conv.polis_id)
-    recomputing = False
-    if results is None:
-        import time
-        now = time.monotonic()
-        last = _math_recompute_last.get(conv.id, 0)
-        if now - last > _MATH_RECOMPUTE_COOLDOWN:
-            # NOTE: this reports "recomputing" on the strength of the row being written,
-            # which is not the same as a recompute happening — our math container runs
-            # polismath's `full` mode, and only `tasks` mode consumes worker_tasks (see
-            # queue_math_recompute). The banner is shown on this response only, at most
-            # once per cooldown per worker, and only on a results-page load with empty
-            # results. So it is a message that is untrue when it appears, not a stuck
-            # state; and an empty results tab has other, more likely causes.
-            if _polis_server_client().queue_math_recompute(conv.polis_id):
-                _math_recompute_last[conv.id] = now
-                recomputing = True
-    return results, polis_stats, recomputing
+def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
+    """Read the Phase 2 snapshot and its participation statistics."""
+    client = _polis_server_client()
+    math = client.get_round_opinion_math(conv.polis_id)
+    polis_stats = client.get_polis_stats(conv.polis_id)
+    results = None
+    if math is not None:
+        # Statements a moderator hid stay out of the consensus and group lists. One
+        # statement read gives both the texts and the hidden tids.
+        rows = client.get_statements(conv.polis_id)
+        hidden = (_hidden_filter_from_statement_rows(rows) if rows is not None
+                  else Phase6ResultsFilter.empty())
+        texts = opinion_results.statement_texts(rows, excluded_tids=hidden.excluded_tids)
+        consensus = opinion_results.consensus(math, texts)
+        groups = opinion_results.opinion_groups(math, texts, intermediate=True)
+        if consensus or groups:
+            results = {
+                'consensus': consensus,
+                'groups': [{'label': group['label'], 'positions': group['positions']}
+                           for group in groups],
+                'smallSample': math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS,
+            }
+    return results, polis_stats
 
 
 # Canonical consultation phase sequence. One flag per stage; preparation = all off.
@@ -1589,12 +1597,13 @@ def _apply_phase_transition(conv, ctx: dict) -> tuple[str, str]:
 
 
 def _publish_final_report(conv) -> Phase6ResultsFilter:
+    result_filter = _snapshot_report_filter(conv)
     conv.phase_public_results = True
     conv.active = False
     conv.paused = False
     conv.closed_at = datetime.now(timezone.utc)
     _clear_scheduled_transition(conv)
-    return _snapshot_report_filter(conv)
+    return result_filter
 
 
 def _process_due_scheduled_transitions(now: datetime | None = None) -> dict:
@@ -1756,19 +1765,14 @@ OUTPUT_DEFINITIONS = [
 ]
 
 
-def _output_ready(conv, key: str) -> bool:
-    phases = _active_phases(conv)
+def _output_ready(conv, key: str, *, joined: bool, phases: list[dict]) -> bool:
     if key == 'initial-clustering':
-        return bool(phases & {
-            'featured_selection', 'argument_mapping', 'cleanup', 'informed_voting',
-            'public_results', 'cleanup_window', 'closed',
-        })
+        return joined and _intermediate_results_available(conv, phases)
     if key == 'argument-map':
-        return bool(phases & {'argument_mapping', 'cleanup', 'informed_voting',
-                              'public_results', 'cleanup_window', 'closed'})
+        return bool(_active_phases(conv) & {'argument_mapping', 'cleanup', 'informed_voting',
+                                            'public_results', 'cleanup_window', 'closed'})
     if key == 'preliminary-results':
-        return bool(phases & {'informed_voting', 'public_results',
-                              'cleanup_window', 'closed'})
+        return joined and _preliminary_results_available(conv, phases)
     if key == 'report':
         return bool(conv.closed_at)
     if key == 'dataset':
@@ -1783,10 +1787,11 @@ def _output_href(conv, key: str) -> str:
     return _path_conversation_output(conv.slug, key)
 
 
-def _output_items(conv) -> list[dict]:
+def _output_items(conv, *, joined: bool = True) -> list[dict]:
+    phases = _report_phase_timeline(conv) if joined and not conv.closed_at else []
     items = []
     for definition in OUTPUT_DEFINITIONS:
-        ready = _output_ready(conv, definition['key'])
+        ready = _output_ready(conv, definition['key'], joined=joined, phases=phases)
         status = definition['status']
         if definition['key'] == 'dataset' and ready:
             status = 'final'
@@ -1797,6 +1802,8 @@ def _output_items(conv) -> list[dict]:
             'state': 'ready' if ready else 'pending',
             'href': _output_href(conv, definition['key']),
         }
+        if definition['key'] == 'report' and not _route_has_phase(conv, 'informed_voting'):
+            item['method'] = 'This report uses the tallies and moderation exclusions from the Explore round.'
         items.append(item)
     return items
 
@@ -1955,11 +1962,6 @@ csrf    = CSRFProtect()
 # Toolforge provides TOOL_REDIS_URI; production startup validates Redis isolation.
 _UNAUTHENTICATED_SITE_RATE_LIMIT = '600 per minute'
 _UNAUTHENTICATED_SITE_RATE_SCOPE = 'unauthenticated-site'
-_RATELIMIT_PROXY_PROBE_MAX_SAMPLES = 100
-_RATELIMIT_PROXY_PROBE_OWNER = 'wiki-polis identity maintainers'
-_RATELIMIT_PROXY_PROBE_REMOVE_AFTER = '2026-10-02'
-_ratelimit_proxy_probe_count = 0
-_ratelimit_proxy_probe_lock = threading.Lock()
 
 
 def _unauthenticated_site_key() -> str:
@@ -1978,8 +1980,8 @@ def _unauthenticated_site_rate_limit_value() -> str:
 def _unauthenticated_site_limit():
     """Decorate an unauthenticated entry point with the shared site ceiling.
 
-    Use ``shared_limit`` so /login, /oauth-callback, and the voucher entry
-    route spend the same budget even though they are different Flask endpoints.
+    Use ``shared_limit`` so /login, /oauth-callback, and the access-code page
+    read and entry API spend the same budget even though they are different Flask endpoints.
     """
     return limiter.shared_limit(
         _unauthenticated_site_rate_limit_value,
@@ -2015,60 +2017,10 @@ def _ratelimit_account_or_session_identity() -> str:
     return f'session:{session_id}'
 
 
-def _ratelimit_probe_fingerprint(value: str) -> str:
-    """Return a short, non-reversible value for temporary staging diagnostics."""
-    if not value:
-        return 'absent'
-    secret = current_app.config.get('RATELIMIT_IDENTITY_SECRET', '')
-    secret = str(secret or current_app.config.get('SECRET_KEY', ''))
-    digest = hmac.new(secret.encode('utf-8'), value.encode('utf-8'), hashlib.sha256)
-    return digest.hexdigest()[:16]
-
-
-def _log_temporary_toolforge_proxy_probe() -> None:
-    """Temporarily describe Toolforge forwarding behavior without logging addresses.
-
-    REMOVE THIS PROBE when 100 staging samples have established whether two
-    visitors produce distinct forwarding values, owned by the wiki-polis identity
-    maintainers, and no later than 2026-10-02. The fingerprints are keyed and
-    truncated so logs retain no raw network addresses while still showing whether
-    two observations carry the same values and how many route entries arrived.
-    """
-    if not _is_staging_toolforge_app(current_app):
-        return
-
-    global _ratelimit_proxy_probe_count
-    with _ratelimit_proxy_probe_lock:
-        if _ratelimit_proxy_probe_count >= _RATELIMIT_PROXY_PROBE_MAX_SAMPLES:
-            return
-        _ratelimit_proxy_probe_count += 1
-        sample_number = _ratelimit_proxy_probe_count
-
-    forwarded = request.headers.get('X-Forwarded-For', '')
-    forwarded_values = [value.strip() for value in forwarded.split(',') if value.strip()]
-    access_route = [str(value).strip() for value in request.access_route if str(value).strip()]
-    current_app.logger.info(
-        'TEMPORARY ratelimit proxy probe sample=%d/%d owner=%s remove_after=%s '
-        '(remove after staging measurement) '
-        'remote_addr_fp=%s x_forwarded_for_fp=%s x_forwarded_for_count=%d '
-        'access_route_fp=%s access_route_count=%d',
-        sample_number,
-        _RATELIMIT_PROXY_PROBE_MAX_SAMPLES,
-        _RATELIMIT_PROXY_PROBE_OWNER,
-        _RATELIMIT_PROXY_PROBE_REMOVE_AFTER,
-        _ratelimit_probe_fingerprint(str(request.remote_addr or '')),
-        [_ratelimit_probe_fingerprint(value) for value in forwarded_values],
-        len(forwarded_values),
-        [_ratelimit_probe_fingerprint(value) for value in access_route],
-        len(access_route),
-    )
-
-
 def _ratelimit_identity_key() -> str:
     """Return a stable, non-reversible client identity for Flask-Limiter."""
     on_toolforge = bool(os.environ.get('TOOL_TOOLFORGE_API_URL'))
     if on_toolforge:
-        _log_temporary_toolforge_proxy_probe()
         client_identity = _ratelimit_account_or_session_identity()
         identity_kind, separator, identity_value = client_identity.partition(':')
         if not separator or identity_kind not in {'account', 'session'}:
@@ -2101,6 +2053,36 @@ def _ratelimit_digest(value: str) -> str:
 
 
 limiter = Limiter(key_func=_ratelimit_identity_key, default_limits=[])
+
+
+def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem]]:
+    """The per-route limits declared on ``/api/v1``, keyed by (method, rule).
+
+    One entry per method and URL rule under ``/api/v1`` (HEAD and OPTIONS left out:
+    Flask answers them without a view of their own), listing the limits that
+    ``@limiter.limit`` put on that view; an empty list means no limit. This is the one
+    place that reads the limits back from Flask-Limiter, so the guard test in
+    ``tests/test_api_rate_limits.py`` checks ``docs/ref_rate-limits.md`` against it
+    rather than against the library's internals (#350 part b).
+
+    It reads only the limits a ``@limiter.limit`` or ``@limiter.shared_limit``
+    decorator put on the view itself. A blueprint-wide limit (``limiter.limit`` on a
+    blueprint) would not show here, nor would a decorator's ``key_func``, ``scope``,
+    ``deduct_when`` or ``methods``. On ``/api/v1`` only the access-code entry route
+    uses those: its failed-attempt budget and the shared site-wide ceiling. It calls
+    ``limit_manager.decorated_limits``, which is not a documented API: on a
+    Flask-Limiter upgrade, this is the one place to check and fix.
+    """
+    declared: dict[tuple[str, str], list[RateLimitItem]] = {}
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith('/api/v1'):
+            continue
+        view = app.view_functions[rule.endpoint]
+        items = [lim.limit for lim in
+                 limiter.limit_manager.decorated_limits(get_qualified_name(view))]
+        for method in sorted((rule.methods or set()) - {'HEAD', 'OPTIONS'}):
+            declared[(method, rule.rule)] = list(items)
+    return declared
 
 
 def _short_title(text: str, max_len: int = 80) -> str:
@@ -2240,7 +2222,6 @@ def _ensure_demo_participation(conversation) -> 'Participation':
                 participant_id=participant.id,
                 conversation_id=conversation.id,
                 pseudonym=_demo_pseudonym(),
-                eligibility_status='not_required',
             )
             db.session.add(part)
             db.session.commit()
@@ -2261,7 +2242,6 @@ def _ensure_demo_participation(conversation) -> 'Participation':
                 participant_id=participant.id,
                 conversation_id=conversation.id,
                 pseudonym=_demo_pseudonym(),
-                eligibility_status='not_required',
             )
             db.session.add(part)
             db.session.commit()
@@ -2289,7 +2269,6 @@ def _ensure_demo_participation(conversation) -> 'Participation':
             participant_id=participant.id,
             conversation_id=conversation.id,
             pseudonym=_demo_pseudonym(),
-            eligibility_status='not_required',
         )
         db.session.add(part)
         db.session.commit()
@@ -2317,159 +2296,63 @@ def _is_emailable(username: str) -> bool:
         return False
 
 
-def _eligibility_detail(payload: dict) -> dict:
-    """Keep canivote's policy id; do not cache its English prose.
-
-    canivote's ``/check`` answers with ``policy`` and a ``criteria`` list carrying
-    ``metric``/``passed``/``source`` alongside English ``label``/``display`` prose.
-    Only the policy id is kept: nothing reads the rest yet (#406 adds the
-    failed-rule view), and the prose is where a username could leak.
-    """
-    policy = payload.get('policy')
-    return {'policy': policy} if isinstance(policy, str) and policy else {}
-
-
-def _eligibility_retry_after(response) -> str | None:
-    """Return the upstream Retry-After header without exposing other response data."""
-    headers = getattr(response, 'headers', None)
-    if headers is None or not hasattr(headers, 'get'):
-        return None
-    value = headers.get('Retry-After')
-    return value if isinstance(value, str) else None
-
-
-def _log_eligibility_failure(
-    policy_id: str,
-    *,
-    status: int | None = None,
-    exception_class: str | None = None,
-    retry_after: str | None = None,
-) -> None:
-    """Log only canivote diagnostics that cannot identify the Wikimedia account."""
-    if status is not None:
-        current_app.logger.error(
-            'eligibility check failed policy=%s status=%s retry_after=%s',
-            policy_id, status, retry_after,
-        )
-    else:
-        current_app.logger.error(
-            'eligibility check failed policy=%s exception=%s retry_after=%s',
-            policy_id, exception_class, retry_after,
-        )
-
-
-def _eligibility_unmeasured_metrics(payload: dict) -> list[str]:
-    """Return canivote metric ids for criteria that could not be measured."""
-    criteria = payload.get('criteria')
-    if not isinstance(criteria, list):
-        return []
-
-    metrics = []
-    for criterion in criteria:
-        if not isinstance(criterion, dict) or criterion.get('passed') is not None:
-            continue
-        metric = criterion.get('metric')
-        if isinstance(metric, str) and metric and metric not in metrics:
-            metrics.append(metric)
-    return metrics
-
-
-def _log_eligibility_indeterminate(policy_id: str, participant, payload: dict) -> None:
-    """Log an indeterminate verdict without logging canivote's response prose."""
-    metrics = ','.join(_eligibility_unmeasured_metrics(payload)) or 'unknown'
-    current_app.logger.warning(
-        'eligibility check indeterminate policy=%s participant_id=%s metrics=%s',
-        policy_id, participant.id, metrics,
-    )
-
-
 def _check_join_eligibility(conversation, participant) -> tuple[bool, str, dict]:
-    """Return (allowed, status, detail) for the optional join-time gate (#146).
+    """Return (allowed, status, detail) for the join-time gate (#146, #406 part b).
 
-    The upstream contract is canivote JSON (its ``GET /openapi.json``):
-    ``GET <ACCOUNT_ELIGIBILITY_URL>/check?user=<mw_username>&policy=<policy id>``
-    returning ``verdict`` as ``eligible``, ``not_eligible`` or ``indeterminate``.
-    Only the policy id is cached on the participation; the criteria are not,
-    because nothing reads them yet (#406 adds the failed-rule view).
+    Only a wiki-based consultation checks a policy (owner, 2026-12-02, answer 2b): an open
+    one never sends a username to canivote, whatever its stored policy. On a wiki-based
+    one the shared access check is the one gate; it has already run in this request (the
+    join route asks it first), and asking it again reuses the verdict it stored, so the
+    join makes no second canivote call. An invited account is admitted by the provider
+    without one.
     """
-    policy_id = (conversation.eligibility_event_id or '').strip()
-    if not policy_id:
+    if conversation_gating_type(conversation) != 'wiki_based':
         return True, 'not_required', {}
-    # Wikimedia eligibility is checked by username, which a voucher account does
-    # not have: holding the voucher for this process is its admission (#368).
-    # (The access check already refuses a voucher account elsewhere; the scope
-    # test here keeps the skip from ever widening beyond that.)
-    if (participant.account_kind == ACCOUNT_KIND_VOUCHER
-            and participant.conversation_id == conversation.id):
-        return True, 'not_required', {'reason': 'voucher admission'}
-    base_url = current_app.config.get('ACCOUNT_ELIGIBILITY_URL', '').strip()
-    if not base_url:
-        return False, 'unavailable', {'reason': 'eligibility checker is not configured'}
+    decision = _conversation_access_decision(conversation, participant)
+    if decision.allowed:
+        return True, 'eligible', {}
+    status = 'ineligible' if decision.reason == 'access-wiki-ineligible' else 'unavailable'
+    return False, status, {}
 
-    retry_after = None
-    try:
-        resp = requests.get(
-            f'{base_url.rstrip("/")}/check',
-            params={'user': participant.mw_username, 'policy': policy_id},
-            headers={'User-Agent': _MW_USER_AGENT},
-            timeout=5,
-        )
-        retry_after = _eligibility_retry_after(resp)
-    except Exception as exc:
-        _log_eligibility_failure(
-            policy_id,
-            exception_class=type(exc).__name__,
-            retry_after=retry_after,
-        )
-        return False, 'unavailable', {'reason': 'eligibility checker is unavailable'}
 
-    if resp.status_code != 200:
-        _log_eligibility_failure(
-            policy_id,
-            status=resp.status_code,
-            retry_after=retry_after,
-        )
-        return False, 'unavailable', {'reason': 'eligibility checker is unavailable'}
-
-    try:
-        payload = resp.json()
-        if not isinstance(payload, dict):
-            raise ValueError('canivote response is not an object')
-        verdict = payload.get('verdict')
-        if verdict not in {'eligible', 'not_eligible', 'indeterminate'}:
-            raise ValueError('canivote response has no valid verdict')
-    except Exception as exc:
-        _log_eligibility_failure(
-            policy_id,
-            exception_class=type(exc).__name__,
-            retry_after=retry_after,
-        )
-        return False, 'unavailable', {'reason': 'eligibility checker is unavailable'}
-
-    if verdict == 'eligible':
-        return True, 'eligible', _eligibility_detail(payload)
-    if verdict == 'not_eligible':
-        return False, 'ineligible', _eligibility_detail(payload)
-
-    # The current join API has no separate indeterminate status yet. Keep this
-    # on the could-not-check path rather than presenting it as not eligible;
-    # the stored verdict model and dedicated refusal copy belong to later work.
-    _log_eligibility_indeterminate(policy_id, participant, payload)
-    return False, 'unavailable', _eligibility_detail(payload)
+# How many names one call may draw before it gives up, and how many it looks up at once.
+_PSEUDONYM_TRY_LIMIT = 200
+_PSEUDONYM_BATCH_FACTOR = 4
 
 
 def _generate_pseudonyms(count: int = 5) -> list[str]:
-    """Generate unique coolname pseudonyms not yet used in any Participation."""
-    candidates: list[str] = []
-    attempts = 0
-    while len(candidates) < count and attempts < 200:
-        attempts += 1
-        name = coolname.generate_slug(2)
-        if name in candidates:
+    """``count`` coolname pseudonyms that no Participation uses, or no list at all (#560).
+
+    Names are drawn in batches and each batch's used names are read in one query. When
+    the try limit is reached with fewer than ``count`` free names, this raises
+    ``PseudonymSuggestionsUnavailable`` instead of returning a short list; the log line
+    carries counts only.
+    """
+    free: list[str] = []
+    drawn: set[str] = set()
+    tries = 0
+    while len(free) < count and tries < _PSEUDONYM_TRY_LIMIT:
+        batch: list[str] = []
+        for _ in range(min(count * _PSEUDONYM_BATCH_FACTOR, _PSEUDONYM_TRY_LIMIT - tries)):
+            tries += 1
+            name = coolname.generate_slug(2)
+            if name not in drawn:
+                drawn.add(name)
+                batch.append(name)
+        if not batch:
             continue
-        if Participation.query.filter_by(pseudonym=name).first() is None:
-            candidates.append(name)
-    return candidates
+        used = {
+            pseudonym for (pseudonym,) in
+            db.session.query(Participation.pseudonym)
+            .filter(Participation.pseudonym.in_(batch))
+        }
+        free.extend(name for name in batch if name not in used)
+    if len(free) < count:
+        current_app.logger.warning(
+            'pseudonym suggestions unavailable: %d of %d free after %d tries',
+            len(free), count, tries)
+        raise PseudonymSuggestionsUnavailable(wanted=count, found=len(free), tried=tries)
+    return free[:count]
 
 
 # ── Auth helpers ──────────────────────────────────────────────────────────────
@@ -2499,6 +2382,16 @@ def _can_moderate(conversation, participant: 'Participant | None' = None) -> boo
         return True
     if participant is None:
         participant = _current_participant()
+    if participant is None:
+        return False
+    return AdminRole.query.filter(
+        AdminRole.participant_id == participant.id,
+        AdminRole.conversation_id == conversation.id,
+    ).first() is not None
+
+
+def _holds_conversation_role(conversation, participant: 'Participant | None') -> bool:
+    """An AdminRole (moderator or organizer) on this consultation; no site-admin shortcut."""
     if participant is None:
         return False
     return AdminRole.query.filter(
@@ -2624,9 +2517,12 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/consultations',
     r'/help/statements',
     r'/help/arguments',
+    r'/privacy',
+    r'/reminders',
     r'/accept/[^/]+',
     r'/c/[^/]+',
     r'/c/[^/]+/about',
+    r'/c/[^/]+/v',
     r'/c/[^/]+/moderation-log',
     r'/c/[^/]+/outputs/[^/]+',
     r'/c/[^/]+/report',
@@ -2680,6 +2576,7 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         reveal_context=_reveal_context,
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
+        joining_open=_joining_open,
     )
     return lane.to_api(
         conversation_link=_conversation_client_link,
@@ -2717,7 +2614,8 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
             abort(401)
         participation = None
 
-    _check_conversation_access(conv, participant)
+    access = _check_conversation_access(conv, participant, allow_access_lost_read=True)
+    access_lost = not access.allowed
     if participation is None and participant is not None:
         participation = Participation.query.filter_by(
             participant_id=participant.id,
@@ -2739,14 +2637,7 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
     if participation is not None:
         session['space'] = conv_space
 
-    phase6_results_available = False
-    if (conv.phase_public_results and conv.phase6_polis_conversation_id
-            and participation is not None and not _informed_round_open(conv)):
-        phase6_results = _build_phase6_results(conv, participation)
-        phase6_results_available = bool(
-            phase6_results and phase6_results.get('statements')
-        )
-
+    phases = _report_phase_timeline(conv) if participation and not conv.closed_at else []
     links = {
         'self': url_for('api_v1.get_conversation_workspace', slug=slug),
         'conversation': _path_conversation(slug),
@@ -2761,12 +2652,10 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         links['informedVoting'] = url_for(
             'api_v1.get_informed_voting', slug=slug,
         )
-    if conv.phase_public_results or conv.phase_personal_results:
-        links['intermediateResults'] = url_for(
-            'api_v1.get_intermediate_results', slug=slug,
-        )
-        if not _informed_round_open(conv):
-            links['results'] = url_for('api_v1.get_results_report', slug=slug)
+    if participation and _intermediate_results_available(conv, phases):
+        links['intermediateResults'] = url_for('api_v1.get_intermediate_results', slug=slug)
+    if conv.closed_at or (participation and _preliminary_results_available(conv, phases)):
+        links['results'] = url_for('api_v1.get_results_report', slug=slug)
     if can_moderate:
         links['manage'] = _path_admin_conversation(conv.id)
 
@@ -2777,19 +2666,47 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
         can_moderate=can_moderate,
         space_warning=space_warning,
         reveal=reveal,
-        phase6_results_available=phase6_results_available,
         links=links,
+        # The tick cannot be saved while access is lost, so it is not asked for.
+        practice_consent_key=(
+            practice_consent_key(participant)
+            if not access_lost and practice_consent_needed(conv, participation) else None
+        ),
+        access_lost=(
+            {
+                'gatingType': access.gating_type,
+                'reason': access.reason,
+                'requestText': getattr(conv, 'access_request_text', None),
+            }
+            if access_lost else None
+        ),
     )
+
+
+def _practice_consent_api_payload(slug: str) -> dict:
+    """Record the consent tick of a participation without one, once (#518, Q73)."""
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    _check_conversation_access(conv, participant)
+    participation = Participation.query.filter_by(
+        participant_id=participant.id, conversation_id=conv.id,
+    ).first()
+    if participation is None:
+        abort(409, description='Open this conversation first.')
+    recorded = record_practice_consent(
+        conversation=conv, participation=participation, consent=True,
+    )
+    return {
+        'slug': conv.slug,
+        'recorded': recorded,
+        'links': {'conversation': _path_conversation(slug)},
+    }
 
 
 def _conversation_about_model(conv: Conversation, participant: Participant | None):
-    participation = (
-        Participation.query.filter_by(
-            participant_id=participant.id,
-            conversation_id=conv.id,
-        ).first()
-        if participant else None
-    )
+    participation = _results_participation(conv, participant)
     phase_labels = {stage['key']: stage['label'] for stage in PHASE_SEQUENCE}
     phase_labels.update({'cleanup_window': 'Cleanup', 'closed': 'Closed'})
     return build_conversation_about(
@@ -2798,27 +2715,49 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
         participation=participation,
         active_phases=_active_phases,
         phase_labels=phase_labels,
-        output_items=_output_items,
+        output_items=lambda conv: _output_items(conv, joined=participation is not None),
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         can_moderate=_can_moderate(conv, participant),
+        moderation_log_staff=_holds_conversation_role(conv, participant),
     )
 
 
 def _conversation_about_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
+    access = _conversation_access_decision(conv, participant)
+    # A participant who lost access reads the introduction, phase and dates (#405 part c).
+    readable = access.allowed or _access_lost_read_allowed(access, participant)
+    # Before close, the consultation's own moderators and organizers (an AdminRole on it)
+    # open About even when the entry rule would not admit them (owner Q130); a site admin
+    # without such a role does not (Q110). After close About is open to everyone anyway.
+    staff = _holds_conversation_role(conv, participant)
+    if not conv.closed_at and not readable and not staff:
+        raise AccessRequired(conv, access)
     return _conversation_about_model(conv, participant).to_api(
         self_link=url_for('api_v1.get_conversation_about', slug=slug),
         conversation_link=_path_conversation(slug),
         moderation_log_link=_path_conversation(slug, page='moderation-log'),
+        # The description and closing text go to people the access rule admits and to the
+        # consultation's own moderators and organizers (owner Q140); not to a site admin
+        # without a role here, nor to anyone else after close.
+        show_description=readable or staff,
     )
 
 
 def _moderation_log_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    _check_conversation_access(conv, _current_participant())
+    participant = _current_participant()
+    # Staff of this consultation (its own moderators and organizers) always read the
+    # full log, without joining (owner Q83, Q98). A site admin counts only with an
+    # AdminRole on this consultation (owner Q110). Everyone else follows the access policy
+    # and must have joined before close, and gets the log without pseudonyms or times after.
+    staff = _holds_conversation_role(conv, participant)
+    anonymized = conv.closed_at is not None and not staff
+    if conv.closed_at is None and not staff:
+        _check_conversation_access(conv, participant, allow_access_lost_read=True)
+        _require_results_participation(conv, participant)
 
     def utc_iso(value):
         if value is None:
@@ -2829,11 +2768,12 @@ def _moderation_log_api_payload(slug: str) -> dict:
     return {
         'slug': conv.slug,
         'title': conv.title,
+        'anonymized': anonymized,
         'events': [
             {
-                'occurredAt': utc_iso(row['ts']),
+                'occurredAt': None if anonymized else utc_iso(row['ts']),
                 'action': row['action'],
-                'pseudonym': row['pseudonym'],
+                'pseudonym': None if anonymized else row['pseudonym'],
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
@@ -2853,7 +2793,7 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(conv, participant, allow_access_lost_read=True)
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -2882,12 +2822,13 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     }
 
 
-def _identity_reveal_api_context(slug: str):
+def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(conv, participant,
+                               allow_access_lost_read=allow_access_lost_read)
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -2934,7 +2875,81 @@ def _identity_reveal_dto(conv, participant, participation) -> dict:
 
 
 def _identity_reveal_api_payload(slug: str) -> dict:
-    return _identity_reveal_dto(*_identity_reveal_api_context(slug))
+    # Reading the reveal page is allowed after lost access; revealing is not (#405 part c).
+    return _identity_reveal_dto(
+        *_identity_reveal_api_context(slug, allow_access_lost_read=True),
+    )
+
+
+# ── A person's own reminder settings (#576 part b) ────────────────────────────
+# Both routes work on the caller's own participations only: no route takes a
+# participant or participation id, and nothing is recorded about who changed what.
+# Nobody but the person sees their choices, except that the super-admin staff dry run
+# shows staff members' own choices for the message type it is run for (as it did before,
+# per channel).
+
+def _reminder_settings_actor() -> 'Participant':
+    """The signed-in Wikimedia account behind a reminder settings call. An access-code
+    or practice account gets no reminders, so it has no settings (403)."""
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    if not reminder_settings.can_get_reminders(participant):
+        abort(403, description='This account does not get reminders.')
+    return participant
+
+
+def _reminder_settings_dto(conversation, settings: dict) -> dict:
+    return {'slug': conversation.slug, 'title': conversation.title, 'settings': settings}
+
+
+def _reminder_settings_api_payload() -> dict:
+    participant = _reminder_settings_actor()
+    return {
+        'consultations': [
+            _reminder_settings_dto(conversation, settings)
+            for conversation, settings in reminder_settings.own_settings(participant)
+        ],
+        # Whether the caller's own wiki-mail is paused (#580). Not the only place the
+        # pause shows: a super admin's staff run result names each staff member with
+        # their row's reason, and a paused wiki-mail is recorded there as not_emailable
+        # (staff_run_rows). That stays visible to the super admin on purpose (owner,
+        # 2026-12-10, P56(d)).
+        'mailPaused': reminder_mail_state.is_paused(participant.id),
+        # The site-wide number in "more than N unanswered items" (#602), so the page can
+        # say what that reminder tells. The same for everyone; nothing about the caller.
+        'unansweredThreshold': current_app.config['REMINDERS_UNANSWERED_THRESHOLD'],
+    }
+
+
+def _set_reminder_settings_api_payload(slug: str, body: dict) -> dict:
+    participant = _reminder_settings_actor()
+    # The ownership check: only the caller's own participation is ever found. A
+    # consultation that does not exist and one the caller did not join answer alike.
+    participation = reminder_settings.own_participation(participant, slug)
+    if participation is None:
+        abort(404)
+    settings = reminder_settings.replace(participation, body['settings'])
+    return _reminder_settings_dto(participation.conversation, settings)
+
+
+def _reminder_mail_check_api_payload() -> dict:
+    """ "Check again" for the caller's own paused wiki-mail (#580).
+
+    The person checked is the signed-in caller: the route takes no id, no name and no
+    body. The answer is one word: not paused, resumed, still paused, or could not check.
+    """
+    participant = _reminder_settings_actor()
+    settings = _reminder_settings()
+    outcome = reminder_mail_check.check_again(
+        participant, credentials=settings.credentials_for('email'),
+        client_factory=default_client_factory(settings),
+    )
+    if outcome == reminder_mail_check.RESUMED:
+        # A wiki just said this account can receive wiki-mail, so the caller's own
+        # session says so too: the page's other warning reads it (#576 part b).
+        session['emailable'] = True
+    return {'outcome': outcome}
 
 
 def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
@@ -2950,22 +2965,69 @@ def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     )
 
 
-def _participation_entry_read_model(slug: str):
+def _participation_entry_read_model(slug: str, *, with_pseudonyms: bool = True):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
+    _allow_live_eligibility_check()
     access = _conversation_access_decision(conv, participant)
-    return build_participation_entry(
+    entry = build_participation_entry(
         conversation=conv,
         participant=participant,
         access=access,
         can_moderate=_can_moderate(conv, participant),
         emailable=bool(session.get('emailable')),
-        pseudonyms=_generate_pseudonyms(5),
+        pseudonyms=[],
         reveal_cooldown_days=_REVEAL_COOLDOWN_DAYS,
         reveal_window_end_days=_REVEAL_COOLDOWN_DAYS + _REVEAL_WINDOW_DAYS,
     )
+    # Only the join form shows suggestions. A redirect or a refusal draws none, so a
+    # shortage of free names (#560) never fails a page that has no use for them.
+    if with_pseudonyms and entry.state == 'join':
+        entry = dataclasses.replace(entry, pseudonyms=_generate_pseudonyms(5))
+    return entry
+
+
+def _entry_eligibility(entry) -> dict | None:
+    """Why a wiki-based check refused this person, and when it can run again (#529).
+
+    Only on a refusal, only to the person refused, and only from what is already stored:
+    the verdict row says which positions were not met or not measured, and canivote's
+    cached policy list (``GET /policies/<id>``) turns those into rules. Never a new
+    ``/check`` call, never an observed value. ``rules`` is null when the rules cannot be
+    paired (list unavailable, or a rule's metric at that position changed since the
+    check; a changed threshold on the same metric is not detected).
+    """
+    access = entry.access
+    if access.allowed or access.gating_type != 'wiki_based':
+        return None
+    policy_id = (entry.conversation.eligibility_event_id or '').strip()
+    if not policy_id:
+        return None
+    # No call can happen again without a canivote address, once the consultation is closed
+    # (R11), or once participation has ended for someone who never joined (Q141, the
+    # provider's ``shut_out``): the rules still show, but no time and no "try again" (#529).
+    can_call = (_eligibility_configured()
+                and getattr(entry.conversation, 'closed_at', None) is None
+                and (entry.participation is not None or _joining_open(entry.conversation)))
+    detail = eligibility_refusal_detail(entry.participant, policy_id,
+                                        reason=access.reason, certainty=access.certainty,
+                                        can_call=can_call)
+    if detail is None:
+        return None
+    rules = None
+    if detail.rule_refs:
+        rules = rules_at(find_policy(_cached_eligibility_policies(), policy_id),
+                         detail.rule_refs)
+    retry_at = detail.retry_at
+    return {
+        'outcome': detail.outcome,
+        'rules': rules,
+        'retryAt': (retry_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+                    if retry_at is not None else None),
+        'checksAgain': detail.checks_again,
+    }
 
 
 def _participation_entry_api_payload(slug: str) -> dict:
@@ -2974,11 +3036,12 @@ def _participation_entry_api_payload(slug: str) -> dict:
         conversation_link=_path_conversation(slug),
         home_link='/',
         manage_invites_link=_path_admin_conversation(entry.conversation.id, page='invites'),
+        eligibility=_entry_eligibility(entry),
     )
 
 
 def _pseudonym_suggestions_api_payload(slug: str) -> list[str]:
-    entry = _participation_entry_read_model(slug)
+    entry = _participation_entry_read_model(slug, with_pseudonyms=False)
     if entry.state != 'join':
         abort(409, description='This conversation cannot be joined from this route.')
     return _generate_pseudonyms(5)
@@ -2989,6 +3052,7 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     participant = _current_participant()
     if participant is None:
         abort(401)
+    _allow_live_eligibility_check()
     _check_conversation_access(conv, participant)
     if conv.access_policy == 'demo':
         abort(409, description='Demo conversations are joined automatically.')
@@ -3003,15 +3067,18 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
         emailable=bool(session.get('emailable')),
         check_eligibility=_check_join_eligibility,
         joining_open=_joining_open(conv),
+        # The API adapter has already refused a join without the tick (#341).
+        consent=body.get('consent') is True,
     )
     participation = result.participation
+    # A channel reads as on when any message type is on for it (#576 part b).
+    reminders_on = reminder_settings.settings_of(participation)
     return ({
         'pseudonym': participation.pseudonym,
         'notifications': {
-            'email': bool(participation.notify_email),
-            'talkPage': bool(participation.notify_talk_page),
+            'email': any(reminders_on['email'].values()),
+            'talkPage': any(reminders_on['talk'].values()),
         },
-        'eligibilityStatus': participation.eligibility_status,
         'links': {
             'conversation': _path_conversation(slug),
             'about': _path_conversation(slug, page='about'),
@@ -3019,12 +3086,15 @@ def _join_conversation_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     }, 201 if result.created else 200)
 
 
-def _require_explore_api_context(slug: str, *, allow_banned_read: bool = False):
+def _require_explore_api_context(slug: str, *, allow_banned_read: bool = False,
+                                 allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(
+        conv, participant, allow_access_lost_read=allow_access_lost_read,
+    )
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -3048,6 +3118,7 @@ def _explore_gateway(conv: Conversation, participant: Participant):
         state=state,
         subject=_conversation_subject(participant.xid, conv) if subject_secret else None,
         subject_secret=subject_secret,
+        owner=participant.xid,
         log_context=f'phase=explore conversation_id={conv.id}',
     )
     return gateway, states
@@ -3093,6 +3164,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         new_statements_used=len(participation.new_stmt_ids or []),
         families=_statement_family_roots(conv.id),
         recent_answers=_explore_recent_answers(conv),
+        new_statements_closed=bool(conv.new_statements_closed),
     )
     links = {
         'self': url_for('api_v1.get_explore_state', slug=conv.slug),
@@ -3106,9 +3178,15 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         'title': conv.title,
         'pseudonym': participation.pseudonym,
         **projection,
+        # The checks the Check step runs for this consultation's language (#559 part a).
+        'statementChecks': _statement_checks_available(conv),
         'capabilities': {
             'vote': True,
-            'suggestWording': projection['currentStatement'] is not None,
+            # A meta statement is the organizer's wording: no improvements (#415).
+            'suggestWording': (
+                projection['currentStatement'] is not None
+                and not projection['currentStatement'].get('isMeta')
+            ),
             'submitNewStatement': projection['newStatement']['unlocked'],
         },
         'links': links,
@@ -3117,7 +3195,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
 
 def _explore_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_explore_api_context(
-        slug, allow_banned_read=True,
+        slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     gateway, states = _explore_gateway(conv, participant)
     try:
@@ -3130,6 +3208,7 @@ def _explore_vote_api_payload(
     slug: str, statement_id: int, choice: str, pass_reason: str | None,
 ) -> dict:
     conv, participant, participation = _require_explore_api_context(slug)
+    require_practice_consent(conv, participation)
     gateway, states = _explore_gateway(conv, participant)
     try:
         statements, _ = gateway.read(conv.polis_id)
@@ -3161,13 +3240,15 @@ def _explore_vote_api_payload(
 
 
 def _require_informed_voting_api_context(
-    slug: str, *, allow_banned_read: bool = False,
+    slug: str, *, allow_banned_read: bool = False, allow_access_lost_read: bool = False,
 ):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(
+        conv, participant, allow_access_lost_read=allow_access_lost_read,
+    )
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -3231,6 +3312,7 @@ def _phase6_gateway(conv: Conversation, participant: Participant):
         state=state,
         subject=_conversation_subject(participant.xid, conv) if subject_secret else None,
         subject_secret=subject_secret,
+        owner=participant.xid,
         log_context=f'phase=informed_voting conversation_id={conv.id}',
     )
     if gateway.rebind_reason() is not None:
@@ -3253,9 +3335,37 @@ def _save_phase6_gateway(
     _p6_session_cache[key] = gateway.state.to_dict()
 
 
+def _own_informed_votes(
+    conv: Conversation, participant: Participant, tids: list[int],
+) -> dict[int, int] | None:
+    """The requesting participant's own informed-round votes, read for this request only.
+
+    Keyed by the participant's own subject in this consultation: the participant comes
+    from the session and the consultation from the checked URL, never from a request
+    parameter. The result must reach the response body and nothing else: not the session,
+    not a cache, not a log line. Without a bound subject, or when the Polis database
+    fails or is slow, this is None and the deck shows no earlier answer.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return None
+    try:
+        return _polis_server_client().get_own_votes(
+            conv.phase6_polis_conversation_id, subject, tids,
+        )
+    except Exception as exc:
+        # The class name only, as get_own_votes itself logs a failed query: an error
+        # text can quote the subject, or anything else a driver puts in it.
+        current_app.logger.warning(
+            'own informed answers unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return None
+
+
 def _informed_voting_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(
-        slug, allow_banned_read=True,
+        slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     gateway, key, states = _phase6_gateway(conv, participant)
     try:
@@ -3266,6 +3376,7 @@ def _informed_voting_api_payload(slug: str) -> dict:
             conversation_id=conv.id,
             participation=participation,
             participant_payload=participant_payload,
+            read_own_votes=lambda tids: _own_informed_votes(conv, participant, tids),
         )
         links = {
             'self': url_for('api_v1.get_informed_voting', slug=slug),
@@ -3294,6 +3405,7 @@ def _informed_vote_api_payload(
     slug: str, featured_statement_id: int, choice: str,
 ) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(slug)
+    require_practice_consent(conv, participation)
     featured = FeaturedStatement.query.filter_by(
         id=featured_statement_id,
         conversation_id=conv.id,
@@ -3324,37 +3436,399 @@ def _informed_vote_api_payload(
         _save_phase6_gateway(conv, gateway, key, states)
 
 
-def _informed_round_open(conv: Conversation) -> bool:
-    """True while the informed-vote round still takes responses: no results may show."""
-    return bool(conv.phase_informed_voting and not conv.closed_at)
+def _report_phase_timeline(conv: Conversation) -> list[dict]:
+    """The report's Process timeline (#599): each route phase's dates, from the audit log."""
+    events = (
+        db.session.query(
+            AuditEvent.ts, AuditEvent.operation, AuditEvent.target_id, AuditEvent.detail,
+        )
+        .filter(
+            AuditEvent.conversation_id == conv.id,
+            AuditEvent.operation.in_(PHASE_OPERATIONS),
+            AuditEvent.outcome == 'ok',
+        )
+        .order_by(AuditEvent.ts, AuditEvent.id)
+        .all()
+    )
+    return build_phase_timeline(
+        conversation=conv, route=_phase_sequence_for(conv), events=events,
+    )
+
+
+def _results_participation(conv, participant):
+    if participant is None:
+        return None
+    return Participation.query.filter_by(
+        participant_id=participant.id, conversation_id=conv.id,
+    ).first()
+
+
+def _require_results_participation(conv, participant):
+    if participant is None:
+        abort(401)
+    participation = _results_participation(conv, participant)
+    if participation is None:
+        abort(403, description='Join this conversation to see its results.')
+    return participation
+
+
+def _round_finished(conv, phases, key):
+    # A reversible archive can mark a running round ended in the display timeline.
+    if not conv.closed_at and getattr(conv, _PHASE_BY_KEY[key]['flag']):
+        return False
+    return any(phase['key'] == key and phase['state'] == 'ended' for phase in phases)
+
+
+def _intermediate_results_available(conv, phases):
+    return not conv.closed_at and _round_finished(conv, phases, 'submission')
+
+
+def _preliminary_results_available(conv, phases):
+    return (not conv.closed_at and bool(conv.phase6_polis_conversation_id)
+            and _round_finished(conv, phases, 'informed_voting'))
+
+
+def _report_opinion_groups(zinvite, *, preview=False, filt=None):
+    if not zinvite or (filt and filt.excluded_pids):
+        return []
+    client = _polis_server_client()
+    math = client.get_round_opinion_math(zinvite)
+    if math is None:
+        return []
+    texts = opinion_results.visible_statement_texts(
+        client, zinvite, excluded_tids=filt.excluded_tids if filt else (),
+    )
+    return opinion_results.opinion_groups(math, texts, preview=preview)
+
+
+# A failed or slow read of an answer table is remembered for a short time, so that with
+# a slow Polis database not every results request waits for the same timeout again.
+# Keyed like the aggregate cache, without the viewer. In-process only.
+_ANSWER_READ_RETRY_SECONDS = 10.0
+_answer_read_failures: dict = {}
+
+
+def _answer_counts_cached(key, producer):
+    """An answer table's counts through the shared aggregate cache, or None.
+
+    After a failed read (None) the same key is not read again for
+    ``_ANSWER_READ_RETRY_SECONDS``; requests in that time get None at once. Only these
+    viewer-independent aggregate reads go through here, never a viewer's own answers.
+    """
+    now = time.monotonic()
+    with _phase6_agg_lock:
+        retry_at = _answer_read_failures.get(key)
+        if retry_at is not None and retry_at > now:
+            return None
+        _answer_read_failures.pop(key, None)
+    counts = _phase6_agg_cached(key, producer, cacheable=lambda value: value is not None)
+    if counts is None:
+        with _phase6_agg_lock:
+            _answer_read_failures[key] = now + _ANSWER_READ_RETRY_SECONDS
+    return counts
+
+
+def _informed_tids_by_featured(conv, results: dict) -> dict[int, int]:
+    """Featured statement id -> informed-round statement id, for the rows of a result."""
+    return dict(
+        db.session.query(FeaturedStatement.id, FeaturedStatement.phase6_polis_statement_id)
+        .filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.id.in_([row['fs_id'] for row in results.get('statements', [])]),
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ).all()
+    )
+
+
+def _answer_pairs(conv, results: dict, results_filter: Phase6ResultsFilter) -> dict | None:
+    """How the answers to two featured statements combine in the informed round (#229).
+
+    Aggregate counts, the same for every viewer, so they may sit in the shared aggregate
+    cache. The pair the view opens on depends on which statements the viewer answered;
+    that choice is made per request, after the cache, from this request's rows.
+    Returns None when the Polis database cannot give the counts.
+    """
+    zinvite = conv.phase6_polis_conversation_id
+    tid_by_featured = _informed_tids_by_featured(conv, results)
+    featured = [
+        (row['fs_id'], tid_by_featured[row['fs_id']])
+        for row in results['statements'] if row['fs_id'] in tid_by_featured
+    ]
+    tids = sorted(tid for _fs_id, tid in featured)
+    excluded = sorted(results_filter.excluded_pids)
+    counts = _answer_counts_cached(
+        (zinvite, 'answer-pairs', tuple(tids), tuple(excluded)),
+        lambda: _polis_server_client().get_answer_pair_counts(zinvite, tids, excluded),
+    )
+    answered = {
+        row['fs_id'] for row in results['statements'] if row.get('my_p6_vote') is not None
+    } if results.get('personal_lens_available') else set()
+    # This route is never a preview, so after close is the final report: whole percents
+    # and counts there, bands of ten points before (services.reporting_rules).
+    return answer_views.build_answer_pairs(
+        counts, featured, answered=answered, exact=bool(conv.closed_at),
+    )
+
+
+def _round_tids_by_featured(conv, results: dict) -> dict[int, tuple[int, int]]:
+    """Featured statement id -> (Explore tid, informed tid), where it has both."""
+    return {
+        fs_id: (explore_tid, informed_tid)
+        for fs_id, explore_tid, informed_tid in db.session.query(
+            FeaturedStatement.id, FeaturedStatement.polis_statement_id,
+            FeaturedStatement.phase6_polis_statement_id,
+        ).filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.id.in_([row['fs_id'] for row in results.get('statements', [])]),
+            FeaturedStatement.polis_statement_id.isnot(None),
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ).all()
+    }
+
+
+def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) -> list | None:
+    """Per featured statement, the Explore answer against the informed answer (#229).
+
+    Counts people who answered the statement in both rounds, matched in the Polis
+    database by the uid the two rounds share. Aggregate and the same for every viewer,
+    so it may sit in the shared aggregate cache. Returns None when the counts cannot
+    be read.
+    """
+    tids = _round_tids_by_featured(conv, results)
+    featured = [
+        (row['fs_id'], tids[row['fs_id']][1])
+        for row in results['statements'] if row['fs_id'] in tids
+    ]
+    tid_pairs = sorted(tids.values())
+    excluded = sorted(results_filter.excluded_pids)
+    counts = _answer_counts_cached(
+        (conv.phase6_polis_conversation_id, 'answer-changes', conv.polis_id,
+         tuple(tid_pairs), tuple(excluded)),
+        lambda: _polis_server_client().get_answer_change_counts(
+            conv.polis_id, conv.phase6_polis_conversation_id, tid_pairs,
+            p6_excluded_pids=excluded,
+        ),
+    )
+    return answer_views.build_answer_changes(counts, featured)
+
+
+def _own_explore_votes(
+    conv: Conversation, participant: Participant, tids: list[int],
+) -> dict[int, int] | None:
+    """The requesting participant's own Explore votes, read for this request only.
+
+    The same read and the same rules as ``_own_informed_votes``, on the Explore round:
+    the subject is the same in both rounds of a consultation.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return None
+    try:
+        return _polis_server_client().get_own_votes(conv.polis_id, subject, tids)
+    except Exception as exc:
+        # The class name only: an exception text is not ours to vouch for.
+        current_app.logger.warning(
+            'own explore answers unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return None
+
+
+def _gave_enough_responses_for_tables(conv: Conversation, participant: Participant) -> bool:
+    """Whether the requesting participant gave at least ``MIN_OWN_RESPONSES`` responses
+    in this consultation, over all its rounds, passes included (#229, B3-P30).
+
+    The count is read for this request only, by the participant's own subject, and only
+    this yes or no leaves here: the count goes into no session, cache, log line or audit
+    row. Without a bound subject, or when the Polis database fails or is slow, the
+    answer is no: the tables are left out rather than shown unchecked.
+    """
+    subject = _progress_subject(participant, conv)
+    if subject is None:
+        return False
+    try:
+        count = _polis_server_client().get_own_response_count(
+            [conv.polis_id, conv.phase6_polis_conversation_id], subject,
+        )
+    except Exception as exc:
+        # A second layer: the client already returns None on a database failure, so this
+        # catches only an unexpected error in the client itself. The class name only: an
+        # exception text is not ours to vouch for.
+        current_app.logger.warning(
+            'own response count unavailable: conversation_id=%s error=%s',
+            conv.id, type(exc).__name__,
+        )
+        return False
+    return count is not None and count >= reporting_rules.MIN_OWN_RESPONSES
+
+
+def _with_own_answers(
+    conv, participant: Participant, results: dict, *, with_explore: bool = False,
+) -> dict:
+    """This request's results with the requesting participant's own answers marked (#229).
+
+    Returns a copy for this one response: the marks never go into the rows a builder or
+    a cache may hold, the session, a log line or an audit row. The participant comes from
+    the session and the consultation from the checked URL. Without a bound subject, or
+    when the Polis database fails or is slow, the results come back unmarked.
+    ``with_explore`` also reads the own Explore answers, for the change table of the
+    final report; it is asked for only where that table is shown.
+    """
+    rows = [dict(row) for row in results.get('statements', [])]
+    tid_by_featured = _informed_tids_by_featured(conv, results)
+    if not tid_by_featured:
+        return results
+    own = _own_informed_votes(conv, participant, sorted(tid_by_featured.values()))
+    if own is None:
+        return results
+    for row in rows:
+        row['my_p6_vote'] = own.get(tid_by_featured.get(row['fs_id']))
+    if with_explore:
+        explore_tids = {
+            fs_id: pair[0] for fs_id, pair in _round_tids_by_featured(conv, results).items()
+        }
+        own_explore = _own_explore_votes(conv, participant, sorted(explore_tids.values()))
+        for row in rows:
+            row['my_p2_vote'] = (own_explore or {}).get(explore_tids.get(row['fs_id']))
+    return {**results, 'statements': rows, 'personal_lens_available': True}
+
+
+def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool,
+                            frozen_excluded_tids=None) -> tuple:
+    """The Explore round's meta statements for the report (#322): (overall, per group).
+
+    The app stores no list of meta statements, so their texts and marks are read from
+    Polis. ``frozen_excluded_tids`` is the Explore moderation filter saved at publication,
+    when there is one; it then decides which statements are left out, not today's
+    moderation. Both are None when the statements or their counts cannot be read.
+
+    The per-group table is read and built only when ``by_group`` is set. The callers set it
+    for organizers and site admins only, so no other request touches it. Nothing here is
+    cached: the result differs by audience.
+    """
+    zinvite = conv.polis_id
+    if not zinvite:
+        return None, None
+    client = _polis_server_client()
+    try:
+        rows = client.get_statements(zinvite)
+        statements = (
+            meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
+            if rows is not None else None
+        )
+        if not statements:
+            return statements, None
+        counts = client.get_phase6_vote_counts(
+            zinvite, [item['tid'] for item in statements], sorted(excluded_pids),
+        )
+        if counts is None:
+            return None, None
+        overall = meta_report.overall(statements, counts, banded=banded)
+    except Exception:
+        current_app.logger.exception('Could not read the meta statements for %s', conv.slug)
+        return None, None
+    if not by_group:
+        return overall, None
+    # The overall answers do not depend on the group read: if it fails, the table per group
+    # is withheld and the overall answers stay.
+    try:
+        math = client.get_round_opinion_math(zinvite)
+    except Exception:
+        current_app.logger.exception('Could not read the opinion groups for %s', conv.slug)
+        math = None
+    return overall, meta_report.by_group(
+        statements, math, counts, participants_excluded=bool(excluded_pids), banded=banded,
+    )
 
 
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
-    # No live informed-round results: they appear once that round has ended (owner,
-    # 2026-10-13; spec_results-access C2). While informed voting is open nothing opens
-    # here, whichever results flag an organizer has set alongside it.
-    if _informed_round_open(conv):
-        abort(409, description='Results are not published while informed voting is open.')
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        abort(409, description='Results are not published for this conversation.')
-    if conv.phase_personal_results and not conv.phase_public_results and participant is None:
-        abort(401)
-    participation = (
-        Participation.query.filter_by(
-            participant_id=participant.id, conversation_id=conv.id,
-        ).first()
-        if participant else None
-    )
-    result_filter = (
-        Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
-        if conv.closed_at else _current_phase6_results_filter(conv)
-    )
-    results = _build_phase6_results(
-        conv, participation=participation, results_filter=result_filter,
-    )
+    phases = _report_phase_timeline(conv)
+    if conv.closed_at:
+        participation = _results_participation(conv, participant)
+    else:
+        _check_conversation_access(conv, participant, allow_access_lost_read=True)
+        participation = _require_results_participation(conv, participant)
+        if not _preliminary_results_available(conv, phases):
+            abort(409, description='Results are available after informed voting ends.')
+    informed_in_route = _route_has_phase(conv, 'informed_voting')
+    full_view = participation is not None or _can_organize(conv, participant)
+    matched_rounds = None
+    groups = []
+    answer_pairs = None
+    answer_changes = None
+    if conv.closed_at and not informed_in_route:
+        results = _published_explore_results(conv)
+    else:
+        result_filter = (
+            Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
+            if conv.closed_at else _current_phase6_results_filter(conv)
+        )
+        results = _build_phase6_results(
+            conv, participation=participation, results_filter=result_filter,
+        )
+        if conv.closed_at and full_view and conv.phase6_polis_conversation_id:
+            matched_rounds = _polis_server_client().get_matched_round_participant_count(
+                conv.polis_id, conv.phase6_polis_conversation_id,
+                p6_excluded_pids=sorted(result_filter.excluded_pids),
+            )
+            groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+        # Kept or changed between the rounds: the full report after close only, and only
+        # when enough people answered in both rounds for a breakdown.
+        changes_offered = bool(
+            full_view and conv.closed_at
+            and results and results.get('pg_available') and results.get('informed_round', True)
+            and answer_views.breakdown_offered(matched_rounds)
+        )
+        # The cross table of two statements: full view only, and only in a consultation
+        # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
+        pairs_offered = bool(
+            results and full_view and results.get('pg_available')
+            and results.get('informed_round', True)
+            and answer_views.breakdown_offered(results.get('p6_participants'))
+        )
+        # A participant sees either table only after giving enough responses themself
+        # (B3-P30); a reader who did not join (an organizer or site admin after close) is
+        # not held to it. Read only where a table is offered at all.
+        if (participation is not None and (changes_offered or pairs_offered)
+                and not _gave_enough_responses_for_tables(conv, participant)):
+            changes_offered = pairs_offered = False
+        if changes_offered:
+            answer_changes = _answer_changes(conv, results, result_filter)
+        # Own answers are for someone who joined, whatever other role they hold (#229).
+        # While the report leaves any participant out, nobody gets marks: the app cannot
+        # tell whether this viewer is one of them without reading their Polis pid, and a
+        # mark would sit on figures and tables that do not count them.
+        if (results and participation is not None and results.get('pg_available')
+                and results.get('informed_round', True)
+                and not result_filter.excluded_pids):
+            results = _with_own_answers(
+                conv, participant, results, with_explore=answer_changes is not None,
+            )
+        if pairs_offered:
+            answer_pairs = _answer_pairs(conv, results, result_filter)
+    meta_statements = meta_by_group = None
+    if conv.closed_at and full_view:
+        # Overall answers: the full view. Per opinion group: organizers and site admins
+        # only, and only after close (#322, owner 2026-12-10).
+        snapshot = conv.report_filter_snapshot
+        # Only an Explore-round snapshot holds Explore statement ids and Explore pids. On a
+        # route with informed voting the snapshot is the informed round's filter, whose pids
+        # number a different Polis conversation, so none of it applies to the Explore
+        # counts. No Explore participant exclusion is saved there (nothing excludes Explore
+        # participants until bans, #60), so those counts leave no one out.
+        explore_filter = (
+            Phase6ResultsFilter.from_snapshot(snapshot)
+            if isinstance(snapshot, dict) and snapshot.get('round') == 'submission'
+            else None
+        )
+        meta_statements, meta_by_group = _report_meta_statements(
+            conv,
+            excluded_pids=explore_filter.excluded_pids if explore_filter else frozenset(),
+            by_group=_can_organize(conv, participant), banded=not conv.closed_at,
+            frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
+        )
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
@@ -3373,27 +3847,30 @@ def _results_report_api_payload(slug: str) -> dict:
             _path_conversation(slug, page='reveal')
             if reveal else None
         ),
-        # Participants, the process's organizers and site admins see the full report (exact
-        # counts, groups); everyone else the public one (owner, 2026-10-31). No one gets a
-        # personalised view of someone else's.
-        full_view=participation is not None or _can_organize(conv, participant),
+        full_view=full_view,
+        opinion_groups=groups,
+        matched_rounds=matched_rounds,
+        answer_pairs=answer_pairs,
+        answer_changes=answer_changes,
+        phases=phases,
+        informed_in_route=informed_in_route,
+        meta_statements=meta_statements,
+        meta_statements_by_group=meta_by_group,
     )
 
 
 def _intermediate_results_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    _check_conversation_access(conv, participant)
-    if not (conv.phase_public_results or conv.phase_personal_results):
-        abort(409, description='Intermediate results are not published.')
-    if conv.phase_personal_results and not conv.phase_public_results and participant is None:
-        abort(401)
-    results, polis_stats, recomputing = _load_intermediate_results(conv)
+    _check_conversation_access(conv, participant, allow_access_lost_read=True)
+    _require_results_participation(conv, participant)
+    if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
+        abort(409, description='Intermediate results are available from the end of Explore until close.')
+    results, polis_stats = _load_intermediate_results(conv)
     return build_intermediate_results(
         conversation=conv,
         results=results,
         polis_stats=polis_stats,
-        recomputing=recomputing,
         self_link=url_for('api_v1.get_intermediate_results', slug=slug),
         conversation_link=_path_conversation(slug),
         about_link=_path_conversation(slug, page='about'),
@@ -3402,7 +3879,7 @@ def _intermediate_results_api_payload(slug: str) -> dict:
 
 def _argument_mapping_api_payload(slug: str) -> dict:
     conv, _participant, participation = _require_argument_api_context(
-        slug, allow_banned_read=True,
+        slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     can_moderate = _can_moderate(conv)
     links = {
@@ -3423,12 +3900,15 @@ def _argument_mapping_api_payload(slug: str) -> dict:
     )
 
 
-def _require_argument_api_context(slug: str, *, allow_banned_read: bool = False):
+def _require_argument_api_context(slug: str, *, allow_banned_read: bool = False,
+                                  allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if participant is None:
         abort(401)
-    _check_conversation_access(conv, participant)
+    _check_conversation_access(
+        conv, participant, allow_access_lost_read=allow_access_lost_read,
+    )
     participation = Participation.query.filter_by(
         participant_id=participant.id,
         conversation_id=conv.id,
@@ -3452,6 +3932,7 @@ def _submit_argument_api_payload(
     slug: str, featured_statement_id: int, body: dict,
 ) -> tuple[dict, int]:
     conv, _participant, participation = _require_argument_api_context(slug)
+    require_practice_consent(conv, participation)
     result = submit_argument_command(
         conversation=conv,
         participation=participation,
@@ -3480,6 +3961,7 @@ def _skip_argument_api_payload(
     slug: str, featured_statement_id: int, side: str,
 ) -> dict:
     conv, _participant, participation = _require_argument_api_context(slug)
+    require_practice_consent(conv, participation)
     skip_argument_contribution(
         conversation=conv,
         participation=participation,
@@ -3499,6 +3981,7 @@ def _set_argument_priority_api_payload(
     slug: str, argument_id: int, selected: bool,
 ) -> dict:
     conv, _participant, participation = _require_argument_api_context(slug)
+    require_practice_consent(conv, participation)
     _vote, selected_count, budget = set_argument_priority(
         conversation=conv,
         participation=participation,
@@ -3529,10 +4012,11 @@ def _submit_content_flag_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     if not conv.active or conv.paused:
         abort(409, description='Content flags are not open.')
     _abort_if_banned(conv, participant)
+    require_practice_consent(conv, participation)
     content_type = body['contentType']
     target_id = body['targetId']
     if content_type == 'argument':
-        (
+        argument = (
             Argument.query.join(FeaturedStatement)
             .filter(
                 Argument.id == target_id,
@@ -3540,6 +4024,11 @@ def _submit_content_flag_api_payload(slug: str, body: dict) -> tuple[dict, int]:
                 Argument.hidden.is_(False),
             ).first_or_404()
         )
+        # The workspace offers no flag on your own argument (#347); refuse it here too,
+        # so the rule does not rest on the interface alone.
+        if (argument.proposer_pseudonym is not None
+                and argument.proposer_pseudonym == participation.pseudonym):
+            abort(409, description='You cannot flag your own argument.')
     else:
         try:
             statement_exists = target_id in _statement_text_map(conv.polis_id)
@@ -3568,14 +4057,103 @@ def _submit_content_flag_api_payload(slug: str, body: dict) -> tuple[dict, int]:
     }, 201 if result.created else 200)
 
 
+def _statement_check_api_payload(slug: str, criterion: str, text: str,
+                                 derived_from: int | None = None) -> dict:
+    """One check on a draft at the Check step (#559 part a). Advice only: nothing is
+    stored, and the draft is neither logged nor sent anywhere. A criterion that does not
+    run for this consultation's language is not found, like an unknown one."""
+    conv, _participant, participation = _require_explore_api_context(slug)
+    require_practice_consent(conv, participation)
+    text_value = clean_text(text)
+    if not fits(text_value):
+        abort(400, description='Statement text must contain 1 to 280 characters.')
+    if criterion == 'similar':
+        if criterion not in _statement_checks_available(conv):
+            abort(404)
+        match = _similar_statement(conv, text_value, derived_from)
+        return {
+            'criterion': criterion,
+            'noticed': match is not None,
+            'suggestion': None,
+            'existing': None if match is None else {'text': match.text},
+        }
+    finding = statement_checks.run(criterion, text_value, conv.language)
+    if finding is None:
+        abort(404)
+    return {
+        'criterion': criterion,
+        'noticed': finding.noticed,
+        'suggestion': finding.suggestion if finding.noticed else None,
+        'existing': None,
+    }
+
+
+def _similarity_setting(name: str) -> float:
+    try:
+        return max(0.0, min(1.0, float(current_app.config.get(name, 0) or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _statement_checks_available(conv: Conversation) -> list[str]:
+    """The Check step's checks for this consultation: the text checks for its language,
+    plus the similar-statement check while a site-wide threshold is set (#561, B9-5)."""
+    names = statement_checks.available(conv.language)
+    if (_similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
+            or _similarity_setting('STATEMENT_SIBLING_MIN_SIMILARITY')):
+        names.append('similar')
+    return names
+
+
+def _similar_statement(conv: Conversation, text: str,
+                       derived_from: int | None) -> similar_statements.Match | None:
+    """The closest existing statement to a draft (#561), or None. Best effort: anything
+    that fails answers "nothing noticed", never an error, so Submit is never held up."""
+    try:
+        # The stats database only: the Particiapi fallback has no moderation and lists
+        # rejected statements as approved, which would show them here.
+        result = _polis_server_client().get_statements(conv.polis_id)
+        if result is None:
+            return None
+        # Rejected (hidden) statements are never compared, so never shown (B9-7).
+        pending, approved, _hidden = result
+        rows = [*approved, *pending]
+        if derived_from is None:
+            threshold = _similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
+            wanted = None
+        else:
+            threshold = _similarity_setting('STATEMENT_SIBLING_MIN_SIMILARITY')
+            wanted = {
+                row.polis_statement_id for row in StatementProvenance.query.filter_by(
+                    conversation_id=conv.id, derived_from_tid=derived_from,
+                )
+            }
+        candidates = []
+        for row in rows:
+            tid = row.get('tid')
+            if not isinstance(tid, int) or isinstance(tid, bool):
+                continue
+            if wanted is None or tid in wanted:
+                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or '')))
+        return similar_statements.closest(text, candidates, threshold)
+    except Exception as exc:  # noqa: BLE001 - advice only
+        # The error's type only: a traceback could carry the draft or statement text.
+        current_app.logger.warning('similar-statement check unavailable: %s', type(exc).__name__)
+        return None
+
+
 def _statement_api_payload(
     slug: str, body: dict, idempotency_key: str,
 ) -> tuple[dict, int]:
     conv, participant, participation = _require_explore_api_context(slug)
-    text_value = body['text'].strip()
-    if not text_value or len(text_value) > 280:
+    require_practice_consent(conv, participation)
+    text_value = clean_text(body['text'])
+    if not fits(text_value):
         abort(400, description='Statement text must contain 1 to 280 characters.')
     derived_from = body.get('derivedFromStatementId')
+    # Closed by hand (#304 part a): a new statement is refused; a rewording is not.
+    if derived_from is None and conv.new_statements_closed:
+        raise NewStatementsClosed()
     config = conv.argument_vote_data or {}
     new_statement_max = int(config.get('new_stmt_max', 3))
     if derived_from is None and len(participation.new_stmt_ids or []) >= new_statement_max:
@@ -3583,17 +4161,26 @@ def _statement_api_payload(
 
     parent_text = None
     scores = None
+    below_threshold = False
     if derived_from is not None:
         try:
-            parent_text = _statement_text_map(conv.polis_id).get(derived_from)
+            text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
         except PolisParticipantError as exc:
             raise StatementPreparationUnavailable() from exc
+        parent_text = text_by_id.get(derived_from)
         if parent_text is None:
             raise UnknownParentStatement(derived_from)
+        if derived_from in meta_ids:
+            raise MetaStatementNotRewordable()
         scores = _statement_similarity_scores(text_value, parent_text)
         model, score = _preferred_similarity_score(scores)
         threshold = _derivative_similarity_threshold()
-        if threshold and score is not None and score < threshold:
+        below_threshold = bool(threshold and score is not None and score < threshold)
+        # A rewording far from its original is asked about, never refused (#469): the
+        # participant confirms, and the statement goes to moderation like any other. The
+        # question comes back before anything is reserved, so the confirmation is a clean
+        # resend with the same key.
+        if below_threshold and body.get('confirmedRewording') is not True:
             raise DerivativeSimilarityTooLow(
                 model=model, similarity=score, threshold=threshold,
             )
@@ -3696,7 +4283,11 @@ def _statement_api_payload(
             'statement.creation_moderation', conv_id=conv.id,
             target_type='statement', target_id=statement_id,
             decision=decision, policy=policy,
+            # Recorded from the score, not from the flag: a client that always sends the
+            # flag skips the question, never the record (#469).
+            **({'confirmed_below_threshold': True} if below_threshold else {}),
         )
+        _log_paused_statement_checks(conv, statement_id, text_value)
         return response, 201
     except ExploreUpstreamError as exc:
         db.session.rollback()
@@ -3716,6 +4307,24 @@ def _statement_api_payload(
         raise StatementPreparationUnavailable() from exc
     finally:
         _save_explore_gateway_state(conv, gateway, states)
+
+
+def _log_paused_statement_checks(conv: 'Conversation', statement_id: int, text: str) -> None:
+    """Log which paused word-rule checks would have spoken on a submitted statement, so
+    they can be judged against the stored statements before they are offered again.
+
+    Names only: no statement text and no participant identifier. A failure here never
+    touches the submission, which is already committed."""
+    try:
+        names = statement_checks.would_notice(text, conv.language)
+    except Exception:  # noqa: BLE001 - advice only; the statement is already saved
+        current_app.logger.exception('paused statement checks failed: conversation_id=%s',
+                                     conv.id)
+        return
+    current_app.logger.info(
+        'paused statement checks: conversation_id=%s statement_id=%s would_notice=%s',
+        conv.id, statement_id, ','.join(names) or '-',
+    )
 
 
 def _log_statement_post_failure(
@@ -3779,27 +4388,58 @@ def _require_organizer_for_conv(conv_id: int) -> 'Conversation':
     return conv
 
 
-def _admin_participant_roster_model(conv: Conversation):
+def _admin_participant_roster_model(conv: Conversation, *, eligibility_labels: bool = False):
+    """``eligibility_labels``: also work out the wiki-based labels (#406 part e). Only for
+    a viewer who may see them. This page makes no request to canivote at all: nobody is
+    checked, and a rule not met is put into words only when the policy list is already
+    in this process's cache (otherwise it is not named; the label and the day stay)."""
+    policy_id = (conv.eligibility_event_id or '').strip()
     return build_admin_participant_roster(
         conversation=conv,
         polis_client=_polis_server_client(),
         polis_pg_configured=bool(current_app.config.get('POLIS_DATABASE_URL')),
         participant_subject=lambda participant: _progress_subject(participant, conv),
+        rules_at=(
+            (lambda refs: rules_at(
+                find_policy(_peek_eligibility_policies(), policy_id), refs))
+            if eligibility_labels else None
+        ),
     )
 
 
 def _admin_participant_roster_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
-    roster = _admin_participant_roster_model(conv)
+    # A moderator who does not also organize sees pseudonyms only, and no eligibility
+    # labels (owner, 2026-12-09, B5-10): those are for organizers and site admins.
+    organizes = _can_organize(conv)
+    roster = _admin_participant_roster_model(conv, eligibility_labels=organizes)
     return roster.to_api(
         self_link=url_for(
             'api_v1.get_admin_conversation_participants',
             conversation_id=conv.id,
         ),
         conversation_link=_admin_client_link(conv.id),
-        # A moderator who does not also organize sees pseudonyms only.
-        include_usernames=_can_organize(conv),
+        include_usernames=organizes,
+        # Withdrawing access is the organizers', as everything about access codes.
+        can_withdraw_access=organizes,
     )
+
+
+def _withdraw_admin_participant_access_api_payload(conv_id: int, participant_id: int) -> dict:
+    """Withdraw the access code one participant joined with, by pseudonym (#544).
+
+    The other half of withdrawing a code by typing it. This one knows the participant
+    and never says anything about the code: not the code, not its batch, not when it
+    was made or used, and not whether it had been withdrawn already. Together the two
+    answers give nobody a way to tell which code belongs to which pseudonym.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    try:
+        withdraw_participant_access(
+            conversation=conv, participant_id=participant_id, audit=record_audit)
+    except ParticipantNotInConversation:
+        abort(404, description='Participant not found in this conversation.')
+    return {'participantId': participant_id, 'withdrawn': True}
 
 
 def _set_admin_participant_access_api_payload(
@@ -3854,7 +4494,164 @@ def _admin_invitation_roster_api_payload(conv_id: int) -> dict:
         self_link=self_link,
         conversation_link=conversation_link,
         can_manage=_can_organize(conv),
+        joining_open=_joining_open(conv),
     )
+
+
+def _admin_access_code_batches_api_payload(conv_id: int) -> dict:
+    """The batches of access codes with their counts (#544). Never a code.
+
+    Moderators read it, as they read the invitation list; `capabilities.manage` tells
+    the page whether the caller may also make and withdraw codes.
+    """
+    conv = _require_mod_for_conv(conv_id)
+    return {
+        'conversation': {'id': conv.id, 'slug': conv.slug, 'title': conv.title},
+        'batches': batch_summaries(conv.id),
+        'capabilities': {'manage': _can_organize(conv)},
+        # What the forms of the page need to say about a code and a batch.
+        'limits': {
+            'codesPerRequest': BATCH_MAX_CODES,
+            'codeMinLength': CODE_MIN_LENGTH,
+            'codeMaxLength': CODE_MAX_LENGTH,
+            'weakCodeLength': WEAK_CODE_LENGTH,
+        },
+        'links': {
+            'self': url_for(
+                'api_v1.get_admin_conversation_access_code_batches',
+                conversation_id=conv.id,
+            ),
+            'conversation': _admin_client_link(conv.id),
+            # Where a code is entered. A link to hand out is this address with ?v=<code>.
+            'entry': _path_conversation(conv.slug, page='v'),
+        },
+    }
+
+
+def _import_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Import the organizers' own codes as one labelled batch (#544).
+
+    The rules are the command line's (`vouchers import`): codes are normalised as at
+    entry, invalid lines are listed, duplicates and weak codes are counted and never
+    listed (they may be live codes), and nothing is saved when no line is valid. No
+    code goes into the audit row or a log line: only counts and the batch id. Every
+    import gets an audit row, also one that added nothing.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        result = import_voucher_codes(batch, codes_from_lines(body['codes']))
+        if result.added:
+            db.session.commit()
+        else:
+            db.session.rollback()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    batch_id = batch.id if result.added else None
+    # Every import is recorded, also one that added nothing: a run of imports that only
+    # find duplicates is how someone would test which codes exist.
+    record_audit('access_code.import', conv_id=conv.id,
+                 target_type='voucher_batch' if batch_id is not None else None,
+                 target_id=batch_id, count=len(result.added),
+                 duplicates=len(result.duplicates), rejected=len(result.rejected))
+    return {
+        'batchId': batch_id,
+        'outcome': {
+            'added': len(result.added),
+            'duplicates': len(result.duplicates),
+            'weak': len(weak_codes(result.added)),
+            # Not stored, so not codes that work: listed so the list can be corrected.
+            'rejected': result.rejected,
+        },
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _generate_admin_access_codes_api_payload(conv_id: int, body: dict) -> dict:
+    """Make a labelled batch of codes and return them, this once (#544).
+
+    Only their HMACs are stored, so no later request can return them. They go into
+    the answer and nowhere else: not into the audit row (count and batch id only), not
+    into a log line, and not through an idempotency receipt, which would keep a copy
+    of the answer in a table.
+    """
+    # Access codes are access: organizers (and site admins) only, as for invitations.
+    conv = _require_organizer_for_conv(conv_id)
+    batch = VoucherBatch(conversation_id=conv.id, label=body['label'].strip())
+    db.session.add(batch)
+    try:
+        codes = generate_voucher_codes(batch, body['count'])
+        # Everything the answer needs is read before the commit. A read that fails
+        # after it would leave codes that work and that nobody was ever shown.
+        db.session.flush()
+        answer = {
+            'batchId': batch.id,
+            'codes': codes,
+            'batches': batch_summaries(conv.id),
+        }
+        conversation_id = conv.id
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise AccessCodeSaveFailed() from None
+    except Exception:
+        db.session.rollback()
+        raise
+    # The codes are saved: from here nothing may stop the answer.
+    try:
+        record_audit('access_code.generate', conv_id=conversation_id,
+                     target_type='voucher_batch', target_id=answer['batchId'],
+                     count=len(codes))
+    except Exception:
+        current_app.logger.exception('audit failed: access_code.generate')
+    return answer
+
+
+def _withdraw_admin_access_code_batch_api_payload(conv_id: int, batch_id: int) -> dict:
+    """Withdraw the codes of one batch that nobody has joined with (#544). A code in
+    use is not touched: that is done per code, or per participant."""
+    conv = _require_organizer_for_conv(conv_id)
+    # The batch must be this consultation's: a role here gives nothing elsewhere.
+    batch = VoucherBatch.query.filter_by(id=batch_id, conversation_id=conv.id).first()
+    if batch is None:
+        abort(404, description='Batch not found in this conversation.')
+    withdrawn = withdraw_unused_codes(batch)
+    db.session.commit()
+    if withdrawn:
+        record_audit('access_code.withdraw_batch', conv_id=conv.id,
+                     target_type='voucher_batch', target_id=batch_id, count=withdrawn)
+    return {
+        'batchId': batch_id,
+        'withdrawn': withdrawn,
+        'batches': batch_summaries(conv.id),
+    }
+
+
+def _withdraw_admin_access_code_api_payload(conv_id: int, body: dict) -> dict:
+    """Withdraw one code by typing it, whether or not it is in use (#544).
+
+    The answer has two facts and no more. `withdrawn` is always true: afterwards nobody
+    gets in with what was typed, and that holds just as well for a code this
+    consultation never had and for one withdrawn before, so the three are answered
+    alike. `accountLoggedOut` says whether somebody had joined with the code (owner,
+    2026-12-10); it is true for such a code every time, also when it was withdrawn
+    before, so the answer does not depend on what was done on the Participants page.
+    It never says which account: no pseudonym, no id, no batch.
+
+    The code is in the request body only. The audit row has no code, no batch and no
+    participant, and is written only when a code was withdrawn by this request.
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    voucher = withdraw_code(body['code'], conv.id)
+    changed = voucher is not None and voucher in db.session.dirty
+    db.session.commit()
+    in_use = voucher is not None and voucher.redeemed_at is not None
+    if changed:
+        record_audit('access_code.withdraw_code', conv_id=conv.id, in_use=in_use)
+    return {'withdrawn': True, 'accountLoggedOut': in_use}
 
 
 def _managed_polis_creation() -> bool:
@@ -3940,17 +4737,10 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         abort(400, description='Invalid conversation slug or phase route.')
     if not managed and not _valid_polis_id(body['polisId'] or ''):
         abort(400, description='A valid Polis conversation ID is required in manual mode.')
-    # The invitation list is the whole admission check, so the eligibility pair is cleared
-    # before it is checked, as a settings save does (`services/admin_settings.py`): a policy
-    # left in the form must not refuse a consultation that will never use it.
-    invited = body['accessPolicy'] == 'invite_only'
-    # Only a policy on canivote's list (#530); raises EligibilityPolicyRefused.
-    eligibility = resolve_policy_choice(
-        requested_id='' if invited else body['eligibilityEventId'],
-        requested_label='' if invited else body['eligibilityLabel'],
-        stored_id=None, policies=_eligibility_policies,
-        configured=_eligibility_configured(),
-    )
+    # A policy is checked only under wiki-based access (owner, 2026-12-02, answer 2b), and
+    # a new consultation is open, invite-only or practice: the eligibility pair in the body
+    # is ignored, as a settings save clears it (`services/admin_settings.py`). The fields
+    # stay in the body so an older client is not refused.
 
     def new_conversation(polis_id):
         conversation = Conversation(
@@ -3959,8 +4749,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             phase_route=body['phaseRoute'],
             intro_text=_sanitise_text(body['introHtml']),
             outro_text=_sanitise_text(body['outroHtml']),
-            eligibility_event_id=eligibility.event_id or None,
-            eligibility_label=eligibility.label or None,
+            eligibility_event_id=None,
+            eligibility_label=None,
             statement_moderation_policy='moderate',
         )
         if conversation.access_policy == 'demo':
@@ -4055,11 +4845,52 @@ def _run_reminder_test(*, wiki: str, channel: str, recipient: str):
     return result
 
 
+TALK_CHECK_OPERATION = 'reminder.talk_check'
+
+
+def _run_talk_check(hours: int):
+    """One check of the bot's talk-page posts (#589 part b), and its audit row: counts and
+    wiki keys only, which is what the console line reads."""
+    settings = _reminder_settings()
+    talk = settings.talk_credentials
+    result = run_talk_check(
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
+        bot_account=talk.account if talk else None,
+        client_for=talk_check_client_for(settings.user_agent),
+        window=timedelta(hours=hours),
+    )
+    record_audit(
+        TALK_CHECK_OPERATION, outcome=result.outcome, checked=result.checked,
+        missing=result.missing, not_checked=result.not_checked, unlinked=result.unlinked,
+        unknown_wiki=result.unknown_wiki, no_account=result.no_account,
+        failed_wikis=dict(result.failed_wikis), cut_off_wikis=list(result.cut_off_wikis),
+        hours=hours, actor_kind='cli',
+    )
+    return result
+
+
+def _talk_check_state() -> dict:
+    """The last check of the bot's talk-page posts, for the console: when, and counts."""
+    last = (AuditEvent.query.filter_by(operation=TALK_CHECK_OPERATION)
+            .order_by(AuditEvent.id.desc()).first())
+    if last is None:
+        return {'ranAt': None, 'checked': 0, 'missing': 0, 'incomplete': False}
+    detail = last.detail or {}
+    ran_at = last.ts if last.ts.tzinfo else last.ts.replace(tzinfo=timezone.utc)
+    return {
+        'ranAt': ran_at.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+        'checked': int(detail.get('checked') or 0),
+        'missing': int(detail.get('missing') or 0),
+        'incomplete': bool(detail.get('failed_wikis') or detail.get('cut_off_wikis')),
+    }
+
+
 def _reminder_test_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
     settings = _reminder_settings()
     return {
+        'talkCheck': _talk_check_state(),
         'wikis': [{'key': wiki, 'host': host} for wiki, host in WIKI_HOSTS.items()],
         'recipients': list(settings.test_recipients),
         'credentialsSet': {channel: settings.credentials_for(channel) is not None
@@ -4077,6 +4908,234 @@ def _send_reminder_test_api_payload(body: dict) -> dict:
         'outcome': result.outcome, 'reason': result.reason, 'code': result.code,
         'sentVia': result.sent_via,
     }
+
+
+def _current_stage_key(conv) -> str:
+    return _phase_sequence_for(conv)[_current_stage_index(conv)]['key']
+
+
+def _reminders_paused() -> bool:
+    """Reminders are paused, by the environment or by the app's configuration."""
+    return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
+            or bool(current_app.config['REMINDERS_PAUSED']))
+
+
+def _over_unanswered_threshold(conv, participations) -> set:
+    """Who of these participations has more statements left to answer than the site-wide
+    number (#602). One query on Polis's database for all of them; only the ids of the
+    people over the number come back, never a count."""
+    return over_unanswered_threshold(
+        conv, participations,
+        threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'],
+        subject=_progress_subject,
+        progress=_polis_server_client().get_statement_progress_for_participants,
+    )
+
+
+def _staff_reminder_actor() -> 'Participant':
+    """The super admin behind a staff reminder run (#576); anyone else is refused."""
+    participant = _current_participant()
+    if not can_send_reminders(participant, None, admin_usernames=ADMIN_USERS):
+        _refuse_admin()
+    return participant
+
+
+def _reminder_bot_logins_set() -> bool:
+    """Both bot logins are set: a real send may reach either channel."""
+    settings = _reminder_settings()
+    return all(settings.credentials_for(channel) is not None for channel in REMINDER_CHANNELS)
+
+
+def _reminder_bot_client_for():
+    """(wiki, channel) -> the bot's client for that channel's login; None unless both
+    logins are set. Nothing is opened until the sender asks for a client."""
+    if not _reminder_bot_logins_set():
+        return None
+    settings = _reminder_settings()
+    make_client = default_client_factory(settings)
+    return lambda wiki, channel: make_client(wiki, settings.credentials_for(channel))
+
+
+def _reminder_message_settings() -> 'MessageSettings | None':
+    """Proto's public address for the links in a reminder, or None when it is not known.
+
+    Taken from the configured OAuth callback address, never from the request, so a
+    link in a real message cannot follow a Host header. Only an https address with a
+    plain host counts: no http, and no "name@" part that would make a link read as
+    one site and lead to another."""
+    address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
+    if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
+        return None
+    return MessageSettings(
+        base_url=f'{address.scheme}://{address.netloc}',
+        unanswered_threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'])
+
+
+def _staff_reminder_state_api_payload(conv_id: int) -> dict:
+    _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    state = staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
+                                 phase_key=_current_stage_key(conv),
+                                 active_phases=_active_phases)
+    state['sendAvailable'] = (_reminder_bot_logins_set()
+                              and _reminder_message_settings() is not None)
+    return state
+
+
+def _run_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """Dry run of one reminder to this consultation's staff only (#576, step 1)."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    result = run_staff_dry_run(
+        conv, body['reminderType'],
+        phase_key=_current_stage_key(conv),
+        now=now, triggered_by=actor, admin_usernames=ADMIN_USERS,
+        active_phases=_active_phases,
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+        paused=_reminders_paused(),
+    )
+    outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
+    record_audit('reminder.staff_dry_run', conv_id=conv.id, target_type='reminder',
+                 target_id=result.reminder_id, reminder_type=body['reminderType'],
+                 **outcomes)
+    return {'reminderId': result.reminder_id, 'rows': result.rows}
+
+
+def _send_staff_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """One reminder sent for real to this consultation's staff only (#576 part a).
+
+    Super admins only. Who receives it is decided in the service, from the
+    consultation's roles and ticks; the request names a message type and the counts
+    the super admin confirmed, nothing else. The audit row says who triggered it,
+    for which consultation, and counts per channel and outcome; never a recipient."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        result = run_staff_send(
+            conv, body['reminderType'],
+            phase_key=_current_stage_key(conv),
+            now=now, triggered_by=actor, admin_usernames=ADMIN_USERS,
+            active_phases=_active_phases,
+            email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+            paused=_reminders_paused(),
+            confirmed_counts=body['confirmedCounts'],
+            client_for=_reminder_bot_client_for(), messages=_reminder_message_settings(),
+        )
+    except STAFF_REMINDER_REFUSALS:
+        raise                       # nothing was handed out; the route says why
+    except Exception:
+        # The run broke off after it began: some messages may have gone out.
+        db.session.rollback()
+        record_audit('reminder.staff_send', conv_id=conv.id, outcome='broke_off',
+                     reminder_type=body['reminderType'])
+        raise
+    outcomes = Counter(f"{row['channel']}_{row['status']}" for row in result.rows)
+    record_audit('reminder.staff_send', conv_id=conv.id, target_type='reminder',
+                 target_id=result.reminder_id, reminder_type=body['reminderType'],
+                 **outcomes)
+    return {'reminderId': result.reminder_id, 'rows': result.rows}
+
+
+def _participant_reminders_api_payload(conv_id: int) -> dict:
+    """Super admins only (#576 part c): what queueing a participant reminder would
+    reach, in counts, and this consultation's queued reminders."""
+    _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    return reminder_participant_run.state(
+        conv, phase_key=_current_stage_key(conv), active_phases=_active_phases,
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'])
+
+
+def _queue_participant_reminder_api_payload(conv_id: int, body: dict) -> dict:
+    """A super admin queues one participant reminder: a message type and a day (UTC)."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    reminder = reminder_participant_run.queue(
+        conv, body['reminderType'], body['sendDay'], phase_key=_current_stage_key(conv),
+        now=now, queued_by=actor, active_phases=_active_phases, paused=_reminders_paused())
+    # Counts only: never who would get it.
+    record_audit('reminder.participant_queue', conv_id=conv.id, target_type='reminder',
+                 target_id=reminder.id, reminder_type=reminder.reminder_type,
+                 send_day=reminder.send_day.isoformat(),
+                 wiki_approved=reminder_wikis.is_approved(conv.reminder_wiki),
+                 **reminder_participant_run.queued_counts(
+                     conv, reminder, now=now,
+                     email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP']))
+    return {'reminderId': reminder.id, 'reminderType': reminder.reminder_type,
+            'sendDay': reminder.send_day.isoformat()}
+
+
+def _run_participant_reminder_api_payload(conv_id: int, reminder_id: int) -> dict:
+    """A super admin hands out one queued participant reminder now, in dry run."""
+    actor = _staff_reminder_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    result = reminder_participant_run.run_by_hand(
+        conv, reminder_id, now=datetime.now(timezone.utc).replace(tzinfo=None),
+        triggered_by=actor, active_phases=_active_phases,
+        email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+        paused=_reminders_paused(), over_threshold=_over_unanswered_threshold)
+    record_audit('reminder.participant_run', conv_id=conv.id, target_type='reminder',
+                 target_id=reminder_id, reminder_type=result['reminderType'],
+                 send_day=result['sendDay'],
+                 **{f"{row['channel']}_{row['status']}": row['count']
+                    for row in result['outcomes']})
+    return result
+
+
+def _updates_download_actor() -> 'Participant':
+    """The site admin behind a download of who agreed to updates (#323).
+
+    Stricter than `_is_global_admin()`: only the database flag `Participant.is_global_admin`
+    counts. A username that is a site admin through the server configuration alone
+    (`ADMIN_USERS`) is refused until the flag is granted, so every download has a
+    participant row as its actor. A practice session is not a sign-in.
+    """
+    participant = _current_participant()
+    if participant is None or participant.is_demo or not participant.is_global_admin:
+        _refuse_admin()
+    return participant
+
+
+def _updates_download_state_api_payload(conv_id: int) -> dict:
+    """Counts only, per channel: what the screen shows before a download."""
+    _updates_download_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    return updates_download.counts(conv)
+
+
+def _updates_download_file(conv_id: int, file: str | None) -> 'updates_download.Download':
+    """One file of who agreed to updates for one consultation, built in memory.
+
+    The role check comes first, before the consultation is looked up or the request is
+    read. The audit row is written before the file is handed out, and not through
+    `record_audit`, which carries on when the row cannot be written: here a failed write
+    is an error and nobody gets a file. The row holds ids, the file kind and counts,
+    never a username.
+    """
+    actor = _updates_download_actor()
+    conv = Conversation.query.get_or_404(conv_id)
+    made_at = datetime.now(timezone.utc)
+    polis = _polis_server_client()
+    download = updates_download.build(
+        conv, file, made_at,
+        left=lambda conversation, participants: updates_download.statements_left(
+            conversation, participants, subject=_progress_subject,
+            progress=polis.get_statement_progress_for_participants,
+            voted=polis.get_voted_statements_for_participants))
+    db.session.add(AuditEvent(
+        actor_participant_id=actor.id, conversation_id=conv.id,
+        operation='updates.download', target_type='updates_download', target_id=file,
+        outcome='ok', ts=made_at, detail={'rows': download.rows, **download.counts}))
+    db.session.commit()
+    current_app.logger.info(
+        'audit %s', 'updates.download',
+        extra={'audit': True, 'operation': 'updates.download', 'conversation_id': conv.id,
+               'target_type': 'updates_download', 'target_id': file, 'outcome': 'ok'})
+    return download
 
 
 def _set_global_admin_api_payload(participant_id: int, body: dict) -> dict:
@@ -4133,9 +5192,12 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
     polis_stats = client.get_polis_stats(conv.polis_id)
-    phase6_visible = (
-        conv.phase_informed_voting or _in_cleanup_window(conv)
-    ) and bool(conv.phase6_polis_conversation_id)
+    phases = _report_phase_timeline(conv) if conv.phase6_polis_conversation_id else []
+    informed_finished = _round_finished(conv, phases, 'informed_voting')
+    initial_finished = _round_finished(conv, phases, 'submission')
+    phase6_visible = bool(conv.phase6_polis_conversation_id) and (
+        conv.phase_informed_voting or informed_finished
+    )
     phase6_stats = (
         client.get_polis_stats(conv.phase6_polis_conversation_id)
         if phase6_visible else None
@@ -4144,8 +5206,8 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         polis_stats is None or (phase6_visible and phase6_stats is None)
     )
     phase6_results = (
-        _build_phase6_results(conv, participation=None)
-        if phase6_visible else None
+        _build_phase6_results(conv, participation=None, include_initial=initial_finished)
+        if informed_finished else None
     )
     phase_groups = _phase_stat_groups(conv, polis_stats, phase6_stats)
     confirmed_featured_count = FeaturedStatement.query.filter_by(
@@ -4165,8 +5227,11 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             if row.get('shift') is not None
         ), key=lambda row: abs(row['shift']), default=None)
         if biggest:
+            # Before the final report the statement is named without the exact shift,
+            # as in the report preview (reporting_rules: preliminary percentage bands).
             biggest_shift = {
-                'text': biggest['text'], 'shift': biggest['shift'],
+                'text': biggest['text'],
+                'shift': biggest['shift'] if conv.closed_at else None,
             }
         results_filter = phase6_results.get('filter')
         informed_summary = {
@@ -4261,12 +5326,22 @@ def _eligibility_configured() -> bool:
     return bool((current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip())
 
 
-def _eligibility_policies() -> list[dict] | None:
-    """canivote's policy list (#530), cached; None when it is not configured or down."""
+def _cached_eligibility_policies() -> list[dict] | None:
     return POLICY_CACHE.get(
         current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''),
         user_agent=_MW_USER_AGENT, logger=current_app.logger,
     )
+
+
+def _peek_eligibility_policies() -> list[dict] | None:
+    """canivote's policy list only if this process already holds it: never a request."""
+    return POLICY_CACHE.peek(current_app.config.get('ACCOUNT_ELIGIBILITY_URL', ''))
+
+
+def _eligibility_policies() -> list[dict] | None:
+    """canivote's policy list (#530), cached; None when it is not configured or down."""
+    policies = _cached_eligibility_policies()
+    return None if policies is None else [public_policy(policy) for policy in policies]
 
 
 def _admin_eligibility_policies_api_payload() -> dict:
@@ -4316,6 +5391,20 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
             _eligibility_policies()
             if conv.eligibility_event_id and not can_edit else None
         ),
+        # Whether a narrower admission answer could take access away from anybody: someone
+        # joined, an invitation is stored, or an account holds a redeemed access code of
+        # this consultation. One EXISTS each; no count leaves the server.
+        people_affected=db.session.query(
+            Participation.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar() or db.session.query(
+            ConversationInvite.query.filter_by(conversation_id=conv.id).exists(),
+        ).scalar() or db.session.query(
+            VoucherCode.query.join(VoucherBatch, VoucherCode.batch_id == VoucherBatch.id).filter(
+                VoucherBatch.conversation_id == conv.id,
+                VoucherCode.status == 'redeemed',
+                VoucherCode.participant_id.isnot(None),
+            ).exists(),
+        ).scalar(),
     )
 
 
@@ -4333,8 +5422,8 @@ def _admin_termination_api_payload(conv_id: int) -> dict:
     )
 
 
-def _load_admin_statement_sources(conv: Conversation):
-    """Load the upstream statement buckets and policy without exposing raw rows."""
+def _load_statement_buckets(conv: Conversation):
+    """The upstream (pending, approved, hidden) statement rows, or None."""
     result = _polis_server_client().get_statements(conv.polis_id)
     if result is None:
         try:
@@ -4343,6 +5432,12 @@ def _load_admin_statement_sources(conv: Conversation):
             ).get_statements(conv.polis_id)
         except PolisParticipantError:
             result = None
+    return result
+
+
+def _load_admin_statement_sources(conv: Conversation):
+    """Load the upstream statement buckets and policy without exposing raw rows."""
+    result = _load_statement_buckets(conv)
     strict_moderation = None
     try:
         settings = PolisParticipantClient(
@@ -4483,6 +5578,50 @@ def _moderate_admin_statement_api_payload(
     }
 
 
+def _set_admin_statement_meta_api_payload(
+    conv_id: int, statement_id: int, body: dict,
+) -> dict:
+    # Tagging is part of seeding, so it is open to whoever may add seeds (owner, 2026-11-07).
+    conv = _require_mod_for_conv(conv_id)
+    result, _strict = _load_admin_statement_sources(conv)
+    if result is None:
+        raise StatementMetaUpstreamFailed()
+    row = next(
+        (row for bucket in result for row in bucket if int(row['tid']) == statement_id),
+        None,
+    )
+    if row is None:
+        abort(404, description='Statement not found in this conversation.')
+    is_featured = FeaturedStatement.query.filter_by(
+        conversation_id=conv.id, polis_statement_id=statement_id,
+    ).first() is not None
+    outcome = set_statement_meta(
+        conversation=conv,
+        statement_id=statement_id,
+        row=row,
+        is_meta=body['meta'],
+        is_featured=is_featured,
+        acknowledge_responses=body.get('acknowledgeResponses', False),
+        set_meta_upstream=_polis_server_client().set_meta,
+        audit=lambda tid, meta, had_responses: record_audit(
+            'statement.meta', conv_id=conv.id, target_type='statement',
+            target_id=tid, meta=meta, had_responses=had_responses,
+        ),
+        upstream_errors=(PolisServerError,),
+    )
+    return {
+        'statementId': outcome.statement_id,
+        'meta': outcome.meta,
+        'changed': outcome.changed,
+        'links': {
+            'statements': url_for(
+                'api_v1.get_admin_conversation_statements',
+                conversation_id=conv.id,
+            ),
+        },
+    }
+
+
 def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_mod_for_conv(conv_id)
     lock_reason = _seed_statement_lock_reason(conv)
@@ -4493,7 +5632,6 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
         conversation=conv,
         candidates=body['statements'],
         existing_buckets=existing,
-        sanitize=lambda text: nh3.clean(text, tags=_NH3_NO_TAGS),
         strip_formula_prefixes=strip_formula_prefixes,
         bulk_add_seeds=_polis_server_client().bulk_add_seeds,
         max_rows=MAX_ROWS,
@@ -4528,10 +5666,8 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
         conversation=conv,
         text=body['text'],
         derived_from_id=body['derivedFromId'],
-        sanitize=lambda text: nh3.clean(text, tags=_NH3_NO_TAGS),
         statement_text_map=_statement_text_map,
         add_seed=_polis_server_client().add_seed,
-        add_seed_return_id=_polis_server_client().add_seed_return_id,
         record_provenance=record_statement_provenance,
         audit=lambda statement_id, derived_from_id: record_audit(
             'statement.seed', conv_id=conv.id,
@@ -4539,13 +5675,31 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
                 'derived_from': derived_from_id}
                if statement_id is not None else {}),
         ),
+        # #240: organizer seeds are approved explicitly, whatever the conversation's
+        # policy; the decision is audited like a participant statement's. `decision` is
+        # the decision sent; outcome='failed' means Polis did not apply it (still pending).
+        # statement_id is None when Polis created the seed but returned no id: the
+        # row then records a failed approval with no target, and the request succeeds.
+        audit_approval=lambda statement_id, approved: record_audit(
+            'statement.creation_moderation', conv_id=conv.id,
+            **({'target_type': 'statement', 'target_id': statement_id}
+               if statement_id is not None else {}),
+            outcome='ok' if approved else 'failed', decision=1, source='seed',
+        ),
         max_characters=MAX_TEXT_CHARS,
         upstream_errors=(PolisServerError, PolisParticipantError),
+        is_meta=body.get('isMeta', False),
+        set_meta=_polis_server_client().set_meta,
+        audit_meta=lambda statement_id: record_audit(
+            'statement.meta', conv_id=conv.id,
+            target_type='statement', target_id=statement_id, meta=True,
+        ),
     )
     return {
         'statementId': result.statement_id,
         'derivedFromId': result.derived_from_id,
         'provenanceRecorded': result.provenance_recorded,
+        'metaRecorded': result.meta_recorded,
         'links': {
             'statements': url_for(
                 'api_v1.get_admin_conversation_statements',
@@ -4625,13 +5779,14 @@ def _select_admin_featured_api_payload(
 ) -> dict:
     conv = _require_mod_for_conv(conv_id)
     try:
-        text = _statement_text_map(conv.polis_id).get(statement_id, '')
+        text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
     except PolisParticipantError as exc:
         raise FeaturedSourceUnavailable() from exc
     result = select_featured_statement(
         conversation=conv,
         statement_id=statement_id,
-        text=text,
+        text=text_by_id.get(statement_id, ''),
+        is_meta=statement_id in meta_ids,
         system_suggested=body['source'] == 'system',
         find_existing=lambda tid: FeaturedStatement.query.filter_by(
             conversation_id=conv.id, polis_statement_id=tid,
@@ -4825,6 +5980,27 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
     }
 
 
+def _update_admin_new_statements_closed_api_payload(conv_id: int, body: dict) -> dict:
+    """Close or reopen new participant statements by hand (#304 part a): an organizer's or
+    a site admin's choice, not a moderator's."""
+    conv = _require_organizer_for_conv(conv_id)
+    changed = update_new_statements_closed(
+        conversation=conv, closed=body['closed'], session=db.session, audit=record_audit,
+    )
+    return {'changed': changed, 'settings': _admin_settings_api_payload(conv.id)}
+
+
+def _update_admin_reminder_channels_api_payload(conv_id: int, body: dict) -> dict:
+    """Which channels this consultation's reminders may use (owner Q161, Q162): an
+    organizer's or a site admin's choice, not a moderator's."""
+    conv = _require_organizer_for_conv(conv_id)
+    changed = update_reminder_channels(
+        conversation=conv, channels=body['channels'], session=db.session,
+        audit=record_audit,
+    )
+    return {'changed': changed, 'settings': _admin_settings_api_payload(conv.id)}
+
+
 def _update_admin_recommendation_tier_api_payload(
     conv_id: int, body: dict,
 ) -> dict:
@@ -4926,9 +6102,8 @@ def _set_admin_archive_api_payload(conv_id: int, body: dict) -> dict:
 
 
 def _set_admin_schedule_api_payload(conv_id: int, body: dict) -> dict:
-    conv = Conversation.query.get_or_404(conv_id)
-    if not _is_global_admin():
-        _refuse_admin()
+    # A phase control, like Move on: organizers (and site admins) only.
+    conv = _require_organizer_for_conv(conv_id)
     scheduled_at = (
         _parse_utc_timestamp(body['scheduledAt'])
         if body['scheduledAt'] is not None else None
@@ -4993,8 +6168,7 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     Read-only by design: it reads the live moderation filter
     (``_current_phase6_results_filter``), never ``_snapshot_report_filter``, which writes
     the snapshot, and it never calls ``_publish_final_report``. The only write is the
-    audit row. It has the published report's full shape, sorted as the report is, even
-    while informed voting is open (where the public endpoint shows nothing). Once the
+    audit row. It shows finished rounds in the published report's layout. Once the
     report is published there is nothing to preview: ``ReportPublished`` carries the
     published report's link, and the console page goes there.
 
@@ -5008,9 +6182,8 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     conv = Conversation.query.get_or_404(conv_id)
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
-    results = _build_phase6_results(
-        conv, participation=None, results_filter=_current_phase6_results_filter(conv),
-    )
+    phases = _report_phase_timeline(conv)
+    results = _build_preview_results(conv, phases)
     if results:
         # The builder orders an open process's rows by id; the report orders them by shift.
         _sort_by_shift(results['statements'])
@@ -5018,6 +6191,26 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         item for item in _output_items(conv) if item['key'] == 'report'
     )
     reveal = _reveal_context(conv, participation=None)
+    # The groups go through the same live moderation filter as the rows. With excluded
+    # participants the groups are withheld, as in the published report.
+    initial_groups = []
+    meta_statements = meta_by_group = None
+    if _round_finished(conv, phases, 'submission'):
+        initial_filter = _hidden_statements_filter(conv, conv.polis_id)
+        initial_groups = _report_opinion_groups(
+            conv.polis_id, preview=True, filt=initial_filter,
+        )
+        # This route is for site admins only (checked above), so the per-group table of
+        # the meta statements is part of the preview (#322).
+        meta_statements, meta_by_group = _report_meta_statements(
+            conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
+        )
+    informed_groups = []
+    if _round_finished(conv, phases, 'informed_voting'):
+        informed_filter = _current_phase6_results_filter(conv)
+        informed_groups = _report_opinion_groups(
+            conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
+        )
     payload = build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -5032,7 +6225,13 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         about_link=_path_conversation(conv.slug, page='about'),
         identity_reveal_link=None,
         full_view=True,
+        opinion_groups=informed_groups,
+        initial_opinion_groups=initial_groups,
+        phases=phases,
         preview=True,
+        informed_in_route=_route_has_phase(conv, 'informed_voting'),
+        meta_statements=meta_statements,
+        meta_statements_by_group=meta_by_group,
     )
     # Ids and enums only (record_audit's privacy contract).
     record_audit(
@@ -5077,7 +6276,15 @@ def _replace_admin_roles_api_payload(
 
 def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
     # Invitations are access: organizers (and site admins) only (owner, 2026-10-09).
+    # The role is checked first: someone without it learns nothing about the consultation's
+    # access or stage from the refusals below, which are decided before the list is read.
     conv = _require_organizer_for_conv(conv_id)
+    if not invitations_in_effect(conv):
+        # B5-6: under open access, access codes or practice an invitation admits nobody.
+        raise InvitationsNotInEffect()
+    if not _joining_open(conv):
+        # Q135: past the last participation phase an invitee could never join.
+        raise InvitationsClosed()
     usernames = [username.strip() for username in body['usernames']]
     result = add_conversation_invites(
         db.session, conversation_id=conv.id, usernames=usernames,
@@ -5085,7 +6292,10 @@ def _add_admin_invitations_api_payload(conv_id: int, body: dict) -> dict:
                     or session.get('username')),
     )
     if result.added:
-        record_audit('invite.add', conv_id=conv.id, count=result.added)
+        # Which rows were added, by id (B5-7). Never the usernames: the audit record holds
+        # ids, enums and counts only.
+        record_audit('invite.add', conv_id=conv.id, target_type='invite',
+                     count=result.added, invite_ids=list(result.added_ids))
     roster = _admin_invitation_roster_api_payload(conv.id)
     return {
         'outcome': {
@@ -5136,6 +6346,15 @@ def _abort_if_banned(conversation, participant: 'Participant | None') -> None:
         abort(403)
 
 
+def _allow_live_eligibility_check() -> None:
+    """Let this request send a not-yet-joined account to canivote (#406 part b).
+
+    Set only by the entry page, pseudonym suggestions and the join: the places where
+    someone is trying to join. Every other read answers from a stored verdict.
+    """
+    g.eligibility_live_check = True
+
+
 def _conversation_access_decision(conversation, participant):
     """Resolve access once; a participation classifies refusal, never grants it.
 
@@ -5148,6 +6367,9 @@ def _conversation_access_decision(conversation, participant):
         participant,
         demo_session=_is_demo_session(),
         demo_conversation_id=_demo_bound_conversation_id(),
+        live_check=bool(g.get('eligibility_live_check')),
+        # Q135: past the last participation phase an invitation admits only who joined.
+        participation_ended=not _joining_open(conversation),
     )
     if decision.reason == 'access-voucher-revoked':
         current = _signed_in_voucher_account()
@@ -5164,15 +6386,38 @@ def _conversation_access_denial(conversation, participant):
     return None if decision.allowed else decision
 
 
-def _check_conversation_access(conversation, participant):
+def _access_lost_read_allowed(decision, participant) -> bool:
+    """Whether this refusal still lets the person read the process (#405 part c).
+
+    "Joined, access lost" reads the process as a participant, like a ban
+    (``allow_banned_read``), and every action stays refused with the access reason.
+    Only a known refusal of someone who joined: an answer that could not be confirmed
+    is never lost access. Never a voucher account: #514 logs it out where a withdrawn
+    code is found (owner, 2026-12-02, answer 9).
+    """
+    return (
+        decision.viewer == 'access_lost'
+        and decision.certainty == 'known'
+        and decision.gating_type != 'voucher'
+        and participant is not None
+        and getattr(participant, 'account_kind', None) != ACCOUNT_KIND_VOUCHER
+    )
+
+
+def _check_conversation_access(conversation, participant, *,
+                               allow_access_lost_read: bool = False):
     """Abort 403 when this participant may not see this conversation.
 
     Every caller receives the same ``access_required`` envelope, including the
     viewer state and provider certainty. In particular, an existing participation
-    is not an access shortcut.
+    is not an access shortcut. A read endpoint passes ``allow_access_lost_read`` to
+    let a participant who lost access read on (#405 part c); the returned decision
+    then still says ``allowed=False``, so the caller can tell.
     """
     decision = _conversation_access_decision(conversation, participant)
-    if not decision.allowed:
+    if not decision.allowed and not (
+        allow_access_lost_read and _access_lost_read_allowed(decision, participant)
+    ):
         raise AccessRequired(conversation, decision)
     return decision
 
@@ -5271,9 +6516,17 @@ def _statement_text_map(conv_polis_id: str) -> dict[int, str]:
     fallback is load-bearing only for admin-client-shaped payloads (PolisAdminClient
     emits 'txt' without 'text') — keep it if this helper is ever pointed at that path.
     """
+    return _statement_text_and_meta(conv_polis_id)[0]
+
+
+def _statement_text_and_meta(conv_polis_id: str) -> tuple[dict[int, str], set[int]]:
+    """`_statement_text_map`, plus the ids of the meta statements among them (#415)."""
     client = PolisParticipantClient(current_app.config['PARTICIAPI_BASE'])
     _, approved, _ = client.get_statements(conv_polis_id)
-    return {s['tid']: (s.get('text') or s.get('txt', '')) for s in approved}
+    return (
+        {s['tid']: (s.get('text') or s.get('txt', '')) for s in approved},
+        {s['tid'] for s in approved if s.get('is_meta')},
+    )
 
 def _build_featured_data(conv, participation, can_mod=False):
     """Return list of dicts for the argument tab, one per confirmed FS.
@@ -5370,9 +6623,6 @@ def _backfill_statement_texts(conv, confirmed: list) -> bool:
         db.session.commit()
     return changed
 
-# nh3 tag allowlist for CSV import sanitisation — no HTML tags permitted.
-_NH3_NO_TAGS: frozenset[str] = frozenset()
-
 
 _FLAG_CATEGORY_LABELS = {
     'personal_attack': 'Personal attack',
@@ -5435,6 +6685,9 @@ def _delete_local_conversation(conv: Conversation) -> None:
             StatementProvenance.id.in_(provenance_ids)
         ).delete(synchronize_session=False)
 
+    participation_ids = db.session.query(Participation.id).filter_by(conversation_id=conv_id)
+    ReminderOptIn.query.filter(ReminderOptIn.participation_id.in_(participation_ids)).delete(
+        synchronize_session=False)
     reminder_ids = db.session.query(Reminder.id).filter_by(conversation_id=conv_id)
     ReminderDelivery.query.filter(ReminderDelivery.reminder_id.in_(reminder_ids)).delete(
         synchronize_session=False)
@@ -5740,7 +6993,19 @@ def record_audit(operation, *, conv_id=None, target_type=None, target_id=None,
     statement text, vote values, usernames, xid, or any PII. The row is not redaction-filtered;
     this contract is the control (enforced by tests).
     """
-    actor = getattr(g.get('participant'), 'id', None)
+    participant = g.get('participant')
+    if participant is None and has_request_context():
+        # An ADMIN_USERS admin passes _is_global_admin without g.participant ever being
+        # loaded (#309), so resolve it here rather than record a NULL actor. A failed
+        # lookup must not break the caller. It runs in a savepoint, so a failure rolls back
+        # the lookup alone, not changes the caller has not committed yet.
+        try:
+            with db.session.begin_nested():
+                participant = _current_participant()
+        except Exception:
+            participant = None
+            current_app.logger.exception('audit actor lookup failed: %s', operation)
+    actor = getattr(participant, 'id', None)
     if actor is None and has_request_context() and session.get('username'):
         # Authenticated admin with no Participant row (env-listed ADMIN_USERS superadmin).
         # Mark the row so a NULL actor is explained, not ambiguous — without storing the
@@ -5826,11 +7091,7 @@ def _preferred_similarity_score(scores: dict[str, float]) -> tuple[str | None, f
 
 
 def _derivative_similarity_threshold() -> float:
-    raw = current_app.config.get('STATEMENT_DERIVATIVE_MIN_SIMILARITY', 0)
-    try:
-        return max(0.0, min(1.0, float(raw)))
-    except (TypeError, ValueError):
-        return 0.0
+    return _similarity_setting('STATEMENT_DERIVATIVE_MIN_SIMILARITY')
 
 
 def record_statement_provenance(conv_id, new_tid, derived_from_tid,
@@ -6056,6 +7317,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config['SESSION_COOKIE_HTTPONLY']    = True
     app.config['SESSION_COOKIE_SAMESITE']    = 'Lax'
     app.config['SESSION_COOKIE_SECURE']      = not app.debug
+    # Werkzeug 3.1.9 no longer caps form bodies; 2 MB is far above any real request.
+    app.config['MAX_CONTENT_LENGTH']         = 2 * 1024 * 1024
 
     app.config['OAUTH_CLIENT_ID']     = _read_secret('oauth-client-id')
     app.config['OAUTH_CLIENT_SECRET'] = _read_secret('oauth-client-secret')
@@ -6091,6 +7354,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config['STATEMENT_SIMILARITY_TIMEOUT'] = (
         os.environ.get('STATEMENT_SIMILARITY_TIMEOUT', '1.5')
     )
+    # Similar-statement hints at the Check step (#561): off (0) unless set.
+    app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = (
+        os.environ.get('STATEMENT_DUPLICATE_MIN_SIMILARITY', '0')
+    )
+    app.config['STATEMENT_SIBLING_MIN_SIMILARITY'] = (
+        os.environ.get('STATEMENT_SIBLING_MIN_SIMILARITY', '0')
+    )
     app.config['STATEMENT_DERIVATIVE_MIN_SIMILARITY'] = (
         os.environ.get('STATEMENT_DERIVATIVE_MIN_SIMILARITY', '0')
     )
@@ -6110,6 +7380,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config['REMINDERS_PAUSED'] = _truthy(os.environ.get('REMINDERS_PAUSED', ''))
     app.config['REMINDERS_EMAIL_DAILY_CAP'] = email_cap_from(
         os.environ.get('REMINDERS_EMAIL_DAILY_CAP', ''))
+    # "Unanswered items" (#602): the reminder goes to people with more than this many
+    # statements left to answer, and says "more than <this number>". 5 for now (Q69).
+    app.config['REMINDERS_UNANSWERED_THRESHOLD'] = unanswered_threshold_from(
+        os.environ.get('REMINDERS_UNANSWERED_THRESHOLD', ''))
+
+    # Maintenance mode (#619): the flag file whose presence pauses participation.
+    app.config['MAINTENANCE_FLAG_PATH'] = maintenance.configured_flag_path()
 
     # Apply test overrides before extensions are initialised so SESSION_TYPE,
     # SQLALCHEMY_DATABASE_URI, etc. are effective from the first db.init_app call.
@@ -6221,6 +7498,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     csrf.init_app(app)
     limiter.init_app(app)
 
+    def _alembic_revisions():
+        """(Alembic config, the database's revision, the checked-out code's head revision)."""
+        from alembic.runtime.migration import MigrationContext
+        from alembic.script import ScriptDirectory
+        alembic_cfg = app.extensions['migrate'].migrate.get_config()
+        with db.engine.connect() as _conn:
+            current_rev = MigrationContext.configure(_conn).get_current_revision()
+        head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+        return alembic_cfg, current_rev, head_rev
+
     @app.cli.command('init-db')
     def init_db_cmd():
         """Initialise or migrate the database. Idempotent.
@@ -6232,14 +7519,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         import sqlalchemy as _sa
         from flask_migrate import upgrade as _upgrade
         from alembic import command as _alembic_cmd
-        from alembic.runtime.migration import MigrationContext
-        from alembic.script import ScriptDirectory
-        migrate_ext = app.extensions.get('migrate')
-        alembic_cfg = migrate_ext.migrate.get_config()
         inspector = _sa.inspect(db.engine)
-        with db.engine.connect() as _conn:
-            current_rev = MigrationContext.configure(_conn).get_current_revision()
-        head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+        alembic_cfg, current_rev, head_rev = _alembic_revisions()
         if current_rev == head_rev:
             click.echo('Database already at head revision.')
         elif 'participants' not in inspector.get_table_names():
@@ -6265,24 +7546,35 @@ def create_app(test_config: dict | None = None) -> Flask:
     vouchers_cli = click.Group('vouchers', help='Create voucher codes for a process.')
     app.cli.add_command(vouchers_cli)
 
-    def _voucher_batch_for(slug: str, label: str | None):
+    def _link_resume_end(day):
+        """A --link-resume-until day as the moment links stop: the end of that day, UTC."""
+        return None if day is None else day.replace(tzinfo=None) + timedelta(days=1)
+
+    _LINK_RESUME_HELP = ('Last day (YYYY-MM-DD, UTC) on which a link signs a returning holder '
+                         'back in; after it the code must be typed. Default: no end.')
+
+    def _voucher_batch_for(slug: str, label: str | None, link_resume_until=None):
         conv = Conversation.query.filter_by(slug=slug).first()
         if conv is None:
             raise click.ClickException(f'No conversation with slug {slug!r}.')
         if not (is_gated_conversation(conv) and conversation_gating_type(conv) == 'voucher'):
             click.echo(f'Warning: {slug!r} is not voucher-gated yet; the codes will not '
                        'work until its gating type is set to voucher.', err=True)
-        batch = VoucherBatch(conversation_id=conv.id, label=label)
+        batch = VoucherBatch(conversation_id=conv.id, label=label,
+                             link_resume_until=_link_resume_end(link_resume_until))
         db.session.add(batch)
         return batch
 
     @vouchers_cli.command('generate')
     @click.argument('slug')
-    @click.argument('count', type=click.IntRange(1, 20000))
+    @click.argument('count', type=click.IntRange(1, BATCH_MAX_CODES))
     @click.option('--label', default=None, help='Batch label, e.g. "Workshop Utrecht 12 Oct".')
-    def vouchers_generate_cmd(slug, count, label):
+    @click.option('--link-resume-until', type=click.DateTime(formats=['%Y-%m-%d']),
+                  default=None, help=_LINK_RESUME_HELP)
+    def vouchers_generate_cmd(slug, count, label, link_resume_until):
         """Generate COUNT codes and print them, one per line. Shown only once."""
-        codes = generate_voucher_codes(_voucher_batch_for(slug, label), count)
+        codes = generate_voucher_codes(
+            _voucher_batch_for(slug, label, link_resume_until), count)
         db.session.commit()
         for code in codes:
             click.echo(' '.join(code[i:i + 4] for i in range(0, len(code), 4)))
@@ -6291,13 +7583,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     @click.argument('slug')
     @click.argument('source', type=click.File('r', encoding='utf-8'))
     @click.option('--label', default=None, help='Batch label, e.g. "Workshop Utrecht 12 Oct".')
-    def vouchers_import_cmd(slug, source, label):
+    @click.option('--link-resume-until', type=click.DateTime(formats=['%Y-%m-%d']),
+                  default=None, help=_LINK_RESUME_HELP)
+    def vouchers_import_cmd(slug, source, label, link_resume_until):
         """Import organizer-made codes from SOURCE (a file, or - for stdin), one per line.
 
         Capitals, spaces and hyphens do not matter. Codes must be 5-64 letters and
         digits; a code is only as hard to guess as it is long and random.
         """
-        result = import_voucher_codes(_voucher_batch_for(slug, label), source)
+        result = import_voucher_codes(
+            _voucher_batch_for(slug, label, link_resume_until), source)
         if not result.added:
             db.session.rollback()
             raise click.ClickException('No codes imported.')
@@ -6319,9 +7614,183 @@ def create_app(test_config: dict | None = None) -> Flask:
             for line in result.rejected:
                 click.echo(f'  {line}', err=True)
 
+    @vouchers_cli.command('set-link-resume')
+    @click.argument('slug')
+    @click.argument('until')
+    @click.option('--label', default=None,
+                  help='Only the batches with this label; default: every batch of SLUG.')
+    def vouchers_set_link_resume_cmd(slug, until, label):
+        """Set the last day (YYYY-MM-DD, UTC) on which links resume, or 'never-ends'.
+
+        After that day a link opens the code page and the code must be typed; typing
+        still resumes the account. 'never-ends' lets links resume again with no end.
+        """
+        conv = Conversation.query.filter_by(slug=slug).first()
+        if conv is None:
+            raise click.ClickException(f'No conversation with slug {slug!r}.')
+        if until == 'never-ends':
+            end = None
+        else:
+            try:
+                end = _link_resume_end(datetime.strptime(until, '%Y-%m-%d'))
+            except ValueError:
+                raise click.ClickException('UNTIL is a date (YYYY-MM-DD) or never-ends.')
+        batches = VoucherBatch.query.filter_by(conversation_id=conv.id)
+        if label is not None:
+            batches = batches.filter_by(label=label)
+        changed = 0
+        for batch in batches:
+            batch.link_resume_until = end
+            changed += 1
+        if not changed:
+            raise click.ClickException('No voucher batch matched.')
+        db.session.commit()
+        click.echo(f'Updated {changed} batch(es).')
+
+    def _escaped(text: str) -> bool:
+        """True when ``text`` still holds an HTML entity nh3 wrote (any entity, &nbsp; too)."""
+        return html.unescape(text) != text
+
+    def _tsv_field(text: str) -> str:
+        """Seed text on one TSV line: backslash, tab, newline and other unprintable
+        characters as escapes, so a column never breaks and nothing reaches the
+        terminal as a control sequence."""
+        return ''.join(ch if ch.isprintable() and ch != '\\'
+                       else ch.encode('unicode_escape').decode('ascii')
+                       for ch in text)
+
+    @app.cli.command('escaped-seeds')
+    @click.argument('slug', required=False)
+    @click.option('--refresh-cache', is_flag=True,
+                  help="Replace the listed cache rows with the text now in Polis, once it is "
+                       "fixed there.")
+    def escaped_seeds_cmd(slug, refresh_cache):
+        """List seed statements stored HTML-escaped before #616, for a manual fix in Polis.
+
+        For every consultation (or only SLUG) it prints, tab-separated: the slug, where
+        the text is, the statement id, the text as stored and as it should read. Places:
+        polis (the seed in the consultation's Polis conversation), round6 (its copy in
+        the Round 6 conversation) and cache (Proto's copy in featured_statements).
+        Statements Polis returns without a seed flag follow as polis-unflagged and
+        round6-unflagged: check those by hand, they may be a participant's own text.
+        Text is printed with tabs, newlines and unprintable characters escaped.
+
+        Read-only, except --refresh-cache: it copies the text now in Polis into each
+        listed cache row, and only once that seed is fixed in Polis and its own Round 6
+        copy is no longer escaped (the Round 6 re-sync matches by text). Other
+        statements in Round 6, a participant's included, do not hold it back. A row it
+        cannot refresh is left as it is, with the reason on stderr.
+        """
+        query = Conversation.query.filter(Conversation.polis_id.isnot(None))
+        if slug:
+            query = query.filter_by(slug=slug)
+        conversations = query.order_by(Conversation.slug).all()
+        if slug and not conversations:
+            raise click.ClickException(f'No conversation with slug {slug!r}.')
+        found = refreshed = 0
+
+        def listed(buckets, place):
+            """(flagged, unflagged) TSV lines for the escaped statements in ``buckets``."""
+            flagged, unflagged = [], []
+            for bucket in buckets:
+                for row in bucket:
+                    text = str(row.get('txt') or row.get('text') or '')
+                    if row.get('is_seed') is False or not _escaped(text):
+                        continue
+                    target, where = ((flagged, place) if 'is_seed' in row
+                                     else (unflagged, f'{place}-unflagged'))
+                    target.append((where, row.get('tid'), text))
+            return flagged, unflagged
+
+        def say(conv, message):
+            click.echo(f'{conv.slug}: {message}', err=True)
+
+        for conv in conversations:
+            buckets, _strict = _load_admin_statement_sources(conv)
+            if buckets is None:
+                say(conv, 'Polis could not be reached; not checked.')
+                continue
+            flagged, unflagged = listed(buckets, 'polis')
+            # The Round 6 re-sync finds a featured statement's copy by text. A copy still
+            # escaped there would no longer match a refreshed cache, so that statement
+            # waits; the mapped id is checked too, in case its text differs. Only those
+            # statements wait, not the whole consultation.
+            round6_readable = True
+            r6_escaped_tids, r6_escaped_texts = set(), set()
+            if conv.phase6_polis_conversation_id:
+                round6 = _polis_server_client().get_statements(conv.phase6_polis_conversation_id)
+                if round6 is None:
+                    round6_readable = False
+                    say(conv, 'the Round 6 conversation could not be read; not checked.')
+                else:
+                    r6_flagged, r6_unflagged = listed(round6, 'round6')
+                    flagged += r6_flagged
+                    unflagged += r6_unflagged
+                    for bucket in round6:
+                        for row in bucket:
+                            r6_text = str(row.get('txt') or row.get('text') or '')
+                            if _escaped(r6_text):
+                                r6_escaped_tids.add(row.get('tid'))
+                                r6_escaped_texts.add(_norm(r6_text))
+            polis_text = {row.get('tid'): str(row.get('txt') or row.get('text') or '')
+                          for bucket in buckets for row in bucket}
+            cache = []
+            for featured in (FeaturedStatement.query.filter_by(conversation_id=conv.id)
+                             .order_by(FeaturedStatement.polis_statement_id)):
+                text = featured.statement_text or ''
+                if _escaped(text):
+                    cache.append(('cache', featured.polis_statement_id, text))
+                    if not refresh_cache:
+                        continue
+                    live = polis_text.get(featured.polis_statement_id)
+                    if live is None:
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'not found in Polis.')
+                    elif _escaped(live):
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'still escaped in Polis; fix it there first.')
+                    elif not round6_readable:
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'the Round 6 conversation could not be read.')
+                    elif (featured.phase6_polis_statement_id in r6_escaped_tids
+                          or _norm(text) in r6_escaped_texts):
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'its Round 6 copy is still escaped; fix it there first.')
+                    else:
+                        featured.statement_text = live
+                        refreshed += 1
+            for where, tid, text in flagged + cache + unflagged:
+                click.echo('\t'.join((conv.slug, where, str(tid), _tsv_field(text),
+                                       _tsv_field(html.unescape(text)))))
+            found += len(flagged) + len(cache) + len(unflagged)
+        if refresh_cache:
+            db.session.commit()
+            click.echo(f'{refreshed} cache row(s) refreshed.', err=True)
+        click.echo(f'{found} escaped text(s) found.', err=True)
+
     @app.cli.command('process-phase-schedules')
     def process_phase_schedules_cmd():
         """Fire due scheduled active-to-passive phase transitions."""
+        # Maintenance mode (#619): a phase change must not fire while Polis is restarted or
+        # a backup is taken. The next run after the switch is off fires whatever is due.
+        if maintenance.is_on():
+            msg = maintenance.skip_message()
+            app.logger.info('phase scheduler: %s', msg)
+            click.echo(msg)
+            return
+        # A deploy checks out the new code minutes before it runs `flask db upgrade` (#456).
+        # A run in that gap would query columns the database does not have yet; the next
+        # run after the migration fires whatever is due, so skip without failing the job.
+        # Only a database *behind* the code skips: one ahead of it (a rollback) or at a
+        # revision the code does not know runs as it did before.
+        alembic_cfg, current_rev, head_rev = _alembic_revisions()
+        if current_rev is not None and current_rev != head_rev:
+            from alembic.script import ScriptDirectory
+            script = ScriptDirectory.from_config(alembic_cfg)
+            if current_rev in {rev.revision for rev in script.iterate_revisions(head_rev, 'base')}:
+                click.echo(f'Skipping: migrations pending (database at {current_rev}, '
+                           f'code expects {head_rev}).')
+                return
         result = _process_due_scheduled_transitions()
         click.echo(
             'Scheduled transitions: '
@@ -6340,14 +7809,24 @@ def create_app(test_config: dict | None = None) -> Flask:
     @click.option('--by', 'by_username', default=None,
                   help='With --reminder: the super admin who triggers it (Wikimedia username).')
     def process_reminders_cmd(day, reminder_id, by_username):
-        """Handle one day's reminders (#577). Dry run: nothing is sent yet.
+        """Handle one day's reminders (#577): what a super admin queued for that day, on
+        the wikis where the bot is approved. Dry run: nothing is sent yet.
 
-        Exit codes: 0 done; 1 done, but a wiki was unknown or the bot was blocked;
+        Exit codes: 0 done, or skipped because maintenance mode is on (#619); 1 done, but a
+        wiki was unknown or the bot was blocked;
         2 refused, nothing changed; 3 the run broke off (see the log).
         """
         def refuse(text):
             click.echo(text, err=True)
             raise SystemExit(2)
+
+        # Maintenance mode (#619): a run writes claim and status rows, so it waits. The next
+        # run after the switch is off handles the day.
+        if maintenance.is_on():
+            msg = maintenance.skip_message()
+            app.logger.info('process-reminders: %s', msg)
+            click.echo(msg)
+            return
 
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         if day is not None and day.date() > now.date():
@@ -6363,22 +7842,23 @@ def create_app(test_config: dict | None = None) -> Flask:
         elif by_username is not None:
             refuse('--by needs --reminder.')
 
-        def paused():
-            # Read when the run starts. A running process never sees a changed
-            # setting, so stopping a running job means stopping the job itself.
-            return (_truthy(os.environ.get('REMINDERS_PAUSED', ''))
-                    or bool(current_app.config['REMINDERS_PAUSED']))
-
         handled_day = (day or now).date()
         try:
             result = run_reminder_batch(
-                handled_day, now=now, active_phases=_active_phases, sender=DryRunSender(),
-                email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'], paused=paused,
+                handled_day, now=now, active_phases=_active_phases,
+                email_cap=current_app.config['REMINDERS_EMAIL_DAILY_CAP'],
+                # Read when the run starts. A running process never sees a changed
+                # setting, so stopping a running job means stopping the job itself.
+                paused=_reminders_paused,
                 reminder_id=reminder_id,
                 triggered_by_id=triggered_by.id if triggered_by else None,
+                over_threshold=_over_unanswered_threshold,
             )
         except ReminderNotFound:
             refuse(f'No reminder {reminder_id}.')
+        except StaffRunReminder:
+            refuse(f"Reminder {reminder_id} is a super admin's own test run; "
+                   'only that run hands it out.')
         except UnknownReminderWiki as exc:
             refuse(f'Reminder {reminder_id} is set to a wiki the bot does not know: {exc}.')
         except BatchBusy:
@@ -6406,6 +7886,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         if result.stale_claims:
             click.echo(f'Unsettled claims from an earlier run, recorded as outcome_unknown: '
                        f'{result.stale_claims}.')
+        if result.notes or result.mail_paused:
+            # Counts only (#579): never who.
+            click.echo('Accounts that cannot receive wiki-mail: talk-page notes '
+                       + (', '.join(f'{status}: {n}' for status, n in sorted(result.notes.items()))
+                          or '-')
+                       + f'; wiki-mail paused for: {result.mail_paused}.')
         if result.unknown_wiki:
             current_app.logger.error('reminders on a wiki the bot does not know: %s',
                                      result.unknown_wiki)
@@ -6416,6 +7902,54 @@ def create_app(test_config: dict | None = None) -> Flask:
                                      wiki, channel)
             click.echo(f'The bot is blocked on {wiki}: {channel} stopped there.', err=True)
         if result.unknown_wiki or result.blocked_wikis:
+            raise SystemExit(1)            # the job's failure mail names the run; the log says why
+
+    @app.cli.command('check-talk-posts')
+    @click.option('--hours', type=click.IntRange(1, 24 * 30), default=TALK_CHECK_WINDOW_HOURS,
+                  show_default=True, help='How far back to check the logged talk-page posts.')
+    def check_talk_posts_cmd(hours):
+        """Check that the bot's logged talk-page posts exist on the wiki (#589 part b).
+
+        One request per wiki, for the bot's own edits; nothing is sent or changed.
+        Exit codes: 0 every post was found, there was nothing to check, or skipped because
+        maintenance mode is on (#619); 1 a post was not found, or a wiki could not be
+        checked in full; 3 the check broke off (see the log).
+        """
+        # Maintenance mode (#619): the check writes an audit row, so it waits like the
+        # other jobs. The next run reads the same posts again.
+        if maintenance.is_on():
+            msg = maintenance.skip_message()
+            app.logger.info('check-talk-posts: %s', msg)
+            click.echo(msg)
+            return
+        try:
+            result = _run_talk_check(hours)
+        except Exception:
+            current_app.logger.exception('check-talk-posts broke off')
+            click.echo('The check of talk-page posts broke off; see the log.', err=True)
+            raise SystemExit(3)
+        click.echo(f'Talk-page posts logged in the last {hours} hours: {result.checked} checked, '
+                   f'{result.missing} not found on the wiki, {result.not_checked} not checked.')
+        if result.unlinked or result.unknown_wiki:
+            click.echo(f'Left out: {result.unlinked} no longer linked to a person, '
+                       f'{result.unknown_wiki} on a wiki the bot does not know.')
+        if result.no_account:
+            click.echo('No bot account is set for talk pages (REMINDERS_BOT_TALK_USERNAME), '
+                       'so nothing was compared.')
+        for wiki, code in sorted(result.failed_wikis.items()):
+            current_app.logger.error("check-talk-posts: could not read the bot's edits on %s: %s",
+                                     wiki, code)
+            click.echo(f"Could not read the bot's edits on {wiki}: {code}.", err=True)
+        for wiki in result.cut_off_wikis:
+            current_app.logger.error('check-talk-posts: more bot edits on %s than one request '
+                                     'returns', wiki)
+            click.echo(f'On {wiki} the bot made more talk-page edits than one request returns; '
+                       'older posts were not checked. Run it more often, or with fewer --hours.',
+                       err=True)
+        if result.missing:
+            current_app.logger.error('check-talk-posts: %s logged talk-page post(s) not found '
+                                     'on the wiki', result.missing)
+        if result.alert:
             raise SystemExit(1)            # the job's failure mail names the run; the log says why
 
     @app.cli.command('send-test-reminder')
@@ -6460,6 +7994,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.before_request
     def _set_csp_nonce():
         g.csp_nonce = secrets.token_urlsafe(16)
+        # Per request only (#406 part b); a test's app context can outlive a request.
+        g.pop('eligibility_live_check', None)
 
     @app.before_request
     def _set_request_id():
@@ -6514,8 +8050,29 @@ def create_app(test_config: dict | None = None) -> Flask:
 
 
     @app.before_request
+    def _pause_for_maintenance():
+        # Registered after locale negotiation, so the refusal is in the reader's language,
+        # and before the SPA shell, so the paused pages it knows answer with the 503 page. A
+        # route it does not list (such as /app/c/<slug>) loads the shell, whose API reads are
+        # refused, so the app shows the maintenance notice instead.
+        if not maintenance.is_on():
+            return None
+        if not maintenance.blocks(request.method, request.path,
+                                  site_admin=_is_global_admin()):
+            return None
+        headers = {'Retry-After': str(maintenance.RETRY_AFTER_SECONDS)}
+        if is_api_request():
+            body, status = error_response(
+                'maintenance', maintenance_message(), 503)
+            body.headers.update(headers)
+            return body, status
+        return render_error_page(503), 503, headers
+
+    @app.before_request
     def _serve_canonical_spa_request():
-        if request.method != 'GET' or not _is_canonical_spa_path(request.path):
+        # HEAD is answered exactly like GET (#636): Werkzeug drops the body and keeps the
+        # status and headers, so uptime checks and link checkers see the page that is there.
+        if request.method not in ('GET', 'HEAD') or not _is_canonical_spa_path(request.path):
             return None
         linked = _linked_voucher_redirect()
         if linked is not None:
@@ -6524,7 +8081,15 @@ def create_app(test_config: dict | None = None) -> Flask:
         # Route dispatch normally triggers it later, but this before-request SPA
         # response intentionally bypasses route dispatch.
         _ = request.host
-        return _spa_shell_response()
+        response = _spa_shell_response()
+        if _ACCESS_CODE_PAGE_RE.fullmatch(request.path):
+            # The code page is the shell like any other page. A GET never redeems or
+            # resumes, with or without ?v=: the page sends the code by POST to the
+            # entry API. The address may carry a code, so the answer is never stored
+            # and never indexed.
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        return response
 
     @app.after_request
     def _security_headers(response):
@@ -6542,9 +8107,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers['X-Content-Type-Options']  = 'nosniff'
         # A linked voucher code arrives as /c/<slug>/v?v=<code> or
         # /c/<slug>?v=<code>. 'strict-origin' sends only this site's origin, and
-        # only over HTTPS: the code never leaves in a Referer, while the entry
-        # form's own POST still carries the Referer that Flask-WTF requires over
-        # HTTPS (no-referrer made it fail with "The referrer header is missing").
+        # only over HTTPS: the code never leaves in a Referer, while the code
+        # page's POST to the entry API still carries the Referer that Flask-WTF
+        # requires over HTTPS (no-referrer made it fail with "The referrer header
+        # is missing").
         response.headers['Referrer-Policy'] = (
             'strict-origin'
             if request.path.endswith('/v') or 'v' in request.args
@@ -6606,8 +8172,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_conversation_output=_conversation_output_api_payload,
         resolve_identity_reveal=_identity_reveal_api_payload,
         reveal_identity=_reveal_identity_api_payload,
+        resolve_reminder_settings=_reminder_settings_api_payload,
+        set_reminder_settings=_set_reminder_settings_api_payload,
+        check_reminder_mail=_reminder_mail_check_api_payload,
         resolve_participation_entry=_participation_entry_api_payload,
         join_conversation=_join_conversation_api_payload,
+        record_practice_consent=_practice_consent_api_payload,
+        resolve_access_code_page=_access_code_page_api_payload,
+        enter_access_code=_enter_access_code_api_payload,
+        access_code_page_limits=_access_code_page_limits,
+        access_code_entry_limits=_access_code_entry_limits,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
@@ -6622,6 +8196,14 @@ def create_app(test_config: dict | None = None) -> Flask:
         set_global_admin=_set_global_admin_api_payload,
         resolve_reminder_test=_reminder_test_api_payload,
         send_reminder_test=_send_reminder_test_api_payload,
+        resolve_staff_reminder=_staff_reminder_state_api_payload,
+        run_staff_reminder=_run_staff_reminder_api_payload,
+        send_staff_reminder=_send_staff_reminder_api_payload,
+        resolve_participant_reminders=_participant_reminders_api_payload,
+        queue_participant_reminder=_queue_participant_reminder_api_payload,
+        run_participant_reminder=_run_participant_reminder_api_payload,
+        resolve_updates_download=_updates_download_state_api_payload,
+        make_updates_download=_updates_download_file,
         resolve_admin_participants=_admin_participant_roster_api_payload,
         set_admin_participant_access=_set_admin_participant_access_api_payload,
         resolve_admin_flags=_admin_flag_queue_api_payload,
@@ -6629,6 +8211,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_invites=_admin_invitation_roster_api_payload,
         add_admin_invites=_add_admin_invitations_api_payload,
         remove_admin_invite=_remove_admin_invitation_api_payload,
+        resolve_admin_access_code_batches=_admin_access_code_batches_api_payload,
+        generate_admin_access_codes=_generate_admin_access_codes_api_payload,
+        import_admin_access_codes=_import_admin_access_codes_api_payload,
+        withdraw_admin_access_code_batch=_withdraw_admin_access_code_batch_api_payload,
+        withdraw_admin_access_code=_withdraw_admin_access_code_api_payload,
+        withdraw_admin_participant_access=_withdraw_admin_participant_access_api_payload,
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,
@@ -6636,12 +8224,15 @@ def create_app(test_config: dict | None = None) -> Flask:
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,
         update_admin_recommendation_tier=_update_admin_recommendation_tier_api_payload,
+        update_admin_reminder_channels=_update_admin_reminder_channels_api_payload,
+        update_admin_new_statements_closed=_update_admin_new_statements_closed_api_payload,
         resolve_admin_termination=_admin_termination_api_payload,
         delete_admin_conversation=_delete_admin_conversation_api_payload,
         resolve_admin_statements=_admin_statements_api_payload,
         set_admin_statement_policy=_set_admin_statement_policy_api_payload,
         moderate_admin_statement=_moderate_admin_statement_api_payload,
         add_admin_seed_statement=_add_admin_seed_statement_api_payload,
+        set_admin_statement_meta=_set_admin_statement_meta_api_payload,
         import_admin_seed_statements=_import_admin_seed_statements_api_payload,
         resolve_admin_featured=_admin_featured_api_payload,
         select_admin_featured=_select_admin_featured_api_payload,
@@ -6662,6 +8253,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         submit_content_flag=_submit_content_flag_api_payload,
         submit_explore_vote=_explore_vote_api_payload,
         submit_statement=_statement_api_payload,
+        check_statement=_statement_check_api_payload,
         limiter=limiter,
     ))
     register_api_error_handlers(app)
@@ -6718,6 +8310,7 @@ def _register_routes(app: Flask) -> None:
                 db.session.add(participant)
             _claim_invites_at_login(participant)
             db.session.commit()
+            _reset_session()  # one identity per browser session, as at a real login (#354)
             session['username']  = username
             session['xid']       = participant.xid
             session['emailable'] = _is_emailable(username)
@@ -6769,6 +8362,7 @@ def _register_routes(app: Flask) -> None:
                 db.session.add(participant)
             _claim_invites_at_login(participant)
             db.session.commit()
+            _reset_session()  # one identity per browser session, as at a real login (#354)
             session['username']  = username
             session['xid']       = participant.xid
             session['emailable'] = False
@@ -6824,31 +8418,6 @@ def _register_routes(app: Flask) -> None:
         return _spa_shell_response()
 
 
-    # ── Voucher redemption (#368) ──────────────────────────────────────────────
-    # A linked code arrives as ?v=<code> and is redeemed (or resumed) on open.
-
-    @app.route('/c/<slug>/v', methods=['GET', 'POST'])
-    @_unauthenticated_site_limit()
-    @limiter.limit(_voucher_session_failure_limit, key_func=_voucher_session_budget_key,
-                   scope='voucher-failures-session', deduct_when=_voucher_attempt_failed,
-                   exempt_when=_voucher_budget_exempt, on_breach=_voucher_throttled)
-    def voucher_entry(slug: str):
-        conv = Conversation.query.filter_by(slug=slug).first()
-        if (conv is None or not is_gated_conversation(conv)
-                or conversation_gating_type(conv) != 'voucher'):
-            abort(404)
-
-        if request.method == 'POST':
-            return _voucher_submit(
-                conv, request.form.get('code', ''),
-                confirmed=request.form.get('confirm') == '1',
-            )
-        code = request.args.get('v', '')
-        if code.strip():
-            return _voucher_submit(conv, code, confirmed=False)
-        return _voucher_form_page(conv)
-
-
     # ── OAuth ─────────────────────────────────────────────────────────────────
 
     @app.get('/login')
@@ -6863,9 +8432,11 @@ def _register_routes(app: Flask) -> None:
         # Deep links arrive as /login?next=/c/<slug> (SPA client routes are not
         # behind login_required, so the decorator's session['next'] never fires).
         # Store the validated same-origin path for the OAuth callback (#432).
+        # Without an access code: the session is stored, and a code is stored
+        # nowhere (#663). The holder lands on the code page and types it.
         next_url = request.args.get('next', '').strip()
         if next_url:
-            session['next'] = _safe_redirect(next_url, '/')
+            session['next'] = _without_voucher_code(_safe_redirect(next_url, '/'))
 
         code_verifier  = secrets.token_urlsafe(64)
         code_challenge = base64.urlsafe_b64encode(

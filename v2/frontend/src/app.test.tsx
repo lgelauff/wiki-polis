@@ -245,6 +245,18 @@ test('pauses and resumes from the legacy lifecycle control', async () => {
 test('edits settings and legacy eligibility through one typed command', async () => {
   // #478: the bare .../settings path is the old URL and lands on Basics; the eligibility
   // fields are on Access. Both tabs PUT the one complete settings representation.
+  // The eligibility fields show only under wiki-based access (#406 part b), so the stored
+  // row here is wiki-based.
+  server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
+    recommendations: {tier: 'medium', tiers: [
+      {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
+      {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
+      {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12, featured_statements: 24}},
+    ]},
+    eligibility: {configured: true, eventId: 'nlwiki-stemprocedure', label: 'Stemgerechtigd op nl.wikipedia', policy: null},
+    capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
+  }})));
   const access = render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/app/admin/conversations/7/settings/access']}><App /></MemoryRouter></QueryClientProvider>);
   expect(await screen.findByRole('heading', {name: 'Settings', level: 1})).toBeVisible();
   expect(screen.queryByRole('heading', {name: 'Access'})).toBeNull();
@@ -306,7 +318,7 @@ test('moderates statements and imports approved seeds through typed commands', a
   // No help card or explanation on the page: labels, values and controls (#473 B5).
   expect(screen.queryByText(/How statement management works|seed-marked/)).toBeNull();
   // #478: the Approval control moved to Settings > Basics, so this page no longer owns it.
-  expect(screen.queryByRole('checkbox', {name: /Strict moderation/})).toBeNull();
+  expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: /^Approve statement/}));
   // Approving takes the row out of the waiting list and into the approved one.
   await waitFor(() => expect(screen.queryByText('A participant proposal awaiting review.')).toBeNull());
@@ -412,12 +424,12 @@ function serveInvitationListSettings() {
   server.use(http.get(
     new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(),
     () => HttpResponse.json({data: {
-      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy'},
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
       recommendations: {tier: 'medium', tiers: [
         {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
       ]},
       eligibility: {configured: false, eventId: '', label: null, policy: null},
-      capabilities: {edit: true, switchDemo: true}, locks: {gated: false, gatingType: false, showUsernames: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
+      capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
     }}),
   ));
 }
@@ -746,7 +758,6 @@ test('joins a conversation through the typed command', async () => {
         data: {
           pseudonym: 'quiet-otter',
           notifications: {email: false, talkPage: false},
-          eligibilityStatus: 'not_required',
           links: {conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
         },
       }, {status: 201});
@@ -824,7 +835,10 @@ test('renders intermediate results through the typed workspace contract', async 
   expect(screen.getByText(/Small sample:/)).toBeVisible();
   expect(screen.getByText('Areas of broad consensus')).toBeVisible();
   expect(screen.getByText('1 opinion group found')).toBeVisible();
-  expect(screen.getByText('82%')).toBeVisible();
+  // Before the final report a percentage is a band: both edges, never one whole percent.
+  const shares = [...document.querySelectorAll('.results-pct')].map((node) => node.textContent ?? '');
+  expect(shares).toHaveLength(3);
+  expect(shares[0]).toMatch(/80%.*90%/);
 });
 
 test('completes informed voting through the legacy workspace panel', async () => {
@@ -843,14 +857,15 @@ test('completes informed voting through the legacy workspace panel', async () =>
   expect(screen.getByText(/independent budgets/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
 
+  // The confirmation first; then the finished deck gives way to the completion panel.
+  expect(await screen.findByRole('alert')).toHaveTextContent('Agreed');
   expect(await screen.findByRole('heading', {
     name: "You've given your informed opinion.",
   })).toBeVisible();
   expect(screen.getByText(/responses are recorded under pseudonym/)).toHaveTextContent('quiet-otter');
-  expect(screen.getByRole('alert')).toHaveTextContent('Agreed');
 });
 
-test('routes preliminary results through the legacy workspace tab', async () => {
+test('opens the preliminary tab from the canonical report link', async () => {
   server.use(
     http.get(
       new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
@@ -866,7 +881,7 @@ test('routes preliminary results through the legacy workspace tab', async () => 
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
-          informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
+          informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null,
           viewerChoice: 'agree',
           viewerGroupChoice: null,
@@ -884,28 +899,35 @@ test('routes preliminary results through the legacy workspace tab', async () => 
         slug: 'community-strategy', title: 'Community strategy', space: 'real', status: 'open',
         descriptionHtml: null, outroHtml: null,
         viewer: {state: 'participant', pseudonym: 'quiet-otter'},
-        spaceWarning: null, scheduledTransition: null,
+        spaceWarning: null, scheduledTransition: null, cleanup: false,
         tabs: [
-          {key: 'informed-voting', label: 'Informed vote', dataHref: '/api/v1/conversations/community-strategy/informed-voting'},
+          {key: 'results', label: 'Intermediate results', dataHref: '/api/v1/conversations/community-strategy/intermediate-results'},
           {key: 'p6-results', label: 'Preliminary results', dataHref: '/api/v1/conversations/community-strategy/results'},
         ],
-        defaultTab: 'informed-voting', reveal: null,
+        defaultTab: 'results', reveal: null,
         statementContribution: {unlockAfter: 10, quota: 3, used: 0},
         capabilities: {participate: true, moderate: false},
-        links: {self: '/api/v1/conversations/community-strategy/workspace', conversation: '/c/community-strategy', about: '/c/community-strategy/about', join: '/accept/community-strategy', informedVoting: '/api/v1/conversations/community-strategy/informed-voting', results: '/api/v1/conversations/community-strategy/results'},
+        links: {self: '/api/v1/conversations/community-strategy/workspace', conversation: '/c/community-strategy', about: '/c/community-strategy/about', join: '/accept/community-strategy', intermediateResults: '/api/v1/conversations/community-strategy/intermediate-results', results: '/api/v1/conversations/community-strategy/results'},
       }}),
     ),
   );
 
-  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/app/conversations/community-strategy/results']}><App /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/report']}><App /></MemoryRouter></QueryClientProvider>);
 
   expect(await screen.findByRole('tab', {name: 'Preliminary results'})).toHaveAttribute('aria-selected', 'true');
   expect(await screen.findByRole('heading', {name: 'Highest agreement'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Most divisive'})).toBeVisible();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(screen.getAllByText('70% agree · 20% pass')).toHaveLength(2);
-  // No own-vote line until the personal lens (owner, 2026-10-17).
+  // No cross-round comparison table before close. The support line's own table (#229)
+  // is the text form of that line, for the informed round alone.
+  expect(document.querySelector('.report-table')).toBeNull();
+  // One label per ranked row, each with the edges of the agree and the pass band.
+  const labels = [...document.querySelectorAll('.p6-bar-label')].map((node) => node.textContent ?? '');
+  expect(labels).toHaveLength(2);
+  for (const label of labels) expect(label).toMatch(/70%.*80%.*20%.*30%/);
+  // No "Yours" line in the ranked rows; own answers are on the support line, and only
+  // when the server says it sent them (personalLens).
   expect(document.querySelector('.p6-my-vote')).toBeNull();
+  expect(document.querySelector('.lens-mark--plain')).not.toBeNull();
 });
 
 test('stays usable when the message catalogue is unavailable', async () => {
@@ -942,7 +964,8 @@ test('renders preliminary results from the message catalogue, not from source li
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
         'report-highest-agreement': 'CATALOGUE TOP AGREEMENT',
         'report-most-divisive': 'CATALOGUE CONTENTION',
-        'conv-bar-label': '$1 in favour and $2 abstaining',
+        'conv-bar-shares': '$1 in favour, $2 against and $3 abstaining',
+        'results-percent-band': '$1 UP TO $2',
         'conv-participant-count': '$1 {{PLURAL:$1|voter|voters}}',
       }),
     ),
@@ -960,7 +983,7 @@ test('renders preliminary results from the message catalogue, not from source li
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
-          informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
+          informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null,
           viewerChoice: 'agree',
           viewerGroupChoice: null,
@@ -978,7 +1001,7 @@ test('renders preliminary results from the message catalogue, not from source li
         slug: 'community-strategy', title: 'Community strategy', space: 'real', status: 'open',
         descriptionHtml: null, outroHtml: null,
         viewer: {state: 'participant', pseudonym: 'quiet-otter'},
-        spaceWarning: null, scheduledTransition: null,
+        spaceWarning: null, scheduledTransition: null, cleanup: false,
         tabs: [
           {key: 'informed-voting', label: 'Informed vote', dataHref: '/api/v1/conversations/community-strategy/informed-voting'},
           {key: 'p6-results', label: 'Preliminary results', dataHref: '/api/v1/conversations/community-strategy/results'},
@@ -999,8 +1022,8 @@ test('renders preliminary results from the message catalogue, not from source li
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
   expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
   // $1/$2 substitution, and the original English is gone
-  expect(screen.getAllByText('70% in favour and 20% abstaining')).toHaveLength(2);
-  expect(screen.queryAllByText('70% agree · 20% pass')).toHaveLength(0);
+  expect(screen.getAllByText('70% UP TO 80% in favour, 10% UP TO 20% against and 20% UP TO 30% abstaining')).toHaveLength(2);
+  expect(document.body.textContent).not.toContain(' agree · ');
   // {{PLURAL:}} selects the plural form for 22 participants
   expect(screen.getByText('22 voters')).toBeVisible();
 });
@@ -1039,7 +1062,7 @@ test('submits clearer wording through the idempotent statement contract', async 
   const text = screen.getByRole('textbox', {name: 'Suggest different wording'});
   expect(text).toHaveValue('Our movement should invest more in shared technical infrastructure.');
   fireEvent.change(text, {target: {value: 'Invest together in shared technical infrastructure.'}});
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
 });
@@ -1065,7 +1088,7 @@ test('a rewording identical to an existing statement says it is already in the c
   fireEvent.change(screen.getByRole('textbox', {name: 'Suggest different wording'}), {
     target: {value: 'Invest together in shared technical infrastructure.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   // Catches a duplicate refused upstream reaching the participant as "please try again":
   // resending the same wording can never succeed.
@@ -1091,7 +1114,7 @@ test('submits a new statement from the Explore loop', async () => {
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'Regional communities should share maintenance funding.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   expect(await screen.findByText('Proposed — heading to moderation')).toBeVisible();
 });
@@ -1123,7 +1146,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'A statement with an uncertain outcome.'},
   });
-  fireEvent.click(screen.getByRole('button', {name: 'Submit & next'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
   // The catalogue's warning, not the server's developer-facing message (rule 4). It has to
   // say not to start over, since a fresh composer means a fresh key and a possible duplicate.
@@ -1131,7 +1154,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   expect(alert).toHaveTextContent(testMessages['conv-err-outcome-unknown']!);
   expect(alert).not.toHaveTextContent('may have reached the voting service');
   expect(screen.getByRole('textbox', {name: 'Propose a new statement'})).toBeEnabled();
-  expect(screen.getByRole('button', {name: 'Submit & next'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: 'Submit'})).toBeEnabled();
 });
 
 test('renders explicit argument contribution states and submits through the typed API', async () => {
@@ -1150,7 +1173,7 @@ test('renders explicit argument contribution states and submits through the type
   expect(screen.getByText('Opens after step 1')).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', {name: 'Add your argument in favour'}));
-  const forArgument = screen.getByRole('textbox', {name: 'Your argument in favour · one sentence, one point'});
+  const forArgument = screen.getByRole('textbox', {name: 'Your argument in favour'});
   fireEvent.change(forArgument, {
     target: {value: 'Shared maintenance reduces duplicated work.'},
   });

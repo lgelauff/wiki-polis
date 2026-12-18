@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import event
 
 from db import Participation, StatementProvenance, db
+from tests.conftest import CONSENTED
 from services.explore import (FAMILY_MIN_DISTANCE, build_explore_state,
                               normalise_statements, space_by_family)
 
@@ -361,7 +362,7 @@ def test_explore_route_skips_a_family_member_the_plain_order_would_serve(
     ordering_key = f'{participant.xid}:{conversation.id}'
     assert _pin_order(WIRING_DECK, ordering_key)[:2] == [21, 22]
 
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id,
         conversation_id=conversation.id,
         pseudonym='family-otter',
@@ -462,7 +463,7 @@ def _read_then_vote_then_read(auth_client, participant, conversation, *, before,
     """Read the deck, vote on the card served, change the deck, read again.
 
     Returns (served on the first read, served on the second read)."""
-    db.session.add(Participation(
+    db.session.add(Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='family-heron',
     ))

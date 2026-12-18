@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime, timezone
 import os
 from unittest.mock import patch
 
@@ -8,6 +9,14 @@ from cachelib.file import FileSystemCache
 import polis_admin
 from app import create_app
 from db import Conversation, Participant, db
+
+# A participation that joined through the join page has its consent recorded (#517); one
+# without a record is asked the tick before it may contribute (#518, Q73). Fixtures that
+# build a joined participation by hand spread this, so they stand for a joined participant.
+CONSENTED = {
+    'consent_at': datetime(2026, 1, 1, tzinfo=timezone.utc),
+    'consent_version': 'accept-consent@00000000',
+}
 
 
 @pytest.fixture(autouse=True)
@@ -139,6 +148,9 @@ def app(tmp_path):
             'REMINDERS_BOT_EMAIL_USERNAME': '', 'REMINDERS_BOT_EMAIL_PASSWORD': '',
             'REMINDERS_BOT_TALK_USERNAME': '', 'REMINDERS_BOT_TALK_PASSWORD': '',
             'REMINDERS_TEST_RECIPIENTS': [],
+            # Maintenance mode (#619) is off unless a test creates this file; never the
+            # developer's own ~/maintenance.flag.
+            'MAINTENANCE_FLAG_PATH': str(tmp_path / 'maintenance.flag'),
         })
     with a.app_context():
         db.create_all()
@@ -213,11 +225,13 @@ def admin_client(client, admin_participant):
     return client
 
 
-def particiapi_state(cookie, csrf_token, *, bound_at=None):
+def particiapi_state(cookie, csrf_token, *, bound_at=None, owner=None):
     """A cached Particiapi session as wiki-polis stores it, fresh unless told otherwise.
 
     State cached without ``boundAt`` is re-bound on first use (its age is unknown), so a
     test that means "the participant already has a usable session" must seed this shape.
+    State is only used by the participant it was bound for (#354): ``owner`` defaults to
+    the ``participant`` fixture's xid.
     """
     import time
 
@@ -225,4 +239,5 @@ def particiapi_state(cookie, csrf_token, *, bound_at=None):
         'cookie': cookie,
         'csrfToken': csrf_token,
         'boundAt': time.time() if bound_at is None else bound_at,
+        'owner': _xid(99999) if owner is None else owner,
     }

@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, waitFor, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test, vi} from 'vitest';
@@ -17,6 +17,7 @@ type Lifecycle = components['schemas']['AdminLifecycle'];
 const LIFECYCLE_URL = new URL('/api/v1/admin/conversations/7', globalThis.location.origin).toString();
 const TERMINATION_URL = new URL('/api/v1/admin/conversations/7/termination', globalThis.location.origin).toString();
 const ARCHIVE_URL = new URL('/api/v1/admin/conversations/7/archive', globalThis.location.origin).toString();
+const SCHEDULE_URL = new URL('/api/v1/admin/conversations/7/schedule', globalThis.location.origin).toString();
 
 /** An active consultation mid-route: one unmet readiness check, live statistics from an
  *  informed-voting round, and the advanced controls visible. Enough branches in one
@@ -37,7 +38,8 @@ const lifecycle: Lifecycle = {
   publicationReadiness: {windowOpen: false, preconditions: []},
   statistics: {upstreamUnavailable: false, groups: [{key: 'submission', label: 'Explore', tiles: []}],
     informedVoting: {participants: 9, statementCount: 4, excludedStatementCount: 0, excludedParticipantCount: 0,
-      largestShift: {text: 'Regional communities should share infrastructure funding.', shift: 12}}},
+      // An open process: the statement is named, its exact shift is withheld.
+      largestShift: {text: 'Regional communities should share infrastructure funding.', shift: null}}},
   counts: {participants: 12, openFlags: 1, featuredStatements: 4},
   capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
   links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
@@ -74,6 +76,20 @@ function serve(payload: Lifecycle, onRead?: () => void) {
     return HttpResponse.json({data: payload});
   }));
 }
+
+test('the largest shift is named without its size before the final report, and with it after', async () => {
+  serve(lifecycle);
+  const open = renderConsole();
+  expect(await screen.findByText(/Regional communities should share infrastructure funding\./, {}, {timeout: 10_000})).toBeVisible();
+  expect(open.container.querySelector('.p6-shift')).toBeNull();
+  open.unmount();
+
+  const informedVoting = {...lifecycle.statistics.informedVoting!, largestShift: {text: 'Regional communities should share infrastructure funding.', shift: 12}};
+  serve({...closedLifecycle, statistics: {...closedLifecycle.statistics, informedVoting}});
+  const closed = renderConsole();
+  expect(await screen.findByText(/Regional communities should share infrastructure funding\./, {}, {timeout: 10_000})).toBeVisible();
+  expect(closed.container.querySelector('.p6-shift')).toHaveTextContent('12');
+});
 
 test('the page renders the console shell, not the legacy header and role bar', async () => {
   serve(lifecycle);
@@ -372,6 +388,125 @@ test('a moderator sees no next-phase line when nothing is scheduled, or the sche
   }
 });
 
+test('an organizer who is not a site admin is offered the schedule, as they are Move on (#305)', async () => {
+  serve({
+    ...lifecycle,
+    operator: {roleLabel: 'Organizer'},
+    schedule: {canSchedule: true, scheduledAt: null, targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false},
+    capabilities: {...lifecycle.capabilities, pause: false, useAdvancedPhases: false, archive: false, previewReport: false},
+  });
+  const {container} = renderConsole();
+
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  expect(container.querySelector('.schedule-card input#scheduled-at')).not.toBeNull();
+});
+
+test.each([
+  ['a cancel that found no schedule left says so', false, true],
+  ['a cancel that cleared the schedule adds no note', true, false],
+] as const)('%s (#344)', async (_name, changed, noted) => {
+  const scheduled: Lifecycle = {...lifecycle, schedule: {canSchedule: true, scheduledAt: '2026-11-01T12:00:00Z', targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false}};
+  const cleared: Lifecycle = {...lifecycle, schedule: {...scheduled.schedule, scheduledAt: null}};
+  let cancelled = false;
+  server.use(http.put(SCHEDULE_URL, () => {
+    cancelled = true;
+    return HttpResponse.json({data: {changed, lifecycle: cleared}});
+  }));
+  serve(scheduled);
+  const {container} = renderConsole();
+
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  within(container.querySelector<HTMLElement>('.schedule-card')!).getByRole('button', {name: testMessages['common-cancel']!}).click();
+  await screen.findByText(testMessages['adminconv-no-schedule']!);
+  expect(cancelled).toBe(true);
+  const note = testMessages['adminconv-schedule-nothing-to-cancel']!;
+  // Shown on the page...
+  const visible = [...container.querySelectorAll('.mode-guided-part p')].some((element) => element.textContent === note);
+  expect(visible).toBe(noted);
+  // ...and, separately, read out through the console's polite live region.
+  const polite = container.querySelector('.admin-shell__announcer[aria-live="polite"]');
+  expect(polite).not.toBeNull();
+  if (noted) await waitFor(() => expect(polite).toHaveTextContent(note));
+  else expect(polite!.textContent).not.toContain(note);
+});
+
+test('a double click on Cancel sends one cancel and adds no nothing-to-cancel note', async () => {
+  const scheduled: Lifecycle = {...lifecycle, schedule: {canSchedule: true, scheduledAt: '2026-11-01T12:00:00Z', targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false}};
+  const cleared: Lifecycle = {...lifecycle, schedule: {...scheduled.schedule, scheduledAt: null}};
+  let puts = 0;
+  server.use(http.put(SCHEDULE_URL, async () => {
+    puts += 1;
+    // The first cancel clears the schedule; a second one would find nothing left.
+    const changed = puts === 1;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return HttpResponse.json({data: {changed, lifecycle: cleared}});
+  }));
+  serve(scheduled);
+  const {container} = renderConsole();
+
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  const cancel = within(container.querySelector<HTMLElement>('.schedule-card')!).getByRole('button', {name: testMessages['common-cancel']!});
+  cancel.click();
+  await waitFor(() => expect(cancel).toBeDisabled());
+  cancel.click();
+  await screen.findByText(testMessages['adminconv-no-schedule']!);
+  expect(puts).toBe(1);
+  expect(screen.queryAllByText(testMessages['adminconv-schedule-nothing-to-cancel']!)).toHaveLength(0);
+});
+
+test('a second click 100 ms after Cancel lands on Set and sends nothing: the date was emptied', async () => {
+  // Once Freeze and Cancel go, Set sits where Cancel was. A second click there must not
+  // send the old date back and bring the schedule back.
+  const scheduled: Lifecycle = {...lifecycle, schedule: {canSchedule: true, scheduledAt: '2026-11-01T12:00:00Z', targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false}};
+  const cleared: Lifecycle = {...lifecycle, schedule: {...scheduled.schedule, scheduledAt: null}};
+  const bodies: unknown[] = [];
+  server.use(http.put(SCHEDULE_URL, async ({request}) => {
+    const body = await request.json() as {scheduledAt: string | null};
+    bodies.push(body);
+    return HttpResponse.json({data: {changed: true, lifecycle: body.scheduledAt === null ? cleared : scheduled}});
+  }));
+  serve(scheduled);
+  const {container} = renderConsole();
+
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  const card = container.querySelector<HTMLElement>('.schedule-card')!;
+  within(card).getByRole('button', {name: testMessages['common-cancel']!}).click();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const set = within(card).getByRole('button', {name: testMessages['adminconv-set']!});
+  set.click();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(bodies).toEqual([{scheduledAt: null, frozen: false}]);
+  expect(set).toBeDisabled();
+  expect(within(card).getByText(testMessages['adminconv-no-schedule']!)).toBeVisible();
+});
+
+test('Set is disabled while the date is empty', async () => {
+  serve({...lifecycle, schedule: {canSchedule: true, scheduledAt: null, targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false}});
+  const {container} = renderConsole();
+
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  const card = container.querySelector<HTMLElement>('.schedule-card')!;
+  const set = within(card).getByRole('button', {name: testMessages['adminconv-set']!});
+  expect(set).toBeEnabled();
+  fireEvent.change(container.querySelector<HTMLInputElement>('#scheduled-at')!, {target: {value: ''}});
+  expect(set).toBeDisabled();
+});
+
+test('a refused schedule write re-reads the lifecycle, so the card does not stay stale', async () => {
+  const scheduled: Lifecycle = {...lifecycle, schedule: {canSchedule: true, scheduledAt: '2026-11-01T12:00:00Z', targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false}};
+  let reads = 0;
+  server.use(http.put(SCHEDULE_URL, () => HttpResponse.json(
+    {error: {code: 'schedule_unavailable', message: 'Only an active-to-passive next phase can be scheduled.'}}, {status: 409},
+  )));
+  serve(scheduled, () => {reads += 1;});
+  const {container} = renderConsole();
+
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  const before = reads;
+  within(container.querySelector<HTMLElement>('.schedule-card')!).getByRole('button', {name: testMessages['adminconv-freeze']!}).click();
+  await waitFor(() => expect(reads).toBeGreaterThan(before));
+});
+
 test('a site admin can preview the report from the Publish report row while it is unpublished', async () => {
   serve(lifecycle);
   renderConsole();
@@ -390,4 +525,16 @@ test.each([
 
   expect(await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000})).toBeVisible();
   expect(screen.queryByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)})).toBeNull();
+});
+
+test.each([
+  ['a site admin', () => lifecycle, true],
+  ['an organizer', () => ({...lifecycle, operator: {roleLabel: 'Organizer'},
+    capabilities: {...lifecycle.capabilities, useAdvancedPhases: false, archive: false, previewReport: false}}), false],
+  ['a moderator', () => moderatorLifecycle, false],
+] as const)('the staff reminder dry run (#576) is shown only to site admins: %s', async (_role, payload, shown) => {
+  serve(payload());
+  renderConsole();
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  expect(screen.queryByText('Reminders to staff') !== null).toBe(shown);
 });

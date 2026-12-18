@@ -107,10 +107,11 @@ Settled. Changing one is a plan change, not an implementation detail.
    export (translations and `qqq` coming back) is manually initiated, usually about twice a
    week.
 
-   **Bootstrap exception, live now:** `nl.json` is authored in-repo ahead of translatewiki
-   onboarding, because a review queue cannot meet a one-week deadline. When the group comes
-   online, that file is handed to translatewiki as the seed for Dutch and TWN becomes
-   authoritative from that point. This exception covers Dutch only and ends at stage 6.
+   **Bootstrap exception, ended 2026-11-24:** `nl.json` was authored in-repo ahead of
+   translatewiki onboarding, because a review queue could not meet a one-week deadline. The
+   first translatewiki export (2026-11-24) took it over; it is now translatewiki's like every
+   other `<lang>.json`. A key deleted from `en.json` stays in `nl.json` until the next export
+   drops it, and `i18n.load()` never serves it in the meantime.
 2. **Every `en.json` message has a `qqq.json` entry.** CI fails otherwise.
 3. **Interface copy is keyed; participant-authored content never is.** Statements, arguments,
    titles, and usernames pass through untranslated.
@@ -279,8 +280,8 @@ is appropriate here because no deadline applies: `admin-invitations` (5/4), `adm
 ### 6. Namespace freeze and translator onboarding
 
 - Freeze the namespace; announce in `i18n/README.md`.
-- Hand `nl.json` to translatewiki as the Dutch seed and retire rule 1's exception; TWN is
-  authoritative from here.
+- ~~Hand `nl.json` to translatewiki as the Dutch seed and retire rule 1's exception.~~ Done
+  at the first export, 2026-11-24.
 - Open the group to translators.
 - Verify a delivered translation round-trips through the sync bot, and exercise an RTL locale
   for `g.dir`.
@@ -289,8 +290,8 @@ is appropriate here because no deadline applies: `admin-invitations` (5/4), `adm
 
 ## Open decisions
 
-- **Who translates Dutch**, and whether they work in the repo or wait for translatewiki.
-  Stage 3 assumes in-repo.
+- ~~**Who translates Dutch**, and whether they work in the repo or wait for translatewiki.~~
+  Settled: on translatewiki since its first export, 2026-11-24.
 - **Whether `error_pages.py` copy is interface or error copy** — stage 1 argues interface,
   which is a narrowing of rule 4 rather than an exception to it. Confirm before wiring.
 - **Whether rule 5 generalises.** Sharing one message across a button and a state label

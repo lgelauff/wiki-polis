@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import g
 
 from app import Phase6ResultsFilter
 from db import FeaturedStatement, Participation, db
@@ -66,7 +67,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     assert data['resultsAvailable'] is True
     assert data['context']['status'] == 'final'
     assert data['moderation'] == {
-        'excludedStatements': 1, 'excludedParticipants': 2,
+        'excludedStatements': None, 'excludedParticipants': None,
     }
     # A logged-out reader gets the public view (decision 4, D8): whole percentages and the
     # shift, but no exact counts and no opinion groups.
@@ -97,15 +98,17 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
 
 
 def test_results_api_does_not_turn_database_outage_into_zero_tallies(
-    client, conversation,
+    auth_client, conversation, participant,
 ):
     conversation.phase_public_results = True
     conversation.phase_informed_voting = False  # report phase: the informed round has ended
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
 
     with patch('app._build_phase6_results', return_value=_results(pg_available=False)):
-        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+        data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
     assert data['publication'] == 'preliminary'
     assert data['dataAvailability']['detailedCounts'] is False
@@ -114,8 +117,11 @@ def test_results_api_does_not_turn_database_outage_into_zero_tallies(
     assert data['statements'][0]['agreementShift'] is None
 
 
-def test_results_api_rejects_unpublished_results(client, conversation):
-    response = client.get('/api/v1/conversations/test-conv/results')
+def test_results_api_rejects_unpublished_results(auth_client, conversation, participant):
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
+    db.session.commit()
+    response = auth_client.get('/api/v1/conversations/test-conv/results')
 
     assert response.status_code == 409
     assert response.get_json()['error']['code'] == 'conflict'
@@ -235,21 +241,38 @@ def test_row_keys_the_report_reads_are_keys_the_producer_emits():
 
     v2 = pathlib.Path(__file__).resolve().parent.parent
 
-    # Producer: the keys of the dict literal appended inside _build_phase6_results.
+    # Producers: the keys of the dict literals inside each row builder (the informed round's
+    # and, before it, the Explore round's, #598), plus the keys _attach_report_arguments
+    # sets on every row afterwards.
     producer = ast.parse((v2 / 'app.py').read_text(encoding='utf-8'))
-    emitted: set[str] = set()
-    for node in ast.walk(producer):
-        if isinstance(node, ast.FunctionDef) and node.name == '_build_phase6_results':
-            for inner in ast.walk(node):
-                if isinstance(inner, ast.Dict):
-                    emitted |= {
-                        k.value for k in inner.keys
-                        if isinstance(k, ast.Constant) and isinstance(k.value, str)
-                    }
-    assert 'my_p6_vote' in emitted, (
-        'guard is looking in the wrong place: _build_phase6_results no longer emits a dict '
-        'literal containing my_p6_vote'
+    functions = {
+        node.name: node for node in ast.walk(producer) if isinstance(node, ast.FunctionDef)
+    }
+
+    def dict_keys(name):
+        return {
+            k.value
+            for inner in ast.walk(functions[name]) if isinstance(inner, ast.Dict)
+            for k in inner.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)
+        }
+
+    attached = {
+        inner.slice.value
+        for inner in ast.walk(functions['_attach_report_arguments'])
+        if isinstance(inner, ast.Subscript) and isinstance(inner.ctx, ast.Store)
+        and isinstance(inner.slice, ast.Constant)
+    }
+    assert 'arguments' in attached, (
+        'guard is looking in the wrong place: _attach_report_arguments no longer sets '
+        "row['arguments']"
     )
+    builders = {name: dict_keys(name) | attached
+                for name in ('_build_phase6_results', '_build_explore_results')}
+    for name, emitted in builders.items():
+        assert 'my_p6_vote' in emitted, (
+            f'guard is looking in the wrong place: {name} no longer emits a dict '
+            'literal containing my_p6_vote'
+        )
 
     # Consumer: every row.get('...') in build_results_report.
     consumer = ast.parse((v2 / 'services' / 'results_report.py').read_text(encoding='utf-8'))
@@ -262,35 +285,42 @@ def test_row_keys_the_report_reads_are_keys_the_producer_emits():
             read.add(node.args[0].value)
     assert read, 'guard found no row.get(...) call sites in results_report.py'
 
-    missing = sorted(read - emitted)
-    assert not missing, (
-        'results_report reads row keys that _build_phase6_results does not emit — '
-        f'viewerChoice and friends will silently be None: {missing}'
-    )
+    for name, emitted in builders.items():
+        missing = sorted(read - emitted)
+        assert not missing, (
+            f'results_report reads row keys that {name} does not emit — '
+            f'viewerChoice and friends will silently be None: {missing}'
+        )
 
 
-def test_preliminary_results_exposes_only_the_informed_round_publicly(
-    client, conversation,
+def test_preliminary_results_exposes_only_the_informed_round_to_joined_participants(
+    auth_client, conversation, participant,
 ):
     conversation.phase_public_results = True
     conversation.phase_informed_voting = False  # report phase: the informed round has ended
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
 
     with patch('app._build_phase6_results', return_value=_results()):
-        data = client.get(
+        data = auth_client.get(
             '/api/v1/conversations/test-conv/results',
         ).get_json()['data']
 
     statement = data['statements'][0]
     assert statement['initial'] is None
-    # A logged-out reader: percentages, no exact counts (D8).
     assert statement['informed']['counts'] is None
-    assert statement['informed']['percentages']['agree'] == 70
+    # Before the final report: bands, not whole percentages (14, 4 and 2 of 20).
+    assert statement['informed']['percentages'] == {
+        'agree': {'lower': 70, 'upper': 80},
+        'pass': {'lower': 20, 'upper': 30},
+        'disagree': {'lower': 10, 'upper': 20},
+    }
     assert statement['agreementShift'] is None
     assert data['participation']['initialRound'] is None
-    assert data['participation']['informedRound'] == 22
-    assert data['participation']['matchedRounds'] is None
+    assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}
+    assert 'matchedRounds' not in data['participation']
     assert data['dataAvailability']['opinionGroups'] is False
     assert data['dataAvailability']['personalLens'] is False
     assert data['opinionGroups'] == []
@@ -303,7 +333,7 @@ def test_preliminary_results_exposes_only_the_informed_round_publicly(
     (False, False), (True, False), (False, True), (True, True),
 ])
 def test_no_results_while_the_informed_round_is_open(
-    client, auth_client, conversation, participant, public_results, featured_selection,
+    app, auth_client, conversation, participant, public_results, featured_selection,
 ):
     """No live informed-round results (owner, 2026-10-13). An organizer can set Results or
     Featured selection (phase_personal_results) alongside informed voting; while that round
@@ -315,7 +345,8 @@ def test_no_results_while_the_informed_round_is_open(
     db.session.commit()
 
     with patch('app._build_phase6_results', return_value=_results()) as build:
-        anonymous = client.get('/api/v1/conversations/test-conv/results')
+        anonymous = app.test_client().get('/api/v1/conversations/test-conv/results')
+        g.pop('participant', None)
         not_joined = auth_client.get('/api/v1/conversations/test-conv/results')
         db.session.add(Participation(
             participant_id=participant.id,
@@ -325,11 +356,11 @@ def test_no_results_while_the_informed_round_is_open(
         db.session.commit()
         joined = auth_client.get('/api/v1/conversations/test-conv/results')
 
-    assert [anonymous.status_code, not_joined.status_code, joined.status_code] == [409] * 3
+    assert [anonymous.status_code, not_joined.status_code, joined.status_code] == [401, 403, 409]
     build.assert_not_called()
 
 
-def test_preliminary_results_projects_a_private_group_view_and_personal_delta(
+def test_preliminary_results_mark_the_own_answer_and_never_a_group_comparison(
     auth_client, conversation, participant,
 ):
     conversation.phase_public_results = True
@@ -361,14 +392,15 @@ def test_preliminary_results_projects_a_private_group_view_and_personal_delta(
     statement = data['statements'][0]
     assert data['dataAvailability']['personalLens'] is True
     assert statement['viewerChoice'] == 'agree'
-    assert statement['viewerGroupChoice'] == 'disagree'
-    assert statement['viewerMatchesGroup'] is False
-    assert statement['personalDelta'] == {
-        'initial': 'disagree', 'informed': 'agree', 'changed': True,
-    }
+    # Opinion groups are out of the personal view: a row that carries group votes
+    # still yields no group comparison.
+    assert statement['viewerGroupChoice'] is None
+    assert statement['viewerMatchesGroup'] is None
+    # The own Explore answer is part of the final report's change table only (#229).
+    assert statement['personalDelta'] is None
 
 
-def test_final_report_never_returns_the_private_personal_lens(
+def test_final_report_returns_own_answers_to_the_participant(
     auth_client, conversation, participant,
 ):
     conversation.active = False
@@ -398,12 +430,14 @@ def test_final_report_never_returns_the_private_personal_lens(
         ).get_json()['data']
 
     assert data['publication'] == 'final'
-    assert data['dataAvailability']['personalLens'] is False
+    assert data['dataAvailability']['personalLens'] is True
     statement = data['statements'][0]
-    assert statement['viewerChoice'] is None
+    assert statement['viewerChoice'] == 'agree'
     assert statement['viewerGroupChoice'] is None
     assert statement['viewerMatchesGroup'] is None
+    # The own Explore answer goes out only with the change table (#229), absent here.
     assert statement['personalDelta'] is None
+    assert 'answerChanges' not in data
 
 
 def test_preliminary_personal_view_omits_tied_group_choice(
@@ -436,12 +470,10 @@ def test_preliminary_personal_view_omits_tied_group_choice(
     statement = data['statements'][0]
     assert statement['viewerGroupChoice'] is None
     assert statement['viewerMatchesGroup'] is None
-    assert statement['personalDelta'] == {
-        'initial': 'agree', 'informed': 'agree', 'changed': False,
-    }
+    assert statement['personalDelta'] is None
 
 
-def test_phase6_results_withhold_personal_lens_until_privacy_gate_is_defined(
+def test_the_shared_results_builder_reads_no_own_answers_and_no_groups(
     conversation, participant,
 ):
     from app import _build_phase6_results
@@ -480,6 +512,7 @@ def test_phase6_results_withhold_personal_lens_until_privacy_gate_is_defined(
     assert result['personal_lens_available'] is False
     assert result['statements'][0]['my_group_votes'] is None
     polis.get_personal_votes.assert_not_called()
+    polis.get_own_votes.assert_not_called()
 
 
 def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
@@ -547,6 +580,7 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
         about_link='/about',
         identity_reveal_link=None,
         full_view=False,
+        phases=[],
     )
 
     # Identical informed tallies must not let different P2→P6 shifts choose which
@@ -560,11 +594,52 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
                for row in data['statements'])
 
 
-def test_an_archived_consultation_keeps_its_results(admin_client, conversation):
+@pytest.mark.parametrize(('particiapi_members', 'warned'), [
+    (10, False),  # The system account in no group.
+    (11, False),  # Clustered: Postgres leaves it out (Q173), Particiapi does not.
+    (12, True),
+    (9, True),
+])
+def test_the_system_account_alone_is_no_source_divergence(
+    app, conversation, caplog, particiapi_members, warned,
+):
+    from app import _build_phase6_results
+
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    db.session.add(FeaturedStatement(
+        conversation_id=conversation.id, polis_statement_id=11,
+        phase6_polis_statement_id=51, statement_text='A featured statement',
+        confirmed_by_admin=True,
+    ))
+    db.session.commit()
+    polis = MagicMock()
+    polis.get_phase6_vote_counts.return_value = {
+        51: {'n_agree': 5, 'n_disagree': 5, 'n_pass': 0, 'n_voters': 10},
+    }
+    polis.get_phase6_participant_count.return_value = 10
+    with (
+        patch('app._polis_server_client', return_value=polis),
+        patch('app._phase6_agg_cached',
+              side_effect=lambda _key, producer, cacheable=None: producer()),
+        patch('app.PolisParticipantClient') as participant_client,
+        caplog.at_level('WARNING'),
+    ):
+        participant_client.return_value.get_results.return_value = {
+            'majority': {'agree': []},
+            'groups': [{'n_members': particiapi_members - 5}, {'n_members': 5}],
+        }
+        _build_phase6_results(conversation, None, Phase6ResultsFilter.empty())
+
+    assert ('source divergence' in caplog.text) is warned
+
+
+def test_an_archived_consultation_keeps_its_results(admin_client, conversation, admin_participant):
     """Archiving leaves the results settings alone (owner, 2026-10-17 and 2026-11-07, #258)."""
     conversation.phase_public_results = True
     conversation.phase_informed_voting = False  # report phase: the informed round has ended
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=admin_participant.id,
+                                 pseudonym='steady-otter'))
     db.session.commit()
 
     archived = admin_client.put(

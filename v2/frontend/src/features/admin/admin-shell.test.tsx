@@ -47,6 +47,7 @@ function serveSession(overrides: Partial<Session> = {}) {
     state: 'authenticated',
     user: {username: 'Example editor', emailable: true},
     capabilities: {administerSite: false},
+    maintenance: false,
     csrfToken: 'test-csrf-token',
     developerLogins: [],
     gitVersion: 'test-version',
@@ -404,7 +405,7 @@ test('the one "also coming" line is muted text, not a control', async () => {
     // Untranslated on purpose, so it says which language it is in (WCAG 3.1.2).
     expect(line).toHaveAttribute('lang', 'en');
   }
-  expect(lines[0]).toHaveTextContent('Also coming: switching between consultations — not available yet (#473)');
+  expect(lines[0]).toHaveTextContent('Also coming: switching between consultations — not available yet (#664)');
   // Under the mark; the top bar has none any more.
   const topbar = container.querySelector('.admin-shell__topbar')!;
   expect(topbar.textContent).not.toContain('Also coming');
@@ -443,7 +444,7 @@ test('under qqx the frame is all keys but the "also coming" line', async () => {
   // autonyms in the switcher are never translated, so both count as content here.
   expect(untranslatedCopy([container.querySelector('.admin-shell')], [
     'Community strategy', 'Example editor', 'English', 'Nederlands',
-    'Also coming: switching between consultations — not available yet (#473)',
+    'Also coming: switching between consultations — not available yet (#664)',
   ])).toEqual([]);
 });
 
@@ -506,4 +507,30 @@ test('at site level the role a site admin opens the dashboard with says Site adm
   const identity = (await screen.findByText('Example editor')).closest('.admin-shell__identity')!;
   expect(identity).toHaveTextContent('Site admin');
   expect(identity).not.toHaveTextContent('Global admin');
+});
+
+test('a site administrator sees that maintenance mode is on (#619)', async () => {
+  renderAsQqx();
+  serveSession({capabilities: {administerSite: true}, maintenance: true});
+  renderShell();
+
+  expect(await screen.findByText('(maintenance-banner)')).toBeInTheDocument();
+});
+
+test('the maintenance banner is for site administrators only', async () => {
+  renderAsQqx();
+  serveSession({capabilities: {administerSite: false}, maintenance: true});
+  renderShell();
+
+  await screen.findByRole('navigation', {name: '(admin-shell-nav-aria)'});
+  expect(screen.queryByText('(maintenance-banner)')).toBeNull();
+});
+
+test('no banner while maintenance mode is off', async () => {
+  renderAsQqx();
+  serveSession({capabilities: {administerSite: true}, maintenance: false});
+  renderShell();
+
+  await screen.findByRole('navigation', {name: '(admin-shell-nav-aria)'});
+  expect(screen.queryByText('(maintenance-banner)')).toBeNull();
 });

@@ -17,24 +17,34 @@ import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
+import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
+import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
+import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
+import {WritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
 import {LoginPrompt} from './login-prompt';
+import {isMaintenance, maintenanceCopy} from '../../maintenance';
+import {countCharacters, fitsLimit} from '../../text-rules';
 
 type Workspace = components['schemas']['ConversationWorkspace'];
 type WorkspaceTab = components['schemas']['ConversationWorkspaceTab']['key'];
 type Explore = components['schemas']['ExploreState'];
 type VoteChoice = components['schemas']['ExploreVoteRequest']['choice'];
 type ComposerMode = 'suggest' | 'new' | null;
+/** The most characters a statement may have; the server refuses a longer one. */
+const STATEMENT_MAX_CHARACTERS = 280;
 type InviteOnlyDetails = {
   title: string;
   slug?: string;
   gatingType?: string | null;
+  viewer?: string | null;
+  certainty?: string | null;
   reason?: string | null;
   canModerate?: boolean;
   links?: {home?: string; invitations?: string};
@@ -73,8 +83,54 @@ function VoucherRefusalPage({details}: {details: InviteOnlyDetails}) {
         />
         {copy.entry && (
           <p style={{margin: '0 0 1.5rem'}}>
-            {/* Served by Flask; InternalLink renders a full-page link for it. */}
             <InternalLink className="btn-primary" href={`/c/${encodeURIComponent(details.slug ?? '')}/v`}>{msg('forbidden-voucher-link')}</InternalLink>
+          </p>
+        )}
+        <InternalLink href={details.links?.home ?? '/'} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('forbidden-invite-back-home')}</InternalLink>
+      </div>
+    </LegacyShell>
+  );
+}
+
+/** A wiki-based consultation (#406 part b) refuses in the general words, never as a
+ *  missing invitation. An account nobody has checked yet is sent to the entry page, where
+ *  the check runs (this page's read never runs it); when no check can run for the account
+ *  the page says so, with no link and no "try again"; then a check that could not decide,
+ *  then lost access for someone who took part, then the plain refusal. The rule-by-rule
+ *  text is #529. */
+function WikiRefusalPage({details}: {details: InviteOnlyDetails}) {
+  const msg = useMessage();
+  const title = escapeHtml(details.title);
+  const entry = details.reason === 'access-not-checked-yet' && Boolean(details.slug);
+  const seeWhy = details.reason === 'access-wiki-ineligible' && Boolean(details.slug);
+  const copy = entry
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unchecked-body', title)}
+    : details.reason === 'access-check-not-running'
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-elig-no-check', title)}
+    : details.certainty === 'temporary'
+    ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-temporary', title)}
+    : details.certainty === 'inconclusive'
+      ? {heading: msg('forbidden-unconfirmed-heading'), body: msg('forbidden-unconfirmed-inconclusive', title)}
+      : details.viewer === 'access_lost'
+        ? {heading: msg('forbidden-lost-heading'), body: msg('forbidden-lost-body', title)}
+        : {heading: msg('forbidden-access-heading'), body: msg('forbidden-access-body', title)};
+  return (
+    <LegacyShell title={msg('forbidden-invite-doc-title')}>
+      <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
+        <h1 style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>{copy.heading}</h1>
+        <p
+          style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: '0 0 1.5rem'}}
+          dangerouslySetInnerHTML={richHtml(copy.body)}
+        />
+        {entry && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <InternalLink className="btn-primary" href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-unchecked-link')}</InternalLink>
+          </p>
+        )}
+        {/* A refused account reaches the rules it does not meet: the entry page lists them. */}
+        {seeWhy && (
+          <p style={{margin: '0 0 1.5rem'}}>
+            <InternalLink href={`/accept/${encodeURIComponent(details.slug ?? '')}`}>{msg('forbidden-elig-see-why')}</InternalLink>
           </p>
         )}
         <InternalLink href={details.links?.home ?? '/'} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>{msg('forbidden-invite-back-home')}</InternalLink>
@@ -88,6 +144,7 @@ function InviteOnlyPage({details}: {details: InviteOnlyDetails}) {
   if (details.gatingType === 'voucher' || details.reason === 'access-voucher-other') {
     return <VoucherRefusalPage details={details} />;
   }
+  if (details.gatingType === 'wiki_based') return <WikiRefusalPage details={details} />;
   return (
     <LegacyShell title={msg('forbidden-invite-doc-title')}>
       <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
@@ -154,7 +211,7 @@ export const VOTE_INPUT_GUARD_MS = 500;
  *  the focus, so a held or repeated Enter from the Move on button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
 
-function VoteChoices({disabled, onVote}: {disabled: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
+function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
   const msg = useMessage();
   // A keyboard activation is a click with `detail === 0` that follows an Enter or Space keydown
   // on the same button. Assistive technology also clicks with `detail === 0`, but without a
@@ -170,7 +227,7 @@ function VoteChoices({disabled, onVote}: {disabled: boolean; onVote: (choice: Vo
   };
   return (
     <div className="vote-choice-row" id="vote-choice-row">
-      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
+      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus={focus}><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
       <button type="button" className="vote-choice" data-type="neutral" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('pass')}><span className="vote-dot vote-dot--pass" />{msg('conv-vote-pass')}</button>
       <button type="button" className="vote-choice" data-type="disagree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('disagree')}><span className="vote-dot vote-dot--disagree" />{msg('conv-vote-disagree')}</button>
     </div>
@@ -196,9 +253,12 @@ function Progress({progress}: {progress: Explore['progress']}) {
   );
 }
 
-function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
+function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, onSubmitted}: {
   mode: Exclude<ComposerMode, null>;
   data: Explore;
+  /** Whether the New statement card is unlocked, by the page's own count of responses:
+   *  the vote that unlocks it is not yet in `data` (#469). */
+  newStatementUnlocked: boolean;
   slug: string;
   csrfToken: string;
   onCancel: () => void;
@@ -207,15 +267,49 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   const original = mode === 'suggest' ? data.currentStatement?.text ?? '' : '';
   const [text, setText] = useState(original);
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
+  const queryClient = useQueryClient();
+  // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
+  // statement goes straight in. Something noticed: the step shows, with its own Submit.
+  const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
+    mode === 'suggest' ? data.currentStatement?.id ?? null : null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // How the draft goes in: as typed (a rewording or a new statement), as a far rewording
+  // the participant confirmed, or as a new statement instead of the rewording (#469).
   const mutation = useMutation({
-    mutationFn: () => createStatement(slug, {
+    mutationFn: (how: 'as-typed' | 'confirmed' | 'as-new' = 'as-typed') => createStatement(slug, {
       text: text.trim(),
-      ...(mode === 'suggest' && data.currentStatement
+      ...(mode === 'suggest' && data.currentStatement && how !== 'as-new'
         ? {derivedFromStatementId: data.currentStatement.id}
         : {}),
-    }, csrfToken, idempotencyKey),
+      ...(how === 'confirmed' ? {confirmedRewording: true} : {}),
+    }, csrfToken, how === 'as-new' ? `${idempotencyKey}-new` : idempotencyKey),
     onSuccess: onSubmitted,
+    // A refusal closes the step, so the text can be edited again next to the error. An
+    // unknown outcome keeps it: Submit then retries the same attempt. A far rewording keeps
+    // it too: its question takes the step's place (#469).
+    onError: (failure) => {
+      if (failure instanceof ApiContractError
+        && (failure.code === 'command_outcome_unknown' || failure.code === 'idempotency_conflict'
+          || failure.code === 'derivative_similarity_too_low')) return;
+      // Closed while the composer was open (#304 part a): reload the explore state so the New
+      // statement card locks behind it. The typed text and the refusal stay as they are.
+      if (failure instanceof ApiContractError && failure.code === 'new_statements_closed') {
+        void queryClient.invalidateQueries({queryKey: exploreStateQuery(slug).queryKey});
+      }
+      checks.reset();
+      textareaRef.current?.focus();
+    },
   });
+  useClearedByConsent(mutation.error, mutation.reset);
+  // After an unknown outcome the text stays as it was, and Submit retries the same attempt
+  // without checking again, so the same statement is not sent twice.
+  const unknownOutcome = mutation.error instanceof ApiContractError
+    && (mutation.error.code === 'command_outcome_unknown' || mutation.error.code === 'idempotency_conflict');
+  async function submit() {
+    if (unknownOutcome) { mutation.mutate('as-typed'); return; }
+    const findings = await checks.run(text);
+    if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
+  }
   const msg = useMessage();
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
@@ -224,9 +318,23 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
   // Only a rejection of the text itself marks the field invalid: a rewording that strayed
   // too far, or a text identical to an existing statement. The other failures say nothing
   // about what was typed.
+  // A rewording far from its original is a question, not an error (#469).
+  const farRewording = mutation.error instanceof ApiContractError
+    && mutation.error.code === 'derivative_similarity_too_low';
   const textRejected = mutation.error instanceof ApiContractError
-    && (mutation.error.code === 'derivative_similarity_too_low'
-      || mutation.error.code === 'statement_exists');
+    && mutation.error.code === 'statement_exists';
+  // Text over the limit is kept as typed, never cut (#558): the counter says how much to
+  // remove and Submit waits until it fits. The server's 1–280 check stays the backstop.
+  const countId = suggest ? 'composer-suggest-count' : 'composer-newstmt-count';
+  const characters = countCharacters(text);
+  const overLimit = Math.max(0, characters - STATEMENT_MAX_CHARACTERS);
+  // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
+  const fits = fitsLimit(text, STATEMENT_MAX_CHARACTERS);
+  const tooBig = !fits && overLimit === 0 && characters > 0;
+  // While the Check step (or the far-rewording question) shows, the box is read-only and
+  // points at it, which says why.
+  const stepId = suggest ? 'composer-suggest-step' : 'composer-newstmt-step';
+  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, checks.step !== null && stepId, mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
   return (
     <div id={suggest ? 'composer-suggest' : 'composer-newstmt'} className="v2-composer">
       <div className="v2-composer-header">
@@ -234,36 +342,59 @@ function Composer({mode, data, slug, csrfToken, onCancel, onSubmitted}: {
           <div className="v2-composer-title" id={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'}>{title}</div>
           <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{' '}<InternalLink href="/help/statements" target="_blank" rel="noopener">{msg('conv-writing-tips')}<span className="sr-only">{' '}{msg('common-opens-in-new-tab')}</span></InternalLink></div>
         </div>
-        <span className="propose-charcount">{msg('conv-composer-charcount', text.length)}</span>
+        <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
       </div>
-      <textarea className="v2-composer-textarea" maxLength={280} aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={mutation.error ? `${helperId} ${errorId}` : helperId} aria-invalid={textRejected || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+      <WritingTips text={text} />
+      <textarea ref={textareaRef} readOnly={checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording} className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
           <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
-          <button type="button" className="propose-submit-btn" disabled={mutation.isPending || !text.trim() || (suggest && text.trim() === original.trim())} onClick={() => mutation.mutate()}>{msg('conv-composer-submit')}</button>
+          {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
+          {/* The button's own text changes too; this says it to a screen reader. */}
+          <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
         </div>
       </div>
-      {mutation.error && <p className="error" id={errorId} role="alert">{statementErrorCopy(msg, mutation.error)}</p>}
+      {checks.step !== null && !farRewording && (
+        <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending}
+          onUse={(suggestion) => { setText(suggestion); mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
+          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
+          onSubmit={() => mutation.mutate('as-typed')} />
+      )}
+      {farRewording && (
+        <FarRewordingQuestion id={stepId} submitting={mutation.isPending}
+          canSubmitAsNew={newStatementUnlocked && data.newStatement.remaining > 0}
+          onConfirm={() => mutation.mutate('confirmed')}
+          onSubmitAsNew={() => mutation.mutate('as-new')}
+          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }} />
+      )}
+      {mutation.error && !farRewording && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
   );
 }
 
-function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining, votesUntilUnlock, onSuggest, onNext, onNew}: {
+function OptionTriad({active, allDone, thresholdUnlocked, closed, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   active: boolean;
   allDone: boolean;
   thresholdUnlocked: boolean;
+  /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
+  closed: boolean;
   quota: number;
   quotaRemaining: number;
   votesUntilUnlock: number;
+  /** False for a meta statement: it is the organizer's wording and cannot be reworded (#415). */
+  canSuggest: boolean;
   onSuggest: () => void;
   onNext: () => void;
   onNew: () => void;
 }) {
   const msg = useMessage();
   const disabled = !active || allDone;
-  const newStatementUnlocked = thresholdUnlocked && quotaRemaining > 0;
-  const availability = !thresholdUnlocked
+  const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
+  // Said as text on the locked card, like the other reasons it is locked.
+  const availability = closed
+    ? msg('conv-newstmt-closed')
+    : !thresholdUnlocked
     ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
     : quotaRemaining === 0
       ? msg('conv-newstmt-limit-reached')
@@ -271,11 +402,11 @@ function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining,
   return (
     <div className={`v2-triad${active && !allDone ? ' v2-triad--active' : ''}${allDone ? ' v2-triad--alldone' : ''}`} id="v2-triad">
       <div className="v2-triad-label" id="v2-triad-label" aria-live="polite">{allDone ? msg('conv-triad-alldone-label') : active ? msg('conv-triad-active-label') : msg('conv-triad-idle-label')}</div>
-      <div className="v2-triad-grid" role="group" aria-labelledby="v2-triad-label">
-        <button type="button" className="v2-option-card" id="triad-suggest" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onSuggest()}>
+      <div className={`v2-triad-grid${canSuggest ? '' : ' v2-triad-grid--two'}`} role="group" aria-labelledby="v2-triad-label">
+        {canSuggest && <button type="button" className="v2-option-card" id="triad-suggest" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onSuggest()}>
           <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg></span></div>
           <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-suggest-title')}</div><div className="v2-option-sub">{msg('conv-triad-suggest-sub')}</div><div className="v2-option-action">{msg('conv-triad-suggest-action')}</div></div>
-        </button>
+        </button>}
         <button type="button" className={`v2-option-card${active ? ' v2-option-card--primary' : ''}`} id="triad-next" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onNext()}>
           <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg></span></div>
           <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-next-title')}</div><div className="v2-option-sub">{msg('conv-triad-next-sub')}</div><div className="v2-option-action">{msg('conv-triad-next-action')}</div></div>
@@ -289,7 +420,7 @@ function OptionTriad({active, allDone, thresholdUnlocked, quota, quotaRemaining,
   );
 }
 
-function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
+function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: string; accessLost: boolean}) {
   const msg = useMessage();
   const {data, refetch} = useSuspenseQuery(exploreStateQuery(slug));
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
@@ -297,7 +428,8 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
   const [composer, setComposer] = useState<ComposerMode>(null);
   const [submitted, setSubmitted] = useState(false);
   const [loadingNext, setLoadingNext] = useState(false);
-  const [nextFailed, setNextFailed] = useState(false);
+  // The error behind a failed reload of the next card, or null; false while none failed.
+  const [nextFailed, setNextFailed] = useState<unknown>(false);
   const nextPending = useRef(false);
   const statementId = data.currentStatement?.id ?? null;
   // A receipt belongs to the card it was given for: the next card never shows it, even in the
@@ -327,6 +459,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
       setRecordedVoteFor(nextReceipt.statementId);
     },
   });
+  useClearedByConsent(vote.error, vote.reset);
   useLayoutEffect(() => {
     if (seenStatement.current === statementId) return;
     seenStatement.current = statementId;
@@ -356,7 +489,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
     setLoadingNext(false);
     if (result.isError) {
       // The old card keeps its receipt, so Move on is right there to try again.
-      setNextFailed(true);
+      setNextFailed(result.error ?? true);
       return;
     }
     setReceipt(null);
@@ -382,7 +515,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
   );
   useEffect(() => {
     if (!receipt || composer || submitted) return;
-    document.getElementById('triad-suggest')?.focus();
+    (document.getElementById('triad-suggest') ?? document.getElementById('triad-next'))?.focus();
   }, [composer, receipt, submitted]);
   return (
     <div className="voting-col">
@@ -393,7 +526,7 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
           <div className={`statement-card${receipt ? ' statement-card--voted' : ''}`} id="statement-card">
             <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
             <div className="statement-card-header">
-              <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{msg('conv-vote-statement-label')}</span></span>
+              <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{data.currentStatement.isMeta ? msg('meta-statement-label') : msg('conv-vote-statement-label')}</span></span>
               <span className="stmt-meta-right" id="stmt-right-label">{msg('conv-vote-private')}</span>
               {receipt && (
                 <span className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
@@ -402,15 +535,16 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
                 </span>
               )}
             </div>
+            {!receipt && data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
             {!receipt ? <p id="statement-text" className="statement-text">{data.currentStatement.text}</p> : <p id="voted-stmt-text" className="voted-stmt-text">{data.currentStatement.text}</p>}
-            {!receipt && <VoteChoices disabled={vote.isPending} onVote={castVote} />}
+            {!receipt && <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
           </div>
         )}
 
         {!composer && !submitted && (
-          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
+          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
         )}
-        {composer && <Composer mode={composer} data={data} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
+        {composer && <Composer mode={composer} data={data} newStatementUnlocked={!data.newStatement.closed && (thresholdUnlocked || data.newStatement.unlocked)} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>
@@ -419,12 +553,12 @@ function ExplorePanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
         )}
         {allDone && (
           <div id="all-done-msg" className="all-done-msg">
-            <p className="all-done-label">{msg('conv-alldone-label')}</p>
+            <p className="all-done-label">{data.progress.total === 0 ? msg('conv-nostatements-label') : msg('conv-alldone-label')}</p>
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{msg('conv-err-submit-vote')}</p></div>}
-        {nextFailed && <div id="conv-next-error" role="alert"><p className="muted">{msg('conv-unavailable-body')}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
+        {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
     </div>
   );
@@ -461,12 +595,13 @@ function scheduledTime(msg: Message, dateTime: (value: string) => string, at: st
   return `<time datetime="${escapeHtml(at)}" title="${escapeHtml(msg('conv-scheduled-tz-title'))}">${escapeHtml(dateTime(at))}</time>`;
 }
 
-function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken: string; routeTab?: WorkspaceTab}) {
+function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken: string; routeTab: WorkspaceTab | undefined}) {
   const msg = useMessage();
   const dates = useDateFormat();
   const hashTab = useLocation().hash.replace(/^#tab-/, '') as WorkspaceTab;
   const requestedTab = routeTab ?? hashTab;
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(data.tabs.some((tab) => tab.key === requestedTab) ? requestedTab : data.defaultTab ?? 'vote');
+  const [selectedTab, setActiveTab] = useState<WorkspaceTab>(requestedTab);
+  const activeTab = data.tabs.some((tab) => tab.key === selectedTab) ? selectedTab : data.defaultTab;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -487,14 +622,19 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   return (
     <div className="container">
       <h1 className="sr-only">{data.title}</h1>
+      {data.accessLost && <AccessLostNotice accessLost={data.accessLost} title={data.title} />}
       {data.spaceWarning && <SpaceWarning space={data.spaceWarning} />}
-      {data.space === 'demo' && <div className="mode-lock mode-lock--demo" style={{marginBottom: '1rem'}}><span className="mode-lock-dot" aria-hidden="true" />{msg('conv-demo-mode-lock')}</div>}
+      {data.space === 'demo' && <div className="mode-lock mode-lock--demo mode-lock--banner" style={{marginBottom: '1rem'}}><span className="mode-lock-dot" aria-hidden="true" />{msg('conv-demo-mode-lock')}</div>}
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
       {data.scheduledTransition && <div className="landing-section output-context"><p className="muted" style={{margin: 0}} dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition', escapeHtml(phaseLabel(msg, data.scheduledTransition.target, data.scheduledTransition.targetLabel)), scheduledTime(msg, dates.dateTime, data.scheduledTransition.at)))} /></div>}
-      {data.status === 'closed' ? <ClosedWorkspace data={data} /> : data.status === 'paused' ? <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div> : data.tabs.length === 0 ? <div className="landing-section"><p className="muted">{msg('conv-nothing-available')}</p></div> : (
+      {data.status === 'closed' && <ClosedWorkspace data={data} />}
+      {data.status === 'paused' && <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div>}
+      {data.status === 'open' && data.tabs.length === 0 && <div className="landing-section"><p className="muted">{data.cleanup ? msg('conv-cleanup') : msg('conv-nothing-available')}</p></div>}
+      {data.tabs.length > 0 && (
         <>
+          {data.practiceConsent && <PracticeConsent slug={data.slug} prompt={data.practiceConsent} csrfToken={csrfToken} />}
           {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}>{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
-          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
+          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
         </>
       )}
       {data.outroHtml && <div className="outro-text" dangerouslySetInnerHTML={{__html: data.outroHtml}} />}
@@ -502,7 +642,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
   );
 }
 
-export function ConversationWorkspacePage() {
+export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceTab} = {}) {
   const msg = useMessage();
   const slug = requiredSlug(useParams().slug);
   const location = useLocation();
@@ -523,13 +663,18 @@ export function ConversationWorkspacePage() {
   const restricted = inviteOnlyDetails(workspace.error);
   if (restricted) return <InviteOnlyPage details={restricted} />;
   if (workspace.error) {
-    return <LegacyShell title={msg('conv-unavailable-doc-title')}><div className="container"><div className="landing-section"><h1>{workspace.error instanceof ApiContractError && workspace.error.code === 'not_found' ? msg('errorpage-404-title') : msg('conv-unavailable-heading')}</h1><p className="muted">{workspaceErrorCopy(msg, workspace.error)}</p></div></div></LegacyShell>;
+    return <LegacyShell title={msg('conv-unavailable-doc-title')}><div className="container"><div className="landing-section"><h1>{workspace.error instanceof ApiContractError && workspace.error.code === 'not_found' ? msg('errorpage-404-title') : isMaintenance(workspace.error) ? msg('errorpage-503-title') : msg('conv-unavailable-heading')}</h1><p className="muted">{workspaceErrorCopy(msg, workspace.error)}</p></div></div></LegacyShell>;
   }
   const data = workspace.data;
+  const routeTab = initialTab ?? (
+    location.pathname.endsWith('/arguments') ? 'arguments'
+      : location.pathname.endsWith('/informed-voting') ? 'informed-voting'
+      : location.pathname.endsWith('/results') ? 'p6-results' : undefined
+  );
   if (data.viewer.state === 'join_required') return <NavigationRedirect href={data.links.join} />;
   return (
     <LegacyShell headerMode={data.space === 'demo' ? 'conversation-demo' : 'conversation-real'} headerCrumb={<ConversationCrumb data={data} />} title={msg('conv-doc-title', data.title)}>
-      <WorkspaceBody data={data} csrfToken={session.csrfToken} {...(location.pathname.endsWith('/arguments') ? {routeTab: 'arguments' as const} : location.pathname.endsWith('/informed-voting') ? {routeTab: 'informed-voting' as const} : location.pathname.endsWith('/results') ? {routeTab: 'p6-results' as const} : {})} />
+      <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} />
     </LegacyShell>
   );
 }

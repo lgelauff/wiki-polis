@@ -26,7 +26,7 @@ from db import Conversation, FeaturedStatement, Participation, db
 from polis_admin import PolisServerClient
 from services.explore import (SESSION_MAX_AGE_SECONDS, ExploreGateway,
                               ExploreUpstreamError, ParticiapiSessionState)
-from tests.conftest import particiapi_state
+from tests.conftest import CONSENTED, particiapi_state
 
 SECRET = 'shared-upstream-secret'
 SEVEN_DAYS = 7 * 24 * 60 * 60
@@ -67,7 +67,7 @@ def bound_app(app):
 
 
 def _join_explore(participant, conversation):
-    db.session.add(Participation(
+    db.session.add(Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='expiry-otter',
     ))
@@ -207,6 +207,7 @@ def test_rebind_log_names_reason_phase_and_conversation_only(
 # ── Gateway: when a cached session is re-bound ────────────────────────────────
 
 NOW = 1_000_000.0
+OWNER = 'owner-xid'
 
 
 def _gateway(state, *, subject='scoped-subject'):
@@ -219,13 +220,15 @@ def _gateway(state, *, subject='scoped-subject'):
         state=state,
         subject=subject,
         subject_secret='binding-secret' if subject else None,
+        owner=OWNER,
         clock=lambda: NOW,
     )
     return gateway, transport
 
 
 def _state(*, bound_at=NOW):
-    return ParticiapiSessionState('cached-cookie', 'cached-csrf', bound_at=bound_at)
+    return ParticiapiSessionState('cached-cookie', 'cached-csrf', bound_at=bound_at,
+                                  owner=OWNER)
 
 
 def test_fresh_state_is_used_without_a_session_post():
@@ -236,7 +239,9 @@ def test_fresh_state_is_used_without_a_session_post():
 
 
 def test_legacy_state_without_bound_at_is_rebound():
-    legacy = ParticiapiSessionState.from_dict({'cookie': 'c', 'csrfToken': 't'})
+    legacy = ParticiapiSessionState.from_dict(
+        {'cookie': 'c', 'csrfToken': 't', 'owner': OWNER},
+    )
     gateway, transport = _gateway(legacy)
     assert gateway.rebind_reason() == 'legacy'
     gateway.read_participant('zinvite1')
@@ -270,7 +275,8 @@ def test_bind_without_a_fresh_cookie_is_refused_when_binding():
 def test_unbound_age_refresh_keeps_the_anonymous_cookie():
     """Without trusted-sub, sending the old cookie keeps the same anonymous uid."""
     gateway, transport = _gateway(
-        ParticiapiSessionState('anon-cookie', 'anon-csrf', bound_at=0.0), subject=None,
+        ParticiapiSessionState('anon-cookie', 'anon-csrf', bound_at=0.0, owner=OWNER),
+        subject=None,
     )
     transport.post.return_value = _response({'csrf_token': 'tok'})  # no Set-Cookie
     gateway.ensure_session()
@@ -320,7 +326,7 @@ def _phase6_fixture(participant):
     )
     db.session.add(conversation)
     db.session.flush()
-    participation = Participation(
+    participation = Participation(**CONSENTED,
         participant_id=participant.id, conversation_id=conversation.id,
         pseudonym='p6-otter',
     )
