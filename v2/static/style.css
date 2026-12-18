@@ -25,7 +25,7 @@
   --success:       #15734a;
   --danger:        #b23a3a;
   --pass:          #3d6dba;  /* historical name: the interface accent blue (focus, links), not the pass vote */
-  --spot:          #b45309;  /* deepened amber: was #f59e0b (2.15:1 as text); now AA as text and white-on-spot */
+  --spot:          #34495e;  /* dark blue-grey accent (was amber #b45309, too close to disagree): 8.9:1 as text, 9.3:1 white-on-spot */
   --accent:        #2d2d31;
   /* Legacy aliases used by admin UI */
   --blue:          #3d6dba;
@@ -1029,7 +1029,7 @@ h3.conv-card-title-wrap {
 
 .propose-below { margin-top: 14px; }
 
-/* State A: idle — dashed amber button, last child inside statement card */
+/* State A: idle — dashed spot-colour button, last child inside statement card */
 .propose-affordance {
   display: flex;
   align-items: center;
@@ -1037,8 +1037,8 @@ h3.conv-card-title-wrap {
   width: 100%;
   padding: 14px 18px;
   margin-top: 18px;
-  background: rgba(245, 158, 11, 0.05);
-  border: 1.5px dashed rgba(245, 158, 11, 0.55);
+  background: rgba(52,73,94,0.05);
+  border: 1.5px dashed rgba(52,73,94,0.55);
   border-radius: 10px;
   font-family: var(--sans);
   font-size: 14px;
@@ -1048,14 +1048,14 @@ h3.conv-card-title-wrap {
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
-.propose-affordance:hover { background: rgba(245, 158, 11, 0.10); }
+.propose-affordance:hover { background: rgba(52,73,94,0.10); }
 
 .propose-glyph {
   width: 22px;
   height: 22px;
   border-radius: 6px;
   flex-shrink: 0;
-  background: rgba(245, 158, 11, 0.20);
+  background: rgba(52,73,94,0.20);
   color: var(--spot);
   font-family: var(--mono);
   font-size: 15px;
@@ -1082,7 +1082,7 @@ h3.conv-card-title-wrap {
   border: 1.5px solid var(--spot);
   border-radius: 11px;
   padding: 16px 20px;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.08);
+  box-shadow: 0 0 0 3px rgba(52,73,94,0.08);
 }
 
 .propose-composer-header {
@@ -1162,7 +1162,7 @@ h3.conv-card-title-wrap {
 .propose-submit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .propose-submit-btn:disabled:hover { background: var(--surface2); }
 
-/* State C: submitted — spot/amber (not agree green) */
+/* State C: submitted — spot colour (not an opinion colour) */
 /* ── All done message ── */
 .all-done-msg {
   padding: 28px 0 12px;
@@ -1190,8 +1190,8 @@ h3.conv-card-title-wrap {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  background: rgba(245,158,11,0.055);
-  border: 1px solid rgba(245,158,11,0.33);
+  background: rgba(52,73,94,0.055);
+  border: 1px solid rgba(52,73,94,0.33);
   border-radius: 9px;
   margin-top: 14px;
 }
@@ -2305,7 +2305,7 @@ a { color: var(--pass); }
 .phase-step--current {
   color: var(--ink);
   border-color: var(--spot);
-  background: rgba(245, 158, 11, 0.08);
+  background: rgba(52,73,94,0.08);
   font-weight: 600;
 }
 .phase-step--current .phase-step-num {
@@ -2566,7 +2566,7 @@ a { color: var(--pass); }
   gap: 6px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(245,158,11,0.12);
+  background: rgba(52,73,94,0.12);
   color: var(--spot);
   font-family: var(--mono);
   font-size: 10px;
@@ -2593,8 +2593,8 @@ a { color: var(--pass); }
   padding: 10px 14px;
   border-radius: 8px;
   margin-bottom: .75rem;
-  background: rgba(245,158,11,0.06);
-  border: 1px solid rgba(245,158,11,0.25);
+  background: rgba(52,73,94,0.06);
+  border: 1px solid rgba(52,73,94,0.25);
 }
 
 .arg-status-strip--gated {
@@ -3033,7 +3033,7 @@ a { color: var(--pass); }
   gap: 8px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(245,158,11,0.12);
+  background: rgba(52,73,94,0.12);
   color: var(--spot);
   font-family: var(--mono);
   font-size: 11px;
@@ -3371,8 +3371,8 @@ a { color: var(--pass); }
 }
 .p6-results-badge--preliminary {
   color: var(--spot);
-  background: rgba(180,83,9,.08);
-  border: 1px solid rgba(180,83,9,.18);
+  background: rgba(52,73,94,.08);
+  border: 1px solid rgba(52,73,94,.18);
 }
 
 /* Results comparison table */
@@ -3515,11 +3515,10 @@ a { color: var(--pass); }
   border: 1px solid rgba(31,138,91,.2);
 }
 
-/* A site admin's preview of the report: amber, so it never reads as the green "Final".
-   Darker than --spot (#b45309), which lands ~4.3:1 on its own tint at 10px, under AA;
-   #7c2d12 clears 4.5:1 there, as in redesign.css (#165). */
+/* A site admin's preview of the report: the spot colour, so it never reads as the green
+   "Final". --spot is 7:1 or better on its own tint (#165). */
 .report-badge--preview {
-  color: #7c2d12;
+  color: var(--spot);
   background: color-mix(in srgb, var(--spot) 9%, transparent);
   border-color: color-mix(in srgb, var(--spot) 28%, transparent);
 }
@@ -3743,7 +3742,7 @@ a { color: var(--pass); }
   letter-spacing: .08em;
   text-transform: uppercase;
   color: var(--spot);
-  background: rgba(180,83,9,.1);
+  background: rgba(52,73,94,.1);
   padding: 3px 8px;
   border-radius: 999px;
   margin-bottom: 8px;
@@ -3963,8 +3962,8 @@ a { color: var(--pass); }
   display: flex;
   gap: 9px;
   align-items: flex-start;
-  background: rgba(180,83,9,.06);
-  border: 1px solid rgba(180,83,9,.3);
+  background: rgba(52,73,94,.06);
+  border: 1px solid rgba(52,73,94,.3);
   border-radius: 8px;
   padding: 10px 13px;
   font-size: 12.5px;
@@ -4495,8 +4494,8 @@ a { color: var(--pass); }
   min-height: 22px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(245,158,11,0.4);
-  background: rgba(245,158,11,0.12);
+  border: 1px solid rgba(52,73,94,0.4);
+  background: rgba(52,73,94,0.12);
   color: #8a5a00;
   font-size: 11px;
   font-weight: 700;
@@ -4576,8 +4575,8 @@ button.conv-output-symbol {
   color: var(--pass);
 }
 .conv-output-symbol--pending {
-  background: rgba(245,158,11,0.12);
-  border-color: rgba(245,158,11,0.42);
+  background: rgba(52,73,94,0.12);
+  border-color: rgba(52,73,94,0.42);
   color: #9a6500;
 }
 .conv-output-symbol:focus-visible {
@@ -4709,8 +4708,8 @@ button.conv-output-symbol {
 .prov-badge {
   display: inline-block;
   font-size: 11px;
-  color: var(--spot, #b45309);
-  background: rgba(245, 158, 11, 0.08);
+  color: var(--spot);
+  background: rgba(52,73,94,0.08);
   border: 1px solid var(--hairline);
   border-radius: 4px;
   padding: 0 5px;
@@ -4846,7 +4845,7 @@ body[data-demo] {
 .space-warn--real {
   border: 1px solid #e6c07a;
   border-inline-start: 3px solid var(--spot);
-  background: rgba(245, 158, 11, 0.08);
+  background: rgba(52,73,94,0.08);
   color: var(--ink);
 }
 .space-warn--demo {
