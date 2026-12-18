@@ -74,7 +74,7 @@ test('no own-vote line on the results, even for a participant with a recorded ch
 test('preliminary results rank informed-vote consensus and contention without phase comparisons', async () => {
   const rows = [
     {...statement(1, null), informed: banded(10, 10, 80)},
-    {...statement(2, null), informed: banded(85, 5, 10)},
+    {...statement(2, null), informed: banded(85, 5, 10), consensus: {initial: null, informed: {significant: true}}},
     {...statement(3, null), informed: banded(45, 10, 45)},
     {...statement(4, null), informed: banded(25, 10, 65)},
   ];
@@ -98,7 +98,7 @@ test('under qqx, each percentage is a band in the label and the tooltip, and the
   // 63%, 13% and 25% as the server bands them. Under qqx every message renders as its key
   // with its values, so this follows the wiring and not the wording.
   renderAsQqx();
-  serveResults([{...statement(1, null), informed: banded(63, 13, 25)}]);
+  serveResults([{...statement(1, null), informed: banded(63, 13, 25), consensus: {initial: null, informed: {significant: false}}}]);
   renderPanel('qqx');
   await screen.findByRole('heading', {name: '(report-highest-agreement)'});
 

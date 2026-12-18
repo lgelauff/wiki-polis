@@ -176,7 +176,8 @@ test('the consensus list holds what the server listed, a check only on significa
     {...third, consensus: {initial: null, informed: null}},
   ]});
 
-  const marks = await screen.findAllByTitle(/./, {selector: '.report-consensus-mark'}, {timeout: 5000});
+  await screen.findAllByText('A second statement.', {}, {timeout: 5000});
+  const marks = Array.from(document.querySelectorAll<HTMLElement>('.report-consensus-mark'));
   // One mark, on the significant statement; it is named for screen readers, not by the glyph.
   expect(marks).toHaveLength(1);
   expect(marks[0]!.closest('.report-stmt-text')).toHaveTextContent(first.statement);
@@ -269,10 +270,11 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
 
   const table = await screen.findByRole('table', {}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
-  // The Explore tally (ranked twice and in the table) and the informed one (in the table).
+  // The Explore tally (most divisive and in the table; below the 2/3 line, so not in consensus)
+  // and the informed one (in the table).
   // The number of responses is a range before close, and the disagree share is in the label.
   const responses = '(results-count-range: 20, 24)';
-  expect(screen.getAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`)).toHaveLength(3);
+  expect(screen.getAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`)).toHaveLength(2);
   expect(within(table).getByText(`(report-bar-shares-range: ${band(70)}, ${band(10)}, ${band(20)}, ${responses})`)).toBeVisible();
   expect(within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`)).toBeInTheDocument();
   // Middles 75, 15 and 25 add up to 115 and are scaled to fill the bar.

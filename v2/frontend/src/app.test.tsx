@@ -882,7 +882,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null, consensus: {initial: null, informed: null},
+          agreementShift: null, consensus: {initial: null, informed: {significant: false}},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -980,7 +980,7 @@ test('renders preliminary results from the message catalogue, not from source li
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null, consensus: {initial: null, informed: null},
+          agreementShift: null, consensus: {initial: null, informed: {significant: false}},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -1037,7 +1037,8 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · frozen at publication')).toBeVisible();
   expect(screen.getByText('+10%')).toBeVisible();
-  expect(screen.getAllByTitle('Agree 60% · Disagree 25% · Pass 15%')).toHaveLength(3);
+  // 60% is below the 2/3 consensus line, so the Explore tally shows as most divisive and in the table only.
+  expect(screen.getAllByTitle('Agree 60% · Disagree 25% · Pass 15%')).toHaveLength(2);
   expect(screen.getByTitle('Agree 70% · Disagree 10% · Pass 20%')).toBeVisible();
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
