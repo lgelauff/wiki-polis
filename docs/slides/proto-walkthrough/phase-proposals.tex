@@ -1,0 +1,157 @@
+\documentclass[10pt,t]{beamer}
+
+% Build:  latexmk -pdf proto-walkthrough.tex   (run in this folder)
+%
+% Layout: Flushing, research variant (crimson / silver / off-white).
+% beamerthemeFlushing.sty sits next to this file, copied unchanged.
+\usetheme{Flushing}
+
+%----------- Packages -------------
+
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url,hyperref}
+\usepackage{tabularx,array}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{xcolor}
+\usepackage{appendixnumberbeamer}
+\usepackage{qrcode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+% Figures come from the repo where they can; crops made for this deck are in img/.
+\graphicspath{{img/}{../../../guidance/assets/}}
+
+%----------- Layout -------------
+
+\colorlet{flcrimson}{Flushingprimary}
+\colorlet{flsilver}{Flushingsecondary}
+\colorlet{flbg}{Flushingbg}
+\colorlet{fltext}{Flushingtext}
+
+\title[Proto: walkthrough]{Proto, Polis the wiki way: walkthrough}
+\author{Lodewijk Gelauff}
+\institute{\mbox{}}
+\date{\today}
+
+\setbeamercolor{button}{bg=flcrimson, fg=white}
+
+\newcommand{\ui}[1]{\textcolor{flcrimson}{\textbf{#1}}}
+\newcommand{\nohyph}{\hyphenpenalty=10000\relax\exhyphenpenalty=10000\relax}
+\newcommand{\scope}[1]{\textcolor{flsilver}{\footnotesize #1}}
+
+% Placeholder for a screenshot that still has to be taken: \shot{height}{what to show}
+\newcommand{\shot}[2]{%
+    \begin{tikzpicture}
+        \node[draw=flsilver, dashed, rounded corners=2pt, fill=white,
+              minimum height=#1, text width=0.92\linewidth, align=center,
+              font=\footnotesize\nohyph, text=flsilver, inner sep=3pt]
+              {Screenshot to add\\[1mm] #2};
+    \end{tikzpicture}}
+% Same, for a mobile screenshot cropped to the part that matters: portrait box.
+% \mshot{width}{what to show}; height is fixed so pairs line up.
+\newcommand{\mshot}[2]{%
+    \begin{tikzpicture}
+        \node[draw=flsilver, dashed, rounded corners=4pt, fill=white,
+              minimum height=44mm, text width=#1, align=center,
+              font=\scriptsize\nohyph, text=flsilver, inner sep=3pt]
+              {Mobile screenshot to add\\[1mm] #2};
+    \end{tikzpicture}}
+
+% QR code pinned to the same bottom-right corner on every slide that has one.
+% Drawn in the background template, so frame content and the default shrink cannot move it.
+% Use: {\cornerqr{url}{label} \begin{frame}...\end{frame}}  (braces keep it to one frame)
+\newcommand{\Cqrurl}{}\newcommand{\Cqrlabel}{}
+\newcommand{\cornerqr}[2]{\renewcommand{\Cqrurl}{#1}\renewcommand{\Cqrlabel}{#2}}
+\addtobeamertemplate{background}{}{%
+    \ifx\Cqrurl\empty\else
+    \begin{tikzpicture}[remember picture, overlay]
+        \node[anchor=south east, align=center, inner sep=0pt, font=\scriptsize]
+            at ([xshift=-5mm, yshift=9mm]current page.south east)
+            {\href{\Cqrurl}{\qrcode[height=20mm]{\Cqrurl}}\\[1.5mm]\href{\Cqrurl}{\Cqrlabel}};
+    \end{tikzpicture}%
+    \fi}
+
+\tikzset{
+    orgbox/.style={draw=flsilver, rounded corners=3pt, fill=white, font=\scriptsize\nohyph,
+                   text width=14mm, minimum height=9mm, align=center, inner sep=2pt},
+    parbox/.style={draw=flcrimson, rounded corners=3pt, fill=flcrimson, text=white,
+                   font=\scriptsize\bfseries\nohyph, text width=14mm, minimum height=9mm,
+                   align=center, inner sep=2pt},
+    zig/.style={-{Stealth[length=2mm]}, thick, flsilver},
+    lane/.style={font=\scriptsize\bfseries, text=flsilver, anchor=east},
+}
+\newcommand{\phasenames}{{"Preparation","Explore","Featured selection","Arguments","Cleanup","Informed opinion","Report"}}
+
+\begin{document}
+
+%% Proposal A: two swimlanes, boxes alternate lanes
+\begin{frame}{A. Two lanes, the work hands back and forth}
+    \centering\vspace{6mm}
+    \begin{tikzpicture}[x=15mm, y=10mm]
+        \fill[flsilver!12] (-0.55,1.15) rectangle (6.55,2.85);
+        \fill[flcrimson!7] (-0.55,-0.85) rectangle (6.55,0.85);
+        \node[lane, anchor=south west] at (-0.55,2.85) {Organizer};
+        \node[lane, anchor=north west] at (-0.55,-0.85) {Participants};
+        \foreach \i/\t in {0/Preparation,2/Featured selection,4/Cleanup}
+            \node[orgbox] (n\i) at (\i,2) {\t};
+        \foreach \i/\t in {1/Explore,3/Arguments,5/Informed opinion}
+            \node[parbox] (n\i) at (\i,0) {\t};
+        \node[orgbox, draw=flcrimson, very thick] (n6) at (6,2) {\ui{Report}\\ for everyone};
+        \foreach \a/\b in {0/1,1/2,2/3,3/4,4/5,5/6} \draw[zig] (n\a) -- (n\b);
+    \end{tikzpicture}
+
+    \vspace{8mm}\raggedright\small
+    The organizer prepares, selects and cleans up; participants explore, argue and respond again.
+\end{frame}
+
+%% Proposal B: one zigzag line through numbered dots
+\begin{frame}{B. One zigzag line}
+    \centering\vspace{8mm}
+    \begin{tikzpicture}[x=15mm, y=14mm,
+        dot/.style={circle, inner sep=0pt, minimum size=6mm, font=\scriptsize\bfseries}]
+        \node[lane] at (-0.35,1) {Organizer};
+        \node[lane] at (-0.35,0) {Participants};
+        \draw[very thick, flsilver!70] (0,1) -- (1,0) -- (2,1) -- (3,0) -- (4,1) -- (5,0) -- (6,1);
+        \foreach \i/\t in {0/Preparation,2/Featured selection,4/Cleanup,6/Report} {
+            \node[dot, draw=flsilver, fill=white, text=fltext] (d\i) at (\i,1) {\the\numexpr\i+1\relax};
+            \node[above=1mm of d\i, font=\scriptsize\nohyph, text width=16mm, align=center] {\t};}
+        \foreach \i/\t in {1/Explore,3/Arguments,5/Informed opinion} {
+            \node[dot, fill=flcrimson, text=white] (d\i) at (\i,0) {\the\numexpr\i+1\relax};
+            \node[below=1mm of d\i, font=\scriptsize\bfseries\nohyph, text=flcrimson, text width=16mm, align=center] {\t};}
+        \node[dot, draw=flcrimson, very thick, fill=white, text=flcrimson] at (6,1) {7};
+    \end{tikzpicture}
+
+    \vspace{10mm}\raggedright\small
+    Each step down is the participants' turn; each step up is the organizer's.
+\end{frame}
+
+%% Proposal C: a timeline axis, organizer steps above, participant steps below, with what happens
+\begin{frame}{C. Timeline with what happens at each step}
+    \centering\vspace{2mm}
+    \begin{tikzpicture}[x=14.5mm,
+        what/.style={font=\tiny\nohyph, text width=15mm, align=center, text=fltext}]
+        \draw[-{Stealth[length=2.5mm]}, very thick, flsilver!70] (-0.4,0) -- (6.5,0);
+        \node[lane, anchor=south west, rotate=90] at (-0.6,0.15) {Organizer};
+        \node[lane, anchor=south east, rotate=90] at (-0.6,-0.15) {Participants};
+        \foreach \i/\t/\w in {0/Preparation/{Writes the question, seeds statements},
+                             2/Featured selection/{Confirms the statements to feature},
+                             4/Cleanup/{Moderates the arguments},
+                             6/Report/{Publishes the results for everyone}} {
+            \draw[thick, flsilver] (\i,0) -- (\i,0.55);
+            \fill[flsilver] (\i,0) circle (1.2pt);
+            \node[orgbox, anchor=south] (o\i) at (\i,0.55) {\t};
+            \node[what, anchor=south] at (o\i.north) {\w};}
+        \foreach \i/\t/\w in {1/Explore/{Respond, reword, add statements},
+                             3/Arguments/{Write and rate reasons for and against},
+                             5/Informed opinion/{Respond again, arguments in view}} {
+            \draw[thick, flcrimson] (\i,0) -- (\i,-0.55);
+            \fill[flcrimson] (\i,0) circle (1.2pt);
+            \node[parbox, anchor=north] (p\i) at (\i,-0.55) {\t};
+            \node[what, anchor=north] at (p\i.south) {\w};}
+    \end{tikzpicture}
+\end{frame}
+
+\end{document}
