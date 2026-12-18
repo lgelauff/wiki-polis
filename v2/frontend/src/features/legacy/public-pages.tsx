@@ -45,7 +45,7 @@ export function ForkPage() {
         </div>
 
         {session.developerLogins.length > 0 && (
-          <div style={{marginTop: '1.25rem', padding: '10px 14px', border: '1px dashed var(--spot)', borderRadius: 8, background: 'rgba(245,158,11,0.05)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}>
+          <div style={{marginTop: '1.25rem', padding: '10px 14px', border: '1px dashed var(--spot)', borderRadius: 8, background: 'rgba(52,73,94,0.05)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}>
             <span style={{fontFamily: 'var(--mono)', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--spot)'}}>{msg('home-dev-badge')}</span>
             {session.developerLogins.map((login) => (
               <InternalLink
