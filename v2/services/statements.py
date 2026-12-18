@@ -5,6 +5,10 @@ class StatementQuotaExceeded(RuntimeError):
     pass
 
 
+class NewStatementsClosed(RuntimeError):
+    """The organizer closed new statements (#304 part a); rewordings are still accepted."""
+
+
 class UnknownParentStatement(ValueError):
     pass
 
