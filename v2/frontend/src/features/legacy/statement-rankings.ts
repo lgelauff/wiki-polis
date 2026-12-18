@@ -14,7 +14,7 @@ export function percentMidpoint(value: ReportedPercentage): number {
 
 /** How wide a band is drawn: the lowest band (under 10%) is drawn empty, as it ranks as
  *  nobody; any other band is drawn at its middle. */
-function drawnMiddle(value: ReportedPercentage): number {
+export function drawnMiddle(value: ReportedPercentage): number {
   return typeof value !== 'number' && value.lower === 0 ? 0 : percentMidpoint(value);
 }
 
