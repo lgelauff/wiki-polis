@@ -35,3 +35,24 @@ export function StatementProvenance({provenance, linked = false, href}: {
     </span>
   );
 }
+
+/** How far a rewording is indented under "Based on" (#707): one step per rewording away
+ *  from the family's original, at most three, so a long chain still fits a phone. A
+ *  logical property, so it indents from the right in a right-to-left language. */
+export function familyIndent(depth: number): {marginInlineStart?: string} {
+  return depth > 0 ? {marginInlineStart: `${Math.min(depth, 3) * 1.25}rem`} : {};
+}
+
+/** The original of a family whose original is not on screen (in another list, or left out
+ *  by a search), shown above the family's first row under "Based on" (#707). Text to read,
+ *  not a row: it has no actions, and it is moderated on its own list. */
+export function FamilyContext({original}: {original: {id: number; text: string}}) {
+  const msg = useMessage();
+  return (
+    <div className="admin-row__context">
+      {msg('admin-based-on-original-elsewhere')}{' '}
+      {original.text}
+      <span className="admin-row__suffix">{` #${original.id}`}</span>
+    </div>
+  );
+}
