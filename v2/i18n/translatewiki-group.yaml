@@ -653,6 +653,9 @@ TAGS:
     - stmts-meta-mark
     - stmts-meta-unmark
     - stmts-meta-warn-responses
+    - stmts-moderation-auto
+    - stmts-moderation-legend
+    - stmts-moderation-moderate
     - stmts-modsettings-heading
     - stmts-new-closed-label
     - stmts-pending-empty
@@ -662,7 +665,6 @@ TAGS:
     - stmts-seed-label
     - stmts-seed-meta-label
     - stmts-seed-submit
-    - stmts-strict-label
     - stmts-vlabel-a
     - stmts-vlabel-d
     - stmts-vlabel-p
