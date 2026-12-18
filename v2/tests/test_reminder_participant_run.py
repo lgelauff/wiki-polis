@@ -147,8 +147,11 @@ def test_state_gives_counts_per_channel_the_cap_and_whether_the_wiki_is_approved
         'wiki': 'nlwiki', 'wikiHost': 'nl.wikipedia.org', 'automatedSendApproved': False,
         'today': today.isoformat(), 'lastDay': (today + timedelta(days=31)).isoformat(),
         # Results only go out once the consultation is closed, so it is not offered yet.
-        'reminderTypes': ['phase_opened', 'phase_closing'],
-        'counts': {kind: {'email': 2, 'talk': 1} for kind in ('phase_opened', 'phase_closing')},
+        # Unanswered items is due in the submission phase; nobody switched it on here.
+        'reminderTypes': ['phase_opened', 'phase_closing', 'unanswered'],
+        'counts': {'phase_opened': {'email': 2, 'talk': 1},
+                   'phase_closing': {'email': 2, 'talk': 1},
+                   'unanswered': {'email': 0, 'talk': 0}},
         'emailCap': 1, 'emailRoomToday': 1,
         'reminders': [],
     }
@@ -200,6 +203,35 @@ def test_queueing_stores_one_reminder_records_nobody_and_audits_counts_only(
                        'sendDay': day.isoformat(), 'handled': False, 'outcomes': []}]
 
 
+def test_the_unanswered_items_reminder_is_queued_and_counts_who_switched_it_on(
+        admin_client, conv, people):
+    """#602: the fourth type is queued like the others; its counts are the people who
+    switched it on themselves (the join ticks never do), not who is over the threshold."""
+    settings = reminder_settings.settings_of(people[0])
+    settings['talk']['unanswered'] = True
+    reminder_settings.replace(people[0], settings)
+
+    counts = admin_client.get(STATE.format(conv.id)).get_json()['data']['counts']
+    response = _queue(admin_client, conv, 'unanswered')
+
+    assert counts['unanswered'] == {'email': 0, 'talk': 1}
+    assert response.status_code == 200, response.get_json()
+    reminder = Reminder.query.one()
+    assert (reminder.reminder_type, reminder.phase_key) == ('unanswered', 'submission')
+    event = AuditEvent.query.filter_by(operation='reminder.participant_queue').one()
+    assert (event.detail['email'], event.detail['talk']) == (0, 1)
+
+
+def test_the_unanswered_items_reminder_is_not_queued_outside_submission(admin_client, app):
+    conv = _conversation()
+    conv.phase_submission = False      # no submission phase: the type is never due
+    db.session.commit()
+    response = _queue(admin_client, conv, 'unanswered')
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'not_due'
+    assert Reminder.query.count() == 0
+
+
 def test_the_same_message_for_the_same_day_is_queued_once(admin_client, conv, people):
     assert _queue(admin_client, conv).status_code == 200
     again = _queue(admin_client, conv)
@@ -223,7 +255,7 @@ def test_a_day_before_today_or_too_far_ahead_is_refused(admin_client, conv, peop
     {'reminderType': 'phase_opened', 'sendDay': 'tomorrow'},
     {'reminderType': 'phase_opened', 'sendDay': '2026-13-40'},
     {'reminderType': 'phase_opened', 'sendDay': 20261210},
-    {'reminderType': 'unanswered', 'sendDay': '2026-12-10'},
+    {'reminderType': 'staff_digest', 'sendDay': '2026-12-10'},
     {'reminderType': 'phase_opened', 'sendDay': '2026-12-10', 'recipients': ['Someone']},
     {'reminderType': 'phase_opened', 'sendDay': '2026-12-10', 'sender': 'live'},
 ])

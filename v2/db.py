@@ -135,6 +135,10 @@ class Conversation(db.Model):
     # channels they ticked that this allows. A string, not a check constraint.
     reminder_channels = db.Column(db.String(8), nullable=False, default='email',
                                   server_default='email')
+    # New statements closed by hand (#304 part a): participants may no longer submit a NEW
+    # statement; rewordings and votes stay open, and staff seeding is not affected.
+    new_statements_closed = db.Column(db.Boolean, nullable=False, default=False,
+                                      server_default=sa.false())
 
     # Phase toggles — each controls whether that phase is available to participants.
     # Independent, default off; admin sets them via the conversation panel.

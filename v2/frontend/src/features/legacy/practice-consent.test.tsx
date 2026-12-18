@@ -44,7 +44,7 @@ const explore = {
   pseudonym: 'demo-0000aaaa',
   currentStatement: {id: 7, text: 'Practice statement.', isMeta: false, isSeed: true},
   progress: {completed: 0, total: 2, remaining: 2, allDone: false},
-  newStatement: {unlocked: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+  newStatement: {unlocked: false, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
   statementChecks: [],
   capabilities: {vote: true, suggestWording: true, submitNewStatement: false},
   links: {self: `${base}/explore`, about: '/c/practice/about', conversation: '/c/practice'},
