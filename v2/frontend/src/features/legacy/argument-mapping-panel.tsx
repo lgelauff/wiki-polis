@@ -116,7 +116,7 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
   return (
     <div className="contribute-wrapper" data-state={state} data-side={side} data-fs={featuredId}>
       <button className="at-contribute at-contribute--idle contribute-affordance" type="button" onClick={compose}>
-        <span className="at-contribute-glyph" style={{background: side === 'pro' ? 'rgba(21,115,74,.15)' : 'rgba(178,58,58,.15)', color: side === 'pro' ? 'var(--agree)' : 'var(--disagree)', fontWeight: 700}} aria-hidden="true">{copy.sign}</span>
+        <span className="at-contribute-glyph" style={{background: side === 'pro' ? 'color-mix(in srgb, var(--agree) 12%, transparent)' : 'color-mix(in srgb, var(--disagree) 12%, transparent)', color: side === 'pro' ? 'var(--agree)' : 'var(--disagree)', fontWeight: 700}} aria-hidden="true">{copy.sign}</span>
         {text.add}
       </button>
       <button className="at-direct-skip contribute-direct-skip" type="button" disabled={skip.isPending} onClick={() => skip.mutate()}>{msg('conv-arg-nothing')}</button>
