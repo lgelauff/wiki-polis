@@ -220,6 +220,7 @@ _PUBLIC_AVAILABILITY = {'detailedCounts', 'opinionGroups', 'personalLens', 'resp
 _PUBLIC_STATEMENT = {
     'featuredStatementId', 'statement', 'initial', 'informed', 'agreementShift',
     'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
+    'answerChanges',                                 # #700: null outside the full final report
 }
 
 
