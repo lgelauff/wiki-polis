@@ -429,7 +429,7 @@ test('the split count, the Highlights list and Responses agree: three shown, the
   const split = ['Split one.', 'Split two.', 'Split three.', 'Split four.'];
   renderReport({...reportFixture, statements: split.map((text, offset) => ({
     ...first, featuredStatementId: first.featuredStatementId + offset, statement: text,
-    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null, number: null,
+    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null, number: null, agreementShift: null,
   }))});
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
