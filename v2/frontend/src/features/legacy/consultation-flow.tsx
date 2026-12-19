@@ -5,7 +5,7 @@ import {useMessage} from '../../i18n/messages';
 // How a consultation process works: three rounds, what each one teaches, and what they add up
 // to. The words come from the catalogue so the diagram reads in the page's language; the
 // drawings beside them are decorative and carry no text, so there is nothing in them to
-// translate. v2/figures/flowchart/ keeps an English-only SVG export for slides and papers.
+// translate. v2/figures/flowchart/ builds SVG exports in every catalogue language from the same keys.
 // Their colours come from the .flow-svg-* classes in style.css, so they follow the tokens.
 
 const GLYPH = {width: 190, height: 112} as const;
