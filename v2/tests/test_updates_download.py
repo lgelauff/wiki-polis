@@ -296,8 +296,10 @@ def test_the_csv_holds_this_consultations_opt_ins_per_channel(client, world):
     rows = _csv_rows(_fetch(_admin(client, world), world['here'], 'csv'))
     assert tuple(rows[0]) == updates_download.CSV_COLUMNS == (
         'username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation', 'made_utc',
-        'statements_left')
-    assert all(len(row) == 6 for row in rows)
+        'statements_left', 'short_title')
+    assert all(len(row) == 7 for row in rows)
+    # No short title given: the full title, on every row (#688).
+    assert {row[6] for row in rows[1:]} == {world['here'].title}
     # No phase with statements to answer is open here: nobody has a count.
     assert {row[5] for row in rows[1:]} == {''}
     assert {row[0]: (row[1], row[2]) for row in rows[1:]} == EXPECTED
@@ -718,3 +720,11 @@ def test_the_download_asks_polis_with_each_persons_subject(client, world, app):
         rows = _csv_rows(_fetch(_admin(client, world), world['here'], 'csv'))
     assert sorted(row[5] for row in rows[1:]) == [str(n) for n in range(len(EXPECTED))]
     assert len(set(seen[world['here'].polis_id])) == len(EXPECTED)
+
+
+def test_the_csv_names_the_consultation_by_its_short_title_when_it_has_one(client, world):
+    """#688: the personal mailer fills it into a mail text; guarded like any other cell."""
+    world['here'].short_title = '=blocking users'
+    db.session.commit()
+    rows = _csv_rows(_fetch(_admin(client, world), world['here'], 'csv'))
+    assert {row[6] for row in rows[1:]} == {"'=blocking users"}

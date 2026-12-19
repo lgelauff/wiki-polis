@@ -645,6 +645,8 @@
     "admin-label-slug": "Slug (URL-safe, immutable)",
     "admin-slug-title": "Lowercase letters, numbers, and hyphens only — no spaces or special characters (e.g. climate-2026)",
     "admin-label-title": "Title",
+    "admin-label-short-title": "Short title",
+    "admin-short-title-help": "Optional. A few neutral words that say what this consultation is about. Mails say \"Consultation on\" and these words, for example \"Consultation on blocking users\". When it is empty, mails use the title.",
     "admin-label-route": "Route",
     "admin-label-elig-label": "Eligibility label",
     "admin-access-policy-label": "Eligibility policy",

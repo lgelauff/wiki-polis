@@ -83,6 +83,8 @@ def build_admin_settings(
             'id': conversation.id,
             'slug': conversation.slug,
             'title': conversation.title,
+            # Optional (#688): mails and reminders use the full title when it is empty.
+            'shortTitle': conversation.short_title or '',
             'introHtml': conversation.intro_text or '',
             'outroHtml': conversation.outro_text or '',
             'accessPolicy': conversation.access_policy,
@@ -197,6 +199,7 @@ def update_conversation_settings(
     may_switch_demo: bool = False,
     eligibility_policies: Callable[[], list[dict] | None] = lambda: None,
     eligibility_configured: bool = True,
+    short_title: str | None = None,
 ) -> SettingsUpdateResult:
     # The legacy access-policy representation remains accepted for old clients,
     # but every new write is normalised to the explicit gated settings.
@@ -274,6 +277,8 @@ def update_conversation_settings(
     )
     desired = {
         'title': title.strip(),
+        # ``None`` from an older client that does not send it: left as it is (#688).
+        **({'short_title': short_title.strip() or None} if short_title is not None else {}),
         'intro_text': sanitise(intro_html),
         'outro_text': sanitise(outro_html),
         'access_policy': legacy_policy,

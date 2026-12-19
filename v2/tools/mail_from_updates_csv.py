@@ -73,10 +73,10 @@ except ModuleNotFoundError as exc:  # pragma: no cover - only without requests i
 # repeated here so this script does not import the app's database layer; a test keeps
 # the two the same.
 EXPECTED_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
-                    'made_utc', 'statements_left')
-# The header before the statements_left column (#689): refused like any other header,
-# with a line that says what to do.
-_COLUMNS_BEFORE_LEFT = EXPECTED_COLUMNS[:-1]
+                    'made_utc', 'statements_left', 'short_title')
+# The headers before the statements_left column (#689) and before the short_title column
+# (#688): refused like any other header, with a line that says what to do.
+_OLDER_HEADERS = (EXPECTED_COLUMNS[:-2], EXPECTED_COLUMNS[:-1])
 # In the statements_left cell of someone whose number the download could not look up
 # (updates_download.LEFT_ERROR); a test keeps the two the same.
 LEFT_ERROR = 'error'
@@ -132,9 +132,9 @@ def read_list(path: str | Path,
     except UnicodeDecodeError as exc:
         raise BadFile('the file is not UTF-8: use the downloaded CSV as it is') from exc
     header = tuple(rows[0]) if rows else ()
-    if header == _COLUMNS_BEFORE_LEFT:
-        raise BadFile('this download is from before the statements_left column: download '
-                      'the list again')
+    if header in _OLDER_HEADERS:
+        raise BadFile(f'this download is from before the {EXPECTED_COLUMNS[len(header)]} '
+                      'column: download the list again')
     if header != EXPECTED_COLUMNS:
         raise BadFile(f'not an updates download: header is {",".join(header)}')
     rows = [row for row in rows[1:] if any(row)]

@@ -116,6 +116,7 @@ function admissionLabel(msg: Message, admission: Admission): string {
  *  the saved tab's fields out of the draft; the other tab's unsaved edits stay. */
 type Draft = {
   title?: string;
+  shortTitle?: string;
   introHtml?: string;
   outroHtml?: string;
   accessPolicy?: Policy;
@@ -132,7 +133,7 @@ type Draft = {
 /** The fields each tab shows and saves. A Save sends the server's current value for every
  *  other field, never this page's copy of it. */
 const TAB_FIELDS = {
-  basics: ['title', 'introHtml', 'outroHtml', 'accessPolicy', 'tier'],
+  basics: ['title', 'shortTitle', 'introHtml', 'outroHtml', 'accessPolicy', 'tier'],
   access: ['admission', 'announce', 'eligibilityEventId', 'eligibilityLabel'],
 } as const satisfies Record<'basics' | 'access', readonly (keyof Draft)[]>;
 
@@ -157,6 +158,7 @@ function storedBody(settings: Settings) {
   const {conversation} = settings;
   return {
     title: conversation.title,
+    shortTitle: conversation.shortTitle ?? '',
     introHtml: conversation.introHtml,
     outroHtml: conversation.outroHtml,
     accessPolicy: conversation.accessPolicy,
@@ -399,6 +401,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // so a field nobody touched follows whatever the server last said.
   const [draft, setDraft] = useSettingsDraft(conversationId);
   const title = draft.title ?? data.conversation.title;
+  const shortTitle = draft.shortTitle ?? data.conversation.shortTitle ?? '';
   const introHtml = draft.introHtml ?? data.conversation.introHtml;
   const outroHtml = draft.outroHtml ?? data.conversation.outroHtml;
   const accessPolicy = draft.accessPolicy ?? data.conversation.accessPolicy;
@@ -455,6 +458,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       if (draft.eligibilityLabel !== undefined) edits.eligibilityLabel = draft.eligibilityLabel;
     } else {
       if (draft.title !== undefined) edits.title = draft.title;
+      if (draft.shortTitle !== undefined) edits.shortTitle = draft.shortTitle;
       if (draft.introHtml !== undefined) edits.introHtml = draft.introHtml;
       if (draft.outroHtml !== undefined) edits.outroHtml = draft.outroHtml;
       if (draft.accessPolicy !== undefined) edits.accessPolicy = draft.accessPolicy;
@@ -740,10 +744,15 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               {canEdit ? <>
                 <label>{msg('admin-label-title')}<input value={title} maxLength={255} required {...invalid('title')} onChange={(event) => edit({title: event.target.value})} /></label>
                 <FieldError field="title" />
+                {/* Optional (#688): mails and reminders use the full title when it is empty. */}
+                <label>{msg('admin-label-short-title')}<input value={shortTitle} maxLength={40} {...invalid('shortTitle')} aria-describedby={[`${ids}-short-title-help`, ...(fields.shortTitle ? [`${ids}-shortTitle-error`] : [])].join(' ')} onChange={(event) => edit({shortTitle: event.target.value})} /></label>
+                <p className="settings-hint" id={`${ids}-short-title-help`}>{msg('admin-short-title-help')}</p>
+                <FieldError field="shortTitle" />
                 <label>{msg('admin-label-intro')}<textarea value={introHtml} rows={7} onChange={(event) => edit({introHtml: event.target.value})} /></label>
                 <label>{msg('admin-label-outro')}<textarea value={outroHtml} rows={5} onChange={(event) => edit({outroHtml: event.target.value})} /></label>
               </> : <>
                 <SettingValue label={msg('admin-label-title')} value={data.conversation.title} />
+                {data.conversation.shortTitle && <SettingValue label={msg('admin-label-short-title')} value={data.conversation.shortTitle} />}
                 <SettingHtml label={msg('admin-label-intro')} html={data.conversation.introHtml} className="intro-text" />
                 <SettingHtml label={msg('admin-label-outro')} html={data.conversation.outroHtml} className="outro-text" />
               </>}

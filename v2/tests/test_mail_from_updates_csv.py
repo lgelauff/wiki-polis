@@ -22,7 +22,7 @@ MADE = datetime(2026, 12, 15, 9, 0)
 def download(tmp_path, people, slug='nl-test', name='who.csv'):
     """A file exactly as the platform's download writes it."""
     path = tmp_path / name
-    path.write_bytes(_csv(SimpleNamespace(slug=slug), people, MADE))
+    path.write_bytes(_csv(SimpleNamespace(slug=slug, title="Test consultation"), people, MADE))
     return path
 
 
@@ -64,7 +64,7 @@ def test_the_spreadsheet_guard_is_undone(tmp_path, name):
 
 def test_a_file_re_saved_by_a_spreadsheet_is_refused(tmp_path):
     path = tmp_path / 'who.csv'
-    path.write_text(','.join(CSV_COLUMNS) + '\n=Eq,yes,no,nl-test,t,\n', encoding='utf-8')
+    path.write_text(','.join(CSV_COLUMNS) + '\n=Eq,yes,no,nl-test,t,,T\n', encoding='utf-8')
     with pytest.raises(mailer.BadFile):
         mailer.read_list(path)
 
@@ -91,6 +91,7 @@ def test_people_with_no_statements_left_are_skipped_only_when_asked(tmp_path):
 @pytest.mark.parametrize('skip_finished', [False, True])
 @pytest.mark.parametrize('header', [
     CSV_COLUMNS[:5],                       # a download from before the count (#689)
+    CSV_COLUMNS[:6],                       # a download from before the short title (#688)
     CSV_COLUMNS + ('extra',), CSV_COLUMNS[:4], CSV_COLUMNS[:5] + ('left',)])
 def test_any_other_header_is_refused(tmp_path, header, skip_finished):
     path = tmp_path / 'who.csv'
@@ -102,7 +103,7 @@ def test_any_other_header_is_refused(tmp_path, header, skip_finished):
 @pytest.mark.parametrize('cell', ['none', '-1', '0.0', ' 0'])
 def test_a_count_that_is_no_whole_number_is_refused_when_skipping(tmp_path, cell):
     path = tmp_path / 'who.csv'
-    path.write_text(','.join(CSV_COLUMNS) + f'\nAnna,yes,no,nl-test,t,{cell}\n',
+    path.write_text(','.join(CSV_COLUMNS) + f'\nAnna,yes,no,nl-test,t,{cell},T\n',
                     encoding='utf-8')
     with pytest.raises(mailer.BadFile):
         mailer.read_list(path, skip_finished=True)
@@ -110,7 +111,7 @@ def test_a_count_that_is_no_whole_number_is_refused_when_skipping(tmp_path, cell
 
 def test_a_file_that_mixes_consultations_is_refused(tmp_path):
     path = tmp_path / 'who.csv'
-    path.write_text(','.join(CSV_COLUMNS) + '\nA,yes,no,one,t,\nB,yes,no,two,t,\n',
+    path.write_text(','.join(CSV_COLUMNS) + '\nA,yes,no,one,t,,T\nB,yes,no,two,t,,T\n',
                     encoding='utf-8')
     with pytest.raises(mailer.BadFile):
         mailer.read_list(path)
@@ -362,3 +363,12 @@ def test_a_send_shows_the_mail_and_count_before_send_and_names_while_sending(
     summary = out[out.index('About to send'):]
     assert 'Subject: Onderwerp' in summary and 'Hallo' in summary and 'Recipients: 2' in summary
     assert '1/2 sent: Anna' in out and '2/2 sent: Cees' in out
+
+
+@pytest.mark.parametrize('header,column', [
+    (CSV_COLUMNS[:5], 'statements_left'), (CSV_COLUMNS[:6], 'short_title')])
+def test_an_older_download_is_refused_with_what_to_do(tmp_path, header, column):
+    path = tmp_path / 'who.csv'
+    path.write_text(','.join(header) + '\n', encoding='utf-8')
+    with pytest.raises(mailer.BadFile, match=f'before the {column} column: download'):
+        mailer.read_list(path)

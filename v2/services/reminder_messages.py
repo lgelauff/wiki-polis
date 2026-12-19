@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 import i18n
-from services.reminders import REMINDER_TYPES, RESULTS, UNANSWERED
+from services.reminders import REMINDER_TYPES, RESULTS, UNANSWERED, mail_title
 
 BOT_ACCOUNT = 'Protowikibot'
 # Where a person writes with a question or request: the one contact link, used in the
@@ -108,7 +108,8 @@ def _named_item(reminder, settings, locale, *, wikitext: bool = False) -> str:
     """One line that names the consultation and links to it."""
     kind = _kind(reminder)
     conv = reminder.conversation
-    title = _plain_wikitext(conv.title) if wikitext else _one_line(conv.title)
+    # The short title when the organizer gave one, else the full title (#688).
+    title = _plain_wikitext(mail_title(conv)) if wikitext else _one_line(mail_title(conv))
     if kind == RESULTS:
         return i18n.resolve('reminder-item-results', locale, (title, _link(settings, conv)))
     if kind == UNANSWERED:
@@ -144,7 +145,7 @@ def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
     if len(reminders) == 1:
         only = reminders[0]
         subject = i18n.resolve(f'reminder-mail-subject-{only.reminder_type}', locale,
-                               (_one_line(only.conversation.title),))
+                               (_one_line(mail_title(only.conversation)),))
     else:
         subject = i18n.resolve('reminder-mail-subject-combined', locale, (len(reminders),))
     items = [_named_item(r, settings, locale) for r in reminders]
