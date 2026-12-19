@@ -847,17 +847,6 @@ h3.conv-card-title-wrap {
   box-shadow: 0 1px 2px rgba(0,0,0,0.02), 0 14px 36px -18px rgba(0,0,0,0.08);
 }
 
-.statement-card--voted {
-  padding: 14px 22px;
-  box-shadow: none;
-  margin-bottom: 0;
-}
-
-/* In voted state, hide the live statement and vote buttons via parent class. */
-.statement-card--voted .statement-text { display: none !important; }
-.statement-card--voted .vote-choice-row { display: none !important; }
-.statement-card--voted .stmt-meta-right { visibility: hidden; }
-
 /* Re-vote (#69): while changing a recorded vote, reveal the choice buttons over the
    voted card (original statement text + badge stay visible for context). Declared after
    the --voted hide, and !important, so it also beats the no-statement sibling rule. */
@@ -1180,10 +1169,6 @@ h3.conv-card-title-wrap {
   margin: 0;
 }
 
-/* In all-done state, show only the Propose New card, centred */
-.v2-triad--alldone .v2-option-card { display: none; }
-.v2-triad--alldone #triad-newstmt  { display: flex; }
-.v2-triad--alldone .v2-triad-grid  { justify-content: center; }
 
 .propose-submitted {
   display: flex;
@@ -1230,18 +1215,6 @@ h3.conv-card-title-wrap {
 }
 .propose-next-btn:hover { background: var(--accent); }
 
-/* ── Voted statement snapshot ── */
-
-.voted-stmt-text {
-  font-size: 28px;
-  font-weight: 500;
-  line-height: 1.28;
-  letter-spacing: -0.018em;
-  color: var(--muted);
-  margin: 0;
-  text-wrap: pretty;
-}
-
 /* ── V2 Option Triad ── */
 
 .v2-triad {
@@ -1257,128 +1230,182 @@ h3.conv-card-title-wrap {
   margin-bottom: 10px;
 }
 
-.v2-triad-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-/* A meta statement has no "Suggest different wording" card (#415). */
-.v2-triad-grid--two { grid-template-columns: repeat(2, 1fr); }
-
 .statement-meta-prompt {
   font-size: 15px;
   color: var(--muted);
   margin: 0 0 8px;
 }
 
-.v2-option-card {
-  text-align: left;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  padding: 14px 16px;
-  cursor: default;
-  opacity: 0.72;
-  display: flex;
-  flex-direction: column;
+/* The row after a response (#503): Reword | Next statement | Propose, 1:2:1, the middle one
+   filled. Short labels; the bubbles below explain. */
+.v2-next-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   gap: 8px;
-  min-height: 120px;
-  font-family: var(--sans);
-  transition: border-color 0.12s, box-shadow 0.12s, opacity 0.12s;
+  align-items: stretch;
 }
+/* A meta statement cannot be reworded (#415): Next statement | Propose. */
+.v2-next-row--two { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+/* Every statement answered: only Propose is left. */
+.v2-next-row--one { grid-template-columns: minmax(0, 20rem); justify-content: center; }
 
-/* Hide action labels in pre-vote dimmed state */
-.v2-triad:not(.v2-triad--active):not(.v2-triad--alldone) .v2-option-action { visibility: hidden; }
-
-/* Active and all-done states — set when triad has v2-triad--active or v2-triad--alldone */
-.v2-triad--active .v2-option-card:not([aria-disabled="true"]),
-.v2-triad--alldone .v2-option-card:not([aria-disabled="true"]) {
-  opacity: 1;
-  cursor: pointer;
-}
-.v2-triad--active .v2-option-card:not([aria-disabled="true"]):hover,
-.v2-triad--alldone .v2-option-card:not([aria-disabled="true"]):hover {
-  border-color: #888; /* fallback for Safari < 15.4 */
-  border-color: color-mix(in srgb, var(--ink) 55%, transparent);
-}
-
-/* The card the participant is most likely to want next is marked by its border, not by a
-   different fill: three cards that can all be clicked read as one set, and a filled card
-   among unfilled ones reads as the only one that works. */
-.v2-triad--active .v2-option-card--primary:not([aria-disabled="true"]) {
-  border-color: #c4c2bb; /* fallback */
-  border-color: color-mix(in srgb, var(--ink) 25%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
-}
-.v2-triad--active .v2-option-card--primary:not([aria-disabled="true"]):hover {
-  border-color: #888; /* fallback */
-  border-color: color-mix(in srgb, var(--ink) 55%, transparent);
-}
-
-/* Cannot be used yet: a flat grey card with muted text, so it is plainly out of reach
-   rather than a slightly paler version of a card that works. */
-.v2-option-card--locked,
-.v2-option-card[aria-disabled="true"] {
-  background: var(--surface2);
-  border-color: var(--hairline-soft);
-  color: var(--muted);
-  opacity: 1;
-}
-.v2-option-card--locked { cursor: not-allowed; }
-.v2-option-card[aria-disabled="true"]:not(.v2-option-card--locked) { cursor: default; }
-
-.v2-option-top {
+.v2-next-btn {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.v2-option-glyph {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--surface2);
-  color: var(--ink);
-  display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-}
-
-.v2-option-card--locked .v2-option-glyph { color: #9ca3af; }
-
-.v2-lock-icon { flex-shrink: 0; }
-
-.v2-option-bottom {
-  margin-top: auto;
-}
-
-.v2-option-title {
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
   font-size: 14px;
   font-weight: 600;
-  color: var(--ink);
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  hyphens: manual;
 }
+.v2-next-btn svg { flex: none; }
+.v2-next-btn:hover { border-color: color-mix(in srgb, var(--ink) 55%, transparent); }
+.v2-next-btn--primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--white);
+  font-size: 16px;
+}
+.v2-next-btn--primary:hover { background: var(--accent); border-color: var(--accent); }
+/* The button a walkthrough bubble is about gets a halo in the bubble's colours. */
+.v2-next-btn--lit { box-shadow: 0 0 0 4px var(--surface3), 0 0 0 5px var(--hairline); }
+.v2-next-btn--primary.v2-next-btn--lit { box-shadow: 0 0 0 2px var(--surface), 0 0 0 6px var(--surface3), 0 0 0 7px var(--hairline); }
 
-.v2-option-card--locked .v2-option-title,
-.v2-option-card[aria-disabled="true"] .v2-option-title { color: var(--muted); }
-
-.v2-option-sub {
-  font-size: 12.5px;
+/* Propose before it can be used: plain text with a lock, no button (BB-2). */
+.v2-next-locked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  margin: 0;
+  padding: 6px 4px;
+  font-size: 13px;
+  line-height: 1.25;
   color: var(--muted);
-  margin-top: 3px;
+}
+.v2-next-locked svg { flex: none; }
+
+/* The response takes the vote buttons' place; they keep their height under it, unseen. */
+.vote-band { display: grid; margin-top: 30px; }
+.vote-band > * { grid-area: 1 / 1; }
+.vote-band .vote-choice-row { margin-top: 0; }
+.vote-band-buttons { visibility: hidden; }
+.vote-band > .voted-badge { align-self: center; justify-self: start; margin: 0; }
+/* At least two lines, so the row and the next card's vote buttons stay apart (#503). */
+#statement-card .statement-text { min-height: calc(2 * 1.28em); }
+
+/* The walkthrough bubble (#503): under the row, its caret at the button it is about. */
+.walk-tip {
+  position: relative;
+  margin-top: 14px;
+  padding: 10px 44px 11px 14px;
+  background: var(--surface3);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 14px;
   line-height: 1.4;
 }
-
-.v2-option-card--locked .v2-option-sub { color: #9ca3af; }
-
-.v2-option-action {
-  font-family: var(--mono);
-  font-size: 11px;
+.walk-tip::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: var(--walk-caret-x, 50%);
+  width: 12px;
+  height: 12px;
+  background: var(--surface3);
+  border-left: 1px solid var(--hairline);
+  border-top: 1px solid var(--hairline);
+  border-radius: 2px 0 0 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+.walk-tip-title { display: block; font-weight: 700; }
+.walk-tip-body { display: block; color: var(--body); }
+.walk-tip-quota { display: block; margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.walk-tip-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
   color: var(--ink);
-  letter-spacing: 0.05em;
-  margin-top: 8px;
+  cursor: pointer;
+}
+.walk-tip-controls { display: flex; justify-content: flex-end; margin-top: 8px; }
+.walk-tip-off {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.walk-tip-next {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
+}
+
+/* The ? in the progress row that replays the bubbles; 44 px to hit, 24 px to see. */
+.walk-help {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.walk-help::after { content: ""; position: absolute; inset: -10px; }
+.walk-help[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+
+.v2-composer-quota { margin-top: 4px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+/* Phones: still one row. Side buttons stack their icon over the label; Next statement
+   stands out by its fill rather than its width. */
+@media (max-width: 30rem) {
+  .v2-next-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr); gap: 6px; }
+  .v2-next-row--two { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .v2-next-row--one { grid-template-columns: minmax(0, 1fr); }
+  .v2-next-btn { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 12px; text-align: center; }
+  .v2-next-btn--primary { flex-direction: row; gap: 6px; font-size: 15px; }
+  .v2-next-locked { flex-direction: column; justify-content: center; gap: 2px; padding: 4px 0; font-size: 11.5px; line-height: 1.2; text-align: center; }
+  .walk-tip { font-size: 13.5px; padding: 9px 44px 10px 12px; }
+  .walk-tip-controls { justify-content: flex-start; margin-top: 6px; }
 }
 
 /* ── V2 Inline composer ── */
@@ -1504,7 +1531,6 @@ h3.conv-card-title-wrap {
 }
 
 @media (max-width: 560px) {
-  .v2-triad-grid { grid-template-columns: 1fr; }
   .v2-composer-footer { flex-direction: column; align-items: flex-start; gap: 10px; }
   .v2-composer-btns { width: 100%; justify-content: flex-end; }
 }

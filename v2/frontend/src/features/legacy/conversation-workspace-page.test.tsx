@@ -98,10 +98,16 @@ function renderWorkspace(locale = 'en') {
   );
 }
 
+const VOTE_URL = new URL('/api/v1/conversations/community-strategy/statements/:statementId/vote', globalThis.location.origin).toString();
+
 function serve(payload: Workspace, state: Explore = explore) {
   server.use(
     http.get(WORKSPACE_URL, () => HttpResponse.json({data: payload})),
     http.get(EXPLORE_URL, () => HttpResponse.json({data: state})),
+    http.put(VOTE_URL, async ({params, request}) => HttpResponse.json({data: {
+      statementId: Number(params.statementId), choice: ((await request.json()) as {choice: string}).choice,
+      passReason: null, links: {explore: EXPLORE_URL},
+    }})),
   );
 }
 
@@ -113,8 +119,11 @@ test('renders the voting workspace from the catalogue English', async () => {
   expect(screen.getByRole('button', {name: 'Disagree'})).toBeVisible();
   expect(screen.getByRole('progressbar', {name: 'Statements you have responded to'}))
     .toHaveAttribute('aria-valuetext', 'You have responded to 3 of 12 statements');
-  expect(screen.getByText('Unlocks after 1 more response')).toBeVisible();
-  expect(screen.getByText('After you respond, you can…')).toBeVisible();
+  // Before a response there is no row of next steps (#503).
+  expect(screen.queryByText('What now?')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
+  expect(await screen.findByText('Unlocks after 1 more response')).toBeVisible();
+  expect(screen.getByText('What now?')).toBeVisible();
   expect(screen.getByRole('navigation', {name: 'Conversation context'})).toBeVisible();
   // Inline markup in a catalogue message stays markup rather than being escaped into text.
   const warning = screen.getByRole('alert');
@@ -186,7 +195,8 @@ test('renders workspace text from the catalogue, not from source literals', asyn
   expect(await screen.findByRole('button', {name: 'CATALOGUE AGREE'}, {timeout: 10_000})).toBeVisible();
   expect(screen.getByRole('navigation', {name: 'CATALOGUE BREADCRUMB'})).toBeVisible();
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '3 done, 12 in all');
-  expect(screen.getByText('after 1 further ballot')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'CATALOGUE AGREE'}));
+  expect(await screen.findByText('after 1 further ballot')).toBeVisible();
   expect(within(screen.getByRole('alert')).getByText('CATALOGUE LEAD.').tagName).toBe('STRONG');
   expect(document.querySelector('.output-context em')?.textContent).toBe('Arguments');
   expect(document.querySelector('.output-context p')?.textContent)
@@ -230,7 +240,7 @@ async function submitFailingStatement(code: string, status: number) {
   )));
   renderWorkspace('qqx');
 
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 }
@@ -269,7 +279,7 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
     statementChecks: [],
   });
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   const submit = screen.getByRole('button', {name: '(conv-composer-submit-first)'});
 
@@ -500,8 +510,9 @@ test('a meta statement is labelled, asks about the participant, and offers no re
   expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
   expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['meta-statement-label']);
   expect(screen.getByText(testMessages['conv-vote-meta-prompt']!)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
+  await screen.findByRole('button', {name: /Next statement/});
   expect(document.querySelector('#triad-suggest')).toBeNull();
-  expect(document.querySelector('#triad-next')).not.toBeNull();
 });
 
 test('an ordinary statement keeps its label and the rewording option', async () => {
@@ -511,11 +522,13 @@ test('an ordinary statement keeps its label and the rewording option', async () 
   expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
   expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['conv-vote-statement-label']);
   expect(screen.queryByText(testMessages['conv-vote-meta-prompt']!)).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
+  await screen.findByRole('button', {name: /Next statement/});
   expect(document.querySelector('#triad-suggest')).not.toBeNull();
 });
 
 /** New statements closed by hand (#304 part a). */
-test('closed new statements lock the New statement card with a reason, and rewording stays', async () => {
+test('closed new statements leave a reason in the Propose place, and no button', async () => {
   serve(workspace, {
     ...explore,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true},
@@ -524,12 +537,10 @@ test('closed new statements lock the New statement card with a reason, and rewor
   });
   renderWorkspace('qqx');
 
-  const card = await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000});
-  expect(card).toHaveAttribute('aria-disabled', 'true');
-  // The reason is text tied to the card, not only a lock icon.
-  expect(card).toHaveAccessibleDescription('(conv-newstmt-closed)');
-  fireEvent.click(card);
-  expect(document.querySelector('.v2-composer')).toBeNull();
+  // The reason is text in the button's place, not a button that does nothing (BB-2).
+  const locked = await screen.findByText('(conv-newstmt-closed)', {}, {timeout: 10_000});
+  expect(locked.closest('#triad-newstmt-locked')).not.toBeNull();
+  expect(screen.queryByRole('button', {name: '(conv-triad-newstmt-short)'})).toBeNull();
 });
 
 test('closed new statements still let a participant suggest a rewording', async () => {
@@ -539,11 +550,11 @@ test('closed new statements still let a participant suggest a rewording', async 
     capabilities: {...explore.capabilities, submitNewStatement: false},
   });
   renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
 
-  expect(await screen.findByRole('button', {name: /conv-triad-suggest-title/}, {timeout: 10_000}))
-    .toBeInTheDocument();
-  expect(screen.getByRole('button', {name: /conv-triad-newstmt-title/}))
-    .toHaveAccessibleDescription('(conv-newstmt-closed)');
+  expect(await screen.findByRole('button', {name: '(conv-triad-suggest-short)'}))
+    .toHaveAccessibleDescription(/conv-triad-suggest-title/);
+  expect(screen.getByText('(conv-newstmt-closed)').closest('#triad-newstmt-locked')).not.toBeNull();
 });
 
 test('a statement refused because new statements just closed keeps the typed text', async () => {
@@ -565,8 +576,8 @@ test('after that refusal the New statement card locks without a reload', async (
   await screen.findByText('(conv-err-new-statements-closed)');
 
   fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
-  await waitFor(() => expect(screen.getByRole('button', {name: /conv-triad-newstmt-title/}))
-    .toHaveAttribute('aria-disabled', 'true'), {timeout: 10_000});
+  await waitFor(() => expect(screen.getByText('(conv-newstmt-closed)').closest('#triad-newstmt-locked'))
+    .not.toBeNull(), {timeout: 10_000});
 });
 
 /** Two-step submit (#559 part a, owner B9-2/B9-3, 2026-12-15): Submit runs the checks; with
@@ -594,7 +605,7 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
     }),
   );
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: text}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
@@ -632,7 +643,7 @@ test('with nothing noticed, Submit sends the text as typed, without a step', asy
     }),
   );
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'Meetings should be shorter'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 
@@ -682,7 +693,7 @@ async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   renderWorkspace('qqx');
   // The rewording option opens after a response, as on the page.
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: 10_000}));
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-suggest-title/}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-short)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));

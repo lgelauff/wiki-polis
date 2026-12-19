@@ -234,7 +234,11 @@ function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boole
   );
 }
 
-function Progress({progress}: {progress: Explore['progress']}) {
+function Progress({progress, help}: {
+  progress: Explore['progress'];
+  /** The `?` that replays the walkthrough's bubbles (#503), once the row is there. */
+  help?: {pressed: boolean; onPress: () => void} | null;
+}) {
   const msg = useMessage();
   const completed = progress.completed;
   const remaining = progress.remaining;
@@ -249,6 +253,7 @@ function Progress({progress}: {progress: Explore['progress']}) {
         </div>
       </div>
       <span className="vote-progress-queued" id="vote-progress-queued" />
+      {help && <button type="button" className="walk-help" id="walk-help" aria-label={msg('conv-triad-help')} title={msg('conv-triad-help')} aria-expanded={help.pressed} aria-controls={help.pressed ? 'walk-tip' : undefined} onClick={help.onPress}>?</button>}
     </div>
   );
 }
@@ -341,6 +346,9 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
         <div>
           <div className="v2-composer-title" id={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'}>{title}</div>
           <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{' '}<InternalLink href="/help/statements" target="_blank" rel="noopener">{msg('conv-writing-tips')}<span className="sr-only">{' '}{msg('common-opens-in-new-tab')}</span></InternalLink></div>
+          {/* How many new statements are left shows where it matters: here, and in the
+              walkthrough's Propose bubble, not on the row (#503, BB-3). */}
+          {!suggest && <div className="v2-composer-quota">{msg('conv-newstmt-remaining', data.newStatement.remaining, data.newStatement.quota)}</div>}
         </div>
         <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
       </div>
@@ -373,48 +381,132 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   );
 }
 
-function OptionTriad({active, allDone, thresholdUnlocked, closed, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
-  active: boolean;
+/** The walkthrough's bubbles, one per option in the row after a vote (#503). */
+type TipKey = 'next' | 'suggest' | 'propose';
+const TIP_ORDER: TipKey[] = ['next', 'suggest', 'propose'];
+/** Which bubbles this browser has seen, and whether automatic bubbles are off. Only in this
+ *  browser: nothing about it reaches the server. */
+const WALK_STORAGE_KEY = 'wp-walk-v1';
+type Walk = {seen: TipKey[]; off: boolean};
+
+function readWalk(): Walk {
+  try {
+    const stored: unknown = JSON.parse(globalThis.localStorage.getItem(WALK_STORAGE_KEY) ?? 'null');
+    const value = (stored ?? {}) as Partial<Walk>;
+    return {
+      seen: Array.isArray(value.seen) ? TIP_ORDER.filter((key) => value.seen!.includes(key)) : [],
+      off: value.off === true,
+    };
+  } catch {
+    return {seen: [], off: false};
+  }
+}
+
+function writeWalk(walk: Walk) {
+  try {
+    globalThis.localStorage.setItem(WALK_STORAGE_KEY, JSON.stringify(walk));
+  } catch {
+    // Storage refused (a private window, a full quota): the bubbles show again next time.
+  }
+}
+
+function markSeen(key: TipKey) {
+  const walk = readWalk();
+  if (!walk.seen.includes(key)) writeWalk({...walk, seen: [...walk.seen, key]});
+}
+
+type ShownTip = {key: TipKey; replay: TipKey[] | null};
+
+function WalkTip({tip, quota, quotaRemaining, onClose, onNext, onOff}: {
+  tip: ShownTip;
+  quota: number;
+  quotaRemaining: number;
+  onClose: () => void;
+  onNext: () => void;
+  onOff: () => void;
+}) {
+  const msg = useMessage();
+  const ref = useRef<HTMLDivElement>(null);
+  // The caret points at the middle of the button the bubble is about.
+  useLayoutEffect(() => {
+    const bubble = ref.current;
+    const button = document.getElementById(`triad-${tip.key === 'propose' ? 'newstmt' : tip.key}`);
+    if (!bubble || !button) return;
+    const centre = button.getBoundingClientRect().left + button.getBoundingClientRect().width / 2;
+    bubble.style.setProperty('--walk-caret-x', `${centre - bubble.getBoundingClientRect().left}px`);
+  }, [tip.key]);
+  const [title, body] = tip.key === 'next'
+    ? [msg('conv-triad-next-title'), msg('conv-triad-next-sub')]
+    : tip.key === 'suggest'
+      ? [msg('conv-triad-suggest-title'), msg('conv-triad-suggest-sub')]
+      : [msg('conv-triad-newstmt-title'), msg('conv-newstmt-helper')];
+  const replayNext = tip.replay ? tip.replay[tip.replay.indexOf(tip.key) + 1] : undefined;
+  return (
+    <div className="walk-tip" id="walk-tip" ref={ref} role="note" data-for={tip.key}>
+      <span className="walk-tip-title">{title}</span>
+      <span className="walk-tip-body">{body}</span>
+      {tip.key === 'propose' && <span className="walk-tip-quota">{msg('conv-newstmt-remaining', quotaRemaining, quota)}</span>}
+      <button type="button" className="walk-tip-close" aria-label={msg('base-dismiss')} onClick={onClose}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      {tip.replay === null
+        ? <div className="walk-tip-controls"><button type="button" className="walk-tip-off" onClick={onOff}>{msg('conv-walk-off')}</button></div>
+        : replayNext && <div className="walk-tip-controls"><button type="button" className="walk-tip-next" onClick={onNext}>{msg('conv-walk-next')} <span className="dir-glyph" aria-hidden="true">→</span></button></div>}
+    </div>
+  );
+}
+
+/** The row under the card after a vote (#503): Reword | Next statement | Propose, with the
+ *  middle one filled and focused. Before the first vote there is no row. When every
+ *  statement is answered, only Propose is left. Short labels; the full name of a side
+ *  option is its description, and a bubble explains the rest. */
+function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesUntilUnlock, canSuggest, tipFor, onSuggest, onNext, onNew}: {
   allDone: boolean;
   thresholdUnlocked: boolean;
   /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
   closed: boolean;
-  quota: number;
   quotaRemaining: number;
   votesUntilUnlock: number;
   /** False for a meta statement: it is the organizer's wording and cannot be reworded (#415). */
   canSuggest: boolean;
+  /** The option a bubble is showing for, which it describes and lights. */
+  tipFor: TipKey | null;
   onSuggest: () => void;
   onNext: () => void;
   onNew: () => void;
 }) {
   const msg = useMessage();
-  const disabled = !active || allDone;
   const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
-  // Said as text on the locked card, like the other reasons it is locked.
+  // Until Propose can be used, its place says why, as text (BB-2): no button that does nothing.
   const availability = closed
     ? msg('conv-newstmt-closed')
     : !thresholdUnlocked
-    ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
-    : quotaRemaining === 0
-      ? msg('conv-newstmt-limit-reached')
-      : msg('conv-newstmt-remaining', quotaRemaining, quota);
+      ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
+      : msg('conv-newstmt-limit-reached');
+  const describedBy = (key: TipKey, own?: string) => [own, tipFor === key && 'walk-tip'].filter(Boolean).join(' ') || undefined;
+  const lit = (key: TipKey) => (tipFor === key ? ' v2-next-btn--lit' : '');
+  const showSuggest = canSuggest && !allDone;
   return (
-    <div className={`v2-triad${active && !allDone ? ' v2-triad--active' : ''}${allDone ? ' v2-triad--alldone' : ''}`} id="v2-triad">
-      <div className="v2-triad-label" id="v2-triad-label" aria-live="polite">{allDone ? msg('conv-triad-alldone-label') : active ? msg('conv-triad-active-label') : msg('conv-triad-idle-label')}</div>
-      <div className={`v2-triad-grid${canSuggest ? '' : ' v2-triad-grid--two'}`} role="group" aria-labelledby="v2-triad-label">
-        {canSuggest && <button type="button" className="v2-option-card" id="triad-suggest" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onSuggest()}>
-          <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg></span></div>
-          <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-suggest-title')}</div><div className="v2-option-sub">{msg('conv-triad-suggest-sub')}</div><div className="v2-option-action">{msg('conv-triad-suggest-action')}</div></div>
+    <div className={`v2-triad${allDone ? ' v2-triad--alldone' : ''}`} id="v2-triad">
+      <div className="v2-triad-label" id="v2-triad-label" aria-live="polite">{allDone ? msg('conv-triad-alldone-label') : msg('conv-triad-active-label')}</div>
+      <div className={`v2-next-row${allDone ? ' v2-next-row--one' : showSuggest ? '' : ' v2-next-row--two'}`} role="group" aria-labelledby="v2-triad-label">
+        {showSuggest && <button type="button" className={`v2-next-btn${lit('suggest')}`} id="triad-suggest" aria-describedby={describedBy('suggest', 'triad-suggest-long')} onClick={onSuggest}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>
+          <span>{msg('conv-triad-suggest-short')}</span><span className="sr-only" id="triad-suggest-long">{msg('conv-triad-suggest-title')}</span>
         </button>}
-        <button type="button" className={`v2-option-card${active ? ' v2-option-card--primary' : ''}`} id="triad-next" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onNext()}>
-          <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg></span></div>
-          <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-next-title')}</div><div className="v2-option-sub">{msg('conv-triad-next-sub')}</div><div className="v2-option-action">{msg('conv-triad-next-action')}</div></div>
-        </button>
-        <button type="button" className={`v2-option-card${newStatementUnlocked ? '' : ' v2-option-card--locked'}`} id="triad-newstmt" aria-disabled={!newStatementUnlocked} tabIndex={0} aria-describedby="triad-newstmt-sub" onClick={() => newStatementUnlocked && onNew()}>
-          <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg></span>{!newStatementUnlocked && <svg className="v2-lock-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>}</div>
-          <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-newstmt-title')}</div><div className="v2-option-sub" id="triad-newstmt-sub">{availability}</div><div className="v2-option-action" hidden={!newStatementUnlocked}>{msg('conv-triad-newstmt-action')}</div></div>
-        </button>
+        {!allDone && <button type="button" className={`v2-next-btn v2-next-btn--primary${lit('next')}`} id="triad-next" aria-describedby={describedBy('next')} onClick={onNext}>
+          <span>{msg('conv-triad-next-title')}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
+        </button>}
+        {newStatementUnlocked
+          ? <button type="button" className={`v2-next-btn${lit('propose')}`} id="triad-newstmt" aria-describedby={describedBy('propose', 'triad-newstmt-long')} onClick={onNew}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+            <span>{msg('conv-triad-newstmt-short')}</span><span className="sr-only" id="triad-newstmt-long">{msg('conv-triad-newstmt-title')}</span>
+          </button>
+          : <p className="v2-next-locked" id="triad-newstmt-locked">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+            <span><span className="sr-only">{msg('conv-triad-newstmt-title')} </span>{availability}</span>
+          </p>}
       </div>
     </div>
   );
@@ -427,6 +519,10 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [tip, setTip] = useState<ShownTip | null>(null);
+  // The card an automatic bubble was decided for: one decision per card, so "change" and a
+  // second response on the same card bring no new bubble.
+  const tipDecidedFor = useRef<number | null>(null);
   const [loadingNext, setLoadingNext] = useState(false);
   // The error behind a failed reload of the next card, or null; false while none failed.
   const [nextFailed, setNextFailed] = useState<unknown>(false);
@@ -513,37 +609,86 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const votesUntilUnlock = Math.max(
     0, data.newStatement.unlockAfter - completed,
   );
+  const newStatementUsable = !data.newStatement.closed && thresholdUnlocked && data.newStatement.remaining > 0;
+  const canSuggest = data.capabilities.suggestWording;
+  // Next statement takes the focus after a response, so Enter goes on (#503).
   useEffect(() => {
     if (!receipt || composer || submitted) return;
-    (document.getElementById('triad-suggest') ?? document.getElementById('triad-next'))?.focus();
+    document.getElementById('triad-next')?.focus();
   }, [composer, receipt, submitted]);
+  // The walkthrough (#503): at most one bubble per response, each the first time its option
+  // can be used. Propose first on the response that unlocks it, then Next statement, then
+  // Reword on a later card. Shown once, then never again by itself.
+  const receiptFor = receipt?.statementId ?? null;
+  useEffect(() => {
+    if (receiptFor === null || tipDecidedFor.current === receiptFor) return;
+    tipDecidedFor.current = receiptFor;
+    const walk = readWalk();
+    if (walk.off) return;
+    const due = TIP_ORDER.filter((key) => !walk.seen.includes(key)
+      && (key !== 'propose' || newStatementUsable) && (key !== 'suggest' || canSuggest));
+    const key = due.includes('propose') ? 'propose' : due[0];
+    if (!key) return;
+    markSeen(key);
+    setTip({key, replay: null});
+  }, [receiptFor, newStatementUsable, canSuggest]);
+  // Esc closes a bubble, wherever the focus is.
+  useEffect(() => {
+    if (!tip) return;
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') setTip(null); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [tip]);
+  const rowShown = !composer && !submitted && (receipt !== null || allDone);
+  // What `?` replays: the options that can be used now, in the walkthrough's order.
+  const replayable = TIP_ORDER.filter((key) => key === 'propose'
+    ? newStatementUsable
+    : !allDone && (key === 'next' || canSuggest));
+  function replay() {
+    if (tip?.replay) { setTip(null); return; }
+    if (replayable[0]) setTip({key: replayable[0], replay: replayable});
+  }
+  // Any button in the row closes the bubble; using an option means its bubble is not needed.
+  const choose = (key: TipKey, action: () => void) => () => {
+    setTip(null);
+    markSeen(key);
+    action();
+  };
   return (
     <div className="voting-col">
       <div id="particiapi-client" aria-busy={loadingNext}>
-        <Progress progress={progress} />
+        <Progress progress={progress} help={rowShown && replayable.length > 0 ? {pressed: tip?.replay != null, onPress: replay} : null} />
         <p className="sr-only" id="statement-live" role="status" aria-live="polite">{data.currentStatement?.text}</p>
         {!allDone && data.currentStatement && (
-          <div className={`statement-card${receipt ? ' statement-card--voted' : ''}`} id="statement-card">
+          <div className="statement-card" id="statement-card">
             <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
             <div className="statement-card-header">
               <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{data.currentStatement.isMeta ? msg('meta-statement-label') : msg('conv-vote-statement-label')}</span></span>
               <span className="stmt-meta-right" id="stmt-right-label">{msg('conv-vote-private')}</span>
+            </div>
+            {data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
+            <p id="statement-text" className="statement-text">{data.currentStatement.text}</p>
+            {/* The response takes the vote buttons' place (#503), which keep their height
+                under it, unseen and unreachable: the row below never lands where a vote
+                button was, so a double click cannot go on by accident (#505). */}
+            <div className={`vote-band${receipt ? ' vote-band--voted' : ''}`}>
+              {receipt
+                ? <div className="vote-band-buttons" aria-hidden="true" inert><VoteChoices disabled focus={false} onVote={() => undefined} /></div>
+                : <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
               {receipt && (
-                <span className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
+                <p className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
                   <span className="voted-badge-check"><svg width="7" height="7" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.5L4.8 9L10 3.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span> <span id="voted-label">{msg('conv-vote-you-voted', receipt.choice === 'agree' ? msg('conv-vote-agree') : receipt.choice === 'disagree' ? msg('conv-vote-disagree') : msg('conv-vote-pass'))}</span>
                   <button type="button" className="change-vote-btn" onClick={() => setReceipt(null)}>{msg('conv-vote-change')}</button>
-                </span>
+                </p>
               )}
             </div>
-            {!receipt && data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
-            {!receipt ? <p id="statement-text" className="statement-text">{data.currentStatement.text}</p> : <p id="voted-stmt-text" className="voted-stmt-text">{data.currentStatement.text}</p>}
-            {!receipt && <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
           </div>
         )}
 
-        {!composer && !submitted && (
-          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
-        )}
+        {rowShown && <>
+          <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} tipFor={tip?.key ?? null} onSuggest={choose('suggest', () => setComposer('suggest'))} onNext={choose('next', () => void next())} onNew={choose('propose', () => setComposer('new'))} />
+          {tip && <WalkTip tip={tip} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} onClose={() => setTip(null)} onNext={() => setTip({key: tip.replay![tip.replay!.indexOf(tip.key) + 1]!, replay: tip.replay})} onOff={() => { writeWalk({...readWalk(), off: true}); setTip(null); }} />}
+        </>}
         {composer && <Composer mode={composer} data={data} newStatementUnlocked={!data.newStatement.closed && (thresholdUnlocked || data.newStatement.unlocked)} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">

@@ -801,7 +801,7 @@ test('votes in Explore through the wiki-polis API contract', async () => {
   // text-transform is visual only, so the DOM text -- and what a screen reader reads -- is
   // sentence case. Asserting on it keeps the casing a CSS concern, not a message one.
   expect(await screen.findByText('Your response: Agree', {selector: '#voted-label'})).toBeVisible();
-  expect(screen.getByRole('button', {name: /Move on/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /Next statement/})).toBeVisible();
 });
 
 test('records a pass and opens the legacy post-vote choices', async () => {
@@ -817,7 +817,7 @@ test('records a pass and opens the legacy post-vote choices', async () => {
 
   expect(await screen.findByText('Your response: Pass', {selector: '#voted-label'})).toBeVisible();
   expect(screen.getByText('What now?')).toBeVisible();
-  expect(screen.getByRole('button', {name: /Suggest different wording/})).toBeVisible();
+  expect(screen.getByRole('button', {name: 'Reword'})).toBeVisible();
 });
 
 test('renders intermediate results through the typed workspace contract', async () => {
@@ -1080,7 +1080,7 @@ test('submits clearer wording through the idempotent statement contract', async 
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Pass'}));
-  fireEvent.click(await screen.findByRole('button', {name: /Suggest different wording/}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Reword'}));
 
   const text = screen.getByRole('textbox', {name: 'Suggest different wording'});
   expect(text).toHaveValue('Our movement should invest more in shared technical infrastructure.');
@@ -1106,7 +1106,7 @@ test('a rewording identical to an existing statement says it is already in the c
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Pass'}));
-  fireEvent.click(await screen.findByRole('button', {name: /Suggest different wording/}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Reword'}));
   // The server refuses it as a duplicate; only the server can know what is already there.
   fireEvent.change(screen.getByRole('textbox', {name: 'Suggest different wording'}), {
     target: {value: 'Invest together in shared technical infrastructure.'},
@@ -1133,7 +1133,7 @@ test('submits a new statement from the Explore loop', async () => {
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
-  fireEvent.click(await screen.findByRole('button', {name: /Propose a new statement/}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Propose'}));
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'Regional communities should share maintenance funding.'},
   });
@@ -1165,7 +1165,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Pass'}));
-  fireEvent.click(await screen.findByRole('button', {name: /Propose a new statement/}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Propose'}));
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'A statement with an uncertain outcome.'},
   });

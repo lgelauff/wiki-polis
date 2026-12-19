@@ -197,7 +197,7 @@ test('while the next card loads the old card keeps its receipt, and Move on twic
   deck.answerAndMoveOn();
   deck.holdDeck();
   const readsBefore = deck.reads.count;
-  const moveOn = screen.getByRole('button', {name: /Move on/});
+  const moveOn = screen.getByRole('button', {name: /Next statement/});
   press(moveOn);
   press(moveOn);
 
@@ -237,7 +237,7 @@ test('when the reload brings the same card back, the block is lifted and a vote 
   tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   // The deck does not advance: the reload serves the first card again.
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
 
   await screen.findByRole('button', {name: 'Agree'});
   expect(screen.getByText(FIRST_CARD.text, {selector: '#statement-text'})).toBeVisible();
@@ -259,13 +259,13 @@ test('when the reload fails, the error is shown, the block is lifted and a vote 
   tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   deck.failDeck();
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
 
   expect(await screen.findByText('This consultation could not be loaded. Try again in a moment.', {selector: '#conv-next-error p'})).toBeVisible();
   expect(document.getElementById('particiapi-client')).toHaveAttribute('aria-busy', 'false');
   // The old card keeps its receipt, with Move on right there to try again.
   expect(screen.getByText('Your response: Agree', {selector: '#voted-label'})).toBeVisible();
-  expect(screen.getByRole('button', {name: /Move on/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /Next statement/})).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', {name: 'change'}));
   tap(screen.getByRole('button', {name: 'Disagree'}));
@@ -284,7 +284,7 @@ test('when the reload is refused for maintenance, the maintenance notice is show
   tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   deck.failDeck('maintenance');
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
 
   expect(await screen.findByText(en['maintenance-error'], {selector: '#conv-next-error p'})).toBeVisible();
 });
@@ -295,7 +295,7 @@ test('a keyboard activation within 1.5 s of a new card is ignored, and one after
 
   press(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
-  press(screen.getByRole('button', {name: /Move on/}));
+  press(screen.getByRole('button', {name: /Next statement/}));
   deck.answerAndMoveOn();
   await screen.findByText(SECOND_CARD.text, {selector: '#statement-text'});
 
@@ -320,7 +320,7 @@ test('a vote tap within the guard window of a new card sends nothing, and one af
 
   tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
   deck.answerAndMoveOn();
 
   // The second statement is on screen and the buttons are clickable, but this tap is the
@@ -352,13 +352,13 @@ test('the guard covers every statement after the first, not just the second', as
 
   tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
   deck.answerAndMoveOn();
   await screen.findByText(SECOND_CARD.text, {selector: '#statement-text'});
   after(VOTE_INPUT_GUARD_MS);
   tap(screen.getByRole('button', {name: 'Pass'}));
   await screen.findByText('Your response: Pass', {selector: '#voted-label'});
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
   deck.answerAndMoveOn();
 
   // Still guarded: the clock has not moved since the third card appeared.
@@ -383,7 +383,7 @@ test('an assistive-technology click on a new card gets the pointer window, not t
 
   tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
-  tap(screen.getByRole('button', {name: /Move on/}));
+  tap(screen.getByRole('button', {name: /Next statement/}));
   deck.answerAndMoveOn();
   await screen.findByText(SECOND_CARD.text, {selector: '#statement-text'});
 
