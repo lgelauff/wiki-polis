@@ -60,7 +60,7 @@ function renderReport(report: Report) {
 
 test('a report without meta statements has neither section', async () => {
   renderReport(base);
-  expect(await screen.findByRole('heading', {name: '(report-process-heading)'}, {timeout: 5000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: '(report-howto-heading)'}, {timeout: 5000})).toBeVisible();
   expect(screen.queryByRole('heading', {name: '(report-meta-heading)'})).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', {name: '(report-meta-by-group-heading)'})).not.toBeInTheDocument();
 });

@@ -930,6 +930,17 @@ test('opens the preliminary tab from the canonical report link', async () => {
   expect(document.querySelector('.lens-mark--plain')).not.toBeNull();
 });
 
+test('a signed-in visitor who has not joined sees why the report is withheld, not a blank page', async () => {
+  server.use(http.get(
+    new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'forbidden', message: 'Server-side English that must not reach the page.'}}, {status: 403}),
+  ));
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/report']}><App /></MemoryRouter></QueryClientProvider>);
+
+  expect(await screen.findByText(testMessages['results-join-required']!)).toBeVisible();
+  expect(document.body.textContent).not.toContain('Server-side English');
+});
+
 test('stays usable when the message catalogue is unavailable', async () => {
   // The catalogue wraps every route. If a failure there could block, a rate-limited or
   // briefly-broken endpoint would take the whole product down rather than degrade it.
@@ -1041,9 +1052,9 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · frozen at publication')).toBeVisible();
   expect(screen.getByText('+10%')).toBeVisible();
-  // 60% is below the 2/3 clear-majority line, so the Explore tally shows as most divisive and in the table only.
-  expect(screen.getAllByTitle('Agree 60% · Disagree 25% · No opinion 15%')).toHaveLength(2);
-  expect(screen.getByTitle('Agree 70% · Disagree 10% · No opinion 20%')).toBeVisible();
+  // Each round's bar shows on the statement's card and again in the round-comparison table.
+  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toHaveLength(2);
+  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%')).toHaveLength(2);
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });

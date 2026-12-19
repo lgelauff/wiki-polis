@@ -3711,6 +3711,123 @@ a { color: var(--pass); }
 .report-clear-majority-mark--for { color: var(--agree); }
 .report-clear-majority-mark--against { color: var(--disagree); }
 
+/* Final report structure (#724), after mock-up v3. */
+/* Phase symbols (#720) always sit in a circle; the name shows on hover, tap or focus. */
+.report-sym {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent);
+  flex: none;
+  vertical-align: middle;
+}
+.report-sym .phase-symbol { width: 64%; height: 64%; }
+.report-sym[data-name]:focus::after {
+  content: attr(data-name);
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.report-phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: 0 .55rem 0 .2rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.report-phase-chip .report-sym { width: 20px; height: 20px; border: 0; }
+
+/* Timeline: the phases that ran, as connected pills with their counts. */
+.report-steps { list-style: none; margin: 1.5rem 0; padding: 0; }
+.report-steps > li { position: relative; padding-bottom: 1.1rem; }
+.report-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 3.2rem;
+  bottom: 0;
+  left: 1.4rem;
+  border-left: 2px solid var(--border);
+}
+.report-step-pill {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 3.2rem;
+  padding: .3rem 1rem .3rem .5rem;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface2);
+}
+.report-step-name { display: flex; align-items: center; gap: .4rem; font-weight: 700; }
+.report-step-dates { font-size: 13px; color: var(--muted); padding-left: 2.1rem; }
+.report-step-counts { list-style: none; margin: .4rem 0 0 2.6rem; padding: 0; font-size: 14px; }
+
+/* Highlights: one light background, fixed sentences, small tables. */
+.report-highlights { background: var(--surface2); border-radius: 12px; padding: 14px 18px; }
+.report-hl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .4rem 1rem; }
+.report-hl-key { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; }
+.report-hl-list { list-style: none; margin: 0; padding: 0; }
+.report-hl-list > li { padding: .75rem 0; border-top: 1px solid var(--border); }
+.report-hl-line { margin: 0; }
+.report-hl-meta { display: flex; align-items: center; gap: .35rem; margin: .3rem 0; font-size: 14px; }
+.report-hl-phases { display: inline-flex; gap: .3rem; }
+.report-hl-details { margin-left: .4rem; font-weight: 600; text-decoration: none; }
+.report-hl-details:hover, .report-hl-details:focus { text-decoration: underline; }
+.report-hl-more { margin: .1rem 0; font-size: 14px; }
+.report-hl-foot { font-size: 13px; margin: .5rem 0 0; }
+.report-hl-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: .4rem 0 .2rem; }
+.report-hl-table caption { text-align: start; font-size: 13px; font-weight: 600; color: var(--muted); padding: .3rem 0 .1rem; }
+.report-hl-table th, .report-hl-table td { padding: .3rem .4rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.report-hl-table thead th { font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 0; vertical-align: bottom; }
+.report-hl-table th[scope=row] { font-weight: 400; text-align: start; padding-left: 0; }
+.report-hl-num { width: 4rem; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Responses: statement cards as hairlines, a pill bar per round. */
+.report-rule { font-size: 13px; margin-bottom: .75rem; }
+.report-card { border-top: 1px solid var(--border); padding: .8rem 0 .7rem; }
+.report-card-round { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .15rem .7rem; align-items: start; margin-top: .5rem; }
+.report-card-round:not(:has(.report-sym)) { grid-template-columns: minmax(0, 1fr); }
+.report-card-bar { min-width: 0; }
+.report-card .p6-vote-bar { height: 24px; border-radius: 12px; }
+.report-card .p6-vote-bar > div { display: flex; align-items: center; overflow: hidden; }
+.report-card .p6-bar-agree { color: #fff; padding-left: 10px; }
+.report-card .p6-bar-disagree { color: #fff; justify-content: flex-end; padding-right: 10px; }
+.report-card .p6-bar-pass, .report-card .p6-bar-disagree { border-left: 2px solid var(--surface); }
+.report-card .p6-vote-bar span { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.p6-vote-bar span { display: none; }
+.report-card .p6-vote-bar span { display: inline; }
+.report-card .p6-bar-label { font-size: 13px; white-space: normal; }
+.report-more summary { cursor: pointer; font-size: 14px; font-weight: 600; min-height: 24px; }
+
+/* How to read this report */
+.report-legend { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: 0 0 1rem; padding: 0; font-size: 14px; }
+.report-legend li { display: inline-flex; align-items: center; gap: .35rem; }
+.report-swatch { display: inline-block; width: 18px; height: 12px; border-radius: 6px; }
+.report-swatch--agree { background: var(--agree); }
+.report-swatch--pass { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge); }
+.report-swatch--disagree { background: var(--disagree); }
+.report-example { margin-bottom: 1rem; }
+.report-example .muted { font-size: 13px; }
+.report-example-box { border: 1px dashed var(--border); border-radius: 6px; padding: 0 .8rem; }
+
 /* ─────────────────────────────────────────────────────────────────────────────
    Arguments tab redesign — at-* components
    Additive; does not override existing arg-* rules.
