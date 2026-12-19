@@ -6883,9 +6883,10 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
 
 def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[int, str]:
     """Statement number -> text for the log: every statement for staff, approved ones for
-    everyone else. Empty when the voting service cannot be read. Readers get texts only
-    from the stats database: the Particiapi fallback has no moderation and lists waiting and
-    rejected statements as approved."""
+    everyone else. A statement with an empty text is left out, so its row gets None. Empty
+    when the voting service cannot be read. Readers get texts only from the stats database:
+    the Particiapi fallback has no moderation and lists waiting and rejected statements as
+    approved."""
     try:
         buckets = (_load_statement_buckets(conv) if staff
                    else _polis_server_client().get_statements(conv.polis_id))
@@ -6898,9 +6899,13 @@ def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[
     texts = {}
     for statement in shown:
         try:
-            texts[int(statement['tid'])] = statement.get('text') or statement.get('txt', '')
+            tid = int(statement['tid'])
         except (KeyError, TypeError, ValueError):
             continue
+        # An empty text is no text: leave it out, so the row says None, not ''.
+        text = statement.get('text') or statement.get('txt')
+        if text:
+            texts[tid] = text
     return texts
 
 def _sync_vis_type(conv) -> bool:
