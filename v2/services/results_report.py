@@ -90,8 +90,10 @@ def build_results_report(
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
     ``answer_pairs`` is the built cross table of two statements (services.answer_views),
     or None where it is not offered; it goes to the full view only, never to a preview.
-    ``answer_changes`` is the built table of Explore against informed answers per
-    statement, or None; it goes to the full report after close only.
+    ``answer_changes`` is the built flow of Explore against informed answers per
+    statement (answer_views.build_answer_changes), or None; it goes to every reader of the
+    final report, and to no preliminary results or preview. A reader's own two answers
+    (``personalDelta``) go with it only in that reader's own view.
     ``paired_shifts`` maps a featured statement id to its shift among the people who
     responded in both rounds, already tested (reporting_rules.paired_shifts); the final
     report shows it to every viewer, as a single number. ``contributions`` holds the
@@ -120,9 +122,9 @@ def build_results_report(
     personal_lens = bool(
         not preview and participation and results.get('personal_lens_available')
     )
-    changes_shown = bool(
-        answer_changes is not None and conversation.closed_at and full_view and not preview
-    )
+    # The flows (#728) go to every reader of the final report, signed in or not; never to
+    # the preliminary results or a preview.
+    changes_shown = bool(answer_changes is not None and final)
     statements = []
     for row in results.get('statements', []):
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None

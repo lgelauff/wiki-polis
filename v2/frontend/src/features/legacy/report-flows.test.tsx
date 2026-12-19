@@ -12,7 +12,7 @@ import {renderAsQqx} from '../../test/i18n';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = Report['statements'][number];
-type Table = components['schemas']['AnswerTable'];
+type Change = NonNullable<Report['answerChanges']>[number];
 
 /** Who changed their response and the shift on cards (#728). Under qqx, so each line is
  *  shown to come from its key. */
@@ -27,16 +27,14 @@ function statement(id: number, number: number | null, shift: number | null = nul
   };
 }
 
-function table(counts: number[][]): Table {
-  const base = counts.flat().reduce((sum, value) => sum + value, 0);
-  return {belowFloor: false, base, percentages: counts.map((row) => row.map((value) => Math.round(value / base * 100))), counts};
+/** A flow as the server sends it: a move of fewer than 5 people is null. */
+function flow(featuredStatementId: number, counts: (number | null)[][] | null): Change {
+  return {featuredStatementId, belowFloor: counts === null, counts};
 }
 
-const few: Table = {belowFloor: true, base: null, percentages: null, counts: null};
-
 // Rows Explore, columns informed opinion, both agree / no opinion / disagree.
-// 30 people: 12 kept agree, 6 no opinion -> agree, 3 disagree -> agree, 7 kept disagree, 2 kept no opinion.
-const MOVED = table([[12, 0, 0], [6, 2, 0], [3, 0, 7]]);
+// 12 kept agree, 6 no opinion -> agree, fewer than 5 disagree -> agree, 7 kept disagree, 2 kept no opinion.
+const MOVED = [[12, 0, 0], [6, 2, 0], [null, 0, 7]];
 
 const base: Report = {
   slug: 'flows', title: 'Flows', publication: 'final', resultsAvailable: true,
@@ -53,10 +51,10 @@ const base: Report = {
   moderation: {excludedStatements: 1, excludedParticipants: 0},
   statements: [statement(1, 7, 30), statement(2, 3), statement(3, 5, -40), statement(4, 2)],
   answerChanges: [
-    {featuredStatementId: 1, table: MOVED},
-    {featuredStatementId: 2, table: few},
-    {featuredStatementId: 3, table: table([[20, 0, 0], [0, 0, 0], [0, 0, 10]])},
-    {featuredStatementId: 4, table: table([[20, 0, 0], [0, 0, 0], [0, 0, 10]])},
+    flow(1, MOVED),
+    flow(2, null),
+    flow(3, [[20, 0, 0], [0, 0, 0], [0, 0, 10]]),
+    flow(4, [[20, 0, 0], [0, 0, 0], [0, 0, 10]]),
   ],
   contributions: {statements: {published: 38, unpublished: 3}, arguments: 12, responses: {initial: 500, informed: 240}},
   opinionGroups: [],
@@ -93,7 +91,8 @@ test('a flow lists moves of 5 or more, "fewer than 5" for the rest, and who kept
   renderReport();
   const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '#7')!;
 
-  expect(within(card).getByText('(report-changed-summary: 9, 30)')).toBeInTheDocument();
+  // The move of fewer than 5 makes the sums ranges: 6 + 1 to 4 changed, of 21 + 7 to 10.
+  expect(within(card).getByText('(report-changed-summary: (results-count-range: 7, 10), (results-count-range: 28, 31))')).toBeInTheDocument();
   const moves = [...card.querySelectorAll('.report-flow-moves li')].map((item) => item.textContent);
   expect(moves).toEqual([
     '(report-changed-move: (report-legend-no-opinion), (report-badge-agree), 6)',

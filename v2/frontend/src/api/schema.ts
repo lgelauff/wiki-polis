@@ -3553,10 +3553,13 @@ export interface components {
                     informed: number | null;
                 };
             };
-            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            /** @description Who changed their response (#728): per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. In every final report after close, for every reader, signed in or not; absent from the preliminary results and the site-admin preview. Aggregate counts only, the same for every reader: the reader's own answers follow from personalDelta on the statement, in their own view only. */
             answerChanges?: {
                 featuredStatementId: number;
-                table: components["schemas"]["AnswerTable"];
+                /** @description Fewer people than the reporting floor (10 by default) answered this statement in both rounds: counts is null. */
+                belowFloor: boolean;
+                /** @description The table of people, rows by Explore answer and columns by informed answer. A move (a cell off the diagonal) of 1 to 4 people is null: fewer than 5. The diagonal, people who gave the same response twice, is exact. No total is sent, so a null cannot be worked back from one. Null when belowFloor. */
+                counts: (number | null)[][] | null;
             }[];
         };
         ResultsMetaStatement: {
@@ -3649,7 +3652,7 @@ export interface components {
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
             /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
-            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds, in that reader's own response; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
             /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
             arguments?: {
