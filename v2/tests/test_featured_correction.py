@@ -187,6 +187,22 @@ def test_the_moderation_log_says_who_corrected_which_statement(
             for row in events] == [('StatementCorrected', 11, 'OrganizerOla', None)]
 
 
+
+def test_a_correction_row_shows_the_text_of_a_statement_that_is_shown(
+    client, conversation, selection,
+):
+    organizer = _staff(conversation, 'organizer', name='OrganizerOla')
+    login(client, organizer.mw_username)
+    _correct(client, conversation, selection)
+    buckets = ([], [{'tid': 11, 'txt': 'We shoud meet less.'}], [])
+
+    with patch('app._load_statement_buckets', return_value=buckets):
+        events = client.get('/api/v1/conversations/test-conv/moderation-log').get_json()['data']['events']
+
+    # Catches a correction row left without text, which the log page reads as hidden.
+    assert [(row['action'], row['statementId'], row['statementText'])
+            for row in events] == [('StatementCorrected', 11, 'We shoud meet less.')]
+
 def test_the_workspace_offers_correction_only_in_the_window(
     admin_client, client, conversation, selection,
 ):
