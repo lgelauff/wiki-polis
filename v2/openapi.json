@@ -2089,8 +2089,9 @@
             "type": "object",
             "required": ["statementProgress"],
             "additionalProperties": false,
-            "properties": {"statementProgress": {"type": "boolean"}}
+            "properties": {"statementProgress": {"type": "boolean"}, "informedProgress": {"type": "boolean", "description": "False when the informed opinion phase has opened and its counts could not be read"}}
           },
+          "informedStarted": {"type": "boolean", "description": "Whether the informed opinion phase has opened (#690): each row then has informedProgress besides statementProgress, and the list says which phase each count belongs to"},
           "capabilities": {
             "type": "object",
             "required": ["setParticipantAccess"],
@@ -2118,6 +2119,13 @@
           "username": {"type": ["string", "null"], "description": "The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only."},
           "pseudonym": {"type": "string"},
           "statementProgress": {
+            "oneOf": [
+              {"$ref": "#/components/schemas/AdminStatementProgress"},
+              {"type": "null"}
+            ]
+          },
+          "informedProgress": {
+            "description": "Progress on the featured statements in the informed opinion phase, counted as the person's own screen counts it (#690). Null before that phase opens, or when it cannot be read.",
             "oneOf": [
               {"$ref": "#/components/schemas/AdminStatementProgress"},
               {"type": "null"}

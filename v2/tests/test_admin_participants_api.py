@@ -68,7 +68,7 @@ def test_admin_roster_api_uses_shared_scoped_engagement_projection(
         'slug': conversation.slug,
         'title': conversation.title,
     }
-    assert data['dataAvailability'] == {'statementProgress': True}
+    assert data['dataAvailability'] == {'statementProgress': True, 'informedProgress': True}
     assert data['participants'] == [{
         'participantId': participant.id,
         'username': 'testuser',
@@ -78,6 +78,7 @@ def test_admin_roster_api_uses_shared_scoped_engagement_projection(
         'lastEngagementAt': '2026-08-13T09:30:00Z',
         'canWithdrawAccess': False,
         'access': {'banned': False, 'changedAt': None, 'summary': None},
+        'informedProgress': None,
     }]
     serialized = json.dumps(data)
     assert participant.xid not in serialized
