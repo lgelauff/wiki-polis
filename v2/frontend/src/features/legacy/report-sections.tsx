@@ -187,8 +187,9 @@ export function ReportHighlights({report}: {report: Report}) {
     : agree.length ? msg('report-hl-majority-agree', agree.length)
     : disagree.length ? msg('report-hl-majority-disagree', disagree.length)
     : msg('report-hl-majority-none');
-  const more = (rows: Statement[]) => rows.length > HIGHLIGHT_ROWS
-    && <p className="report-hl-more"><a href="#report-clear-majority">{msg('report-hl-more', rows.length - HIGHLIGHT_ROWS)}</a></p>;
+  // The count in each line is the full list; the table stops at HIGHLIGHT_ROWS and links the rest.
+  const more = (rows: Statement[], target: string) => rows.length > HIGHLIGHT_ROWS
+    && <p className="report-hl-more"><a href={`#${target}`}>{msg('report-hl-more', rows.length - HIGHLIGHT_ROWS)}</a></p>;
   return <section className="report-section report-highlights" aria-labelledby="report-highlights">
     <div className="report-hl-head">
       <h2 className="report-section-heading" id="report-highlights">{msg('report-hl-heading')}</h2>
@@ -200,15 +201,16 @@ export function ReportHighlights({report}: {report: Report}) {
         <p className="report-hl-line"><strong>{majorityLine}</strong></p>
         <p className="report-hl-meta"><HighlightPhases report={report} /><Details target="report-clear-majority" /></p>
         {agree.length > 0 && <HighlightTable report={report} statements={agree.slice(0, HIGHLIGHT_ROWS)} caption={msg('report-clear-majority-agree-heading')} side="agree" />}
-        {more(agree)}
+        {more(agree, 'report-clear-majority')}
         {disagree.length > 0 && <HighlightTable report={report} statements={disagree.slice(0, HIGHLIGHT_ROWS)} caption={msg('report-clear-majority-disagree-heading')} side="disagree" />}
-        {more(disagree)}
+        {more(disagree, 'report-clear-majority')}
       </li>
       <li>
         <p className="report-hl-line"><strong>{split.length ? msg('report-hl-split', split.length) : msg('report-hl-split-none')}</strong></p>
         {split.length > 0 && <>
           <p className="report-hl-meta"><PhaseSymbol phase={ROUND_PHASE[shownRounds(report).at(-1)!]} /><Details target="report-split" /></p>
           <SplitTable report={report} statements={split.slice(0, HIGHLIGHT_ROWS)} />
+          {more(split, 'report-split')}
         </>}
       </li>
     </ul>
@@ -267,7 +269,7 @@ export function ReportResponses({report}: {report: Report}) {
   const msg = useMessage();
   const rule = useClearMajorityRule(report.publication);
   const majority = rankClearMajority(report.statements);
-  const split = rankSplit(report).slice(0, HIGHLIGHT_ROWS);
+  const split = rankSplit(report);
   return <section className="report-section" aria-labelledby="report-responses">
     <h2 className="report-section-heading" id="report-responses">{msg('report-responses-heading')}</h2>
     <h3 className="report-section-sub-heading" id="report-clear-majority">{msg('report-clear-majority')} <HighlightPhases report={report} /></h3>
