@@ -17,6 +17,12 @@ function ResultsJoinRequired() {
   return <LegacyShell><p role="status">{msg('results-join-required')}</p></LegacyShell>;
 }
 
+/** The results are not open yet (409). Say so instead of leaving the page blank. */
+function ResultsNotOpen() {
+  const msg = useMessage();
+  return <LegacyShell><p role="status">{msg('results-not-open')}</p></LegacyShell>;
+}
+
 export class ResultsAccessBoundary extends Component<
   {children: ReactNode},
   {error: unknown | null}
@@ -33,6 +39,9 @@ export class ResultsAccessBoundary extends Component<
     }
     if (this.state.error instanceof ApiContractError && this.state.error.code === 'forbidden') {
       return <ResultsJoinRequired />;
+    }
+    if (this.state.error instanceof ApiContractError && this.state.error.code === 'conflict') {
+      return <ResultsNotOpen />;
     }
     if (this.state.error) throw this.state.error;
     return this.props.children;

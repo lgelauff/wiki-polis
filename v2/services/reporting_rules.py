@@ -198,9 +198,13 @@ def agreement(agree: int, disagree: int, *, floor: int | None = None,
 
 
 CLEAR_MAJORITY_SHARE = Fraction(2, 3)
+# Before the final report the page shows 10% bands, and a statement listed at two thirds
+# would place a share in the 60-70% band exactly either side of 66.7%. 70% is a band edge,
+# so in the banded view the list says nothing the bands do not (owner, 2026-12-18).
+CLEAR_MAJORITY_BANDED_SHARE = Fraction(7, 10)
 
 
-def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
+def clear_majority(counts: dict, *, floor: int | None = None, banded: bool = False) -> dict:
     """The clear-majority list (#699; owner 2026-12-17 and 2026-12-18): which statements
     are listed, and on which side.
 
@@ -209,16 +213,18 @@ def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
     already use. A statement is listed for (``'for'``) when at least two thirds of those
     responses agree, and against (``'against'``) when at least two thirds disagree (both
     cannot hold), with no condition per opinion group, and only if its tally is shown
-    (``floor``, #233). Observed shares only: no significance test (owner, 2026-12-18).
-    A key that is not listed is left out.
+    (``floor``, #233). ``banded`` is the live preliminary view, whose percentages are
+    bands: there the share is at least 70% (CLEAR_MAJORITY_BANDED_SHARE). Observed shares
+    only: no significance test (owner, 2026-12-18). A key that is not listed is left out.
     """
     floor = min_total() if floor is None else floor
+    share = CLEAR_MAJORITY_BANDED_SHARE if banded else CLEAR_MAJORITY_SHARE
     listed = {}
     for key, (agree, disagree, responses) in counts.items():
         if responses < floor or responses <= 0:
             continue
         for side, count in (('for', agree), ('against', disagree)):
-            if Fraction(count, responses) >= CLEAR_MAJORITY_SHARE:
+            if Fraction(count, responses) >= share:
                 listed[key] = side
     return listed
 
