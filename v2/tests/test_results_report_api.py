@@ -40,9 +40,10 @@ def _results(*, pg_available=True):
     }
 
 
-# Among 100 people who responded in both rounds, 10 started agreeing and none stopped: a
-# paired shift of +10 points that the test finds significant (#728).
-PAIRED_CHANGES = ([(8, 80)], {80: {(-1, -1): 50, (1, -1): 10, (0, 0): 40}})
+# Among 100 people who responded in both rounds, 12 started agreeing and none stopped: a
+# paired shift of +12 points that the test finds significant (#728). The two rounds' own
+# shares (60% and 70%) would give +10: the report must carry the paired figure.
+PAIRED_CHANGES = ([(8, 80)], {80: {(-1, -1): 50, (1, -1): 12, (0, 0): 38}})
 
 
 def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
@@ -88,7 +89,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
         'agree': 70, 'pass': 20, 'disagree': 10,
     }
     assert data['statements'][0]['informed']['counts'] is None
-    assert data['statements'][0]['agreementShift'] == 10
+    assert data['statements'][0]['agreementShift'] == 12
     # The clear-majority list (#699) is set by the last round, informed opinion: 14 of 20
     # (70%) agree there, so it is listed for. Explore's 12 of 20 (60%) would not have listed it.
     assert data['statements'][0]['clearMajority'] == {'round': 'informed', 'side': 'for'}

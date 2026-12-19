@@ -222,7 +222,7 @@ def test_the_final_report_keeps_whole_percentages_and_the_shift(
     statement = data['statements'][0]
     assert statement['initial']['percentages'] == {'agree': 60, 'pass': 15, 'disagree': 25}
     assert statement['informed']['percentages'] == {'agree': 70, 'pass': 20, 'disagree': 10}
-    assert statement['agreementShift'] == 10
+    assert statement['agreementShift'] == 12      # paired, not 70% - 60%
     assert (statement['informed']['counts'] is not None) is joined
 
 
