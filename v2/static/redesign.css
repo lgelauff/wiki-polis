@@ -74,7 +74,7 @@
 .role-chip--organizer    .role-chip-dot { background: var(--pass); }
 .role-chip--moderator    { border-color: var(--hairline); }
 .role-chip--moderator    .role-chip-dot { background: var(--muted); }
-.role-chip--admin        { border-color: rgba(180,83,9,0.4);   background: rgba(180,83,9,0.07);  color: var(--spot); }
+.role-chip--admin        { border-color: rgba(52,73,94,0.4);   background: rgba(52,73,94,0.07);  color: var(--spot); }
 .role-chip--admin        .role-chip-dot { background: var(--spot); }
 
 .role-bar-context {
@@ -156,16 +156,16 @@
   margin: 0 0 12px;
   padding: 9px 13px;
   border-radius: 8px;
-  background: rgba(180,83,9,0.06);
-  border: 1px solid rgba(180,83,9,0.3);
+  background: rgba(52,73,94,0.06);
+  border: 1px solid rgba(52,73,94,0.3);
   font-size: 12.5px;
   color: var(--spot);
 }
 [data-mode="advanced"] .box-adv-note { display: flex; }
 
-/* advanced box gets a subtle amber inset rail so it reads as "off the rails"
+/* advanced box gets a subtle spot-colour inset rail so it reads as "off the rails"
    without colouring the whole page */
-[data-mode="advanced"] .phase-hero { box-shadow: inset 4px 0 0 rgba(180,83,9,0.35), 0 1px 2px rgba(0,0,0,0.02); }
+[data-mode="advanced"] .phase-hero { box-shadow: inset 4px 0 0 rgba(52,73,94,0.35), 0 1px 2px rgba(0,0,0,0.02); }
 
 /* ── 2. Console layout + section rhythm ─────────────────────────────────────*/
 
@@ -227,7 +227,7 @@
 
 .status-pill--active    { background: rgba(31,138,91,0.12);  color: var(--success); }
 .status-pill--active    .status-pill-dot { background: var(--success); }
-.status-pill--paused    { background: rgba(180,83,9,0.12);   color: var(--spot); }
+.status-pill--paused    { background: rgba(52,73,94,0.12);   color: var(--spot); }
 .status-pill--paused    .status-pill-dot { background: var(--spot); }
 .status-pill--closed    { background: var(--surface2);       color: var(--muted); }
 .status-pill--closed    .status-pill-dot { background: var(--muted); }
@@ -344,12 +344,11 @@
   margin-top: 18px;
   padding: 11px 14px;
   border-radius: 8px;
-  background: rgba(180,83,9,0.10);
-  border: 1px solid rgba(180,83,9,0.45);
+  background: rgba(52,73,94,0.10);
+  border: 1px solid rgba(52,73,94,0.45);
   font-size: 13px;
-  /* Darker than --spot (#b45309): at 13px on the tinted amber panel --spot lands
-     ~4.2:1, under AA. #7c2d12 clears 4.5:1 on this background (#165 a11y). */
-  color: #7c2d12;
+  /* --spot is 7:1 or better on this tinted panel (#165 a11y). */
+  color: var(--spot);
 }
 
 /* readiness + move-on launcher footer */

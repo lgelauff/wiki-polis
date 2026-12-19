@@ -3,7 +3,7 @@ import {useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
-import {ClearMajorityMark} from './clear-majority-mark';
+import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 
 type Report = components['schemas']['ResultsReport'];
@@ -265,12 +265,13 @@ function CardList({report, statements, marked}: {report: Report; statements: Sta
 /** Responses: the clear-majority lists (#699) and where people split, as statement cards. */
 export function ReportResponses({report}: {report: Report}) {
   const msg = useMessage();
+  const rule = useClearMajorityRule(report.publication);
   const majority = rankClearMajority(report.statements);
   const split = rankSplit(report).slice(0, HIGHLIGHT_ROWS);
   return <section className="report-section" aria-labelledby="report-responses">
     <h2 className="report-section-heading" id="report-responses">{msg('report-responses-heading')}</h2>
     <h3 className="report-section-sub-heading" id="report-clear-majority">{msg('report-clear-majority')} <HighlightPhases report={report} /></h3>
-    <p className="muted report-rule">{msg('report-clear-majority-rule')}</p>
+    <p className="muted report-rule">{rule}</p>
     {majority.length === 0 && <p>{msg('report-hl-majority-none')}</p>}
     {(['for', 'against'] as const).map((side) => {
       const rows = majority.filter((statement) => statement.clearMajority!.side === side);

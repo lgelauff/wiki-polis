@@ -7,7 +7,7 @@ import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/nu
 import {ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
-import {ClearMajorityMark} from './clear-majority-mark';
+import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
@@ -45,6 +45,7 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   const formatCount = useParticipantCountFormat();
   const {divisive} = rankOpinionStatements(data.statements, 'informed');
   const clearMajority = rankClearMajority(data.statements);
+  const clearMajorityRule = useClearMajorityRule(data.publication);
   const hasRankedResults = clearMajority.length > 0 || divisive.length > 0;
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);
@@ -69,7 +70,7 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
         <>
           {clearMajority.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-clear-majority')}</h3>
-            <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-clear-majority-rule')}</p>
+            <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{clearMajorityRule}</p>
             {(['for', 'against'] as const).map((side) => {
               const rows = clearMajority.filter((statement) => statement.clearMajority!.side === side);
               return rows.length > 0 && <div key={side}>

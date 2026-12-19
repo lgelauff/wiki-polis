@@ -193,7 +193,8 @@ test('the clear-majority list holds what the server listed: agree then disagree,
   // Named for screen readers, not by the glyph; each side has its own name.
   expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
   expect(marks[2]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✗');
-  for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(mark.getAttribute('title'));
+  // Read after the statement text with a separator, so the two do not run together.
+  for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(`, ${mark.getAttribute('title')}`);
   expect(marks[0]!.getAttribute('title')).not.toBe(marks[2]!.getAttribute('title'));
   // Each side under its own subheading, agree first.
   const subheadings = Array.from(section.querySelectorAll('h4')).map((node) => node.textContent);
@@ -239,7 +240,7 @@ test('the public view shows percentages without the number of responses', async 
     viewer: {participating: false, pseudonym: null, revealState: null},
   });
 
-  expect((await screen.findAllByText('60% agree · 25% disagree · 15% pass', {}, {timeout: 5000}))[0]).toBeVisible();
+  expect((await screen.findAllByText('60% agree · 25% disagree · 15% no opinion', {}, {timeout: 5000}))[0]).toBeVisible();
   for (const label of document.querySelectorAll('.p6-bar-label')) {
     expect(label).not.toHaveTextContent(/\d+ responses/);
   }
@@ -556,4 +557,14 @@ test('a report whose process has no informed round leaves its sections out', asy
   expect(screen.queryByText(testMessages['report-informed-pending']!)).toBeNull();
   expect(screen.queryByRole('heading', {name: testMessages['report-matched-heading']!})).toBeNull();
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
+});
+
+test('under qqx, the final report states the two-thirds rule, not the preliminary 70% (#699)', async () => {
+  renderAsQqx();
+  const first = reportFixture.statements[0]!;
+  renderReport({...reportFixture, statements: [{...first, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
+  await screen.findByRole('heading', {name: '(report-clear-majority)'}, {timeout: 5000});
+
+  expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
+  expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
 });

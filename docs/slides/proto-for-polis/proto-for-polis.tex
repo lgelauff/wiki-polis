@@ -1,0 +1,361 @@
+\documentclass[10pt,t]{beamer}
+
+% Build:  latexmk -pdf proto-walkthrough.tex   (run in this folder)
+%
+% Layout: Flushing, research variant (crimson / silver / off-white).
+% beamerthemeFlushing.sty sits next to this file, copied unchanged.
+\usetheme{Flushing}
+
+%----------- Packages -------------
+
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url,hyperref}
+\usepackage{tabularx,array}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{xcolor}
+\usepackage{appendixnumberbeamer}
+\usepackage{qrcode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+% Figures come from the repo where they can; crops made for this deck are in img/.
+\graphicspath{{../proto-walkthrough/img/}{../../../guidance/assets/}}
+
+%----------- Layout -------------
+
+\colorlet{flcrimson}{Flushingprimary}
+\colorlet{flsilver}{Flushingsecondary}
+\colorlet{flbg}{Flushingbg}
+\colorlet{fltext}{Flushingtext}
+
+\title[Proto for the Polis community]{Proto: Polis, the wiki way}\subtitle{What we kept, what we added, what we learned}
+\author{Lodewijk Gelauff}
+\institute{\mbox{}}
+\date{\today}
+
+\setbeamercolor{button}{bg=flcrimson, fg=white}
+
+\newcommand{\ui}[1]{\textcolor{flcrimson}{\textbf{#1}}}
+\newcommand{\nohyph}{\hyphenpenalty=10000\relax\exhyphenpenalty=10000\relax}
+\newcommand{\scope}[1]{\textcolor{flsilver}{\footnotesize #1}}
+
+% Placeholder for a screenshot that still has to be taken: \shot{height}{what to show}
+\newcommand{\shot}[2]{%
+    \begin{tikzpicture}
+        \node[draw=flsilver, dashed, rounded corners=2pt, fill=white,
+              minimum height=#1, text width=0.92\linewidth, align=center,
+              font=\footnotesize\nohyph, text=flsilver, inner sep=3pt]
+              {Screenshot to add\\[1mm] #2};
+    \end{tikzpicture}}
+% Same, for a mobile screenshot cropped to the part that matters: portrait box.
+% \mshot{width}{what to show}; height is fixed so pairs line up.
+\newcommand{\mshot}[2]{%
+    \begin{tikzpicture}
+        \node[draw=flsilver, dashed, rounded corners=4pt, fill=white,
+              minimum height=44mm, text width=#1, align=center,
+              font=\scriptsize\nohyph, text=flsilver, inner sep=3pt]
+              {Mobile screenshot to add\\[1mm] #2};
+    \end{tikzpicture}}
+
+% QR code pinned to the same bottom-right corner on every slide that has one.
+% Drawn in the background template, so frame content and the default shrink cannot move it.
+% Use: {\cornerqr{url}{label} \begin{frame}...\end{frame}}  (braces keep it to one frame)
+\newcommand{\Cqrurl}{}\newcommand{\Cqrlabel}{}
+\newcommand{\cornerqr}[2]{\renewcommand{\Cqrurl}{#1}\renewcommand{\Cqrlabel}{#2}}
+\addtobeamertemplate{background}{}{%
+    \ifx\Cqrurl\empty\else
+    \begin{tikzpicture}[remember picture, overlay]
+        \node[anchor=south east, align=center, inner sep=0pt, font=\scriptsize]
+            at ([xshift=-5mm, yshift=9mm]current page.south east)
+            {\href{\Cqrurl}{\qrcode[height=20mm]{\Cqrurl}}\\[1.5mm]\href{\Cqrurl}{\Cqrlabel}};
+    \end{tikzpicture}%
+    \fi}
+
+\tikzset{
+    orgbox/.style={draw=flsilver, rounded corners=3pt, fill=white, font=\scriptsize\nohyph,
+                   text width=14mm, minimum height=9mm, align=center, inner sep=2pt},
+    parbox/.style={draw=flcrimson, rounded corners=3pt, fill=flcrimson, text=white,
+                   font=\scriptsize\bfseries\nohyph, text width=14mm, minimum height=9mm,
+                   align=center, inner sep=2pt},
+    zig/.style={-{Stealth[length=2mm]}, thick, flsilver},
+    lane/.style={font=\scriptsize\bfseries, text=flsilver},
+}
+
+\begin{document}
+
+%%%%%%%%%%% Context
+\section{Context}
+
+{
+\setbeamertemplate{headline}[Flushing plain]
+\cornerqr{https://proto.wiki}{\ui{proto.wiki}}
+\begin{frame}
+    \titlepage
+\end{frame}
+}
+
+\begin{frame}{Proto in one slide}
+    An adaptation of Polis for the Wikimedia movement.
+    \begin{itemize}
+        \item Polis does the core: atomic statements, Agree / Pass / Disagree, opinion groups
+        \medskip
+        \item Proto adds what a wiki community needs around it: Wikimedia login, pseudonyms,
+              an organizer who moves the consultation through phases
+        \medskip
+        \item Two additions to the method: \ui{arguments} for and against the statements
+              that matter, and a second, \ui{informed} round of responses
+    \end{itemize}
+    \par\vspace{1.2\baselineskip}
+    \centering
+    \includegraphics[width=0.70\linewidth]{statement-box.png}
+\end{frame}
+
+{
+\cornerqr{https://diff.wikimedia.org/2026/09/06/a-different-way-to-find-common-ground/}%
+         {\color{flsilver}Diff, September 2026}
+\begin{frame}{Why Wikimedia needs this}
+    \small
+    Wikimedia decides through RfCs and similar proposals.
+    \medskip
+    \begin{itemize}
+        \item They work well to settle content questions
+        \medskip
+        \item For a nuanced social question they work against us:
+        \begin{itemize}
+            \item they amplify the sharpest disagreement
+            \item names next to opinions invite herding and anchoring
+            \item walls of text discourage new contributors
+            \item having an opinion is not enough: you have to defend it
+        \end{itemize}
+    \end{itemize}
+    \par\vspace{1.2\baselineskip}
+    \parbox{0.72\linewidth}{Polis answers most of this. What it lacks for us is the step from
+    ``where do we stand'' to ``why'', and a way to see what the reasons change.}
+\end{frame}
+}
+
+%%%%%%%%%%% Kept
+\section{Kept}
+
+\begin{frame}{What we kept from Polis, unchanged}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.48\linewidth}
+            \ui{Method}
+            \begin{itemize}
+                \item Short atomic statements
+                \item Agree, Pass, Disagree
+                \item Participants add statements
+                \item No replies, no threads
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.48\linewidth}
+            \ui{Engine}
+            \begin{itemize}
+                \item Semi-random statement routing
+                \item PCA and clustering into opinion groups
+                \item Consensus and representative statements
+                \item Moderation buckets
+            \end{itemize}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    Stock Polis with stock Particiapi in front of it: no fork. Proto never reimplements the math.
+\end{frame}
+
+%%%%%%%%%%% Added
+\section{Added}
+
+\begin{frame}{A consultation is a process, not one conversation}
+    \centering\vspace{4mm}
+    \begin{tikzpicture}[x=15mm, y=10mm]
+        \fill[flsilver!12] (-0.55,1.15) rectangle (6.55,2.85);
+        \fill[flcrimson!7] (-0.55,-0.85) rectangle (6.55,0.85);
+        \node[lane, anchor=south west] at (-0.55,2.85) {Organizer};
+        \node[lane, anchor=north west] at (-0.55,-0.85) {Participants};
+        \foreach \i/\t in {0/Preparation,2/Featured selection,4/Cleanup}
+            \node[orgbox] (n\i) at (\i,2) {\t};
+        \foreach \i/\t in {1/Explore,3/Arguments,5/Informed opinion}
+            \node[parbox] (n\i) at (\i,0) {\t};
+        \node[orgbox, draw=flcrimson, very thick] (n6) at (6,2) {\ui{Report}\\ for everyone};
+        \foreach \a/\b in {0/1,1/2,2/3,3/4,4/5,5/6} \draw[zig] (n\a) -- (n\b);
+    \end{tikzpicture}
+
+    \vspace{8mm}\raggedright\small
+    Explore is a Polis conversation as you know it. The organizer moves it on one phase at a time;
+    shorter routes skip the informed round, or go straight from featured selection to the report.
+\end{frame}
+
+\begin{frame}{Improving statements, not only adding them}
+    \begin{itemize}
+        \item After every response: \ui{suggest different wording} for that statement
+        \medskip
+        \item The new wording enters the normal Polis statement pool, after moderation
+        \medskip
+        \item Proto records that it derives from the original: a lineage of versions,
+              with a similarity score at creation
+        \medskip
+        \item New statements unlock after 10 responses, at most 3 per participant:
+              responding comes first
+    \end{itemize}
+    \par\vspace{1.2\baselineskip}
+    \scope{Polis has no edit. Lineage lets later analysis treat versions of one idea together.}
+\end{frame}
+
+\begin{frame}{Next phase: featured statements}
+    \begin{itemize}
+        \item Proto suggests statements to feature from the Polis analysis:
+        \begin{itemize}
+            \item those that divide the opinion groups most
+            \item those that best represent one group
+        \end{itemize}
+        \medskip
+        \item The organizer decides, following the purpose of the consultation:
+              statements most likely to find support, or the most divisive ones
+        \medskip
+        \item Only featured statements go on to the arguments and the informed round
+    \end{itemize}
+    \par\vspace{1.2\baselineskip}
+    \scope{The short list keeps the next phases small enough to do well.}
+\end{frame}
+
+\begin{frame}{Next phase: arguments}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.44\linewidth}
+            Per featured statement, two things at once:
+            \medskip
+            \begin{enumerate}
+                \item \ui{Add} the arguments for and against that are still missing
+                \medskip
+                \item \ui{Prioritise}: mark the ones that matter most on each side (k-approval)
+            \end{enumerate}
+        \end{column}
+        \begin{column}{0.52\linewidth}
+            \includegraphics[width=\linewidth]{phase-argument-mapping.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    Participants contribute the missing pieces: together they collect the full story on both sides.
+\end{frame}
+
+\begin{frame}{Next phase: informed opinion}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.40\linewidth}
+            \begin{itemize}
+                \item A fresh Polis conversation, seeded with the featured statements
+                \item The arguments are shown next to each statement
+                \item Clean slate: first-round responses do not carry over
+                \item A chance to involve more people: open to those who missed the first round
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.56\linewidth}
+            \includegraphics[width=\linewidth]{phase-informed-voting.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    Comparing the two rounds shows where reading the arguments moved opinion.
+\end{frame}
+
+%%%%%%%%%%% Architecture
+\section{Architecture}
+
+\begin{frame}{Two systems, two stores}
+    \centering
+    \vspace{1mm}
+    \begin{tikzpicture}[
+        node distance=7mm,
+        box/.style={draw=flcrimson, rounded corners=2pt, fill=white, align=left, inner sep=5pt,
+                    text width=0.78\linewidth, font=\footnotesize},
+        arr/.style={-{Stealth[length=2mm]}, thick, flcrimson}]
+        \node[box] (app) {\textbf{Proto app} (Flask, on Toolforge)\\
+            Wikimedia login, consultations, roles, phases, arguments, all pages\\
+            \textcolor{flsilver}{MariaDB: who takes part, under which pseudonym}};
+        \node[box, below=of app] (polis) {\textbf{Polis + Particiapi} (separate server, Docker)\\
+            Statements, responses, opinion groups\\
+            \textcolor{flsilver}{PostgreSQL: responses stored under an opaque id only}};
+        \node[above=4mm of app, font=\footnotesize] (browser) {Browser};
+        \draw[arr] (browser) -- (app);
+        \draw[arr] (app) -- node[right, font=\scriptsize, text=flsilver] {opaque id (xid) only} (polis);
+    \end{tikzpicture}
+
+    \medskip
+    \raggedright
+    The browser never talks to Particiapi: Proto proxies every call. Particiapi runs with its
+    own authentication off, on an internal network.
+\end{frame}
+
+\begin{frame}{Identity: Wikimedia login, Polis never sees it}
+    \begin{itemize}
+        \item The xid is a keyed hash of the Wikimedia user id: stable, but not recomputable
+              without the deployment secret
+        \medskip
+        \item Polis stores responses under that xid; it never sees a username
+        \medskip
+        \item In each conversation you pick a pseudonym, new for that conversation and never reused
+        \medskip
+        \item After close, participants may link their username to their pseudonym;
+              for everyone else the internal link is removed by day 180
+    \end{itemize}
+\end{frame}
+
+%%%%%%%%%%% In practice
+\section{In practice}
+
+\begin{frame}{The first consultations}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.38\linewidth}
+            \begin{itemize}
+                \item nl.wikipedia: the Arbitration Committee, and blocking experienced users
+                \medskip
+                \item About 45 participants each, joining in bursts
+                \medskip
+                \item 80 or more statements from participants in each
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.58\linewidth}
+            \includegraphics{stats-participants.pdf}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    \scope{Draft: Explore phase only, from the export of 9 November 2026. To be redone from the full counts.}
+\end{frame}
+
+%%%%%%%%%%% Questions
+\section{Questions}
+
+\begin{frame}{Questions for the Polis community}
+    \begin{itemize}
+        \item \ui{Statement lineage}: is grouping reworded versions of one idea useful
+              for the clustering upstream?
+        \medskip
+        \item \ui{Two rounds}: is there a better way to compare responses across two
+              conversations than a second Polis conversation?
+        \medskip
+        \item \ui{Choosing featured statements}: how do others go from opinion groups
+              to a short list?
+        \medskip
+        \item \ui{Moderation at scale}: how do you keep up when participants add statements
+              faster than moderators review them?
+    \end{itemize}
+\end{frame}
+
+{
+\cornerqr{https://proto.wiki}{\ui{proto.wiki}}
+\begin{frame}{Thank you}
+    \begin{itemize}
+        \item Proto is Polis with a wiki around it: login, pseudonyms, phases
+        \medskip
+        \item Two additions to the method: arguments, and an informed second round
+        \medskip
+        \item Stock Polis and Particiapi underneath
+    \end{itemize}
+    \par\vspace{2\baselineskip}
+    Try it: \href{https://proto.wiki}{\ui{proto.wiki}} \\
+    \medskip
+    More: \href{https://meta.wikimedia.org/wiki/Proto}{meta.wikimedia.org/wiki/Proto}
+\end{frame}
+}
+
+\end{document}

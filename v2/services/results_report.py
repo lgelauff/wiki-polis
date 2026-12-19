@@ -165,7 +165,9 @@ def build_results_report(
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
     # The clear-majority list (#699): set by the last round whose tally is shown, the
-    # informed opinion round when it was held, else Explore (owner, 2026-12-18).
+    # informed opinion round when it was held, else Explore (owner, 2026-12-18). The live
+    # preliminary view (banded, not report-shaped) lists at 70%, a band edge, so the list
+    # reveals nothing the bands do not; the final report and a preview at two thirds.
     if detailed and informed_held:
         majority_round = 'informed'
     elif detailed and report_shape:
@@ -179,7 +181,7 @@ def build_results_report(
                     int((row.get(row_key) or {}).get('n_disagree') or 0),
                     int((row.get(row_key) or {}).get('n_voters') or 0))
             for index, row in enumerate(results.get('statements', []))
-        })
+        }, banded=not report_shape)
         for index, side in sides.items():
             statements[index]['clearMajority'] = {'round': majority_round, 'side': side}
     # The rounds the preview's numbers and texts come from, as phase identifiers.
