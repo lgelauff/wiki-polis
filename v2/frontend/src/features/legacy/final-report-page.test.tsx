@@ -387,13 +387,19 @@ test('the sections come in their fixed order, without part numbers (#724)', asyn
 
   await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
   const order = [...document.querySelectorAll('h2')].map((heading) => heading.textContent);
-  const fixed = [testMessages['report-hl-heading'], testMessages['report-responses-heading'], testMessages['report-groups-heading'], testMessages['report-howto-heading']];
+  const fixed = [testMessages['report-hl-heading'], testMessages['report-responses-heading'], testMessages['report-landscape-heading'], testMessages['report-howto-heading']];
   const found = fixed.map((name) => order.findIndex((heading) => heading!.startsWith(name!)));
   expect(found.every((index) => index >= 0)).toBe(true);
   expect([...found].sort((left, right) => left - right)).toEqual(found);
   // No part numbering.
   expect(order.join(' ')).not.toMatch(/Part [IVX]/);
 });
+
+/** The table of the Highlights line on where people split. */
+function splitTable(section: HTMLElement) {
+  return [...section.querySelectorAll('.report-hl-list > li')]
+    .find((item) => item.textContent!.includes('People split most'))!.querySelector('table')!;
+}
 
 test('Highlights fill their sentences from the counts and link to Responses (#724)', async () => {
   const first = reportFixture.statements[0]!;
@@ -415,7 +421,7 @@ test('Highlights fill their sentences from the counts and link to Responses (#72
   expect(section).toHaveTextContent('2 statements had a clear majority agree.');
   expect(section).toHaveTextContent('People split most on 2 statements.');
   // Smallest gap between agree and disagree first.
-  const split = [...section.querySelectorAll('table')].at(-1)!;
+  const split = splitTable(section);
   expect([...split.querySelectorAll('tbody th')].map((cell) => cell.textContent)).toEqual(['Split narrow.', 'Split wide.']);
   // Each highlight points to its section in Responses.
   for (const link of within(section).getAllByRole('link', {name: /details/})) {
@@ -435,7 +441,7 @@ test('the split count, the Highlights list and Responses agree: three shown, the
   const heading = await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
   const section = heading.closest<HTMLElement>('section')!;
   expect(section).toHaveTextContent('People split most on 4 statements.');
-  const table = [...section.querySelectorAll('table')].at(-1)!;
+  const table = splitTable(section);
   expect([...table.querySelectorAll('tbody th')].map((cell) => cell.textContent)).toEqual(split.slice(0, 3));
   // The fourth is behind a link to the full list in Responses, which holds all four.
   const more = within(section).getByRole('link', {name: '1 more'});
@@ -506,7 +512,7 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
 test('a preview before the informed round shows the Explore round and the arguments', async () => {
   renderReport(exploreOnlyFixture);
 
-  expect(await screen.findByRole('heading', {name: testMessages['report-argmap-heading']!}, {timeout: 5000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-argmap-heading']}`)}, {timeout: 5000})).toBeVisible();
   // The Explore tallies and the participant-written argument reach the page.
   expect(document.querySelector('.report-card .p6-vote-bar')).not.toBeNull();
   expect(screen.getByText('Shared costs are lower.')).toBeVisible();
@@ -555,7 +561,7 @@ for (const [name, sources, informed, key] of [
 test('a report whose process has no informed round leaves its sections out', async () => {
   renderReport({...exploreOnlyFixture, dataAvailability: {...exploreOnlyFixture.dataAvailability, informedRound: 'skipped'}});
 
-  expect(await screen.findByRole('heading', {name: testMessages['report-argmap-heading']!}, {timeout: 5000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-argmap-heading']}`)}, {timeout: 5000})).toBeVisible();
   expect(screen.queryByText(testMessages['report-informed-pending']!)).toBeNull();
   expect(screen.queryByRole('heading', {name: testMessages['report-matched-heading']!})).toBeNull();
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();

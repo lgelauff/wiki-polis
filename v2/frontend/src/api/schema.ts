@@ -3689,7 +3689,7 @@ export interface components {
             viewerMatchesGroup: boolean | null;
             /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
-            /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
+            /** @description The visible arguments on each side, most supported first, ties by age. In the site-admin preview once the Arguments phase is over, at most 3 per side; in the full final report (joined participants, organizers, site admins) of a route with the Arguments phase, all of them. Absent from the public report. Text only: no author and no counts. */
             arguments?: {
                 for: string[];
                 against: string[];

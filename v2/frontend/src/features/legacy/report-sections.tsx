@@ -3,8 +3,9 @@ import type {ReactNode} from 'react';
 import type {components} from '../../api/schema';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
-import {formatSignedCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {formatCount, formatSignedCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
+import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {FlowCard, SMALL_MOVE} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
@@ -75,6 +76,31 @@ function rankSplit(report: Report) {
     const [agree, disagree] = [percentMidpoint(shares.agree), percentMidpoint(shares.disagree)];
     return agree >= SPLIT_SHARE && disagree >= SPLIT_SHARE ? [{statement, gap: Math.abs(agree - disagree), order}] : [];
   }).sort((left, right) => left.gap - right.gap || byNumber(left, right)).map(({statement}) => statement);
+}
+
+/** Where people split, for the two statements the opinion landscape opens on (#729). */
+export const mostDivisive = rankSplit;
+
+/** Statements that gained support between the rounds: a positive tested shift (#728),
+ *  the largest first, ties by statement number. */
+function rankGained(report: Report) {
+  if (shownRounds(report).length < 2) return [];
+  return report.statements.flatMap((statement, order) => (statement.agreementShift ?? 0) > 0 ? [{statement, order}] : [])
+    .sort((left, right) => right.statement.agreementShift! - left.statement.agreementShift! || byNumber(left, right))
+    .map(({statement}) => statement);
+}
+
+/** The featured statements the server sent arguments for (#729). */
+export function argued(report: Report) {
+  return report.statements.filter((statement) => (statement.arguments?.for.length ?? 0) + (statement.arguments?.against.length ?? 0) > 0);
+}
+
+/** Whether the page has an opinion landscape: two statements together, opinion groups, or
+ *  the note that the informed round is still to come (#729). */
+export function hasLandscape(report: Report) {
+  const informed = informedRound(report);
+  return Boolean((report.resultsAvailable && informed === 'included' && report.answerPairs?.pairs.length)
+    || report.opinionGroups.length || report.initialOpinionGroups?.length || informed === 'pending');
 }
 
 /** Ties go by statement number; a statement without one keeps the server's order. */
@@ -228,6 +254,7 @@ export function ReportHighlights({report}: {report: Report}) {
   const agree = majority.filter((statement) => statement.clearMajority!.side === 'for');
   const disagree = majority.filter((statement) => statement.clearMajority!.side === 'against');
   const split = rankSplit(report);
+  const gained = rankGained(report);
   const majorityLine = agree.length && disagree.length ? msg('report-hl-majority-both', agree.length, disagree.length)
     : agree.length ? msg('report-hl-majority-agree', agree.length)
     : disagree.length ? msg('report-hl-majority-disagree', disagree.length)
@@ -258,9 +285,49 @@ export function ReportHighlights({report}: {report: Report}) {
           {more(split, 'report-split')}
         </>}
       </li>
+      {shownRounds(report).length > 1 && <li>
+        <p className="report-hl-line"><strong>{gained.length ? msg('report-hl-gained', gained.length) : msg('report-hl-gained-none')}</strong></p>
+        {gained.length > 0 && <>
+          <p className="report-hl-meta"><HighlightPhases report={report} /><Details target={report.answerChanges ? 'report-changed' : 'report-responses'} /></p>
+          <HighlightTable report={report} statements={gained.slice(0, HIGHLIGHT_ROWS)} side="agree" />
+          {more(gained, report.answerChanges ? 'report-changed' : 'report-responses')}
+        </>}
+      </li>}
+      {report.opinionGroups.length > 0 && <GroupsHighlight report={report} />}
     </ul>
     <p className="report-hl-foot muted">{msg('report-hl-foot')} <a href="#report-how-to-read">{msg('report-howto-heading')}</a></p>
   </section>;
+}
+
+/** Opinion groups (#729): how many, their sizes, and per group (at most three) the
+ *  statement that sets it apart most, as the server ranks them. Marked experimental. */
+function GroupsHighlight({report}: {report: Report}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percentage = useReportedPercentFormat();
+  const formatRange = useParticipantCountFormat();
+  const groups = report.opinionGroups;
+  const sizes = groups.map((group) => group.memberCount === null ? null
+    : typeof group.memberCount === 'number' ? formatCount(locale, group.memberCount) : formatRange(group.memberCount));
+  const line = sizes.every((size) => size !== null)
+    ? msg('report-hl-groups', groups.length, listOf(locale, sizes as string[]))
+    : msg('report-groups-sub', groups.length);
+  const rows = groups.slice(0, HIGHLIGHT_ROWS).flatMap((group, index) => group.positions[0] ? [{position: group.positions[0], index}] : []);
+  return <li>
+    <p className="report-hl-line"><strong>{line}</strong> <span className="report-tag">{msg('report-groups-experimental')}</span></p>
+    <p className="report-hl-meta"><PhaseSymbol phase={ROUND_PHASE[shownRounds(report).at(-1)!]} /><Details target="report-groups" /></p>
+    {rows.length > 0 && <table className="report-hl-table">
+      <thead><tr>
+        <th scope="col"><span className="sr-only">{msg('report-col-statement')}</span></th>
+        <th scope="col" className="report-hl-num">{msg('report-hl-col-group')}</th>
+      </tr></thead>
+      <tbody>{rows.map(({position, index}) => <tr key={index}>
+        <th scope="row">{position.statement} <span className="muted">({msg('report-group-label', index + 1)})</span></th>
+        <td className="report-hl-num">{position.percentage !== null && percentage(position.percentage)}{' '}
+          {msg(position.choice === 'agree' ? 'report-badge-agree' : 'report-badge-disagree')}</td>
+      </tr>)}</tbody>
+    </table>}
+  </li>;
 }
 
 function SplitTable({report, statements}: {report: Report; statements: Statement[]}) {
@@ -373,8 +440,9 @@ export function ReportContents({report}: {report: Report}) {
     ['report-highlights', msg('report-hl-heading')],
     ['report-responses', msg('report-responses-heading')],
     ...(report.statementFamilies ? [['report-families', msg('report-families-heading')] as [string, string]] : []),
-    ['report-arguments', msg('report-argmap-heading')],
+    ...(argued(report).length > 0 || report.publication === 'preview' ? [['report-arguments', msg('report-argmap-heading')] as [string, string]] : []),
   ] : [];
+  if (hasLandscape(report)) parts.push(['report-landscape', msg('report-landscape-heading')]);
   parts.push(['report-how-to-read', msg('report-howto-heading')]);
   return <nav className="report-contents" aria-labelledby="report-contents">
     <h2 className="report-contents-heading" id="report-contents">{msg('report-contents-heading')}</h2>

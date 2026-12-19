@@ -1098,8 +1098,9 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
 _REPORT_ARGUMENTS_PER_SIDE = 3
 
 
-def _attach_report_arguments(results: dict | None) -> None:
-    """Add each report row's arguments: the visible ones with the most support per side.
+def _attach_report_arguments(results: dict | None, *, per_side: int | None = _REPORT_ARGUMENTS_PER_SIDE) -> None:
+    """Add each report row's arguments: the visible ones with the most support per side,
+    at most ``per_side`` of them (None: all, for the full final report, #729).
 
     Ranked as the informed opinion cards rank them (support, then age). Only the text
     leaves here: no author, and no support counts.
@@ -1119,7 +1120,7 @@ def _attach_report_arguments(results: dict | None) -> None:
         for argument in ranked:
             side = sides.get(argument.side)
             if (argument.featured_statement_id == row['fs_id'] and side is not None
-                    and len(side) < _REPORT_ARGUMENTS_PER_SIDE):
+                    and (per_side is None or len(side) < per_side)):
                 side.append(argument.body)
         row['arguments'] = sides
 
@@ -3896,6 +3897,11 @@ def _results_report_api_payload(slug: str) -> dict:
             )
         if pairs_offered:
             answer_pairs = _answer_pairs(conv, results, result_filter)
+    # Every visible argument, for the full final report only (#729): participant text, so
+    # not in the public report. A copy of the rows, never the ones a builder may cache.
+    if conv.closed_at and full_view and results and _route_has_phase(conv, 'argument_mapping'):
+        results = {**results, 'statements': [dict(row) for row in results.get('statements', [])]}
+        _attach_report_arguments(results, per_side=None)
     meta_statements = meta_by_group = families = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins

@@ -158,8 +158,9 @@ def build_results_report(
             # change table: only where that table is shown.
             'personalDelta': _personal_delta(row) if personal_lens and changes_shown else None,
         })
-        if preview:
-            # Preview only (#598): the public route has no audience gate for these (#568).
+        if preview or (final and full_view and row.get('arguments') is not None):
+            # The preview (#598) and the full final report (#729): the public report has
+            # no audience gate for participant text (#568).
             statements[-1]['arguments'] = {
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),

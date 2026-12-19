@@ -1,8 +1,9 @@
-import {useId, useState} from 'react';
+import {useId, useState, type CSSProperties} from 'react';
 
 import type {components} from '../../api/schema';
-import {useMessage} from '../../i18n/messages';
-import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {useLocale, useMessage} from '../../i18n/messages';
+import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {mostDivisive} from './report-sections';
 import {answerLabel} from './results-support-line';
 
 type Report = components['schemas']['ResultsReport'];
@@ -18,15 +19,20 @@ function tableAnswerLabel(msg: ReturnType<typeof useMessage>, choice: Choice) {
 /** The order of rows and columns the server uses for each table shape. */
 const GRID = ['agree', 'pass', 'disagree'] as const;
 const QUADRANTS = ['agree', 'disagree'] as const;
+/** In the opinion landscape a box of fewer people shows "fewer than" this (#729). */
+const SMALL_BOX = 5;
 
 /** A cross table of answers as an HTML table, which is its own text equivalent. `own` is
  *  the viewer's own cell (row answer, column answer), marked by a label and a border.
- *  Before close each cell is a band of ten points, after close a whole percent. */
-function AnswerTable({table, order, label, rowTitle, columnTitle, own}: {
+ *  Before close each cell is a band of ten points, after close a whole percent. `shaded`
+ *  is the opinion landscape's grid (#729): each box in a neutral grey as dark as its share,
+ *  and a box of 1-4 people as "fewer than 5", without its share. */
+function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = false}: {
   table: Table; order: readonly Choice[]; label: string; rowTitle: string; columnTitle: string;
-  own: readonly [Choice, Choice] | null;
+  own: readonly [Choice, Choice] | null; shaded?: boolean;
 }) {
   const msg = useMessage();
+  const locale = useLocale();
   const format = useReportedPercentFormat();
   if (!table.percentages) return null;
   return <div className="lens-grid-scroll">
@@ -43,9 +49,17 @@ function AnswerTable({table, order, label, rowTitle, columnTitle, own}: {
         <th scope="row">{tableAnswerLabel(msg, rowChoice)}</th>
         {order.map((columnChoice, column) => {
           const mine = own !== null && own[0] === rowChoice && own[1] === columnChoice;
-          return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}`}>
-            <span className="lens-cell-share">{format(table.percentages![row]![column]!)}</span>
-            {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', table.counts[row]![column]!)}</span>}
+          const count = table.counts?.[row]?.[column];
+          const small = shaded && count !== undefined && count > 0 && count < SMALL_BOX;
+          const share = table.percentages![row]![column]!;
+          const style = shaded && !small && typeof share === 'number' ? {'--share': share} as CSSProperties : undefined;
+          return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}${shaded ? ' lens-cell--shaded' : ''}`} style={style}>
+            {small
+              ? <span className="lens-cell-share">{msg('results-count-under', formatCount(locale, SMALL_BOX))}</span>
+              : <>
+                <span className="lens-cell-share">{format(share)}</span>
+                {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', count!)}</span>}
+              </>}
             {mine && <span className="lens-cell-own">{msg('results-lens-you')}</span>}
           </td>;
         })}
@@ -64,14 +78,19 @@ function useBaseText() {
 
 /** Two featured statements against each other in the informed opinion round (#229). The
  *  server sends this only where the consultation is large enough; the viewer's own cell
- *  comes from their own answers on the statement rows, when the server sent those. */
-export function ResultsAnswerPairs({report, headingLevel}: {report: Report; headingLevel: 2 | 3}) {
+ *  comes from their own answers on the statement rows, when the server sent those.
+ *  `landscape` is the final report's opinion landscape (#729): agree and disagree only, in
+ *  greys, opening on the two most divisive statements. */
+export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {report: Report; headingLevel: 2 | 3; landscape?: boolean}) {
   const msg = useMessage();
   const baseText = useBaseText();
   const rowsId = useId();
   const columnsId = useId();
   const view = report.answerPairs ?? null;
-  const first = view?.default ?? view?.pairs[0] ?? null;
+  const offered = new Set(view?.pairs.flatMap((pair) => pair.quadrants.belowFloor ? [] : [`${pair.a}:${pair.b}`, `${pair.b}:${pair.a}`]));
+  const divisive = landscape ? mostDivisive(report).map((statement) => statement.featuredStatementId) : [];
+  const split = divisive.length > 1 && offered.has(`${divisive[0]}:${divisive[1]}`) ? {a: divisive[0]!, b: divisive[1]!} : null;
+  const first = split ?? view?.default ?? view?.pairs[0] ?? null;
   const [rows, setRows] = useState<number | null>(first?.a ?? null);
   const [columns, setColumns] = useState<number | null>(first?.b ?? null);
   const [withPass, setWithPass] = useState(false);
@@ -83,38 +102,38 @@ export function ResultsAnswerPairs({report, headingLevel}: {report: Report; head
   if (!stored) return null;
   // The server stores each pair once, rows for `a`; turn it when the viewer put `b` in the rows.
   const turned = stored.a !== rows;
-  const source = withPass ? stored.grid : stored.quadrants;
+  const source = withPass && !landscape ? stored.grid : stored.quadrants;
   const turn = <Cell,>(matrix: Cell[][] | null) => matrix && turned ? matrix[0]!.map((_, column) => matrix.map((row) => row[column]!)) : matrix;
   const table: Table = {...source, percentages: turn(source.percentages), counts: turn(source.counts)};
-  const order: readonly Choice[] = withPass ? GRID : QUADRANTS;
+  const order: readonly Choice[] = withPass && !landscape ? GRID : QUADRANTS;
   const personal = report.dataAvailability.personalLens;
   const mine = [byId.get(rows)?.viewerChoice ?? null, byId.get(columns)?.viewerChoice ?? null] as const;
   const own = personal && mine[0] !== null && mine[1] !== null && order.includes(mine[0]) && order.includes(mine[1])
     ? [mine[0], mine[1]] as const : null;
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
-  const heading = msg('results-lens-pairs-heading');
+  const heading = msg(landscape ? 'report-landscape-pair-heading' : 'results-lens-pairs-heading');
   const options = (other: number) => statements.map((statement) =>
     <option key={statement.featuredStatementId} value={statement.featuredStatementId} disabled={statement.featuredStatementId === other}>{statement.statement}</option>);
   return <section className="report-section lens-pairs">
     <Heading className={headingLevel === 2 ? 'report-section-heading' : 'report-section-sub-heading'}>{heading}</Heading>
-    <p className="muted lens-note">{msg('results-lens-pairs-intro')}</p>
+    <p className="muted lens-note">{msg(landscape ? 'report-landscape-pair-intro' : 'results-lens-pairs-intro')}</p>
     <div className="lens-controls">
       <label htmlFor={rowsId}>{msg('results-lens-pairs-rows')}</label>
       <select id={rowsId} value={rows} onChange={(event) => setRows(Number(event.target.value))}>{options(columns)}</select>
       <label htmlFor={columnsId}>{msg('results-lens-pairs-columns')}</label>
       <select id={columnsId} value={columns} onChange={(event) => setColumns(Number(event.target.value))}>{options(rows)}</select>
-      <label className="lens-check"><input type="checkbox" checked={withPass} onChange={(event) => setWithPass(event.target.checked)} /> {msg('results-lens-pairs-with-pass')}</label>
+      {!landscape && <label className="lens-check"><input type="checkbox" checked={withPass} onChange={(event) => setWithPass(event.target.checked)} /> {msg('results-lens-pairs-with-pass')}</label>}
     </div>
     <div aria-live="polite">
       {table.base === null
         ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
-          <AnswerTable table={table} order={order} label={heading} own={own}
+          <AnswerTable table={table} order={order} label={heading} own={own} shaded={landscape}
             rowTitle={byId.get(rows)?.statement ?? ''} columnTitle={byId.get(columns)?.statement ?? ''} />
-          <p className="muted lens-note">{withPass
+          <p className="muted lens-note">{withPass && !landscape
             ? msg('results-lens-pair-base-grid', baseText(table.base))
             : msg('results-lens-pair-base-quadrants', baseText(table.base))}</p>
-          {personal && !own && <p className="muted lens-note">{msg('results-lens-pairs-own-unmarked')}</p>}
+          {personal && !own && !landscape && <p className="muted lens-note">{msg('results-lens-pairs-own-unmarked')}</p>}
         </>}
     </div>
   </section>;
