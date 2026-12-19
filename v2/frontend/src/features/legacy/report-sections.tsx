@@ -144,13 +144,17 @@ export function ReportTimeline({report}: {report: Report}) {
   const made = report.contributions;
   const count = (key: string, value: number | null | undefined) => value == null ? null : msg(key, value);
   const unpublished = made?.statements?.unpublished ?? 0;
+  const more = <>
+    <span aria-hidden="true">{msg('report-timeline-unpublished', unpublished)}</span>
+    <span className="sr-only">{msg('report-timeline-unpublished-title', unpublished)}</span>
+  </>;
+  const title = msg('report-timeline-unpublished-title', unpublished);
+  // "+N" leads to the moderation note when the page has one.
   const statements = made?.statements ? <>
     {count('report-timeline-statements', made.statements.published)}
-    {unpublished > 0 && <> <a className="report-step-more" href={moderationNote ? '#report-moderation' : undefined}
-      title={msg('report-timeline-unpublished-title', unpublished)}>
-      <span aria-hidden="true">{msg('report-timeline-unpublished', unpublished)}</span>
-      <span className="sr-only">{msg('report-timeline-unpublished-title', unpublished)}</span>
-    </a></>}
+    {unpublished > 0 && <> {moderationNote
+      ? <a className="report-step-more" href="#report-moderation" title={title}>{more}</a>
+      : <span className="report-step-more" title={title}>{more}</span>}</>}
   </> : null;
   const counts: Record<string, ReactNode[]> = {
     submission: [participants(report.participation.initialRound), statements, count('report-timeline-responses', made?.responses.initial)],
