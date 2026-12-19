@@ -65,7 +65,7 @@ test('statement cards and Highlights rows carry the statement number; split ties
   renderReport({...base, statements: [even(1, 9), even(2, 4), statement(3, 6)]});
   await screen.findByRole('heading', {name: /\(report-split-heading\)/}, {timeout: 5000});
 
-  const splitRows = [...document.querySelectorAll('#report-highlights tbody th')].map((row) => row.textContent);
+  const splitRows = [...document.querySelectorAll('.report-highlights tbody th')].map((row) => row.textContent);
   expect(splitRows).toEqual(['#6Statement 3.', '#4Statement 2.', '#9Statement 1.']);
 });
 
