@@ -1394,7 +1394,7 @@ h3.conv-card-title-wrap {
   padding: 10px 12px;
   background: var(--surface, #fff);
   color: var(--text, inherit);
-  border: 1px solid var(--hairline, #ddd);
+  border: 1px solid var(--spot);  /* the highlight colour, so the pop-up stands out from the page */
   border-radius: 8px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
   font-size: 13px;
