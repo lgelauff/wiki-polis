@@ -11,6 +11,8 @@ from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationInvit
                 EligibilityVerdict, Participant, Participation, db)
 from services.access import (check_access, conversation_gating_type,
                              is_gated_conversation)
+from services.argument_mapping import arguments_all_done
+from services.informed_voting import votable_statement_ids
 
 ConversationBucket = Literal['needs_attention', 'caught_up', 'inactive', 'archived']
 
@@ -29,19 +31,27 @@ def classify_joined_conversation(
     paused: bool,
     phases: set[str] | frozenset[str],
     statements_remaining: int | None,
+    arguments_done: bool | None = None,
+    informed_done: bool | None = None,
 ) -> ConversationBucket:
     """Classify an open record by what its participant can do right now.
 
-    Explore is currently the only phase with a reliable per-participant completion
-    signal. Other action phases remain in ``needs_attention`` until equivalent
-    argument/informed-vote signals exist.
+    Caught up when every open action phase is done (#519): Explore with no statements
+    left, Arguments as the argument tab's "all done", the informed opinion with an
+    informed vote on every featured statement. A phase whose signal is unknown (None)
+    is not done, so the consultation stays in ``needs_attention``.
     """
     if not active:
         return 'archived'
     action_phases = set(phases) & ACTION_PHASES
     if paused or not action_phases:
         return 'inactive'
-    if action_phases == {'submission'} and statements_remaining == 0:
+    done = {
+        'submission': statements_remaining == 0,
+        'argument_mapping': arguments_done is True,
+        'informed_voting': informed_done is True,
+    }
+    if all(done[phase] for phase in action_phases):
         return 'caught_up'
     return 'needs_attention'
 
@@ -274,6 +284,20 @@ def _listed(conv: Conversation, participant: Participant | None, *,
     ).allowed
 
 
+def _informed_all_done(conv: Conversation, subject: str | None, polis_client) -> bool | None:
+    """An informed vote on every featured statement the informed deck can answer, as its
+    own ``allDone`` counts (#519). None when it cannot be known: no subject, or the Polis
+    lookup failed; then the consultation is not called caught up."""
+    if not subject:
+        return None
+    answered = polis_client.get_voted_statements_for_participants(
+        conv.phase6_polis_conversation_id, [subject])
+    if answered is None or subject not in answered:
+        return None
+    votable = votable_statement_ids(conv.id)
+    return bool(votable) and votable <= answered[subject]
+
+
 def build_conversation_lane(
     *,
     demo: bool,
@@ -396,11 +420,25 @@ def build_conversation_lane(
         participation = lane.pseudonym_map.get(conv.id)
         lane.signals_map[conv.id] = {
             'phases': active_phases(conv),
+            'arguments_done': None,
+            'informed_done': None,
             'outputs': output_items(conv, joined=participation is not None),
             'statements_remaining': remaining_by_zinvite.get(conv.polis_id),
             'reveal': reveal_context(conv, participation) if conv.closed_at else None,
             'scheduled_transition': scheduled_transition(conv),
         }
+
+    # The completion of the other two action phases (#519), only where they are open.
+    for conv in joined_conversations:
+        signal = lane.signals_map[conv.id]
+        if not participant_can_act(active=conv.active, paused=conv.paused,
+                                   phases=signal['phases']):
+            continue
+        if 'argument_mapping' in signal['phases']:
+            signal['arguments_done'] = arguments_all_done(conv, lane.pseudonym_map[conv.id])
+        if 'informed_voting' in signal['phases'] and conv.phase6_polis_conversation_id:
+            signal['informed_done'] = _informed_all_done(
+                conv, participant_subject(participant, conv), polis_client)
 
     buckets: dict[ConversationBucket, list[Conversation]] = {
         'needs_attention': [], 'caught_up': [], 'inactive': [], 'archived': [],
@@ -412,6 +450,8 @@ def build_conversation_lane(
             paused=conv.paused,
             phases=signal['phases'],
             statements_remaining=signal['statements_remaining'],
+            arguments_done=signal['arguments_done'],
+            informed_done=signal['informed_done'],
         )
         buckets[bucket].append(conv)
     lane.attention_joined = buckets['needs_attention']
