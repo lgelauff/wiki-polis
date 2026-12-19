@@ -212,7 +212,8 @@ def test_arguments_prioritising_left_is_not_caught_up(
     assert _state(auth_client) == 'caughtUp'            # nothing to prioritise yet
 
     # A third visible argument opens prioritising on that side (more than K=2).
-    pro = [_argument(featured, 'pro', f'Synthetic reason {n}') for n in range(3)]
+    pro = [_argument(featured, 'pro', f'Synthetic reason {n}', pseudonym=f'writer-{n}')
+           for n in range(3)]
     _argument(featured, 'con', 'A hidden synthetic reason', hidden=True)
     assert _state(auth_client) == 'needsAttention'
 
@@ -294,8 +295,7 @@ def test_two_open_action_phases_are_caught_up_only_when_both_are_done(
     with _answered({11}):
         assert _state(auth_client) == 'caughtUp'
 
-    _argument(featured, 'pro', 'Synthetic reason a')
-    _argument(featured, 'pro', 'Synthetic reason b')
-    _argument(featured, 'pro', 'Synthetic reason c')
+    for n in range(3):
+        _argument(featured, 'pro', f'Synthetic reason {n}', pseudonym=f'writer-{n}')
     with _answered({11}):
         assert _state(auth_client) == 'needsAttention'  # informed done, prioritising open
