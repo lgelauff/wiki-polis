@@ -300,10 +300,11 @@ test('a statement row names the statement and the moderator, and no participant'
 
   // Catches a statement row falling into the participant cell as "unknown", which would
   // read as a participant whose name is withheld rather than as no participant at all;
-  // and the number in its own column, the text beside it only where it may be shown.
+  // and the number in its own column, the text beside it only where it may be shown, and
+  // otherwise a note that it is not shown rather than a blank cell.
   const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].slice(1).map((cell) => cell.textContent));
   expect(rows).toEqual([
-    ['(modlog-action-statement-rejected)', '', '12', '', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-statement-rejected)', '', '12', '(modlog-statement-text-hidden)', '(modlog-scope-conversation)', 'mod-kestrel'],
     ['(modlog-action-statement-approved)', '', '11', 'Shorter meetings.', '(modlog-scope-conversation)', 'mod-kestrel'],
     ['(modlog-action-setting-approved)', '', '', '(modlog-statement-count: 3)', '(modlog-scope-conversation)', 'adminuser'],
   ]);
