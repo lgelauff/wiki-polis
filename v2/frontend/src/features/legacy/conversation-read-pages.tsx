@@ -186,7 +186,8 @@ export function ModerationLogPage() {
                   <td>{statementRow(event) ? null : data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
                   <td>{event.statementId}</td>
                   <td>{event.statementText !== null ? <bdi className="modlog-statement-text">{event.statementText}</bdi>
-                    : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount) : null}</td>
+                    : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount)
+                    : event.statementId !== null ? <span className="muted">{msg('modlog-statement-text-hidden')}</span> : null}</td>
                   <td>{moderationScope(msg, event.scope)}</td>
                   <td>{event.actor ?? <span className="muted">{event.actorKind === 'site_admin' ? msg('modlog-actor-site-admin') : msg('modlog-unknown')}</span>}</td>
                 </tr>

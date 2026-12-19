@@ -183,6 +183,20 @@ def test_staff_see_the_text_of_every_statement(client, conversation, moderator):
     }
 
 
+def test_a_statement_with_an_empty_text_has_no_text_rather_than_an_empty_one(
+    client, conversation, moderator,
+):
+    # The page explains a missing text but would show '' as a blank cell, so an empty text
+    # from the voting service must reach the client as null, whichever field it came in.
+    for tid in (1, 2):
+        _event(conversation, 'statement.moderate', actor=moderator, target=tid, decision=1)
+    login(client, moderator.mw_username)
+
+    events, _ = _read(client, buckets=([], [{'tid': 1, 'txt': ''}, {'tid': 2, 'text': ''}], []))
+
+    assert {row['statementId']: row['statementText'] for row in events} == {1: None, 2: None}
+
+
 def test_a_site_admin_without_a_role_here_gets_the_reader_view(
     app, conversation, participant, admin_participant, moderator,
 ):
