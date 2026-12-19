@@ -154,8 +154,8 @@ TAGS:
     - admin-invitations-unavailable
     - admin-label-access
     - admin-label-elig-label
-    - admin-label-intro
-    - admin-label-outro
+    - admin-label-intro-markdown
+    - admin-label-outro-markdown
     - admin-label-route
     - admin-label-slug
     - admin-label-title
@@ -498,6 +498,10 @@ TAGS:
     - featured-arguments-label
     - featured-btn-confirm
     - featured-confirmed-heading
+    - featured-correct-button
+    - featured-correct-closed
+    - featured-correct-hint
+    - featured-correct-label
     - featured-crumb
     - featured-empty
     - featured-label-number
@@ -570,6 +574,17 @@ TAGS:
     - invites-add-heading
     - invites-empty
     - invites-label-usernames
+    - mdeditor-bold
+    - mdeditor-bullet-list
+    - mdeditor-italic
+    - mdeditor-link
+    - mdeditor-link-address
+    - mdeditor-link-insert
+    - mdeditor-link-invalid
+    - mdeditor-numbered-list
+    - mdeditor-tab-markdown
+    - mdeditor-tab-rich
+    - mdeditor-toolbar
     - participants-access-withdrawn
     - participants-ban-reason-ph
     - participants-banned

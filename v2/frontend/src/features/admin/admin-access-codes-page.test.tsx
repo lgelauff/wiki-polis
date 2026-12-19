@@ -33,7 +33,7 @@ const OTHER = 'M3N8P5R6SVWX';
 const settings: Settings = {
   conversation: {
     id: 7, slug: 'community-strategy', title: TITLE,
-    introHtml: '', outroHtml: '', accessPolicy: 'invite_only',
+    introHtml: '', outroHtml: '', introMarkdown: '', outroMarkdown: '', accessPolicy: 'invite_only',
     gated: true, gatingType: 'voucher', announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
     phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,

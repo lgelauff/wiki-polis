@@ -27,7 +27,7 @@ const SETTINGS_URL = new URL(
 const settings: Settings = {
   conversation: {
     id: 7, slug: 'community-strategy', title: 'Community strategy',
-    introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public',
+    introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'public',
     gated: false, gatingType: null, announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
     phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,
@@ -935,7 +935,7 @@ test('Basics carries the texts, the topic size and the CC0 line', async () => {
   expect(screen.queryByRole('group', {name: 'Who can take part'})).toBeNull();
 });
 
-test('Basics names the two things that are not built yet', async () => {
+test('Basics names the one thing that is not built yet', async () => {
   serve(settings);
   renderPage('basics');
 
@@ -943,10 +943,9 @@ test('Basics names the two things that are not built yet', async () => {
   // Scoped to the page: the console frame carries two "Also coming" lines of its own
   // (#477), both outside <main>.
   const lines = within(screen.getByRole('main')).getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(2);
+  expect(lines).toHaveLength(1);
   expect(lines.map((line) => line.textContent)).toEqual([
     'Also coming: the language the consultation is written in — not available yet (#513)',
-    'Also coming: publishing the moderation log — not available yet (#549)',
   ]);
   for (const line of lines) {
     // A control whose value nothing reads is not a control: muted like the frame's own
@@ -1246,8 +1245,8 @@ test('saving Access sends the Basics fields back as they were loaded', async () 
     // The organizer's own label stays when another policy is chosen.
     eligibilityLabel: 'Active editors',
     title: 'Community strategy',
-    introHtml: '<p>Shape the future.</p>',
-    outroHtml: '',
+    introMarkdown: 'Shape the future.',
+    outroMarkdown: '',
     accessPolicy: 'invite_only',
     recommendationTier: 'medium',
   });

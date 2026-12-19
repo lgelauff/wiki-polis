@@ -22,7 +22,6 @@ from typing import NoReturn
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urljoin
 
 import coolname
-import nh3
 from urllib.parse import unquote
 
 import requests
@@ -51,6 +50,9 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import similar_statements, statement_checks
+from services import moderation_log
+from services.featured_correction import closed_reason, correct_featured_text
+from services.markdown_text import render_markdown
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -538,7 +540,7 @@ def _voucher_switch_details(conv) -> dict:
         'currentConsultation': (
             {'title': own.title, 'href': _path_conversation(own.slug)}
             if own is not None else None),
-        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(conv.intro_text)},
+        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(render_markdown(conv.intro_text))},
     }
 
 
@@ -642,8 +644,6 @@ def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -
     return {'links': {'conversation': _path_conversation(conv.slug)}}
 
 
-_TEXT_ALLOWED_TAGS  = {'p', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'br'}
-_TEXT_ALLOWED_ATTRS = {'a': {'href', 'title'}}
 _POLIS_ID_RE     = re.compile(r'^[A-Za-z0-9]{6,20}$')
 _SLUG_RE         = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 _REDIS_RATELIMIT_SCHEMES = ('redis://', 'rediss://')
@@ -1002,6 +1002,7 @@ def _build_phase6_results(
 
         statements.append({
             'text':        fs.statement_text,
+            'original_text': fs.original_text,
             'fs_id':       fs.id,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
@@ -1073,6 +1074,7 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     return {
         'statements': [{
             'text': fs.statement_text,
+            'original_text': fs.original_text,
             'fs_id': fs.id,
             'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
             'p6': None,
@@ -2138,11 +2140,6 @@ def _touch_last_engagement(participation: 'Participation | None', *, commit: boo
     return True
 
 
-def _sanitise_text(html: str) -> str:
-    return nh3.clean(html or '', tags=_TEXT_ALLOWED_TAGS,
-                     attributes=_TEXT_ALLOWED_ATTRS, strip_comments=True)
-
-
 def _valid_polis_id(v: str) -> bool:
     return bool(_POLIS_ID_RE.match(v or ''))
 
@@ -2775,11 +2772,14 @@ def _moderation_log_api_payload(slug: str) -> dict:
                 'occurredAt': None if anonymized else utc_iso(row['ts']),
                 'action': row['action'],
                 'pseudonym': None if anonymized else row['pseudonym'],
+                'statementId': row['statement_id'],
+                'statementText': row['statement_text'],
+                'statementCount': row['statement_count'],
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
             }
-            for row in _conversation_ban_log_rows(conv)
+            for row in _moderation_log_rows(conv, staff=staff)
         ],
         'links': {
             'self': url_for('api_v1.get_moderation_log', slug=slug),
@@ -4835,8 +4835,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             slug=body['slug'], title=body['title'].strip(), polis_id=polis_id,
             active=True, access_policy=body['accessPolicy'],
             phase_route=body['phaseRoute'],
-            intro_text=_sanitise_text(body['introHtml']),
-            outro_text=_sanitise_text(body['outroHtml']),
+            intro_text=body['introMarkdown'].strip(),
+            outro_text=body['outroMarkdown'].strip(),
             eligibility_event_id=None,
             eligibility_label=None,
             statement_moderation_policy='moderate',
@@ -5511,7 +5511,8 @@ def _admin_termination_api_payload(conv_id: int) -> dict:
 
 
 def _load_statement_buckets(conv: Conversation):
-    """The upstream (pending, approved, hidden) statement rows, or None."""
+    """(pending, approved, hidden) from the stats database, else from Particiapi (which
+    has no moderation and returns every statement as approved); None if neither answers."""
     result = _polis_server_client().get_statements(conv.polis_id)
     if result is None:
         try:
@@ -5847,6 +5848,9 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
         lifecycle_link=_admin_client_link(conv.id),
         agreement_floor=_featured_agreement_floor(),
         agreement_mark_share=_featured_agreement_mark_share(),
+        # Correcting a text (#600): organizers and site admins, between the rounds.
+        correction_closed=(closed_reason(conv) if _can_organize(conv, _current_participant())
+                           else 'not_organizer'),
     )
 
 
@@ -5902,6 +5906,38 @@ def _select_admin_featured_api_payload(
             'featured': url_for(
                 'api_v1.get_admin_featured_statements',
                 conversation_id=conv.id,
+            ),
+        },
+    }
+
+
+def _correct_admin_featured_text_api_payload(conv_id: int, featured_id: int, text: str) -> dict:
+    """Correct a featured statement's text between the voting rounds (#600). Organizers
+    and site admins only (owner B10-4). The conversation row is locked, so a phase change
+    cannot land between the window check and the write."""
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    selection = FeaturedStatement.query.filter_by(
+        id=featured_id, conversation_id=conv.id,
+    ).first_or_404()
+    actor = _current_participant()
+    changed = correct_featured_text(
+        conversation=conv, selection=selection, text=text,
+        actor_participant_id=actor.id if actor else None,
+        session=db.session,
+        audit=lambda: record_audit(
+            'featured.correct', conv_id=conv.id, target_type='featured',
+            target_id=selection.id, statement_id=selection.polis_statement_id,
+        ),
+    )
+    return {
+        'featuredId': selection.id,
+        'statementId': selection.polis_statement_id,
+        'text': selection.statement_text,
+        'changed': changed,
+        'links': {
+            'featured': url_for(
+                'api_v1.get_admin_featured_statements', conversation_id=conv.id,
             ),
         },
     }
@@ -6044,11 +6080,11 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
                          else 'invite_only' if body.get('gated') else 'public')
     result = update_conversation_settings(
         conversation=conv,
-        title=body['title'], intro_html=body['introHtml'],
-        outro_html=body['outroHtml'], access_policy=access_policy,
+        title=body['title'], intro_markdown=body['introMarkdown'],
+        outro_markdown=body['outroMarkdown'], access_policy=access_policy,
         eligibility_event_id=body['eligibilityEventId'],
         eligibility_label=body['eligibilityLabel'],
-        tier=body['recommendationTier'], sanitise=_sanitise_text,
+        tier=body['recommendationTier'],
         session=db.session, audit=record_audit,
         gated=body.get('gated'),
         gating_type=body.get('gatingType'),
@@ -6122,6 +6158,10 @@ def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str]):
 
 def _advance_admin_phase_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
+    # Hold the conversation row for the whole advance, as the scheduled advance and a
+    # featured-text correction (#600) do, so a correction cannot land while round 6 is
+    # seeded from the featured texts.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     result = _advance_admin_phase_command(
         conv, set(body['confirmedPreconditionIds']),
     )
@@ -6668,7 +6708,10 @@ def _build_featured_data(conv, participation, can_mod=False):
         pro_voted_count = sum(1 for a in ordered_pro if a.id in voted_ids)
         con_voted_count = sum(1 for a in ordered_con if a.id in voted_ids)
 
-        text_value = (stmt_texts.get(fs.polis_statement_id)
+        # A corrected statement shows its corrected text (#600, owner B10-5); otherwise the
+        # live text is preferred over the cached copy.
+        text_value = ((fs.statement_text if fs.original_text is not None else None)
+                      or stmt_texts.get(fs.polis_statement_id)
                       or fs.statement_text
                       or f'Statement #{fs.polis_statement_id}')
         result.append({
@@ -6850,19 +6893,22 @@ def _resolve_admin_flag_api_payload(
     }
 
 
-def _conversation_ban_log_rows(conv: Conversation) -> list[dict]:
-    events = (AuditEvent.query
-              .filter(AuditEvent.conversation_id == conv.id,
-                      AuditEvent.operation.in_(('participant.ban', 'participant.unban')))
-              .order_by(AuditEvent.ts.desc())
-              .all())
+def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
+    """The rows of the public moderation log (which events: services/moderation_log.py).
+
+    A statement row names the moderator and the statement's number, never its author. Its
+    text is shown to the consultation's staff for every statement, and to everyone else
+    only while the statement is approved (owner, B10-3). Text is read from the voting
+    service when the page is opened; if that read fails, the rows show numbers only."""
+    events = moderation_log.listed_events(conv.id)
     target_ids = []
     actor_ids = []
     for event in events:
-        try:
-            target_ids.append(int(event.target_id))
-        except (TypeError, ValueError):
-            pass
+        if event.operation in moderation_log.BAN_OPERATIONS:
+            try:
+                target_ids.append(int(event.target_id))
+            except (TypeError, ValueError):
+                pass
         if event.actor_participant_id:
             actor_ids.append(event.actor_participant_id)
 
@@ -6879,27 +6925,76 @@ def _conversation_ban_log_rows(conv: Conversation) -> list[dict]:
             Participant.id.in_(actor_ids or [-1]),
         ).all()
     }
+    texts = (_moderation_log_statement_texts(conv, staff=staff)
+             if any(event.operation == moderation_log.STATEMENT_DECISION for event in events)
+             else {})
 
     rows = []
     for event in events:
-        try:
-            target_id = int(event.target_id)
-        except (TypeError, ValueError):
-            target_id = None
-        rows.append({
-            'action': 'Unbanned' if event.operation == 'participant.unban' else 'Banned',
+        row = {
             'ts': event.ts,
-            'pseudonym': pseudonyms.get(target_id) or None,
+            'pseudonym': None,
+            'statement_id': None,
+            'statement_text': None,
+            'statement_count': None,
             'actor': actors.get(event.actor_participant_id) or None,
-            # record_audit marks a ban by an env-listed admin, who has no Participant row, so
-            # the page can name them rather than show an unknown moderator.
+            # record_audit marks an action by an env-listed admin, who has no Participant
+            # row, so the page can name them rather than show an unknown moderator.
             'actor_kind': ('site_admin'
                            if event.actor_participant_id is None
                            and (event.detail or {}).get('actor_kind') == 'env_admin'
                            else None),
             'scope': 'conversation',
-        })
+        }
+        try:
+            target_id = int(event.target_id)
+        except (TypeError, ValueError):
+            target_id = None
+        if event.operation == moderation_log.STATEMENT_DECISION:
+            row['action'] = moderation_log.STATEMENT_ACTIONS[event.detail['decision']]
+            row['statement_id'] = target_id
+            row['statement_text'] = texts.get(target_id)
+        elif event.operation == moderation_log.CORRECTION:
+            # Who corrected which statement, and when (owner B10-6); the texts are in the
+            # report, not here.
+            row['action'] = moderation_log.CORRECTION_ACTION
+            row['statement_id'] = moderation_log.corrected_statement(event)
+        elif event.operation == moderation_log.POLICY_CHANGE:
+            row['action'] = moderation_log.POLICY_ACTION
+            row['statement_count'] = moderation_log.approved_by_setting(event)
+        else:
+            row['action'] = 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
+            row['pseudonym'] = pseudonyms.get(target_id) or None
+        rows.append(row)
     return rows
+
+
+def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[int, str]:
+    """Statement number -> text for the log: every statement for staff, approved ones for
+    everyone else. A statement with an empty text is left out, so its row gets None. Empty
+    when the voting service cannot be read. Readers get texts only from the stats database:
+    the Particiapi fallback has no moderation and lists waiting and rejected statements as
+    approved."""
+    try:
+        buckets = (_load_statement_buckets(conv) if staff
+                   else _polis_server_client().get_statements(conv.polis_id))
+    except (PolisServerError, PolisParticipantError):
+        return {}
+    if buckets is None:
+        return {}
+    pending, approved, hidden = buckets
+    shown = [*pending, *approved, *hidden] if staff else approved
+    texts = {}
+    for statement in shown:
+        try:
+            tid = int(statement['tid'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        # An empty text is no text: leave it out, so the row says None, not ''.
+        text = statement.get('text') or statement.get('txt')
+        if text:
+            texts[tid] = text
+    return texts
 
 def _sync_vis_type(conv) -> bool:
     """Mirror the results phases onto Polis's vis_type, which gates GET /results/
@@ -7747,6 +7842,42 @@ def create_app(test_config: dict | None = None) -> Flask:
                        else ch.encode('unicode_escape').decode('ascii')
                        for ch in text)
 
+    @app.cli.command('markdown-check')
+    def markdown_check_cmd():
+        """Before the #631 migration: list introduction and closing texts that would change.
+
+        Read-only. Converts every stored introduction and closing text to Markdown the way
+        the migration will, and prints each one whose result would not look the same: the
+        consultation's slug and id, which text, the text as stored now (HTML), the Markdown
+        the migration would store and how that renders. Fix those texts by hand on
+        Settings › Basics, run this again, then migrate. Meaningless after migrating.
+        """
+        from importlib.util import module_from_spec, spec_from_file_location
+        from pathlib import Path
+
+        path = (Path(__file__).parent / 'migrations' / 'versions'
+                / '9461d309d17e_organizer_texts_as_markdown.py')
+        spec = spec_from_file_location('organizer_texts_as_markdown', path)
+        migration = module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        checked = found = 0
+        for conv in Conversation.query.order_by(Conversation.id):
+            for field, label in (('intro_text', 'introduction'), ('outro_text', 'closing text')):
+                stored = getattr(conv, field)
+                if not stored:
+                    continue
+                checked += 1
+                result = migration.changes(stored)
+                if result is None:
+                    continue
+                found += 1
+                markdown, rendered = result
+                click.echo(f'{conv.slug} (id {conv.id}), {label}:')
+                click.echo(f'  now:      {stored}')
+                click.echo(f'  markdown: {markdown}')
+                click.echo(f'  after:    {rendered}')
+        click.echo(f'{found} of {checked} texts would look different.')
+
     @app.cli.command('escaped-seeds')
     @click.argument('slug', required=False)
     @click.option('--refresh-cache', is_flag=True,
@@ -7834,6 +7965,10 @@ def create_app(test_config: dict | None = None) -> Flask:
                     if live is None:
                         say(conv, f'cache {featured.polis_statement_id} not refreshed: '
                                   'not found in Polis.')
+                    elif featured.original_text is not None:
+                        # Corrected by an organizer (#600): the live text is the original.
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'it was corrected; the live text is the original.')
                     elif _escaped(live):
                         say(conv, f'cache {featured.polis_statement_id} not refreshed: '
                                   'still escaped in Polis; fix it there first.')
@@ -8325,6 +8460,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_featured=_admin_featured_api_payload,
         select_admin_featured=_select_admin_featured_api_payload,
         remove_admin_featured=_remove_admin_featured_api_payload,
+        correct_admin_featured_text=_correct_admin_featured_text_api_payload,
         set_admin_featured_argument=_set_admin_featured_argument_api_payload,
         delete_admin_featured_argument=_delete_admin_featured_argument_api_payload,
         advance_admin_phase=_advance_admin_phase_api_payload,

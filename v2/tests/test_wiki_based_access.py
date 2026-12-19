@@ -614,7 +614,7 @@ def test_an_open_consultation_with_a_policy_makes_no_call_and_joins(
 
 def _settings_body(conversation, **overrides):
     body = {
-        'title': conversation.title, 'introHtml': '', 'outroHtml': '',
+        'title': conversation.title, 'introMarkdown': '', 'outroMarkdown': '',
         'gated': False, 'gatingType': None, 'announce': False, 'information': False,
         'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
         'eligibilityEventId': POLICY, 'eligibilityLabel': 'Stemgerechtigd',
@@ -1212,7 +1212,7 @@ def _q135_admitted(client):
 
 
 def _at_stage(conv, route, flag):
-    conv.intro_text = Q135_INTRO
+    conv.intro_text = 'What this consultation is about.'
     conv.phase_route = route
     if flag is None:
         conv.phase_public_results = True

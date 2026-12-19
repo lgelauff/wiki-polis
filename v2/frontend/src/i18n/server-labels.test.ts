@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 
 import type {Message} from './messages';
 import {ApiContractError} from '../api/client';
-import {accessKindLabel, accessPolicyLabel, joinErrorCopy, outputLabel, outputPending, outputTooltip, phaseLabel, refusedFields, roleLabel, routeLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from './server-labels';
+import {accessKindLabel, accessPolicyLabel, joinErrorCopy, moderationAction, outputLabel, outputPending, outputTooltip, phaseLabel, refusedFields, roleLabel, routeLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from './server-labels';
 import {maintenanceCopy} from '../maintenance';
 
 /** A catalogue whose values are deliberately UNLIKE the server's English. Every assertion
@@ -30,6 +30,8 @@ const CATALOGUE: Record<string, string> = {
   'admin-access-policy-not-configured': 'CATALOGUE list not configured',
   'maintenance-error': 'CATALOGUE maintenance',
   'errorpage-503-message': 'CATALOGUE maintenance page',
+  'modlog-action-banned': 'CATALOGUE banned',
+  'modlog-action-other': 'CATALOGUE other action',
 };
 
 /** Stands in for banana: returns the key itself for a message it does not hold, which is
@@ -141,6 +143,15 @@ describe('server identifier -> message', () => {
     expect(accessKindLabel(msg, 'invite_only', 'constructor')).toBe('CATALOGUE only people given access');
     // A practice item is never gated: a gating type sent with it is not shown.
     expect(accessKindLabel(msg, 'demo', 'voucher')).toBe('demo');
+  });
+
+  test('a moderation-log action the page does not know gets a generic label, not its API token', () => {
+    // The public log is read by anyone; a token such as 'StatementsMerged' is not a word.
+    expect(moderationAction(msg, 'Banned')).toBe('CATALOGUE banned');
+    expect(moderationAction(msg, 'SomeNewAction')).toBe('CATALOGUE other action');
+    expect(moderationAction(msg, 'constructor')).toBe('CATALOGUE other action');
+    // Only a catalogue that failed to load falls back to the token itself.
+    expect(moderationAction((key) => key, 'SomeNewAction')).toBe('SomeNewAction');
   });
 });
 

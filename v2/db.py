@@ -85,8 +85,8 @@ class Conversation(db.Model):
     polis_id     = db.Column(db.String(50), nullable=False, unique=True)  # Polis zinvite
     title        = db.Column(db.String(255), nullable=False)
     language     = db.Column(db.String(10), nullable=False, default='en')  # BCP 47 tag
-    intro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
-    outro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
+    intro_text   = db.Column(db.Text, nullable=True)   # Markdown (#631)
+    outro_text   = db.Column(db.Text, nullable=True)   # Markdown (#631)
     active       = db.Column(db.Boolean, default=True, nullable=False)
     paused       = db.Column(db.Boolean, default=False, nullable=False)  # reversible; does NOT start reveal clock
     # ``access_policy`` is retained as a compatibility alias while the access
@@ -436,10 +436,31 @@ class FeaturedStatement(db.Model):
     # Phase 6 mapping: Polis statement ID within the Phase 6 conversation.
     # Null until Phase 6 is initialised. Links to polis_statement_id via our record.
     phase6_polis_statement_id = db.Column(db.Integer, nullable=True)
+    # The text before the first correction (#600), or NULL if never corrected. Every
+    # correction is kept in featured_statement_revisions; this is what the report shows.
+    original_text = db.Column(db.Text, nullable=True)
 
     conversation = db.relationship('Conversation', back_populates='featured_statements')
     arguments    = db.relationship('Argument', back_populates='featured_statement',
                                    cascade='all, delete-orphan')
+
+
+class FeaturedStatementRevision(db.Model):
+    """One correction of a featured statement's text (#600): who, when, before, after.
+    Only the app's copy is corrected; the round-1 text in the voting service never is."""
+    __tablename__ = 'featured_statement_revisions'
+
+    id                    = db.Column(db.Integer, primary_key=True)
+    featured_statement_id = db.Column(db.Integer,
+                                      db.ForeignKey('featured_statements.id', ondelete='CASCADE'),
+                                      nullable=False, index=True)
+    old_text              = db.Column(db.Text, nullable=False)
+    new_text              = db.Column(db.Text, nullable=False)
+    actor_participant_id  = db.Column(db.Integer,
+                                      db.ForeignKey('participants.id', ondelete='SET NULL'),
+                                      nullable=True)
+    created_at            = db.Column(db.DateTime, nullable=False,
+                                      default=lambda: datetime.now(timezone.utc))
 
 
 class Argument(db.Model):

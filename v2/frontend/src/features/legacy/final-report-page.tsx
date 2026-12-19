@@ -9,7 +9,7 @@ import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
-import {informedRound, LegacyVoteBar, ReadingGuide, ReportHighlights, ReportResponses, ReportTimeline} from './report-sections';
+import {informedRound, LegacyVoteBar, ReadingGuide, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -85,7 +85,7 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
     {argued.length === 0
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
       : argued.map(({statement, args}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
-        <p className="report-stmt-text">{statement.statement}</p>
+        <p className="report-stmt-text"><StatementLine statement={statement} /></p>
         <div className="p6-args-panel">
           {([['pro', args.for], ['con', args.against]] as const)
             .filter(([, items]) => items.length > 0)
@@ -118,7 +118,7 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
         {!preview && <th className="p6-col-shift">{msg('report-col-shift')} <span className="report-col-note">{msg('report-col-shift-note')}</span></th>}
       </tr></thead>
       <tbody>{statements.map((statement) => <tr className="p6-results-row" key={statement.featuredStatementId}>
-        <td className="p6-col-stmt">{statement.statement}</td>
+        <td className="p6-col-stmt"><StatementLine statement={statement} /></td>
         <td className="p6-col-phase">{statement.initial ? <LegacyVoteBar tally={statement.initial} floor={floor} /> : <span className="muted">—</span>}</td>
         <td className="p6-col-phase">{statement.informed && <LegacyVoteBar tally={statement.informed} floor={floor} />}</td>
         {!preview && <td className="p6-col-shift">{statement.agreementShift === null

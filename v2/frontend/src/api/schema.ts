@@ -1383,6 +1383,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/featured-selections/{featuredId}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                featuredId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct a typo in a featured statement between the voting rounds (#600)
+         * @description Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. The round-1 text in the voting service is never written. Each correction is kept with who and when.
+         */
+        put: operations["putAdminFeaturedText"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/featured-selections/{featuredId}": {
         parameters: {
             query?: never;
@@ -1648,8 +1671,10 @@ export interface components {
         AdminConversationCreateRequest: {
             slug: string;
             title: string;
-            introHtml: string;
-            outroHtml: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
             /** @enum {string} */
             accessPolicy: "public" | "invite_only" | "demo";
             phaseRoute: string;
@@ -2035,6 +2060,20 @@ export interface components {
                 };
             };
         };
+        AdminFeaturedTextRequest: {
+            text: string;
+        };
+        AdminFeaturedTextResponse: {
+            data: {
+                featuredId: number;
+                statementId: number;
+                text: string;
+                changed: boolean;
+                links: {
+                    featured: string;
+                };
+            };
+        };
         AdminFeaturedArgumentRequest: {
             hidden: boolean;
         };
@@ -2082,6 +2121,8 @@ export interface components {
             };
             capabilities: {
                 manage: boolean;
+                /** @description The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists. */
+                correctText: boolean;
             };
             links: {
                 self: string;
@@ -2194,8 +2235,10 @@ export interface components {
         };
         AdminSettingsRequest: {
             title: string;
-            introHtml: string;
-            outroHtml: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
             /** @enum {string} */
             accessPolicy: "public" | "invite_only" | "demo";
             gated: boolean;
@@ -2285,8 +2328,12 @@ export interface components {
                 id: number;
                 slug: string;
                 title: string;
+                /** @description Rendered from the Markdown and cleaned. */
                 introHtml: string;
+                /** @description Rendered from the Markdown and cleaned. */
                 outroHtml: string;
+                introMarkdown: string;
+                outroMarkdown: string;
                 /** @enum {string} */
                 accessPolicy: "public" | "invite_only" | "demo";
                 gated: boolean;
@@ -3028,8 +3075,15 @@ export interface components {
             /** Format: date-time */
             occurredAt: string | null;
             /** @enum {string} */
-            action: "Banned" | "Unbanned";
+            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected";
+            /** @description Ban rows only. Statement rows never name a participant (#549 part a). */
             pseudonym: string | null;
+            /** @description A moderator's decision on one statement: its number. */
+            statementId: number | null;
+            /** @description The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read. */
+            statementText: string | null;
+            /** @description StatementsApprovedBySetting: how many waiting statements the setting change approved. */
+            statementCount: number | null;
             /** @enum {string} */
             scope: "conversation";
             actor: string | null;
@@ -3612,6 +3666,8 @@ export interface components {
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
+            /** @description The text before an organizer corrected a typo (#600); null if never corrected, and outside the report. */
+            originalStatement: string | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
@@ -8708,6 +8764,69 @@ export interface operations {
             };
             /** @description Statement verification unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminFeaturedText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                featuredId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminFeaturedTextRequest"];
+            };
+        };
+        responses: {
+            /** @description Correction receipt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFeaturedTextResponse"];
+                };
+            };
+            /** @description Text missing, empty or over 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an organizer of this consultation or a site admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Featured selection not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not between the voting rounds */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

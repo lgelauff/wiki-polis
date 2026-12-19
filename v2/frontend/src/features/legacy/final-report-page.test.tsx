@@ -38,6 +38,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     featuredStatementId: 31,
     statement: 'Regional communities should share infrastructure funding.',
+    originalStatement: null,
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
     agreementShift: 10, clearMajority: null,
@@ -567,4 +568,26 @@ test('under qqx, the final report states the two-thirds rule, not the preliminar
 
   expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
   expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
+});
+
+test('a corrected statement shows the correction inline in the report, named for screen readers', async () => {
+  renderReport({...reportFixture, statements: [{
+    ...reportFixture.statements[0]!,
+    statement: 'Regional communities should share infrastructure funding.',
+    originalStatement: 'Regional comunities should share infrastructure funding.',
+  }]}, 'qqx');
+
+  const removed = (await screen.findAllByRole('deletion', {}, {timeout: 10_000}))[0]!;
+  const added = screen.getAllByRole('insertion')[0]!;
+  expect(removed).toHaveTextContent('(report-corrected-removed) comunities');
+  expect(added).toHaveTextContent('(report-corrected-added) communities');
+  expect(screen.getAllByText('(report-corrected-note)').length).toBeGreaterThan(0);
+});
+
+test('an uncorrected statement is shown as plain text', async () => {
+  renderReport(reportFixture, 'qqx');
+
+  await screen.findAllByText('Regional communities should share infrastructure funding.', {}, {timeout: 10_000});
+  expect(screen.queryByRole('deletion')).toBeNull();
+  expect(screen.queryByText('(report-corrected-note)')).toBeNull();
 });

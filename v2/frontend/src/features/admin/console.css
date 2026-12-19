@@ -1380,3 +1380,103 @@
   display: inline;
   margin: 0;
 }
+
+/* The intro and closing text editor (#631 part b): Markdown and Rich text tabs over one text. */
+.admin-shell .admin-page .md-editor textarea,
+.admin-shell .admin-page .md-editor .md-editor-rich {
+  inline-size: 100%;
+  font-weight: 400;
+}
+
+.admin-shell .admin-page .md-editor-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.admin-shell .admin-page .md-editor-tab {
+  padding: .2rem .6rem;
+  border: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  color: var(--shell-muted);
+  font: inherit;
+  font-weight: 400;
+}
+
+.admin-shell .admin-page .md-editor-tab--active {
+  border-color: var(--shell-line);
+  border-block-end-color: var(--shell-surface);
+  color: var(--shell-ink);
+  font-weight: 600;
+}
+
+.admin-shell .admin-page .md-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-block-end: .25rem;
+}
+
+.admin-shell .admin-page .md-editor-tool {
+  padding: .15rem .5rem;
+  border: 1px solid var(--shell-line);
+  border-radius: 4px;
+  background: var(--shell-surface);
+  color: var(--shell-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.admin-shell .admin-page .md-editor-tool[aria-pressed="true"] {
+  border-color: var(--shell-ink);
+  font-weight: 600;
+}
+
+.admin-shell .admin-page .md-editor-rich {
+  min-block-size: 7.5em;
+  padding: .4rem .5rem;
+  border: 1px solid var(--shell-line);
+  border-radius: 4px;
+  background: var(--shell-surface);
+  color: var(--shell-ink);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .admin-page .md-editor-rich:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.admin-shell .admin-page .md-editor-rich :is(p, ul, ol) {
+  margin-block: 0 .5em;
+}
+
+.admin-shell .admin-page .md-editor-rich :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.admin-shell .admin-page .md-editor-link-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .25rem .5rem;
+  margin-block-end: .25rem;
+  font-weight: 400;
+}
+
+.admin-shell .admin-page .md-editor-link-form label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 12rem;
+}
+
+.admin-shell .admin-page .md-editor-link-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--shell-danger);
+}

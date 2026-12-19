@@ -162,6 +162,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/featured-statements'): MODERATOR,
     ('PUT', f'{_CONV}/featured-statements/<int:statement_id>'): MODERATOR,
     ('DELETE', f'{_CONV}/featured-selections/<int:featured_id>'): MODERATOR,
+    ('PUT', f'{_CONV}/featured-selections/<int:featured_id>/text'): ORGANIZER,
     ('PUT', f'{_CONV}/featured-arguments/<int:argument_id>'): MODERATOR,
     ('DELETE', f'{_CONV}/featured-arguments/<int:argument_id>'): MODERATOR,
     ('GET', f'{_CONV}/flags'): MODERATOR,
@@ -235,7 +236,7 @@ CONDITIONAL_ROUTES = {
 # A schema-valid body for every write, so the access check is what answers.
 BODIES = {
     ('POST', f'{_ADMIN}/conversations'): {
-        'slug': 'new-conv', 'title': 'New', 'introHtml': '', 'outroHtml': '',
+        'slug': 'new-conv', 'title': 'New', 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': 'public', 'phaseRoute': 'default_7', 'eligibilityEventId': '',
         'eligibilityLabel': '', 'polisId': None,
     },
@@ -257,7 +258,7 @@ BODIES = {
     ('POST', f'{_CONV}/access-code-withdrawals'): {'code': 'K7Q2M9X4TBCD'},
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): {'roles': []},
     ('PUT', f'{_CONV}/settings'): {
-        'title': 'A', 'introHtml': '', 'outroHtml': '', 'accessPolicy': 'public',
+        'title': 'A', 'introMarkdown': '', 'outroMarkdown': '', 'accessPolicy': 'public',
         'gated': False, 'gatingType': None, 'announce': False, 'information': False,
         'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
         'eligibilityEventId': '', 'eligibilityLabel': '', 'recommendationTier': 'simple',
@@ -272,6 +273,7 @@ BODIES = {
     ('POST', f'{_CONV}/statement-imports'): {'statements': ['A seed.']},
     ('PUT', f'{_CONV}/featured-statements/<int:statement_id>'): {'source': 'manual'},
     ('PUT', f'{_CONV}/featured-arguments/<int:argument_id>'): {'hidden': False},
+    ('PUT', f'{_CONV}/featured-selections/<int:featured_id>/text'): {'text': 'A corrected text.'},
     ('PUT', f'{_CONV}/phase'): {'confirmedPreconditionIds': []},
     ('PUT', f'{_CONV}/phases'): {'activeKeys': ['explore']},
     ('PUT', f'{_CONV}/pause'): {'paused': False},

@@ -60,6 +60,7 @@ def build_featured_workspace(
     statement_text_by_tid,
     recommendation: int, self_link: str, lifecycle_link: str,
     agreement_floor: int = 10, agreement_mark_share: float = 0.7,
+    correction_closed: str | None = 'not_organizer',
 ) -> dict:
     def provenance(tid: int):
         row = provenance_by_tid.get(tid)
@@ -139,7 +140,9 @@ def build_featured_workspace(
             'agreementFloor': agreement_floor,
             'agreementMarkShare': agreement_mark_share,
         },
-        'capabilities': {'manage': True},
+        # Correcting a statement's text (#600): organizers and site admins, between the
+        # voting rounds and before the informed vote exists.
+        'capabilities': {'manage': True, 'correctText': correction_closed is None},
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
     }
 

@@ -64,6 +64,8 @@ from services.reminder_staff_run import (
 from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
 from services.reminders import PARTICIPANT_QUEUE_TYPES, REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
 from services.results_report import ReportPublished
+from services.featured_correction import CorrectionClosed
+from services.text_rules import clean_text, fits
 from services.admin_participants import NotACodeAccount
 from services.vouchers import (
     AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH, is_too_short,
@@ -148,6 +150,7 @@ def register_admin_routes(
     resolve_admin_featured: Callable[[int], dict],
     select_admin_featured: Callable[[int, int, dict], dict],
     remove_admin_featured: Callable[[int, int], dict],
+    correct_admin_featured_text: Callable[[int, int, str], dict],
     set_admin_featured_argument: Callable[[int, int, dict], dict],
     delete_admin_featured_argument: Callable[[int, int], dict],
     advance_admin_phase: Callable[[int, dict], dict],
@@ -191,7 +194,7 @@ def register_admin_routes(
     def post_admin_conversation():
         body = request.get_json(silent=True)
         required = {
-            'slug', 'title', 'introHtml', 'outroHtml', 'accessPolicy',
+            'slug', 'title', 'introMarkdown', 'outroMarkdown', 'accessPolicy',
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
         if (not isinstance(body, dict) or set(body) != required
@@ -199,7 +202,7 @@ def register_admin_routes(
                 or not isinstance(body.get('title'), str)
                 or not body['title'].strip() or len(body['title'].strip()) > 255
                 or any(not isinstance(body.get(key), str) for key in (
-                    'introHtml', 'outroHtml', 'phaseRoute',
+                    'introMarkdown', 'outroMarkdown', 'phaseRoute',
                     'eligibilityEventId', 'eligibilityLabel',
                 ))
                 or len(body['eligibilityEventId']) > 80
@@ -657,7 +660,7 @@ def register_admin_routes(
     def put_admin_conversation_settings(conversation_id: int):
         body = request.get_json(silent=True)
         legacy_expected = {
-            'title', 'introHtml', 'outroHtml', 'accessPolicy',
+            'title', 'introMarkdown', 'outroMarkdown', 'accessPolicy',
             'eligibilityEventId', 'eligibilityLabel', 'recommendationTier',
         }
         access_expected = legacy_expected | {
@@ -677,7 +680,7 @@ def register_admin_routes(
         if (not isinstance(body['title'], str) or not body['title'].strip()
                 or len(body['title'].strip()) > 255):
             fields['title'] = ['Write a title up to 255 characters.']
-        for key in ('introHtml', 'outroHtml', 'eligibilityEventId', 'eligibilityLabel'):
+        for key in ('introMarkdown', 'outroMarkdown', 'eligibilityEventId', 'eligibilityLabel'):
             if not isinstance(body[key], str):
                 fields[key] = ['Use text.']
         if isinstance(body['eligibilityEventId'], str) and len(body['eligibilityEventId']) > 80:
@@ -1016,6 +1019,27 @@ def register_admin_routes(
                 'command_outcome_unknown',
                 'The informed-voting round changed, but the local save failed. Do not retry.',
                 409,
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text')
+    def put_admin_featured_text(conversation_id: int, featured_id: int):
+        # Correct a typo in a featured statement between the voting rounds (#600).
+        body = request.get_json(silent=True)
+        text = clean_text(body['text']) if (
+            isinstance(body, dict) and set(body) == {'text'} and isinstance(body['text'], str)
+        ) else None
+        if text is None or not fits(text):
+            return error_response(
+                'validation_failed', 'Statement text must contain 1 to 280 characters.', 400,
+            )
+        try:
+            data = correct_admin_featured_text(conversation_id, featured_id, text)
+        except CorrectionClosed as exc:
+            return error_response(
+                'correction_closed',
+                'A featured statement can be corrected only between the voting rounds, '
+                'before the informed vote starts.', 409, details={'reason': exc.reason},
             )
         return _no_store(jsonify({'data': data}))
 

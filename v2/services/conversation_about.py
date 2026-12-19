@@ -3,8 +3,10 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from db import (Argument, ArgumentVote, AuditEvent, Conversation, FeaturedStatement,
+from db import (Argument, ArgumentVote, Conversation, FeaturedStatement,
                 Participant, Participation, db)
+from services import moderation_log
+from services.markdown_text import render_markdown
 from services.reporting_rules import participant_count
 from services.conversation_lanes import participant_can_act, scheduled_transition
 
@@ -68,8 +70,10 @@ class ConversationAbout:
             'slug': self.conversation.slug,
             'title': self.conversation.title,
             'space': 'demo' if self.conversation.access_policy == 'demo' else 'real',
-            'descriptionHtml': self.conversation.intro_text if show_description else None,
-            'outroHtml': self.conversation.outro_text if show_description else None,
+            'descriptionHtml': (render_markdown(self.conversation.intro_text) or None
+                                if show_description else None),
+            'outroHtml': (render_markdown(self.conversation.outro_text) or None
+                          if show_description else None),
             'status': ('archived' if not self.conversation.active else
                        'paused' if self.conversation.paused else 'open'),
             'phases': self.phases,
@@ -167,11 +171,9 @@ def build_conversation_about(
         )
         if participation and participant else None
     )
+    # The same rule as the log's rows, so the count says how many rows the page lists.
     moderation_log_count = (
-        AuditEvent.query.filter(
-            AuditEvent.conversation_id == conversation.id,
-            AuditEvent.operation.in_(('participant.ban', 'participant.unban')),
-        ).count()
+        moderation_log.listed_count(conversation.id)
         if participation or moderation_log_staff else None
     )
     return ConversationAbout(

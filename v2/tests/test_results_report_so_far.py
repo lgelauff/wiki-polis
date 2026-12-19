@@ -221,6 +221,7 @@ _PUBLIC_STATEMENT = {
     'featuredStatementId', 'statement', 'initial', 'informed', 'agreementShift',
     'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
     'clearMajority',                                 # #699: the server's clear-majority listing
+    'originalStatement',
 }
 
 

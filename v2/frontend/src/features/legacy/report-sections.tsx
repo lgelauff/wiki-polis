@@ -5,6 +5,7 @@ import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/nu
 import {phaseLabel} from '../../i18n/server-labels';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
+import {wordDiff} from './text-diff';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -72,6 +73,25 @@ function rankSplit(report: Report) {
     const [agree, disagree] = [percentMidpoint(shares.agree), percentMidpoint(shares.disagree)];
     return agree >= SPLIT_SHARE && disagree >= SPLIT_SHARE ? [{statement, gap: Math.abs(agree - disagree), order}] : [];
   }).sort((left, right) => left.gap - right.gap || left.order - right.order).map(({statement}) => statement);
+}
+
+/** A statement's text; a corrected one shows the correction inline, the removed words
+ *  struck and the added ones underlined (#600, owner Q155). Screen readers hear which is
+ *  which, not only the styling. */
+export function StatementLine({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  if (statement.originalStatement === null || statement.originalStatement === statement.statement) {
+    return <>{statement.statement}</>;
+  }
+  return <>
+    {wordDiff(statement.originalStatement, statement.statement).map((part, index) => (
+      part.kind === 'same' ? <span key={index}>{part.text}</span>
+        : part.kind === 'removed'
+          ? <del key={index}><span className="sr-only">{msg('report-corrected-removed')} </span>{part.text}</del>
+          : <ins key={index}><span className="sr-only">{msg('report-corrected-added')} </span>{part.text}</ins>
+    ))}
+    {' '}<span className="report-col-note">{msg('report-corrected-note')}</span>
+  </>;
 }
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
@@ -157,7 +177,7 @@ function HighlightTable({report, statements, caption, side}: {
       {rounds.length > 1 && <tr>{rounds.map((round) => <th scope="col" className="report-hl-num" key={round}><PhaseSymbol phase={ROUND_PHASE[round]} /></th>)}</tr>}
     </thead>
     <tbody>{statements.map((statement) => <tr key={statement.featuredStatementId}>
-      <th scope="row">{statement.statement}</th>
+      <th scope="row"><StatementLine statement={statement} /></th>
       {rounds.map((round) => {
         const shares = tallyOf(statement, round)?.percentages;
         return <td className="report-hl-num" key={round}>{shares ? percentage(shares[side]) : <span className="muted">—</span>}</td>;
@@ -228,7 +248,7 @@ function SplitTable({report, statements}: {report: Report; statements: Statement
     <tbody>{statements.map((statement) => {
       const shares = lastTally(report, statement)!.percentages!;
       return <tr key={statement.featuredStatementId}>
-        <th scope="row">{statement.statement}</th>
+        <th scope="row"><StatementLine statement={statement} /></th>
         <td className="report-hl-num">{percentage(shares.agree)}</td>
         <td className="report-hl-num">{percentage(shares.disagree)}</td>
       </tr>;
@@ -242,7 +262,7 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
   const floor = report.dataAvailability.responseFloor;
   const rounds = shownRounds(report).filter((round) => tallyOf(statement, round));
   return <div className="report-card">
-    <p className="report-stmt-text">{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
+    <p className="report-stmt-text"><StatementLine statement={statement} />{marked && <ClearMajorityMark statement={statement} />}</p>
     {rounds.map((round) => <div className="report-card-round" key={round}>
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
       <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor} /></div>

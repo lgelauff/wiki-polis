@@ -30,7 +30,7 @@ const banded = (agree: number, pass: number, disagree: number): Tally => ({
 
 function statement(id: number, viewerChoice: Statement['viewerChoice']): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}`,
+    featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null,
     // The preliminary view is one round: no initial tally and no shift.
     initial: null, informed: banded(40, 30, 30),
     agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
