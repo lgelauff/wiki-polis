@@ -16,6 +16,7 @@ Slot attributes, removed from the output:
 A text that needs more lines than the slot has is still written, but reported as a warning.
 
 Run: python3 v2/figures/flowchart/build_translated_svgs.py   (stdlib only, any folder)
+     --help / -h prints this text and builds nothing.
 """
 import json
 import re
@@ -130,7 +131,14 @@ def build(template, langs, warnings):
     return target
 
 
-def main():
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if args and args[0] in ('-h', '--help'):
+        print(__doc__.strip())
+        return 0
+    if args:
+        print(f'unknown argument(s): {" ".join(args)}; this script takes none (see --help)', file=sys.stderr)
+        return 2
     langs = load_catalogue()
     warnings = []
     for template in sorted(TEMPLATES.glob('*.svg')):
@@ -138,7 +146,8 @@ def main():
     print('languages:', ', '.join(langs))
     for w in warnings:
         print('WARNING', w, file=sys.stderr)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
