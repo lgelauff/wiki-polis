@@ -169,6 +169,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/featured-statements` | no limit, because staff only (moderator) | Polis Postgres read |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-statements/<int:statement_id>` | no limit, because staff only (moderator), and selecting the same statement again returns the existing selection | Particiapi read, local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>` | no limit, because staff only (moderator), and it removes one row | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | no limit, because staff only (organizer), and it corrects one row | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | no limit, because staff only (moderator), and it sets one flag | local write |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | no limit, because staff only (moderator), and it clears one flag | local write |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/flags` | no limit, because staff only (moderator) | local; Particiapi read for statement text |

@@ -310,6 +310,25 @@ test('a statement row names the statement and the moderator, and no participant'
   ]);
 });
 
+test('a correction row shows its text, or a blank cell, never "not shown"', async () => {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy',
+    anonymized: false,
+    events: [
+      {occurredAt: '2026-08-14T09:30:00Z', action: 'StatementCorrected', pseudonym: null, statementId: 12, statementText: 'Fewer meetings.', statementCount: null, scope: 'conversation', actor: 'org-wren', actorKind: null},
+      {occurredAt: '2026-08-13T08:15:00Z', action: 'StatementCorrected', pseudonym: null, statementId: 11, statementText: null, statementCount: null, scope: 'conversation', actor: 'org-wren', actorKind: null},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches a correction row of a featured (approved) statement saying its text is hidden.
+  const cells = [...document.querySelectorAll('tbody tr')].map((row) => row.children[4]?.textContent);
+  expect(cells).toEqual(['Fewer meetings.', '']);
+});
+
 test('after close a statement row still shows no participant', async () => {
   moderationLogWithStatementRows(true);
   renderAsQqx();

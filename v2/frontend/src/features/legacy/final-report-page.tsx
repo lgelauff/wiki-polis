@@ -1,4 +1,5 @@
 import type {components} from '../../api/schema';
+import {wordDiff} from './text-diff';
 import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
@@ -139,6 +140,25 @@ function ParticipationSummary({report}: {report: Report}) {
   </div>;
 }
 
+/** A statement's text; a corrected one shows the correction inline, the removed words
+ *  struck and the added ones underlined (#600, owner Q155). Screen readers hear which is
+ *  which, not only the styling. */
+function StatementLine({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  if (statement.originalStatement === null || statement.originalStatement === statement.statement) {
+    return <>{statement.statement}</>;
+  }
+  return <>
+    {wordDiff(statement.originalStatement, statement.statement).map((part, index) => (
+      part.kind === 'same' ? <span key={index}>{part.text}</span>
+        : part.kind === 'removed'
+          ? <del key={index}><span className="sr-only">{msg('report-corrected-removed')} </span>{part.text}</del>
+          : <ins key={index}><span className="sr-only">{msg('report-corrected-added')} </span>{part.text}</ins>
+    ))}
+    {' '}<span className="report-col-note">{msg('report-corrected-note')}</span>
+  </>;
+}
+
 function InitialOpinions({statements, floor}: {statements: Statement[]; floor: number}) {
   const msg = useMessage();
   const {consensus, divisive} = rankOpinionStatements(statements, 'initial');
@@ -149,7 +169,7 @@ function InitialOpinions({statements, floor}: {statements: Statement[]; floor: n
     {consensus.length > 0 && <>
       <h3 className="report-section-sub-heading">{msg('report-highest-agreement')}</h3>
       {consensus.map((statement) => <div className="report-stmt-row" key={`consensus-${statement.featuredStatementId}`}>
-        <p className="report-stmt-text">{statement.statement}</p>
+        <p className="report-stmt-text"><StatementLine statement={statement} /></p>
         <LegacyVoteBar tally={statement.initial!} floor={floor} />
       </div>)}
     </>}
@@ -157,7 +177,7 @@ function InitialOpinions({statements, floor}: {statements: Statement[]; floor: n
       <h3 className="report-section-sub-heading" style={{marginTop: '1.25rem'}}>{msg('report-most-divisive')}</h3>
       <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-divisive-intro')}</p>
       {divisive.map((statement) => <div className="report-stmt-row" key={`divisive-${statement.featuredStatementId}`}>
-        <p className="report-stmt-text">{statement.statement}</p>
+        <p className="report-stmt-text"><StatementLine statement={statement} /></p>
         <LegacyVoteBar tally={statement.initial!} floor={floor} />
       </div>)}
     </>}
@@ -186,7 +206,7 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
     {argued.length === 0
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
       : argued.map(({statement, args}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
-        <p className="report-stmt-text">{statement.statement}</p>
+        <p className="report-stmt-text"><StatementLine statement={statement} /></p>
         <div className="p6-args-panel">
           {([['pro', args.for], ['con', args.against]] as const)
             .filter(([, items]) => items.length > 0)
@@ -219,7 +239,7 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
         {!preview && <th className="p6-col-shift">{msg('report-col-shift')} <span className="report-col-note">{msg('report-col-shift-note')}</span></th>}
       </tr></thead>
       <tbody>{statements.map((statement) => <tr className="p6-results-row" key={statement.featuredStatementId}>
-        <td className="p6-col-stmt">{statement.statement}</td>
+        <td className="p6-col-stmt"><StatementLine statement={statement} /></td>
         <td className="p6-col-phase">{statement.initial ? <LegacyVoteBar tally={statement.initial} floor={floor} /> : <span className="muted">—</span>}</td>
         <td className="p6-col-phase">{statement.informed && <LegacyVoteBar tally={statement.informed} floor={floor} />}</td>
         {!preview && <td className="p6-col-shift">{statement.agreementShift === null

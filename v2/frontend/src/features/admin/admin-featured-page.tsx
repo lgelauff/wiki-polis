@@ -10,9 +10,11 @@ import {
   deleteAdminFeaturedArgument,
   deleteAdminFeaturedSelection,
   putAdminFeaturedArgument,
+  putAdminFeaturedText,
   putAdminFeaturedStatement,
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
+import {cleanText, countCharacters, MAX_CHARACTERS} from '../../text-rules';
 import {usePercentFormat} from '../../i18n/numbers';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
@@ -45,11 +47,65 @@ function RowName({children}: {children: string}) {
   return <>{' '}<span className="sr-only">{`— ${children}`}</span></>;
 }
 
+/** Correcting a typo in a selected statement (#600). Only the app's copy changes; the
+ *  server refuses outside the window, and says why, if the phase moved meanwhile. */
+function CorrectText({selection, conversationId, csrfToken, onDone, onClosed, onCancel}: {
+  selection: Selected;
+  conversationId: number;
+  csrfToken: string;
+  onDone: () => void;
+  /** The window closed meanwhile: reload, so the Correct button goes once this closes. */
+  onClosed: () => void;
+  onCancel: () => void;
+}) {
+  const msg = useMessage();
+  const ids = useId();
+  const [text, setText] = useState(selection.text ?? '');
+  const cleaned = cleanText(text);
+  const characters = countCharacters(cleaned);
+  const overLimit = Math.max(0, characters - MAX_CHARACTERS);
+  const save = useMutation({
+    mutationFn: () => putAdminFeaturedText(
+      conversationId, selection.featuredId, {text: cleaned}, csrfToken,
+    ),
+    onSuccess: onDone,
+    onError: (failure) => {
+      if (failure instanceof ApiContractError && failure.code === 'correction_closed') onClosed();
+    },
+  });
+  const error = save.error
+    ? (save.error instanceof ApiContractError && save.error.code === 'correction_closed'
+      ? msg('featured-correct-closed') : msg('adminconv-command-failed'))
+    : null;
+  const describedBy = [`${ids}-hint`, `${ids}-count`, error ? `${ids}-error` : null]
+    .filter(Boolean).join(' ');
+  return (
+    <div className="admin-row__edit">
+      <label htmlFor={`${ids}-text`}>{msg('featured-correct-label', selection.statementId)}</label>
+      <textarea id={`${ids}-text`} rows={3} value={text} autoFocus
+        aria-describedby={describedBy} aria-invalid={overLimit > 0 || !cleaned || undefined}
+        onChange={(event) => setText(event.target.value)} />
+      <p className="settings-hint" id={`${ids}-hint`}>{msg('featured-correct-hint')}</p>
+      <p className="settings-hint" id={`${ids}-count`}>
+        {overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : msg('conv-composer-charcount', characters)}
+      </p>
+      {error && <p className="field-error" id={`${ids}-error`} role="alert">{error}</p>}
+      <div className="admin-row__actions">
+        <button type="button" className="admin-button admin-button--primary"
+          disabled={save.isPending || !cleaned || overLimit > 0}
+          onClick={() => save.mutate()}>{save.isPending ? msg('admin-saving') : msg('admin-save')}</button>
+        <button type="button" className="btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
+      </div>
+    </div>
+  );
+}
+
 function SelectedRow({
   selection,
   conversationId,
   csrfToken,
   informedVotingLive,
+  canCorrect,
   refresh,
   showError,
 }: {
@@ -57,10 +113,12 @@ function SelectedRow({
   conversationId: number;
   csrfToken: string;
   informedVotingLive: boolean;
+  canCorrect: boolean;
   refresh: () => void;
   showError: (message: string) => void;
 }) {
   const msg = useMessage();
+  const [correcting, setCorrecting] = useState(false);
   const remove = useMutation({
     mutationFn: () => deleteAdminFeaturedSelection(
       conversationId, selection.featuredId, csrfToken,
@@ -89,7 +147,17 @@ function SelectedRow({
         {selection.text ?? '—'}
         {selection.provenance && <StatementProvenance provenance={selection.provenance} />}
       </div>
+      {correcting && (
+        <CorrectText selection={selection} conversationId={conversationId} csrfToken={csrfToken}
+          onDone={() => { setCorrecting(false); refresh(); }} onClosed={refresh}
+          onCancel={() => setCorrecting(false)} />
+      )}
       <div className="admin-row__actions">
+        {canCorrect && !correcting && (
+          <button type="button" className="admin-row__text-button" onClick={() => setCorrecting(true)}>
+            {msg('featured-correct-button')}<RowName>{`#${selection.statementId}`}</RowName>
+          </button>
+        )}
         {/* Not red: a removed statement can be featured again. */}
         <button type="button" className="admin-row__text-button" disabled={remove.isPending}
           onClick={() => {
@@ -257,6 +325,7 @@ export function AdminFeaturedPage({conversationId, csrfToken}: {
                   conversationId={conversationId}
                   csrfToken={csrfToken}
                   informedVotingLive={data.phase.informedVotingLive}
+                  canCorrect={data.capabilities.correctText}
                   refresh={refresh}
                   showError={showError}
                 />

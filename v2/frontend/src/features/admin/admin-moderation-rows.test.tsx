@@ -288,7 +288,7 @@ test('Featured\'s row buttons are named for their row', async () => {
       {statementId: 15, text: 'Second candidate.', seed: false, votes: {agree: 1, pass: 0, disagree: 0, total: 1, agreementPercent: null, agreementMarked: false}, provenance: null},
     ],
     dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false},
-    guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true},
+    guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
     links: {self: url('/api/v1/admin/conversations/7/featured-statements'), lifecycle: '/admin/conversations/7'},
   }})));
   renderPage(<AdminFeaturedPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/moderation/featured');

@@ -507,6 +507,10 @@ TAGS:
     - featured-arguments-label
     - featured-btn-confirm
     - featured-confirmed-heading
+    - featured-correct-button
+    - featured-correct-closed
+    - featured-correct-hint
+    - featured-correct-label
     - featured-crumb
     - featured-empty
     - featured-label-number
