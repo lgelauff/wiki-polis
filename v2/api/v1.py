@@ -382,6 +382,7 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data}))
 
     @bp.get('/conversations/<slug>/moderation-log')
+    @limiter.limit('120 per minute')
     def get_moderation_log(slug: str):
         return _no_store(jsonify({
             'data': resolve_moderation_log(slug),

@@ -712,7 +712,6 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // What is not built yet, said last on the page (see `AdminComing`).
   const coming = tab === 'basics' ? [
     {what: 'the language the consultation is written in', issue: 513},
-    {what: 'publishing the moderation log', issue: 549},
   ] : practice ? [] : [
     ...(gated ? [COMING_VISIBILITY, COMING_REVEAL] : []),
   ];
