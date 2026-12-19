@@ -492,7 +492,7 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
       <div className={`v2-next-row${allDone ? ' v2-next-row--one' : showSuggest ? '' : ' v2-next-row--two'}`} role="group" aria-labelledby="v2-triad-label">
         {showSuggest && <button type="button" className={`v2-next-btn${lit('suggest')}`} id="triad-suggest" aria-describedby={describedBy('suggest', 'triad-suggest-long')} onClick={onSuggest}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>
-          <span>{msg('conv-triad-suggest-short')}</span><span className="sr-only" id="triad-suggest-long">{msg('conv-triad-suggest-title')}</span>
+          <span>{msg('conv-triad-suggest-short')}</span>
         </button>}
         {!allDone && <button type="button" className={`v2-next-btn v2-next-btn--primary${lit('next')}`} id="triad-next" aria-describedby={describedBy('next')} onClick={onNext}>
           <span>{msg('conv-triad-next-title')}</span>
@@ -501,13 +501,16 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
         {newStatementUnlocked
           ? <button type="button" className={`v2-next-btn${lit('propose')}`} id="triad-newstmt" aria-describedby={describedBy('propose', 'triad-newstmt-long')} onClick={onNew}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
-            <span>{msg('conv-triad-newstmt-short')}</span><span className="sr-only" id="triad-newstmt-long">{msg('conv-triad-newstmt-title')}</span>
+            <span>{msg('conv-triad-newstmt-short')}</span>
           </button>
           : <p className="v2-next-locked" id="triad-newstmt-locked">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-            <span><span className="sr-only">{msg('conv-triad-newstmt-title')} </span>{availability}</span>
+            <span className="sr-only">{msg('conv-triad-newstmt-title')}</span> <span>{availability}</span>
           </p>}
       </div>
+      {/* The full names of the short side buttons: their descriptions, read with them. */}
+      <span hidden id="triad-suggest-long">{msg('conv-triad-suggest-title')}</span>
+      <span hidden id="triad-newstmt-long">{msg('conv-triad-newstmt-title')}</span>
     </div>
   );
 }
