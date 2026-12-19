@@ -1492,6 +1492,13 @@
   flex: 1 1 12rem;
 }
 
+.admin-shell .admin-page .md-editor-note {
+  margin: 0;
+  color: var(--shell-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .admin-shell .admin-page .md-editor-link-error {
   flex-basis: 100%;
   margin: 0;

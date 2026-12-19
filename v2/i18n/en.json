@@ -1382,5 +1382,6 @@
     "mdeditor-numbered-list": "Numbered list",
     "mdeditor-link-address": "Link address",
     "mdeditor-link-insert": "Insert link",
-    "mdeditor-link-invalid": "Use an address that starts with https://, http:// or mailto:."
+    "mdeditor-link-invalid": "Use an address that starts with https://, http:// or mailto:.",
+    "mdeditor-html-removed": "HTML tags are removed; use the toolbar for formatting."
 }

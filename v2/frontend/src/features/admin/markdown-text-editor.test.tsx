@@ -113,3 +113,11 @@ test('a text replaced from outside while Rich text is open is shown, and the nex
   fireEvent.click(screen.getByRole('button', {name: 'Bulleted list'}));
   expect(onChange).toHaveBeenLastCalledWith('- Replaced from outside');
 });
+
+test('a note under the editor appears while the text holds HTML tags', async () => {
+  await renderEditor('Plain text');
+  // Catches typed HTML whose tags the page drops without a word in the editor.
+  expect(document.querySelector('.md-editor-note')).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', {name: 'Introduction'}), {target: {value: 'Say <b>hello</b>'}});
+  expect(document.querySelector('.md-editor-note')).not.toBeNull();
+});

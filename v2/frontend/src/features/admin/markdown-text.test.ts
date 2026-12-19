@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 import {EditorState, TextSelection} from 'prosemirror-state';
-import {docToMarkdown, insertBreak, isAllowedLink, linkDestination, markdownToDoc, textSchema} from './markdown-text';
+import {docToMarkdown, hasTypedHtml, insertBreak, isAllowedLink, linkDestination, markdownToDoc, textSchema} from './markdown-text';
 
 const roundTrip = (markdown: string) => docToMarkdown(markdownToDoc(markdown));
 
@@ -89,5 +89,15 @@ test('a second Shift-Enter right after a line break starts a new paragraph or li
     press();
     state = state.apply(state.tr.insertText('x'));
     expect(docToMarkdown(state.doc), markdown).toBe(expected);
+  }
+});
+
+test('typed HTML is found where the server would remove it, and only there', () => {
+  // Catches the editor staying silent about tags the page drops, and a note for a plain "<".
+  for (const markdown of ['Say <b>hello</b>', '<div>\nblock\n</div>', '- item <i>x</i>', 'a <br/> b']) {
+    expect(hasTypedHtml(markdown), markdown).toBe(true);
+  }
+  for (const markdown of ['a < b and c > d', 'Hello **bold**', '[link](https://example.org)', '']) {
+    expect(hasTypedHtml(markdown), markdown).toBe(false);
   }
 });

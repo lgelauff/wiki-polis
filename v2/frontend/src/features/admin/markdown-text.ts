@@ -103,6 +103,20 @@ export function linkDestination(href: string): string {
   return href.replace(/[\\ \t\n\r()<>]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
 }
 
+// The server reads typed HTML as HTML and then removes it (services/markdown_text.py): the
+// same rules plus html_inline and html_block, so "a < b" is not taken for a tag.
+const htmlReader = new MarkdownIt('zero', {breaks: true, html: true}).enable([
+  'list', 'paragraph', 'newline', 'escape', 'emphasis', 'link', 'autolink', 'entity',
+  'html_inline', 'html_block',
+]);
+
+/** Whether the server would remove HTML typed in this text. */
+export function hasTypedHtml(markdown: string): boolean {
+  const isHtml = (token: Token): boolean => token.type === 'html_inline' || token.type === 'html_block'
+    || (token.children ?? []).some(isHtml);
+  return htmlReader.parse(markdown, {}).some(isHtml);
+}
+
 export function markdownToDoc(markdown: string): PMNode {
   return parser.parse(markdown) ?? textSchema.node('doc', null, [textSchema.node('paragraph')]);
 }
