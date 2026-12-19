@@ -1126,7 +1126,10 @@ export interface paths {
     };
     "/admin/conversations/{conversationId}/report-preview": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
+                route?: string;
+            };
             header?: never;
             path: {
                 conversationId: number;
@@ -2396,6 +2399,8 @@ export interface components {
         };
         AdminPublicationRequest: {
             confirmedPreconditionIds: string[];
+            /** @description Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter */
+            phaseRoute?: string;
         };
         AdminPublicationResponse: {
             data: {
@@ -2451,6 +2456,15 @@ export interface components {
             };
             publicationReadiness: {
                 windowOpen: boolean;
+                /** @description Publishing early (#738): the shorter route it would set and the route's phases it leaves out; null where it is not offered */
+                earlyClose: null | {
+                    /** @enum {string} */
+                    route: "short_results" | "no_informed_vote";
+                    skippedPhases: {
+                        key: string;
+                        label: string;
+                    }[];
+                };
                 preconditions: {
                     id: string;
                     label: string;
@@ -7826,7 +7840,10 @@ export interface operations {
     };
     getAdminConversationReportPreview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
+                route?: string;
+            };
             header?: never;
             path: {
                 conversationId: number;
@@ -7871,7 +7888,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The report is already published; details.report is its path */
+            /** @description The report is already published (details.report is its path), or the route is not available for publishing early */
             409: {
                 headers: {
                     [name: string]: unknown;

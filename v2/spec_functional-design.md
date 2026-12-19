@@ -311,7 +311,7 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 | 6 | Informed vote | `phase_informed_voting` (+ `phase6_polis_conversation_id`) | second clean vote round on featured statements; requires a one-time **initialise** |
 | 7 | Report | `phase_public_results` | joined participants can see preliminary results after informed voting ends |
 
-**Phase routes.** The sequence above is one of three named routes, chosen once at conversation creation (`phase_route`, read-only afterward):
+**Phase routes.** The sequence above is one of three named routes, chosen at conversation creation (`phase_route`). It cannot be edited afterward, but it can be shortened later from the danger section (see *Publishing early* below); a longer route is never possible:
 - `default_7` — the full 7-step path above.
 - `no_informed_vote` — Explore → Featured selection → Arguments → Cleanup → Report (skips the informed vote).
 - `short_results` — Explore → Featured selection → Report (a short path with no argument layer).
@@ -321,6 +321,8 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 **Scheduled transitions.** An organizer or site admin can schedule a future phase advance (`scheduled_transition_at` / `scheduled_transition_target`); a Toolforge cron job (`phase-scheduler`, running `flask process-phase-schedules`) applies it. A pending schedule can be frozen or cancelled. An archived consultation has no schedules: archiving cancels a pending one, and a schedule cannot be set or frozen while the consultation is archived.
 
 **Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — the organizer explicitly publishes the final report as a deliberate action.
+
+**Publishing early** ([#738](https://github.com/lgelauff/wiki-polis/issues/738)). In Featured selection and in Cleanup, "Publish the report" in the danger section ("Ending the consultation") is available before the Report phase. It takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one. The row names the rounds that will be dropped; it has the same readiness checklist and confirmation as publishing at the end, and warns that the dropped rounds can't be added back. Publishing early sets `phase_route` to the shorter route, moves to the Report phase and publishes in one step, exactly as at the end: the report filter is snapshotted and the identity-reveal clock starts. From then on the consultation is the shorter route in every respect: the report, its timeline and its method describe only the rounds that ran. The report preview linked from the row (`?route=`) shows the report as it would be published early. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase and `conversation.close`. Like publishing at the end, it is a site-admin action today.
 
 Two control surfaces:
 
@@ -341,6 +343,10 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 | Readiness checklist | "Move on" POST with any unchecked / unmet precondition | "Confirm every readiness check before moving on." / "A readiness condition is not met yet…" |
 | Non-linear state in simple mode | Simple advance while multiple flags are on | "Phases are in a custom state — use Advanced controls to adjust." |
 | Already final | Simple advance at public results | "Already at the final phase (public results)." |
+| Publishing early — route | Publish with a `phaseRoute` other than the shorter route offered now: outside Featured selection and Cleanup, a route that is not shorter, or a non-linear state | 409 `route_not_shorter` |
+| Publishing early — status | Publish early on a closed or archived conversation | 409 `conversation_closed` |
+| Publishing early — readiness | Publish early with an unconfirmed readiness check | 409 `readiness_unconfirmed` |
+| Publishing early — role | Publish early as an organizer or moderator | HTTP 403 (site admins only, as publishing at the end) |
 | Phase 6 init — status | Initialise on a closed or paused conversation | "Cannot initialise Phase 6 on a closed or paused conversation." |
 | Phase 6 init — toggle | Initialise without informed-voting enabled | "Enable the Informed voting toggle first, then initialise." |
 | Phase 6 init — once | Re-initialise | "Phase 6 already initialised." |

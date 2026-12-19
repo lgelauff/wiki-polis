@@ -127,8 +127,10 @@ def build_admin_lifecycle(
             'pause': can_administer and bool(conversation.active),
             'publish': (
                 can_administer
-                and publication == 'pending'
-                and publication_readiness['windowOpen']
+                and (
+                    (publication == 'pending' and publication_readiness['windowOpen'])
+                    or publication_readiness['earlyClose'] is not None
+                )
                 and all(
                     row['met'] is not False
                     for row in publication_readiness['preconditions']
@@ -212,6 +214,10 @@ class PublicationReadinessUnconfirmed(ValueError):
 
 
 class PublicationPhase6Missing(RuntimeError):
+    pass
+
+
+class PublicationRouteRefused(RuntimeError):
     pass
 
 
@@ -510,18 +516,46 @@ def publish_final_report(
     *, conversation, in_cleanup_window: bool,
     required_precondition_ids: set[str], confirmed_precondition_ids: set[str],
     phase6_required: bool, publish, session, invalidate_results, audit,
+    requested_route: str | None = None, early_route: str | None = None,
+    shorten_route=None, sync_visibility=None,
 ) -> None:
+    """Publish the final report; with ``requested_route``, publish early (#738).
+
+    Publishing early is allowed only towards ``early_route``, the shorter route the
+    caller computed for the current phase. It sets that route and moves to the Report
+    phase as the guided move would, then publishes as at the end.
+    """
     if not conversation.active:
         raise ConversationClosed()
-    if not in_cleanup_window:
+    if requested_route is not None:
+        if requested_route != early_route:
+            raise PublicationRouteRefused()
+    elif not in_cleanup_window:
         raise PublicationUnavailable()
     missing = sorted(required_precondition_ids - confirmed_precondition_ids)
     if missing:
         raise PublicationReadinessUnconfirmed(missing)
-    if phase6_required and not conversation.phase6_polis_conversation_id:
+    if (requested_route is None and phase6_required
+            and not conversation.phase6_polis_conversation_id):
         raise PublicationPhase6Missing()
-    result_filter = publish(conversation)
+    shortened = shorten_route(conversation, requested_route) if requested_route else None
+    try:
+        result_filter = publish(conversation)
+    except Exception:
+        session.rollback()
+        raise
     session.commit()
+    if shortened:
+        from_route, from_phase = shortened
+        audit(
+            'phase.route.shorten', conv_id=conversation.id, target_type='route',
+            target_id=requested_route, from_route=from_route, from_phase=from_phase,
+        )
+        audit(
+            'phase.advance', conv_id=conversation.id, target_type='phase',
+            target_id='public_results', from_phase=from_phase, phase6_created=False,
+        )
+        sync_visibility(conversation)
     invalidate_results(conversation)
     audit(
         'conversation.close', conv_id=conversation.id,
