@@ -1375,5 +1375,6 @@
 	"report-example-table-heading": "Name of one kind of box in the final report, in {{msg-proto|report-examples-heading}}: the small tables in the Highlights.",
 	"report-example-table-body": "How to read a table in the Highlights ({{msg-proto|report-example-table-heading}}) of the final report. An example table follows it. The dash in quotes is the mark shown in the table.",
 	"report-counting-heading": "Sub-heading in {{msg-proto|report-howto-heading}}: where the figures come from, their status and the method used.",
-	"results-join-required": "Shown on the results page instead of the results when the signed-in person has not joined the conversation (for example a moderator who did not take part)."
+	"results-join-required": "Shown on the results page instead of the results when the signed-in person has not joined the conversation (for example a moderator who did not take part).",
+	"results-not-open": "Shown on the results page instead of the results when they are not open yet: before the informed opinion round has ended and the consultation has closed. Same place as {{msg-proto|results-join-required}}."
 }

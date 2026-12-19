@@ -1376,5 +1376,6 @@
     "report-example-table-heading": "Highlights table",
     "report-example-table-body": "The header says what the numbers are, such as % agree. With two rounds, each column is headed by its round’s symbol; with one round there is no symbol. “—” means the statement was not in that round.",
     "report-counting-heading": "How this was counted",
-    "results-join-required": "Join this conversation to see its results."
+    "results-join-required": "Join this conversation to see its results.",
+    "results-not-open": "The report isn’t available yet. It opens when the consultation closes."
 }
