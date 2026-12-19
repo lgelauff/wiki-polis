@@ -564,7 +564,7 @@ test('under qqx, the final report states the two-thirds rule, not the preliminar
   renderAsQqx();
   const first = reportFixture.statements[0]!;
   renderReport({...reportFixture, statements: [{...first, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
-  await screen.findByRole('heading', {name: '(report-clear-majority)'}, {timeout: 5000});
+  await screen.findByRole('heading', {name: /^\(report-clear-majority\)/}, {timeout: 5000});
 
   expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
   expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
