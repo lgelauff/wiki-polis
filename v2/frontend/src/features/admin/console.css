@@ -520,6 +520,14 @@
   grid-column: 1 / -1;
 }
 
+/* "Based on": a family's original from another list, above the family's first row (#707).
+   Muted: it is context, not a row to act on. */
+.admin-shell .admin-row > .admin-row__context {
+  grid-column: 1 / -1;
+  color: var(--shell-muted);
+  font-size: 13px;
+}
+
 @media (max-width: 719px) {
   .admin-shell .admin-rows {
     grid-template-columns: minmax(0, 1fr);

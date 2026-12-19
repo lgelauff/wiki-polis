@@ -9,12 +9,12 @@ import {
   adminStatementWorkspaceQuery,
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
-import {sortByBasedOn} from './admin-based-on';
+import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
 import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {StatementActions} from './admin-statement-actions';
-import {StatementProvenance} from './admin-provenance';
+import {FamilyContext, StatementProvenance, familyIndent} from './admin-provenance';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
 import {useRowFocus} from './admin-row-focus';
@@ -56,14 +56,14 @@ const EMPTY: Record<Position, string> = {
   hidden: 'stmts-hidden-empty',
 };
 
-/** "Oldest first" works the queue in the order statements arrived; "Based on" groups a
- *  correction under the statement it corrects (`sortByBasedOn`). Both sort what is already
- *  loaded; nothing is refetched. */
+/** "Oldest first" works the queue in the order statements arrived; "Based on" sorts by
+ *  family, biggest first, each rewording under the statement it rewords (`sortByFamily`,
+ *  over all three lists). Both sort what is already loaded; nothing is refetched. */
 type Sort = 'oldest' | 'based-on';
 
-function sortStatements(rows: Statement[], sort: Sort): Statement[] {
-  if (sort === 'based-on') return sortByBasedOn(rows);
-  return [...rows].sort((left, right) => left.id - right.id);
+function sortStatements(rows: Statement[], all: Statement[], sort: Sort): BasedOnEntry<Statement>[] {
+  if (sort === 'based-on') return sortByFamily(rows, all);
+  return flatEntries([...rows].sort((left, right) => left.id - right.id));
 }
 
 function errorMessage(error: Error, msg: Message): string {
@@ -79,9 +79,11 @@ function errorMessage(error: Error, msg: Message): string {
  *  are icon-only (a check and a cross) because they are the two ends of one decision and
  *  the same two words on every row are noise; the words live in the accessible name and in
  *  the tooltip. */
-function QueueRow({conversationId, statement, csrfToken, move, onError}: {
+function QueueRow({conversationId, statement, depth, context, csrfToken, move, onError}: {
   conversationId: number;
   statement: Statement;
+  depth: number;
+  context: Statement | null;
   csrfToken: string;
   move: (statement: Statement, status: Status) => void;
   onError: (message: string) => void;
@@ -90,7 +92,8 @@ function QueueRow({conversationId, statement, csrfToken, move, onError}: {
   const source = statement.provenance;
   return (
     <li className="admin-row" data-row-id={statement.id}>
-      <div className="admin-row__text">
+      {context && <FamilyContext original={context} />}
+      <div className="admin-row__text" style={familyIndent(depth)}>
         {statement.text}
         <span className="admin-row__suffix">{` #${statement.id}`}</span>
         {source && (
@@ -121,7 +124,10 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
   const dismissToast = useCallback(() => setToast(null), []);
   const announcer = useAnnouncer();
   const tabs: SectionTab[] = moderationTabs(conversationId, msg);
-  const rows = sortStatements(data.statements[LIST[position]], sort);
+  const entries = sortStatements(data.statements[LIST[position]], [
+    ...data.statements.approved, ...data.statements.pending, ...data.statements.hidden,
+  ], sort);
+  const rows = entries.map((entry) => entry.row);
   const {listRef, emptyRef, rowRemoved} = useRowFocus(rows.map((row) => row.id));
 
   function notify(category: LegacyToastMessage['category'], message: string) {
@@ -195,11 +201,13 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
           <p className="admin-empty" role="alert">{msg('flash-load-statements-failed')}</p>
         ) : rows.length ? (
           <ul className="admin-rows" ref={listRef}>
-            {rows.map((statement) => (
+            {entries.map(({row: statement, depth, context}) => (
               <QueueRow
                 key={statement.id}
                 conversationId={conversationId}
                 statement={statement}
+                depth={depth}
+                context={context}
                 csrfToken={csrfToken}
                 move={move}
                 onError={(message) => notify('error', message)}
