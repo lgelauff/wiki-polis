@@ -1,3 +1,5 @@
+import type {ReactNode} from 'react';
+
 import type {components} from '../../api/schema';
 import {useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
@@ -71,7 +73,17 @@ function rankSplit(report: Report) {
     if (!shares) return [];
     const [agree, disagree] = [percentMidpoint(shares.agree), percentMidpoint(shares.disagree)];
     return agree >= SPLIT_SHARE && disagree >= SPLIT_SHARE ? [{statement, gap: Math.abs(agree - disagree), order}] : [];
-  }).sort((left, right) => left.gap - right.gap || left.order - right.order).map(({statement}) => statement);
+  }).sort((left, right) => left.gap - right.gap || byNumber(left, right)).map(({statement}) => statement);
+}
+
+/** Ties go by statement number; a statement without one keeps the server's order. */
+export function byNumber(left: {statement: Statement; order: number}, right: {statement: Statement; order: number}) {
+  return (left.statement.number ?? Infinity) - (right.statement.number ?? Infinity) || left.order - right.order;
+}
+
+/** The statement's number, as organizers see it (#N). */
+export function StatementNumber({statement}: {statement: Statement}) {
+  return statement.number === null ? null : <span className="report-num">#{statement.number}</span>;
 }
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
@@ -108,33 +120,48 @@ export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
 export function ReportTimeline({report}: {report: Report}) {
   const msg = useMessage();
   const dates = useDateFormat();
-  const formatCount = useParticipantCountFormat();
+  const formatRange = useParticipantCountFormat();
   const participants = (value: Report['participation']['initialRound']) => value === null ? null
     : typeof value === 'number' ? msg('conv-participant-count', value)
-    : msg('results-participant-range', formatCount(value));
+    : msg('results-participant-range', formatRange(value));
+  const moderationNote = (report.moderation.excludedStatements ?? 0) > 0 || (report.moderation.excludedParticipants ?? 0) > 0;
   const featured = report.resultsAvailable && informedRound(report) === 'included'
     ? msg('report-timeline-featured', report.statements.length) : null;
-  const counts: Record<string, (string | null)[]> = {
-    submission: [participants(report.participation.initialRound)],
-    argument_mapping: [featured],
-    informed_voting: [participants(report.participation.informedRound), featured],
+  const made = report.contributions;
+  const count = (key: string, value: number | null | undefined) => value == null ? null : msg(key, value);
+  const unpublished = made?.statements?.unpublished ?? 0;
+  const statements = made?.statements ? <>
+    {count('report-timeline-statements', made.statements.published)}
+    {unpublished > 0 && <> <a className="report-step-more" href={moderationNote ? '#report-moderation' : undefined}
+      title={msg('report-timeline-unpublished-title', unpublished)}>
+      <span aria-hidden="true">{msg('report-timeline-unpublished', unpublished)}</span>
+      <span className="sr-only">{msg('report-timeline-unpublished-title', unpublished)}</span>
+    </a></>}
+  </> : null;
+  const counts: Record<string, ReactNode[]> = {
+    submission: [participants(report.participation.initialRound), statements, count('report-timeline-responses', made?.responses.initial)],
+    argument_mapping: [count('report-timeline-arguments', made?.arguments), featured],
+    informed_voting: [participants(report.participation.informedRound), count('report-timeline-responses', made?.responses.informed), featured],
   };
   const phases = (report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.state !== 'not_started');
   if (phases.length === 0) return null;
   return <ol className="report-steps" aria-label={msg('report-timeline-aria')}>
-    {phases.map((phase) => {
+    {phases.map((phase, index) => {
       // A phase reached before phase changes were recorded has no dates (#599).
       const when = phase.state === 'running'
         ? (phase.startedAt ? msg('report-process-running-since', dates.date(phase.startedAt)) : msg('report-process-running'))
         : phase.startedAt && phase.endedAt ? msg('report-process-dates', dates.date(phase.startedAt), dates.date(phase.endedAt))
         : msg('report-process-dates-tbd');
-      const lines = (counts[phase.key] ?? []).filter((line): line is string => line !== null);
-      return <li key={phase.key}>
+      const lines = (counts[phase.key] ?? []).filter((line) => line !== null);
+      // A pause: time passed between this phase's end and the next one's start.
+      const next = phases[index + 1];
+      const pause = Boolean(next && phase.endedAt && next.startedAt && Date.parse(phase.endedAt) < Date.parse(next.startedAt));
+      return <li key={phase.key} className={pause ? 'report-step--pause' : undefined}>
         <div className="report-step-pill">
           <span className="report-step-name"><span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase.key]}`} /></span>{phaseLabel(msg, phase.key)}</span>
           <span className="report-step-dates">{when}</span>
         </div>
-        {lines.length > 0 && <ul className="report-step-counts">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
+        {lines.length > 0 && <ul className="report-step-counts">{lines.map((line, at) => <li key={at}>{line}</li>)}</ul>}
       </li>;
     })}
   </ol>;
@@ -157,7 +184,7 @@ function HighlightTable({report, statements, caption, side}: {
       {rounds.length > 1 && <tr>{rounds.map((round) => <th scope="col" className="report-hl-num" key={round}><PhaseSymbol phase={ROUND_PHASE[round]} /></th>)}</tr>}
     </thead>
     <tbody>{statements.map((statement) => <tr key={statement.featuredStatementId}>
-      <th scope="row">{statement.statement}</th>
+      <th scope="row"><StatementNumber statement={statement} />{statement.statement}</th>
       {rounds.map((round) => {
         const shares = tallyOf(statement, round)?.percentages;
         return <td className="report-hl-num" key={round}>{shares ? percentage(shares[side]) : <span className="muted">—</span>}</td>;
@@ -228,7 +255,7 @@ function SplitTable({report, statements}: {report: Report; statements: Statement
     <tbody>{statements.map((statement) => {
       const shares = lastTally(report, statement)!.percentages!;
       return <tr key={statement.featuredStatementId}>
-        <th scope="row">{statement.statement}</th>
+        <th scope="row"><StatementNumber statement={statement} />{statement.statement}</th>
         <td className="report-hl-num">{percentage(shares.agree)}</td>
         <td className="report-hl-num">{percentage(shares.disagree)}</td>
       </tr>;
@@ -242,7 +269,7 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
   const floor = report.dataAvailability.responseFloor;
   const rounds = shownRounds(report).filter((round) => tallyOf(statement, round));
   return <div className="report-card">
-    <p className="report-stmt-text">{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
+    <p className="report-stmt-text"><StatementNumber statement={statement} />{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
     {rounds.map((round) => <div className="report-card-round" key={round}>
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
       <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor} /></div>
@@ -287,6 +314,21 @@ export function ReportResponses({report}: {report: Report}) {
   </section>;
 }
 
+/** "In this report": a link to each part the page has, in page order. */
+export function ReportContents({report}: {report: Report}) {
+  const msg = useMessage();
+  const parts: [string, string][] = report.resultsAvailable ? [
+    ['report-highlights', msg('report-hl-heading')],
+    ['report-responses', msg('report-responses-heading')],
+    ['report-arguments', msg('report-argmap-heading')],
+  ] : [];
+  parts.push(['report-how-to-read', msg('report-howto-heading')]);
+  return <nav className="report-contents" aria-labelledby="report-contents">
+    <h2 className="report-contents-heading" id="report-contents">{msg('report-contents-heading')}</h2>
+    <ul>{parts.map(([id, label]) => <li key={id}><a href={`#${id}`}>{label}</a></li>)}</ul>
+  </nav>;
+}
+
 /** The legend and one example per kind of box. The examples are pictures: the text beside
  *  each says the same, so they are hidden from screen readers. */
 export function ReadingGuide({report}: {report: Report}) {
@@ -306,6 +348,7 @@ export function ReadingGuide({report}: {report: Report}) {
     <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
       <p className="muted">{msg('report-example-card-body')}</p>
+      {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
       {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
     </div>
     <div className="report-example">

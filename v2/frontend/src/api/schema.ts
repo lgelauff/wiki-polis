@@ -3536,6 +3536,23 @@ export interface components {
             };
             links: components["schemas"]["ResultsLinks"];
             answerPairs?: components["schemas"]["AnswerPairs"];
+            /** @description The timeline's counts (#728), final report only. A count that could not be read is null. */
+            contributions?: {
+                statements: {
+                    /** @description Explore statements available for responses after moderation; meta statements left out. */
+                    published: number;
+                    /** @description Explore statements submitted and not published (hidden or never moderated); meta statements left out. */
+                    unpublished: number;
+                } | null;
+                /** @description Arguments submitted on the featured statements, hidden ones included. */
+                arguments: number | null;
+                responses: {
+                    /** @description Responses in Explore: each participant's latest response to each statement. */
+                    initial: number | null;
+                    /** @description Responses in the informed opinion round; null when the route has none. */
+                    informed: number | null;
+                };
+            };
             /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
             answerChanges?: {
                 featuredStatementId: number;
@@ -3612,6 +3629,8 @@ export interface components {
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
+            /** @description The statement number organizers see: its number in the Explore round. Null for a statement that was not in Explore. */
+            number: number | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */

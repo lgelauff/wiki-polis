@@ -3748,6 +3748,28 @@ a { color: var(--pass); }
 .report-card .p6-bar-label { font-size: 13px; white-space: normal; }
 .report-more summary { cursor: pointer; font-size: 14px; font-weight: 600; min-height: 24px; }
 
+/* Statement numbers (#728): the number organizers see, as a small pill before the text. */
+.report-num {
+  display: inline-block;
+  margin-right: .4rem;
+  padding: 0 .4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Timeline (#728): a pause between phases is a dotted link; "+N" points to the moderation note. */
+.report-steps > li.report-step--pause::after { border-left-style: dotted; }
+.report-step-more { font-size: 12px; color: var(--muted); }
+
+/* In this report */
+.report-contents { margin: 0 0 1.5rem; }
+.report-contents-heading { font-size: 14px; font-weight: 700; margin: 0 0 .3rem; }
+.report-contents ul { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0; padding: 0; font-size: 14px; }
+
 /* How to read this report */
 .report-legend { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: 0 0 1rem; padding: 0; font-size: 14px; }
 .report-legend li { display: inline-flex; align-items: center; gap: .35rem; }

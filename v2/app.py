@@ -1003,6 +1003,7 @@ def _build_phase6_results(
         statements.append({
             'text':        fs.statement_text,
             'fs_id':       fs.id,
+            'number':      p2_tid,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
             'shift':       shift,
@@ -1074,6 +1075,7 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         'statements': [{
             'text': fs.statement_text,
             'fs_id': fs.id,
+            'number': fs.polis_statement_id,
             'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
             'p6': None,
             'shift': None,
@@ -3612,6 +3614,46 @@ def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) ->
     return answer_views.build_answer_changes(counts, featured)
 
 
+def _report_contributions(conv) -> dict:
+    """The final report timeline's counts (#728): Explore statements published and not
+    published after moderation (meta statements left out), arguments submitted, and the
+    responses in each round. Aggregate and the same for every viewer. A count that
+    cannot be read is None.
+    """
+    def _count(value):
+        # Only a whole number is a count; anything else is a read that did not work.
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def _read():
+        client = _polis_server_client()
+        rows = client.get_statements(conv.polis_id) if conv.polis_id else None
+        statements = None
+        if isinstance(rows, tuple) and len(rows) == 3:
+            pending, approved, hidden = rows
+            statements = {
+                'published': sum(1 for row in approved if not row.get('is_meta')),
+                'unpublished': sum(1 for row in pending + hidden if not row.get('is_meta')),
+            }
+        arguments = (
+            db.session.query(db.func.count(Argument.id))
+            .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
+            .filter(FeaturedStatement.conversation_id == conv.id).scalar()
+        )
+        p6 = conv.phase6_polis_conversation_id
+        return {
+            'statements': statements,
+            'arguments': int(arguments or 0),
+            'responses': {
+                'initial': _count(client.get_valid_vote_count(conv.polis_id)) if conv.polis_id else None,
+                'informed': _count(client.get_valid_vote_count(p6)) if p6 else None,
+            },
+        }
+    return _phase6_agg_cached(
+        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id), _read,
+        cacheable=lambda value: value['statements'] is not None,
+    )
+
+
 def _own_explore_votes(
     conv: Conversation, participant: Participant, tids: list[int],
 ) -> dict[int, int] | None:
@@ -3852,6 +3894,7 @@ def _results_report_api_payload(slug: str) -> dict:
         matched_rounds=matched_rounds,
         answer_pairs=answer_pairs,
         answer_changes=answer_changes,
+        contributions=_report_contributions(conv) if conv.closed_at else None,
         phases=phases,
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,

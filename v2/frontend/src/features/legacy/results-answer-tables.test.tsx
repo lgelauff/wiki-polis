@@ -16,7 +16,7 @@ function statement(id: number, viewerChoice: Statement['viewerChoice'] = null): 
   return {
     featuredStatementId: id, statement: `Statement ${id}`, initial: null,
     informed: {counts: null, percentages: {agree: 50, pass: 10, disagree: 40}, belowFloor: false},
-    agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    number: null, agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
