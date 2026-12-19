@@ -198,11 +198,16 @@ function ModerationLog({slug}: {slug: string}) {
   );
 }
 
+/** Before joining the server refuses the outputs (409 join_required): say so instead of a blank page. */
 export function ConversationOutputPage() {
-  const msg = useMessage();
   const params = useParams();
   const slug = requiredParam('slug', params.slug);
   const key = outputKey(params.outputKey);
+  return <ResultsAccessBoundary slug={slug}><ConversationOutput slug={slug} outputKey={key} /></ResultsAccessBoundary>;
+}
+
+function ConversationOutput({slug, outputKey: key}: {slug: string; outputKey: OutputKey}) {
+  const msg = useMessage();
   const {data} = useSuspenseQuery(conversationOutputQuery(slug, key));
   const output = data.output;
 

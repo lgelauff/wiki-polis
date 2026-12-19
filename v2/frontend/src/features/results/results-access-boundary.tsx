@@ -29,7 +29,7 @@ function ResultsNotOpen() {
 }
 
 /** Wraps a page whose data the server guards like the results (the report, the moderation
- *  log): a refusal becomes a message in the page instead of a blank one. */
+ *  log, the outputs): a refusal becomes a message in the page instead of a blank one. */
 export class ResultsAccessBoundary extends Component<
   {slug: string; children: ReactNode},
   {error: unknown | null}
@@ -44,7 +44,9 @@ export class ResultsAccessBoundary extends Component<
     if (this.state.error instanceof ApiContractError && this.state.error.code === 'unauthorized') {
       return <LoginPrompt />;
     }
-    if (this.state.error instanceof ApiContractError && this.state.error.code === 'forbidden') {
+    // The outputs answer "not joined" with a 409 of their own code, not a "not open yet".
+    if (this.state.error instanceof ApiContractError
+      && (this.state.error.code === 'forbidden' || this.state.error.code === 'join_required')) {
       return <ResultsJoinRequired slug={this.props.slug} />;
     }
     if (this.state.error instanceof ApiContractError && this.state.error.code === 'conflict') {

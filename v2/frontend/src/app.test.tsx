@@ -964,6 +964,18 @@ test('a signed-in visitor who has not joined sees why the moderation log is with
   expect(document.body.textContent).not.toContain('Server-side English');
 });
 
+test('a signed-in visitor who has not joined gets the join button on an output page, not "not open yet"', async () => {
+  server.use(http.get(
+    new URL('/api/v1/conversations/community-strategy/outputs/report', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'join_required', message: 'Server-side English that must not reach the page.'}}, {status: 409}),
+  ));
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/outputs/report']}><App /></MemoryRouter></QueryClientProvider>);
+
+  expect(await screen.findByText(testMessages['results-join-required']!)).toBeVisible();
+  expect(screen.getByRole('link', {name: testMessages['home-action-join']!})).toHaveAttribute('href', '/accept/community-strategy');
+  expect(screen.queryByText(testMessages['results-not-open']!)).toBeNull();
+});
+
 test('before the results open the report route says so, not a blank page', async () => {
   server.use(http.get(
     new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
