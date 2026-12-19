@@ -6838,7 +6838,8 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
         ).all()
     }
     texts = (_moderation_log_statement_texts(conv, staff=staff)
-             if any(event.operation == moderation_log.STATEMENT_DECISION for event in events)
+             if any(event.operation in (moderation_log.STATEMENT_DECISION,
+                                        moderation_log.CORRECTION) for event in events)
              else {})
 
     rows = []
@@ -6867,10 +6868,11 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             row['statement_id'] = target_id
             row['statement_text'] = texts.get(target_id)
         elif event.operation == moderation_log.CORRECTION:
-            # Who corrected which statement, and when (owner B10-6); the texts are in the
-            # report, not here.
+            # Who corrected which statement, and when (owner B10-6). The text is shown by
+            # the same rule as a decision row's; the old and new wording are in the report.
             row['action'] = moderation_log.CORRECTION_ACTION
             row['statement_id'] = moderation_log.corrected_statement(event)
+            row['statement_text'] = texts.get(row['statement_id'])
         elif event.operation == moderation_log.POLICY_CHANGE:
             row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
