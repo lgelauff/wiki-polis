@@ -4,6 +4,8 @@
   check                                  (default) read-only, no login: per mapped file, report
                                          same/different, languages and <switch> counts on each
                                          side, and which texts differ per language.
+  whoami                                 log in and show the account's upload rights and any
+                                         block; changes nothing.
   upload FILE --summary "..." --yes      upload FILE as a new version of its Commons title.
 
 Uploads need Lodewijk's yes each time. The bot password (account Eiabot, made at
@@ -52,6 +54,19 @@ _jar = http.cookiejar.CookieJar()
 _opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_jar))
 
 
+# Answers that mean "busy, ask again later": a maxlag refusal (HTTP 200 from the API itself,
+# but 503 where a proxy turns it into an error status) and 429/503 with Retry-After.
+RETRY_STATUS = (429, 503)
+
+
+def _wait_seconds(retry_after):
+    """Retry-After in seconds (an HTTP date or junk counts as 5), capped at 30."""
+    try:
+        return min(max(int(retry_after), 1), 30)
+    except (TypeError, ValueError):
+        return 5
+
+
 def _open(req, retries=3):
     req.add_header('User-Agent', USER_AGENT)
     for attempt in range(retries + 1):
@@ -59,15 +74,21 @@ def _open(req, retries=3):
             with _opener.open(req, timeout=60) as resp:
                 body = resp.read()
                 retry_after = resp.headers.get('Retry-After')
+            busy = bool(retry_after) and b'maxlag' in body[:500]
         except urllib.error.HTTPError as e:
-            raise Fail(f'HTTP {e.code} from {req.full_url.split("?")[0]}') from None
+            retry_after = e.headers.get('Retry-After') if e.headers else None
+            if e.code not in RETRY_STATUS or attempt == retries:
+                raise Fail(f'HTTP {e.code} from {req.full_url.split("?")[0]}') from None
+            busy = True
         except urllib.error.URLError as e:
             raise Fail(f'cannot reach {req.full_url.split("?")[0]}: {e.reason}') from None
-        if retry_after and attempt < retries and b'maxlag' in body[:500]:
-            time.sleep(min(int(retry_after or 5), 30))
+        if busy and attempt < retries:
+            time.sleep(_wait_seconds(retry_after))
             continue
+        if busy:
+            break
         return body
-    raise Fail('server stayed lagged (maxlag); try later')
+    raise Fail('server stayed busy (maxlag, 429 or 503); try later')
 
 
 def api(params, post=False, files=None):
