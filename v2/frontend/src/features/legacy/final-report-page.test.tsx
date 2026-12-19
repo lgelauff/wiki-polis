@@ -240,7 +240,7 @@ test('the public view shows percentages without the number of responses', async 
     viewer: {participating: false, pseudonym: null, revealState: null},
   });
 
-  expect((await screen.findAllByText('60% agree · 25% disagree · 15% no opinion', {}, {timeout: 5000}))[0]).toBeVisible();
+  expect((await screen.findAllByText('60% agree · 15% no opinion · 25% disagree', {}, {timeout: 5000}))[0]).toBeVisible();
   for (const label of document.querySelectorAll('.p6-bar-label')) {
     expect(label).not.toHaveTextContent(/\d+ responses/);
   }
