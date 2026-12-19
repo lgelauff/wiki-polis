@@ -207,7 +207,6 @@
 	"report-initial-heading": "Eerste meningen",
 	"report-initial-sub": "Fase Inventarisatie — vóór de argumenten",
 	"report-initial-intro": "Op basis van de antwoorden die tijdens de fase Inventarisatie zijn gegeven, voordat deelnemers argumenten te zien kregen.",
-	"report-highest-agreement": "Meeste overeenstemming",
 	"report-bar-title": "Eens $1 · Oneens $2 · Overgeslagen $3",
 	"report-bar-label": "$1 eens · $2 overgeslagen · $3 {{PLURAL:$3|antwoord|antwoorden}}",
 	"report-most-divisive": "Meeste verdeeldheid",
