@@ -10,7 +10,7 @@ import {liftListItem, sinkListItem, splitListItem, wrapInList} from 'prosemirror
 import {EditorState, TextSelection, type Command} from 'prosemirror-state';
 import {EditorView} from 'prosemirror-view';
 import {useMessage} from '../../i18n/messages';
-import {docToMarkdown, insertBreak, isAllowedLink, markdownToDoc, textSchema} from './markdown-text';
+import {docToMarkdown, hasTypedHtml, insertBreak, isAllowedLink, markdownToDoc, textSchema} from './markdown-text';
 
 type Mode = 'markdown' | 'rich';
 
@@ -59,6 +59,8 @@ export function MarkdownTextEditor({label, value, onChange, rows}: {
           ? <textarea aria-labelledby={`${id}-label`} dir="auto" rows={rows} value={value} onChange={(event) => onChange(event.target.value)} />
           : <RichTextEditor labelId={`${id}-label`} value={value} onChange={onChange} />}
       </div>
+      {/* The editor shows typed HTML as text; the page drops its tags. */}
+      {hasTypedHtml(value) && <p className="md-editor-note">{msg('mdeditor-html-removed')}</p>}
     </div>
   );
 }
@@ -234,8 +236,8 @@ function RichTextEditor({labelId, value, onChange}: {labelId: string; value: str
             />
           </label>
           {linkForm.invalid && <p id={`${id}-link-error`} className="md-editor-link-error">{msg('mdeditor-link-invalid')}</p>}
-          <button type="button" onClick={applyLink}>{msg('mdeditor-link-insert')}</button>
-          <button type="button" onClick={() => { setLinkForm(null); view.current?.focus(); }}>{msg('common-cancel')}</button>
+          <button type="button" className="admin-button admin-button--primary" onClick={applyLink}>{msg('mdeditor-link-insert')}</button>
+          <button type="button" className="admin-button" onClick={() => { setLinkForm(null); view.current?.focus(); }}>{msg('common-cancel')}</button>
         </div>
       )}
       <div ref={host} />

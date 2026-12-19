@@ -576,6 +576,7 @@ TAGS:
     - invites-label-usernames
     - mdeditor-bold
     - mdeditor-bullet-list
+    - mdeditor-html-removed
     - mdeditor-italic
     - mdeditor-link
     - mdeditor-link-address

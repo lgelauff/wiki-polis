@@ -1346,5 +1346,6 @@
     "mdeditor-link-address": "Link address",
     "mdeditor-link-insert": "Insert link",
     "mdeditor-link-invalid": "Use an address that starts with https://, http:// or mailto:.",
-    "results-not-open": "The report isn’t available yet. It opens when the consultation closes."
+    "results-not-open": "The report isn’t available yet. It opens when the consultation closes.",
+    "mdeditor-html-removed": "HTML tags are removed; use the toolbar for formatting."
 }
