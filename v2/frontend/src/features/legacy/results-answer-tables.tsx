@@ -10,6 +10,11 @@ type Statement = components['schemas']['ResultsStatement'];
 type Table = components['schemas']['AnswerTable'];
 type Choice = NonNullable<Statement['viewerChoice']>;
 
+/** A row or column header: the report calls a pass "no opinion". */
+function tableAnswerLabel(msg: ReturnType<typeof useMessage>, choice: Choice) {
+  return choice === 'pass' ? msg('report-col-no-opinion') : answerLabel(msg, choice);
+}
+
 /** The order of rows and columns the server uses for each table shape. */
 const GRID = ['agree', 'pass', 'disagree'] as const;
 const QUADRANTS = ['agree', 'disagree'] as const;
@@ -31,11 +36,11 @@ function AnswerTable({table, order, label, rowTitle, columnTitle, own}: {
           <td colSpan={2} rowSpan={2} />
           <th scope="colgroup" colSpan={order.length} className="lens-grid-title">{columnTitle}</th>
         </tr>
-        <tr>{order.map((choice) => <th scope="col" key={choice}>{answerLabel(msg, choice)}</th>)}</tr>
+        <tr>{order.map((choice) => <th scope="col" key={choice}>{tableAnswerLabel(msg, choice)}</th>)}</tr>
       </thead>
       <tbody>{order.map((rowChoice, row) => <tr key={rowChoice}>
         {row === 0 && <th scope="rowgroup" rowSpan={order.length} className="lens-grid-title">{rowTitle}</th>}
-        <th scope="row">{answerLabel(msg, rowChoice)}</th>
+        <th scope="row">{tableAnswerLabel(msg, rowChoice)}</th>
         {order.map((columnChoice, column) => {
           const mine = own !== null && own[0] === rowChoice && own[1] === columnChoice;
           return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}`}>
