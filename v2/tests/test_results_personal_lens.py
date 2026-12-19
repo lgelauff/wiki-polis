@@ -958,7 +958,7 @@ def test_before_close_there_is_no_change_table_and_no_own_explore_answer(
                 if name == '_OWN_VOTES_BY_SUBJECT_SQL' and params[0] == EXPLORE]
 
 
-def test_with_fewer_than_25_people_in_both_rounds_the_change_table_is_absent_and_not_read(
+def test_with_fewer_than_25_people_in_both_rounds_the_change_table_is_absent(
     auth_client, conversation, participant, polis,
 ):
     _closed(conversation)
@@ -971,7 +971,6 @@ def test_with_fewer_than_25_people_in_both_rounds_the_change_table_is_absent_and
     assert 'answerPairs' in data        # 25 took part in the informed round
     assert 'answerChanges' not in data
     assert all(row['personalDelta'] is None for row in data['statements'])
-    assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
     assert not [params for name, params in polis.calls
                 if name == '_OWN_VOTES_BY_SUBJECT_SQL' and params[0] == EXPLORE]
 
@@ -994,7 +993,6 @@ def test_the_public_report_has_no_change_table(app, conversation, participant, p
     data = response.get_json()['data']
     assert 'answerChanges' not in data
     assert all(row['personalDelta'] is None for row in data['statements'])
-    assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
 
 
 def test_an_organizer_who_did_not_join_gets_the_change_table_without_an_own_cell(
@@ -1291,7 +1289,6 @@ def test_a_participant_sees_the_tables_only_after_ten_responses_of_their_own(
     if not shown:
         # Below the minimum the tables are not even read.
         assert '_ANSWER_PAIR_COUNTS_SQL' not in polis.names()
-        assert '_ANSWER_CHANGE_COUNTS_SQL' not in polis.names()
         assert all(row['personalDelta'] is None for row in data['statements'])
     # The count is read once, by the viewer's own subject, over both rounds.
     count_reads = [params for name, params in polis.calls if name == '_OWN_RESPONSE_COUNT_SQL']

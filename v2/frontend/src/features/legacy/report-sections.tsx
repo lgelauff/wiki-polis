@@ -1,11 +1,12 @@
 import type {ReactNode} from 'react';
 
 import type {components} from '../../api/schema';
-import {useMessage} from '../../i18n/messages';
+import {useLocale, useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
-import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {formatSignedCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
 import {ClearMajorityMark} from './clear-majority-mark';
+import {FlowCard, SMALL_MOVE} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 
 type Report = components['schemas']['ResultsReport'];
@@ -84,6 +85,19 @@ export function byNumber(left: {statement: Statement; order: number}, right: {st
 /** The statement's number, as organizers see it (#N). */
 export function StatementNumber({statement}: {statement: Statement}) {
   return statement.number === null ? null : <span className="report-num">#{statement.number}</span>;
+}
+
+/** The tested change in agree between the rounds (#728): only where the server sends one. */
+function ShiftNumber({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const shift = statement.agreementShift;
+  if (shift === null || shift === 0) return null;
+  const label = msg(shift > 0 ? 'report-card-shift-up' : 'report-card-shift-down', Math.abs(shift));
+  return <span className="report-card-shift" title={label}>
+    <span aria-hidden="true">{formatSignedCount(locale, shift)}</span>
+    <span className="sr-only">{label}</span>
+  </span>;
 }
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
@@ -269,7 +283,8 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
   const floor = report.dataAvailability.responseFloor;
   const rounds = shownRounds(report).filter((round) => tallyOf(statement, round));
   return <div className="report-card">
-    <p className="report-stmt-text"><StatementNumber statement={statement} />{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
+    <p className="report-stmt-text"><StatementNumber statement={statement} />{statement.statement}{marked && <ClearMajorityMark statement={statement} />}
+      {shownRounds(report).length > 1 && <ShiftNumber statement={statement} />}</p>
     {rounds.map((round) => <div className="report-card-round" key={round}>
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
       <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor} /></div>
@@ -311,7 +326,37 @@ export function ReportResponses({report}: {report: Report}) {
     <h3 className="report-section-sub-heading" id="report-split">{msg('report-split-heading')} <HighlightPhases report={report} /></h3>
     <p className="muted report-rule">{msg('report-split-rule')}</p>
     {split.length === 0 ? <p>{msg('report-hl-split-none')}</p> : <CardList report={report} statements={split} />}
+    <ChangedResponses report={report} />
   </section>;
+}
+
+/** Who changed their response (#728): a flow per featured statement, for the readers who
+ *  get the change counts (the full report after close). Largest tested shift first, ties
+ *  by statement number; statements with too few people in both rounds last. */
+function ChangedResponses({report}: {report: Report}) {
+  const msg = useMessage();
+  const changes = report.answerChanges;
+  if (!changes || informedRound(report) !== 'included') return null;
+  const byId = new Map(report.statements.map((statement, order) => [statement.featuredStatementId, {statement, order}]));
+  const rows = changes.flatMap((change) => {
+    const row = byId.get(change.featuredStatementId);
+    return row ? [{...row, change, few: change.table.belowFloor || !change.table.counts}] : [];
+  }).sort((left, right) => Number(left.few) - Number(right.few)
+    || Math.abs(right.statement.agreementShift ?? 0) - Math.abs(left.statement.agreementShift ?? 0)
+    || byNumber(left, right));
+  const card = ({statement, change}: typeof rows[number]) => <FlowCard key={statement.featuredStatementId} change={change}
+    statement={statement} floor={report.dataAvailability.responseFloor} personal={report.dataAvailability.personalLens}
+    number={<StatementNumber statement={statement} />} shift={<ShiftNumber statement={statement} />} />;
+  return <>
+    <h3 className="report-section-sub-heading" id="report-changed">{msg('report-changed-heading')} <span className="report-hl-phases">
+      <PhaseSymbol phase="submission" /><span aria-hidden="true">→</span><PhaseSymbol phase="informed_voting" /></span></h3>
+    <p className="muted report-rule">{msg('report-changed-intro')}</p>
+    {rows.slice(0, SECTION_ROWS).map(card)}
+    {rows.length > SECTION_ROWS && <details className="report-more">
+      <summary>{msg('report-hl-more', rows.length - SECTION_ROWS)}</summary>
+      {rows.slice(SECTION_ROWS).map(card)}
+    </details>}
+  </>;
 }
 
 /** "In this report": a link to each part the page has, in page order. */
@@ -349,8 +394,13 @@ export function ReadingGuide({report}: {report: Report}) {
       <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
       <p className="muted">{msg('report-example-card-body')}</p>
       {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
+      {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor)}</p>}
       {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
     </div>
+    {report.answerChanges && <div className="report-example">
+      <h4 className="report-section-sub-heading">{msg('report-changed-heading')}</h4>
+      <p className="muted">{msg('report-example-flow-body', SMALL_MOVE, report.dataAvailability.responseFloor)}</p>
+    </div>}
     <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-example-table-heading')}</h4>
       <p className="muted">{msg('report-example-table-body')}</p>

@@ -40,6 +40,11 @@ def _results(*, pg_available=True):
     }
 
 
+# Among 100 people who responded in both rounds, 10 started agreeing and none stopped: a
+# paired shift of +10 points that the test finds significant (#728).
+PAIRED_CHANGES = ([(8, 80)], {80: {(-1, -1): 50, (1, -1): 10, (0, 0): 40}})
+
+
 def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     client, conversation,
 ):
@@ -58,7 +63,10 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
         seen['filter'] = results_filter
         return _results()
 
-    with patch('app._build_phase6_results', side_effect=build):
+    with (
+        patch('app._build_phase6_results', side_effect=build),
+        patch('app._answer_change_counts', return_value=PAIRED_CHANGES),
+    ):
         response = client.get('/api/v1/conversations/test-conv/results')
 
     assert response.status_code == 200
@@ -80,7 +88,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
         'agree': 70, 'pass': 20, 'disagree': 10,
     }
     assert data['statements'][0]['informed']['counts'] is None
-    assert data['statements'][0]['agreementShift'] == 10.0
+    assert data['statements'][0]['agreementShift'] == 10
     # The clear-majority list (#699) is set by the last round, informed opinion: 14 of 20
     # (70%) agree there, so it is listed for. Explore's 12 of 20 (60%) would not have listed it.
     assert data['statements'][0]['clearMajority'] == {'round': 'informed', 'side': 'for'}

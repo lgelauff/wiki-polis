@@ -77,8 +77,6 @@ test('renders the final report from the catalogue English', async () => {
   renderReport();
 
   expect(await screen.findByRole('heading', {name: 'Methodology'}, {timeout: 5000})).toBeVisible();
-  expect(screen.getByRole('table', {name: 'Aggregate opinion shift per statement'})).toBeVisible();
-  expect(screen.getByRole('columnheader', {name: /Shift/})).toHaveTextContent('(aggregate)');
   expect(screen.getByText('1 featured statement', {selector: '.report-step-counts li'})).toBeVisible();
   expect(screen.getByText('1 group found in the informed opinion round')).toBeVisible();
   expect(screen.getByText('· 11 participants')).toBeVisible();
@@ -101,11 +99,10 @@ test('renders report text from the catalogue, not from source literals', async (
       () => HttpResponse.json({
         ...testMessages,
         'report-methodology-heading': 'CATALOGUE METHOD SECTION',
-        'report-table-aria': 'CATALOGUE TABLE LABEL',
         'report-timeline-featured': 'Featured count is $1',
         'report-groups-sub': '$1 {{PLURAL:$1|cluster|clusters}} found',
         'report-bar-shares': '$1 in favour, $2 against, $3 abstaining, over $4 {{PLURAL:$4|ballot|ballots}}',
-        'report-methodology-shift-body': 'Computed as <em>CATALOGUE FORMULA</em>.',
+        'reveal-callout-open-text': 'Computed as <em>CATALOGUE FORMULA</em> for $1.',
         'report-badge-agree': 'in favour',
         'report-status-final': 'CATALOGUE STATUS',
       }),
@@ -115,7 +112,6 @@ test('renders report text from the catalogue, not from source literals', async (
   renderReport();
 
   expect(await screen.findByRole('heading', {name: 'CATALOGUE METHOD SECTION'}, {timeout: 5000})).toBeVisible();
-  expect(screen.getByRole('table', {name: 'CATALOGUE TABLE LABEL'})).toBeVisible();
   expect(screen.getAllByText('Featured count is 1')[0]).toBeVisible();
   expect(screen.getByText('1 cluster found')).toBeVisible();
   expect(screen.getAllByText('60% in favour, 25% against, 15% abstaining, over 20 ballots')[0]).toBeVisible();
@@ -154,16 +150,7 @@ test('under nl, the whole percentages from the server are written the Dutch way'
 
   // The label under the bar is a new message with no Dutch translation yet; the tooltip has one.
   expect((await screen.findAllByTitle('Eens 63% · Oneens 22% · Overgeslagen 15%', {}, {timeout: 5000}))[0]).toBeInTheDocument();
-  expect(screen.getByText('+8%')).toBeVisible();
   expect(screen.getByText('82%')).toBeVisible();
-});
-
-test('the opinion-shift table scrolls inside its own box, so a phone page does not scroll sideways', async () => {
-  renderReport(reportFixture);
-
-  await screen.findAllByRole('table', {}, {timeout: 5000});
-  const table = document.querySelector('table.p6-results-table');
-  expect(table?.parentElement).toHaveClass('report-table-scroll');
 });
 
 test('the clear-majority list holds what the server listed: agree then disagree, each marked (#699)', async () => {
@@ -222,12 +209,14 @@ test('with no informed round, the Explore round sets the list and each row has o
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
   const first = reportFixture.statements[0]!;
   const withheld = {counts: null, percentages: null, belowFloor: true};
-  renderReport({...reportFixture, statements: [{...first, initial: withheld, informed: withheld, agreementShift: null}]});
+  // Listed only so that a card shows it: the bar is the same wherever it appears.
+  renderReport({...reportFixture, statements: [{...first, initial: withheld, informed: withheld, agreementShift: null, clearMajority: {round: 'informed', side: 'for'}}]});
 
-  const table = await screen.findByRole('table', {name: 'Aggregate opinion shift per statement'}, {timeout: 5000});
-  expect(within(table).getAllByText('fewer than 10 responses')).toHaveLength(2);
-  expect(table.querySelector('.p6-vote-bar')).toBeNull();
-  expect(table).not.toHaveTextContent('%');
+  const heading = await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-clear-majority']}`)}, {timeout: 5000});
+  const card = heading.closest<HTMLElement>('.report-section')!.querySelector<HTMLElement>('.report-card')!;
+  expect(within(card).getAllByText('fewer than 10 responses')).toHaveLength(2);
+  expect(card.querySelector('.p6-vote-bar')).toBeNull();
+  expect(card).not.toHaveTextContent('%');
 });
 
 test('the public view shows percentages without the number of responses', async () => {
@@ -297,26 +286,20 @@ test('a site admin preview is marked as unpublished and never as final', async (
 
 test('under qqx, a preview shows bands, draws each bar from the band middles and gives no shift', async () => {
   renderAsQqx();
-  const {container} = renderReport(previewFixture, 'qqx');
+  const majority = {...previewFixture, statements: [{...previewFixture.statements[0]!, clearMajority: {round: 'informed' as const, side: 'for' as const}}]};
+  const {container} = renderReport(majority, 'qqx');
 
-  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
-  // The Explore tally (most divisive and in the table; below the 2/3 line, so not in the clear-majority list)
-  // and the informed one (in the table).
   // The number of responses is a range before close, and the disagree share is in the label.
   const responses = '(results-count-range: 20, 24)';
-  expect(screen.getAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`)).toHaveLength(2);
-  expect(within(table).getByText(`(report-bar-shares-range: ${band(70)}, ${band(10)}, ${band(20)}, ${responses})`)).toBeVisible();
-  expect(within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`)).toBeInTheDocument();
+  expect((await screen.findAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`, {}, {timeout: 5000})).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(`(report-bar-shares-range: ${band(70)}, ${band(10)}, ${band(20)}, ${responses})`).length).toBeGreaterThan(0);
   // Middles 75, 15 and 25 add up to 115 and are scaled to fill the bar.
-  const informedBar = within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`);
+  const informedBar = screen.getAllByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`)[0]!;
   expect(Number.parseFloat(informedBar.querySelector<HTMLElement>('.p6-bar-agree')!.style.width)).toBeCloseTo(7500 / 115, 3);
-  // The shift between rounds is withheld before the final report: no shift column, and
-  // no line saying the rows are sorted by it or how it is worked out.
-  expect(table.querySelector('.p6-shift')).toBeNull();
-  expect(table.querySelectorAll('thead th')).toHaveLength(3);
-  expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(3);
-  for (const key of ['report-col-shift', 'report-shift-sorted', 'report-shift-intro', 'report-methodology-shift-heading', 'report-methodology-shift-body']) {
+  // The shift between rounds is withheld before the final report, and nothing explains it.
+  expect(container.querySelector('.report-card-shift')).toBeNull();
+  for (const key of ['report-methodology-paired-heading', 'report-methodology-paired-shift', 'report-changed-heading']) {
     expect(container.textContent).not.toContain(`(${key}`);
   }
   // The methodology states the rule for bands, not for whole percentages.
@@ -327,19 +310,15 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
   expect([...container.querySelectorAll('.results-pct')].map((node) => node.textContent)).toEqual([band(80)]);
 });
 
-test('under qqx, the published report keeps its shift column, its lines about the shift and the whole-percent rule', async () => {
+test('under qqx, the published report explains the shift and the flows, and keeps the whole-percent rule', async () => {
   renderAsQqx();
   const {container} = renderReport(reportFixture, 'qqx');
 
-  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
-  expect(table.querySelectorAll('thead th')).toHaveLength(4);
-  expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
-  expect(table.querySelector('.p6-shift')).not.toBeNull();
-  for (const key of ['report-col-shift', 'report-shift-sorted', 'report-shift-intro', 'report-methodology-shift-heading', 'report-methodology-shift-body']) {
-    expect(container.textContent).toContain(`(${key}`);
-  }
+  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
   const methodology = container.querySelector('#methodology')!;
-  expect(methodology.textContent).toContain('(report-methodology-disclosure)');
+  for (const key of ['report-methodology-paired-heading', 'report-methodology-paired-shift: 10', 'report-methodology-paired-changed: 5', 'report-methodology-disclosure']) {
+    expect(methodology.textContent).toContain(`(${key}`);
+  }
   expect(methodology.textContent).not.toContain('(conv-preliminary-methodology)');
 });
 
@@ -481,8 +460,8 @@ test('a published Explore-only report omits the informed-round sections', async 
   expect(await screen.findByText(testMessages['report-method-final-explore']!)).toBeVisible();
   expect(screen.getAllByText(reportFixture.statements[0]!.statement).length).toBeGreaterThan(0);
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
-  expect(screen.queryByText(testMessages['report-methodology-shift-heading']!)).toBeNull();
-  expect(screen.queryByRole('table', {name: testMessages['report-table-aria']!})).toBeNull();
+  expect(screen.queryByText(testMessages['report-methodology-paired-heading']!)).toBeNull();
+  expect(document.querySelector('.report-card-shift')).toBeNull();
 });
 
 /** A preview before the informed opinion round (#598): Explore tallies and arguments only. */
@@ -510,8 +489,8 @@ test('a preview before the informed round shows the Explore round and the argume
   expect(document.querySelector('.p6-args-side--pro')).not.toBeNull();
   expect(document.querySelector('.p6-args-side--con')).toBeNull();
   expect(screen.queryByText(testMessages['report-argmap-placeholder']!)).toBeNull();
-  // No informed-round table; its sections say the round has not happened.
-  expect(screen.queryByRole('table', {name: testMessages['report-table-aria']!})).toBeNull();
+  // No flows; the sections that need the informed round say it has not happened.
+  expect(document.querySelector('.report-flow-card')).toBeNull();
   expect(screen.getAllByText(testMessages['report-informed-pending']!)).toHaveLength(2);
   // The reading guide names the rounds used, not Publish, and the Explore-round method.
   const guide = screen.getByRole('heading', {name: testMessages['report-counting-heading']!}).closest('.output-context')!;

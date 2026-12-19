@@ -8,7 +8,8 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
 
 - ``min_total`` (10): a number is shown only if its own base is at least this. The base of
   a "% of responses" is all responses; of an agreement share, agree + disagree; of a shift,
-  each round's responses (both must pass).
+  each round's responses (both must pass); of the report's paired shift, the people who
+  responded in both rounds (#728).
 - ``label_share`` (0.7): agree share of agree + disagree at which a statement is marked.
 - ``MIN_GROUP_MEMBERS`` (10): an opinion group's positions and size are shown only if it
   has at least this many members (D10). Outside the site-admin preview the groups are
@@ -51,6 +52,7 @@ figures before close and are not banded (owner, 2026-12-12, for the Featured pag
 """
 
 import logging
+import math
 from fractions import Fraction
 
 from flask import current_app, has_app_context
@@ -221,6 +223,59 @@ def clear_majority(counts: dict, *, floor: int | None = None) -> dict:
             if Fraction(count, responses) >= CLEAR_MAJORITY_SHARE:
                 listed[key] = side
     return listed
+
+
+SIGNIFICANCE_LEVEL = Fraction(5, 100)
+
+
+def _paired_p_value(lost: int, gained: int) -> Fraction:
+    """Two-sided exact McNemar test: of the people whose agree changed, ``lost`` stopped
+    agreeing and ``gained`` started; under no change each way is equally likely."""
+    changed = lost + gained
+    if changed == 0:
+        return Fraction(1)
+    tail = sum(math.comb(changed, k) for k in range(min(lost, gained) + 1))
+    return min(Fraction(1), Fraction(2 * tail, 2 ** changed))
+
+
+def holm(p_values: dict) -> set:
+    """The keys whose test is significant at 5% after Holm's correction over all of them.
+    Ties in p go in key order, so the result never depends on dict order."""
+    ordered = sorted(p_values.items(), key=lambda item: (item[1], item[0]))
+    significant = set()
+    for rank, (key, p_value) in enumerate(ordered):
+        if p_value * (len(ordered) - rank) > SIGNIFICANCE_LEVEL:
+            break
+        significant.add(key)
+    return significant
+
+
+def paired_shifts(changes: dict, *, floor: int | None = None) -> dict:
+    """The shift in agree between the two rounds, among the people who responded in both
+    (#728; owner, 2026-12-18): one number per statement, or None.
+
+    ``changes`` maps a key (a statement) to {(Explore vote, informed vote): people}, raw
+    Polis votes (-1 agree, 0 no opinion, 1 disagree). A statement is tested only with at
+    least ``floor`` people in both rounds: agree against not agree (no opinion counts as
+    not agree), McNemar's exact test, Holm-corrected over every statement tested, 5%. The
+    shift is shown only where that test is significant, in whole points of those people,
+    rounded once; every other key gets None.
+    """
+    floor = min_total() if floor is None else floor
+    tested = {}
+    for key, cells in changes.items():
+        people = sum(cells.values())
+        if people < floor:
+            continue
+        lost = sum(count for (before, after), count in cells.items() if before == -1 and after != -1)
+        gained = sum(count for (before, after), count in cells.items() if before != -1 and after == -1)
+        tested[key] = (people, lost, gained)
+    significant = holm({key: _paired_p_value(lost, gained) for key, (_, lost, gained) in tested.items()})
+    return {
+        key: _round_half_away(Fraction(100 * (tested[key][2] - tested[key][1]), tested[key][0]))
+        if key in significant else None
+        for key in changes
+    }
 
 
 def participant_count(count: int | None, *, exact: bool) -> int | dict[str, int] | None:

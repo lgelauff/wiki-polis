@@ -36,6 +36,11 @@ export function formatCount(locale: string, value: number): string {
   return formatter(locale, {maximumFractionDigits: 0}).format(value);
 }
 
+/** A change in whole points with its sign: "+18", "−5". */
+export function formatSignedCount(locale: string, value: number): string {
+  return formatter(locale, {maximumFractionDigits: 0, signDisplay: 'exceptZero'}).format(value);
+}
+
 export function usePercentFormat() {
   const locale = useLocale();
   return useMemo(() => (value: number, options?: {digits?: number; signed?: boolean}) =>

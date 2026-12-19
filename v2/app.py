@@ -3588,13 +3588,14 @@ def _round_tids_by_featured(conv, results: dict) -> dict[int, tuple[int, int]]:
     }
 
 
-def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) -> list | None:
+def _answer_change_counts(conv, results: dict, results_filter: Phase6ResultsFilter) -> tuple:
     """Per featured statement, the Explore answer against the informed answer (#229).
 
     Counts people who answered the statement in both rounds, matched in the Polis
     database by the uid the two rounds share. Aggregate and the same for every viewer,
-    so it may sit in the shared aggregate cache. Returns None when the counts cannot
-    be read.
+    so it may sit in the shared aggregate cache. Returns (featured, counts): featured is
+    [(featured statement id, informed tid)] in report order; counts is None when they
+    cannot be read.
     """
     tids = _round_tids_by_featured(conv, results)
     featured = [
@@ -3611,7 +3612,7 @@ def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) ->
             p6_excluded_pids=excluded,
         ),
     )
-    return answer_views.build_answer_changes(counts, featured)
+    return featured, counts
 
 
 def _report_contributions(conv) -> dict:
@@ -3800,6 +3801,7 @@ def _results_report_api_payload(slug: str) -> dict:
     groups = []
     answer_pairs = None
     answer_changes = None
+    paired_shifts = None
     if conv.closed_at and not informed_in_route:
         results = _published_explore_results(conv)
     else:
@@ -3836,8 +3838,17 @@ def _results_report_api_payload(slug: str) -> dict:
         if (participation is not None and (changes_offered or pairs_offered)
                 and not _gave_enough_responses_for_tables(conv, participant)):
             changes_offered = pairs_offered = False
-        if changes_offered:
-            answer_changes = _answer_changes(conv, results, result_filter)
+        # The paired shift (#728) is one tested number per statement: every viewer of the
+        # final report gets it. The table of counts goes only where it is offered.
+        if (conv.closed_at and results and results.get('pg_available')
+                and results.get('informed_round', True)):
+            featured, change_counts = _answer_change_counts(conv, results, result_filter)
+            if change_counts is not None:
+                paired_shifts = reporting_rules.paired_shifts(
+                    {fs_id: change_counts.get(tid, {}) for fs_id, tid in featured},
+                )
+                if changes_offered:
+                    answer_changes = answer_views.build_answer_changes(change_counts, featured)
         # Own answers are for someone who joined, whatever other role they hold (#229).
         # While the report leaves any participant out, nobody gets marks: the app cannot
         # tell whether this viewer is one of them without reading their Polis pid, and a
@@ -3894,6 +3905,7 @@ def _results_report_api_payload(slug: str) -> dict:
         matched_rounds=matched_rounds,
         answer_pairs=answer_pairs,
         answer_changes=answer_changes,
+        paired_shifts=paired_shifts,
         contributions=_report_contributions(conv) if conv.closed_at else None,
         phases=phases,
         informed_in_route=informed_in_route,

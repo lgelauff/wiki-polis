@@ -3760,6 +3760,8 @@ a { color: var(--pass); }
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* The tested shift at the right of a card. */
+.report-card-shift { float: right; margin-left: .6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* Timeline (#728): a pause between phases is a dotted link; "+N" points to the moderation note. */
 .report-steps > li.report-step--pause::after { border-left-style: dotted; }
@@ -3769,6 +3771,35 @@ a { color: var(--pass); }
 .report-contents { margin: 0 0 1.5rem; }
 .report-contents-heading { font-size: 14px; font-weight: 700; margin: 0 0 .3rem; }
 .report-contents ul { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0; padding: 0; font-size: 14px; }
+
+/* Who changed their response (#728): text left, the flow at the right; below it on a phone. */
+.report-flow-card { display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: .5rem 1rem; align-items: start; }
+@media (max-width: 480px) { .report-flow-card { grid-template-columns: minmax(0, 1fr); } }
+.report-flow { width: 128px; }
+.report-flow-symbols { display: flex; justify-content: space-between; margin-bottom: .25rem; }
+.report-flow-svg { display: block; width: 120px; height: 96px; margin: 0 4px; }
+.report-flow-seg--agree { fill: var(--agree); }
+.report-flow-seg--pass { fill: var(--opinion-pass); }
+.report-flow-seg--disagree { fill: var(--disagree); }
+.report-flow-band { opacity: .5; }
+.report-flow-band:hover { opacity: .8; }
+.report-flow-band--agree { fill: var(--agree); }
+.report-flow-band--pass { fill: var(--opinion-pass-edge); }
+.report-flow-band--disagree { fill: var(--disagree); }
+.report-flow-few {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+  margin: 0 4px;
+  padding: 0 1rem;
+  background: linear-gradient(to right, var(--opinion-pass) 14px, transparent 14px calc(100% - 14px), var(--opinion-pass) calc(100% - 14px));
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.report-flow-moves { margin: .3rem 0; padding-left: 1.2rem; font-size: 14px; }
+.report-flow-sentence, .report-flow-you { font-size: 14px; margin: .3rem 0 0; }
 
 /* How to read this report */
 .report-legend { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: 0 0 1rem; padding: 0; font-size: 14px; }

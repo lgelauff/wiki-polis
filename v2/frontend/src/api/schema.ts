@@ -3633,7 +3633,7 @@ export interface components {
             number: number | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
+            /** @description The change in agree among the people who responded in both rounds (informed minus Explore), whole points, rounded once. Null unless at least 10 people responded in both rounds and a paired test (agree against not agree, McNemar exact, Holm-corrected over the statements tested, 5%) finds the change significant; always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
             /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
