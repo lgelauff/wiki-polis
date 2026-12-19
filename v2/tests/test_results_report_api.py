@@ -330,7 +330,7 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
         'disagree': {'lower': 10, 'upper': 20},
     }
     assert statement['agreementShift'] is None
-    # Listed on the exact counts, though the page only gets the band (#699).
+    # 14 of 20 is 70%, the band edge the live view lists at (#699).
     assert statement['clearMajority'] == {'round': 'informed', 'side': 'for'}
     assert data['participation']['initialRound'] is None
     assert data['participation']['informedRound'] == {'lower': 20, 'upper': 24}
@@ -341,6 +341,70 @@ def test_preliminary_results_exposes_only_the_informed_round_to_joined_participa
     assert statement['viewerGroupChoice'] is None
     assert statement['viewerMatchesGroup'] is None
     assert statement['personalDelta'] is None
+
+
+def _clear_majority(client, conversation, *, p2, p6, final, informed_round=True, participant=None):
+    """The clearMajority of one statement whose Explore and informed tallies are
+    (agree, disagree, responses), in the final report or the live preliminary view. The
+    live view is for joined participants: pass ``participant`` with its logged-in client."""
+    def tally(counts):
+        agree, disagree, voters = counts
+        return {'n_agree': agree, 'n_disagree': disagree,
+                'n_pass': voters - agree - disagree, 'n_voters': voters}
+    results = _results()
+    results['statements'][0].update(p2=tally(p2), p6=tally(p6))
+    results['informed_round'] = informed_round
+    conversation.phase_public_results = True
+    conversation.phase_informed_voting = False
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    if final:
+        conversation.active = False
+        conversation.closed_at = datetime.now(timezone.utc)
+    if participant is not None:
+        db.session.add(Participation(conversation_id=conversation.id,
+                                     participant_id=participant.id, pseudonym='steady-otter'))
+    db.session.commit()
+    with patch('app._build_phase6_results', return_value=results):
+        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+    assert data['publication'] == ('final' if final else 'preliminary')
+    return data['statements'][0]['clearMajority']
+
+
+@pytest.mark.parametrize('final, expected', [
+    (True, {'round': 'informed', 'side': 'for'}),
+    (False, None),
+])
+def test_clear_majority_at_two_thirds_is_listed_in_the_final_report_only(
+    client, auth_client, participant, conversation, final, expected,
+):
+    # 14 of 21 is two thirds, inside the 60-70% band. Listing it live would place the
+    # share exactly within that band; the live view lists at the 70% edge (owner, 2026-12-18).
+    reader = {'client': client} if final else {'client': auth_client, 'participant': participant}
+    assert _clear_majority(conversation=conversation, p2=(0, 0, 20), p6=(14, 2, 21),
+                           final=final, **reader) == expected
+
+
+@pytest.mark.parametrize('final', [True, False])
+def test_clear_majority_lists_a_disagreeing_majority_against(
+    client, auth_client, participant, conversation, final,
+):
+    reader = {'client': client} if final else {'client': auth_client, 'participant': participant}
+    assert _clear_majority(conversation=conversation, p2=(10, 5, 20), p6=(2, 15, 20),
+                           final=final, **reader) == {'round': 'informed', 'side': 'against'}
+
+
+def test_clear_majority_comes_from_explore_on_an_explore_only_route(client, conversation):
+    assert _clear_majority(client, conversation, p2=(14, 2, 20), p6=(0, 0, 0),
+                           final=True, informed_round=False) == {'round': 'initial', 'side': 'for'}
+
+
+def test_clear_majority_does_not_fall_back_to_explore_below_the_informed_floor(
+    client, conversation,
+):
+    # The informed round was held but its tally is under the floor: nothing is listed,
+    # though Explore alone would have qualified.
+    assert _clear_majority(client, conversation, p2=(18, 1, 20), p6=(8, 0, 8),
+                           final=True) is None
 
 
 @pytest.mark.parametrize('public_results, featured_selection', [

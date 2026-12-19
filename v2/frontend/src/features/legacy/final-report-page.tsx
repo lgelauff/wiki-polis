@@ -155,7 +155,8 @@ function MetaStatements({report}: {report: Report}) {
   </div>;
 }
 
-const GROUP_CHOICES = ['agree', 'disagree', 'pass'] as const;
+/** Columns in the bar's order: agree, no opinion, disagree. */
+const GROUP_CHOICES = ['agree', 'pass', 'disagree'] as const;
 
 /** One count of a per-group table. The server decides what is shown: a small count and a
  *  count withheld to protect one arrive without a number. */
@@ -195,8 +196,8 @@ function MetaStatementsByGroup({report}: {report: Report}) {
         <thead><tr>
           <td />
           <th scope="col">{msg('conv-vote-agree')}</th>
+          <th scope="col">{msg('report-col-no-opinion')}</th>
           <th scope="col">{msg('conv-vote-disagree')}</th>
-          <th scope="col">{msg('conv-vote-pass')}</th>
         </tr></thead>
         <tbody>{item.groups.map((group, groupIndex) => <tr className="p6-results-row" key={groupIndex}>
           {/* Explore groups: the published report's other groups are the informed round's. */}

@@ -261,7 +261,7 @@ function Circle({state, number, current, onClick}: {state: 'none' | 'half' | 'co
       <svg viewBox="0 0 36 36" aria-hidden="true" focusable="false">
         <circle cx="18" cy="18" r="15" fill={state === 'complete' ? 'var(--spot)' : 'var(--surface)'} stroke={current ? 'var(--ink)' : state === 'none' ? 'var(--muted)' : 'var(--pass)'} strokeWidth={current ? 3 : 2} />
         {state === 'half' && <path d="M18 3 A15 15 0 0 0 18 33 Z" fill="var(--spot)" />}
-        {/* White on the amber fill; on the half fill the number straddles amber and white, so it is dark with a white halo. */}
+        {/* White on the spot fill; on the half fill the number straddles the spot colour and white, so it is dark with a white halo. */}
         <text x="18" y="22" textAnchor="middle" className="at-circle-label" fill={state === 'complete' ? 'var(--surface)' : state === 'half' ? 'var(--ink)' : 'var(--pass)'} stroke={state === 'half' ? 'var(--surface)' : undefined} strokeWidth={state === 'half' ? 3 : undefined} paintOrder="stroke">{number}</text>
       </svg>
     </button>

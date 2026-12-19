@@ -79,7 +79,7 @@ test('the view opens on the pair the server chose, as a labelled two by two tabl
 
   expect(within(grid).getByRole('rowheader', {name: 'Statement 2'})).toBeInTheDocument();
   expect(within(grid).getByRole('columnheader', {name: 'Statement 3'})).toBeInTheDocument();
-  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-/}).map((cell) => cell.textContent))
+  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-|report-col-no-opinion/}).map((cell) => cell.textContent))
     .toEqual(['(conv-vote-agree)', '(conv-vote-disagree)']);
   expect(cells(grid)).toEqual([
     ['43%(conv-participant-count: 10)', '22%(conv-participant-count: 5)'],

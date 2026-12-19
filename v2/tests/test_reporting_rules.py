@@ -199,6 +199,17 @@ def test_clear_majority_none_qualifies():
     assert rules.clear_majority({'a': (5, 5, 10), 'b': (60, 30, 100)}, floor=10) == {}
 
 
+def test_clear_majority_in_the_banded_view_lists_at_the_70_percent_band_edge():
+    # 20 of 30 is two thirds, in the 60-70% band: the final report lists it, the banded
+    # live view does not, so the list cannot split that band (owner, 2026-12-18).
+    counts = {'two-thirds': (20, 5, 30), 'edge': (21, 5, 30), 'edge-against': (2, 21, 30),
+              'under-edge': (20, 0, 29)}
+    assert rules.clear_majority(counts, floor=10) == {
+        'two-thirds': 'for', 'edge': 'for', 'edge-against': 'against', 'under-edge': 'for'}
+    assert rules.clear_majority(counts, floor=10, banded=True) == {
+        'edge': 'for', 'edge-against': 'against'}
+
+
 def test_a_participants_own_minimum_for_the_answer_tables_is_the_base_minimum():
     # B3-P30: the same 10 as the reporting floor, not a separate number to keep in step.
     assert rules.MIN_OWN_RESPONSES == rules.MIN_TOTAL == 10

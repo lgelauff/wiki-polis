@@ -180,7 +180,8 @@ test('the clear-majority list holds what the server listed: agree then disagree,
   // Named for screen readers, not by the glyph; each side has its own name.
   expect(marks[0]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
   expect(marks[2]!.querySelector('[aria-hidden="true"]')).toHaveTextContent('✗');
-  for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(mark.getAttribute('title'));
+  // Read after the statement text with a separator, so the two do not run together.
+  for (const mark of marks) expect(mark.querySelector('.sr-only')?.textContent).toBe(`, ${mark.getAttribute('title')}`);
   expect(marks[0]!.getAttribute('title')).not.toBe(marks[2]!.getAttribute('title'));
   // Each side under its own subheading, agree first.
   const subheadings = Array.from(section.querySelectorAll('h4')).map((node) => node.textContent);
@@ -230,7 +231,7 @@ test('the public view shows percentages without the number of responses', async 
     viewer: {participating: false, pseudonym: null, revealState: null},
   });
 
-  expect((await screen.findAllByText('60% agree · 25% disagree · 15% pass', {}, {timeout: 5000}))[0]).toBeVisible();
+  expect((await screen.findAllByText('60% agree · 15% no opinion · 25% disagree', {}, {timeout: 5000}))[0]).toBeVisible();
   for (const label of document.querySelectorAll('.p6-bar-label')) {
     expect(label).not.toHaveTextContent(/\d+ responses/);
   }
@@ -422,6 +423,27 @@ test('Highlights fill their sentences from the counts and link to Responses (#72
   }
 });
 
+test('the split count, the Highlights list and Responses agree: three shown, then "1 more" (#724)', async () => {
+  const first = reportFixture.statements[0]!;
+  const tally = (agree: number, pass: number, disagree: number) => ({counts: {agree, pass, disagree, voters: agree + pass + disagree}, percentages: {agree: agree * 5, pass: pass * 5, disagree: disagree * 5}, belowFloor: false});
+  const split = ['Split one.', 'Split two.', 'Split three.', 'Split four.'];
+  renderReport({...reportFixture, statements: split.map((text, offset) => ({
+    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text,
+    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null,
+  }))});
+
+  const heading = await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
+  const section = heading.closest<HTMLElement>('section')!;
+  expect(section).toHaveTextContent('People split most on 4 statements.');
+  const table = [...section.querySelectorAll('table')].at(-1)!;
+  expect([...table.querySelectorAll('tbody th')].map((cell) => cell.textContent)).toEqual(split.slice(0, 3));
+  // The fourth is behind a link to the full list in Responses, which holds all four.
+  const more = within(section).getByRole('link', {name: '1 more'});
+  expect(more).toHaveAttribute('href', '#report-split');
+  const responses = screen.getByRole('heading', {name: testMessages['report-responses-heading']!}).closest<HTMLElement>('section')!;
+  expect([...responses.querySelectorAll('#report-split ~ .report-card .report-stmt-text')].map((card) => card.textContent)).toEqual(split);
+});
+
 test('with nothing to list, Highlights and Responses say so instead of leaving gaps (#724)', async () => {
   const first = reportFixture.statements[0]!;
   renderReport({...reportFixture, statements: [{...first, clearMajority: null}]});
@@ -537,4 +559,15 @@ test('a report whose process has no informed round leaves its sections out', asy
   expect(screen.queryByText(testMessages['report-informed-pending']!)).toBeNull();
   expect(screen.queryByRole('heading', {name: testMessages['report-matched-heading']!})).toBeNull();
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
+});
+
+test('under qqx, the final report states the two-thirds rule, not the preliminary 70% (#699)', async () => {
+  renderAsQqx();
+  const first = reportFixture.statements[0]!;
+  renderReport({...reportFixture, statements: [{...first, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
+  // The heading also carries the round symbols, named on hover.
+  await screen.findByRole('heading', {name: /^\(report-clear-majority\)/}, {timeout: 5000});
+
+  expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
+  expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
 });
