@@ -372,6 +372,7 @@ export function ReportContents({report}: {report: Report}) {
   const parts: [string, string][] = report.resultsAvailable ? [
     ['report-highlights', msg('report-hl-heading')],
     ['report-responses', msg('report-responses-heading')],
+    ...(report.statementFamilies ? [['report-families', msg('report-families-heading')] as [string, string]] : []),
     ['report-arguments', msg('report-argmap-heading')],
   ] : [];
   parts.push(['report-how-to-read', msg('report-howto-heading')]);
