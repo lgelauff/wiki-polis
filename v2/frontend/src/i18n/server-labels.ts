@@ -150,8 +150,9 @@ export const outputStatus = (msg: Message, id: string | null | undefined) =>
 
 /** Public moderation-log values from `app._moderation_log_rows` (services/moderation_log.py).
  *  Keyed by the schema's enum, so an action added to the API without a label fails the
- *  typecheck rather than reaching the page as its raw token. */
-const MODLOG_ACTION_MESSAGES: Record<components['schemas']['ModerationLogEvent']['action'], string> = {
+ *  typecheck rather than reaching the page as its raw token. `other` labels an action this
+ *  page does not know -- one the server added after the bundle was built. */
+const MODLOG_ACTION_MESSAGES: Record<components['schemas']['ModerationLogEvent']['action'] | 'other', string> = {
   Banned: 'modlog-action-banned',
   Unbanned: 'modlog-action-unbanned',
   StatementApproved: 'modlog-action-statement-approved',
@@ -159,23 +160,17 @@ const MODLOG_ACTION_MESSAGES: Record<components['schemas']['ModerationLogEvent']
   StatementWaiting: 'modlog-action-statement-waiting',
   StatementsApprovedBySetting: 'modlog-action-setting-approved',
   StatementCorrected: 'modlog-action-statement-corrected',
+  other: 'modlog-action-other',
 };
 
 const MODLOG_SCOPE_MESSAGES: Record<string, string> = {
   conversation: 'modlog-scope-conversation',
 };
 
-/** An action this page does not know -- one the server added after the bundle was built --
- *  gets a generic label rather than its API token; the token stays the last resort for a
+/** An unknown action gets the generic label; its API token stays the last resort, for a
  *  catalogue that failed to load. */
-const MODLOG_OTHER_ACTION: Record<string, string> = {
-  other: 'modlog-action-other',
-};
-
 export const moderationAction = (msg: Message, id: string | null | undefined) =>
-  id && Object.hasOwn(MODLOG_ACTION_MESSAGES, id)
-    ? resolve(MODLOG_ACTION_MESSAGES, msg, id, id)
-    : resolve(MODLOG_OTHER_ACTION, msg, 'other', id);
+  resolve(MODLOG_ACTION_MESSAGES, msg, id && Object.hasOwn(MODLOG_ACTION_MESSAGES, id) ? id : 'other', id);
 
 export const moderationScope = (msg: Message, id: string | null | undefined) =>
   resolve(MODLOG_SCOPE_MESSAGES, msg, id, id);
