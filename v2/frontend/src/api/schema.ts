@@ -2344,6 +2344,8 @@ export interface components {
         };
         AdminPhaseAdvanceRequest: {
             confirmedPreconditionIds: string[];
+            /** @description The phase key the page showed as the transition's source (#346). When the conversation has moved since, the answer is 409 transition_conflict and nothing changes. Optional: without it the server does not check. */
+            sourcePhase?: string;
         };
         AdminAdvancedPhasesRequest: {
             activeKeys: string[];

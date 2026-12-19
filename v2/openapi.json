@@ -1664,7 +1664,7 @@
       },
       "AdminPhaseAdvanceRequest": {
         "type": "object", "required": ["confirmedPreconditionIds"], "additionalProperties": false,
-        "properties": {"confirmedPreconditionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}}
+        "properties": {"confirmedPreconditionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}, "sourcePhase": {"type": "string", "minLength": 1, "description": "The phase key the page showed as the transition's source (#346). When the conversation has moved since, the answer is 409 transition_conflict and nothing changes. Optional: without it the server does not check."}}
       },
       "AdminAdvancedPhasesRequest": {"type": "object", "required": ["activeKeys"], "additionalProperties": false, "properties": {"activeKeys": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}}},
       "AdminAdvancedPhasesResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "activeKeys", "visibilitySynced", "lifecycle"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "activeKeys": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "visibilitySynced": {"type": "boolean"}, "lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},

@@ -972,6 +972,7 @@
     "adminconv-met": "met",
     "adminconv-not-met": "not met yet",
     "adminconv-move-hint": "Confirm every item above to enable “Move on”. Anything marked “not met yet” must be resolved first.",
+    "adminconv-phase-already-moved": "The consultation has already moved to another phase, for example on its schedule. Nothing was changed. The page now shows where it stands.",
     "adminconv-move-on-to": "Move on to $1 →",
     "adminconv-moving-on": "Moving on…",
     "adminconv-need-time": "Need time to coordinate inviting people back? You can pause first.",

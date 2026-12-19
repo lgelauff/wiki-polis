@@ -377,9 +377,19 @@ def advance_conversation_phase(
     *, conversation, transition: dict | None, linear: bool,
     confirmed_preconditions: set[str], session, init_phase6,
     sync_phase6, apply_transition, sync_visibility, invalidate_results,
-    audit, logger,
+    audit, logger, expected_source: str | None = None,
 ) -> PhaseTransitionResult:
-    """Execute the guided transition without holding a lock over upstream I/O."""
+    """Execute the guided transition without holding a lock over upstream I/O.
+
+    ``expected_source`` is the phase the client's page showed when Move on was pressed
+    (#346). When the conversation has moved since (a scheduled transition fired, or
+    someone else moved it), that is a conflict, not a readiness problem: the page is out
+    of date, and its ticks belong to a transition that no longer exists. ``None`` (a
+    client from before the field) skips the check, as before (BC-1).
+    """
+    if expected_source is not None and (
+            transition is None or transition['source']['key'] != expected_source):
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
     if transition is None:
         raise PhaseTransitionUnavailable(nonlinear=not linear)
     required = [row['id'] for row in transition['preconditions']]

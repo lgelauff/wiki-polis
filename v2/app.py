@@ -6015,7 +6015,8 @@ def _update_admin_recommendation_tier_api_payload(
     }
 
 
-def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str]):
+def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str],
+                                 expected_source: str | None = None):
     return advance_conversation_phase(
         conversation=conv,
         transition=_transition_context(conv),
@@ -6029,13 +6030,14 @@ def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str]):
         invalidate_results=_invalidate_phase6_results_cache,
         audit=record_audit,
         logger=current_app.logger,
+        expected_source=expected_source,
     )
 
 
 def _advance_admin_phase_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
     result = _advance_admin_phase_command(
-        conv, set(body['confirmedPreconditionIds']),
+        conv, set(body['confirmedPreconditionIds']), body.get('sourcePhase'),
     )
     return {
         'transition': {
