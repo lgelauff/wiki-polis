@@ -116,8 +116,8 @@ function admissionLabel(msg: Message, admission: Admission): string {
  *  the saved tab's fields out of the draft; the other tab's unsaved edits stay. */
 type Draft = {
   title?: string;
-  introHtml?: string;
-  outroHtml?: string;
+  introMarkdown?: string;
+  outroMarkdown?: string;
   accessPolicy?: Policy;
   tier?: Tier;
   strictModeration?: boolean;
@@ -132,7 +132,7 @@ type Draft = {
 /** The fields each tab shows and saves. A Save sends the server's current value for every
  *  other field, never this page's copy of it. */
 const TAB_FIELDS = {
-  basics: ['title', 'introHtml', 'outroHtml', 'accessPolicy', 'tier'],
+  basics: ['title', 'introMarkdown', 'outroMarkdown', 'accessPolicy', 'tier'],
   access: ['admission', 'announce', 'eligibilityEventId', 'eligibilityLabel'],
 } as const satisfies Record<'basics' | 'access', readonly (keyof Draft)[]>;
 
@@ -157,8 +157,8 @@ function storedBody(settings: Settings) {
   const {conversation} = settings;
   return {
     title: conversation.title,
-    introHtml: conversation.introHtml,
-    outroHtml: conversation.outroHtml,
+    introMarkdown: conversation.introMarkdown,
+    outroMarkdown: conversation.outroMarkdown,
     accessPolicy: conversation.accessPolicy,
     eligibilityEventId: settings.eligibility.eventId,
     eligibilityLabel: settings.eligibility.label ?? '',
@@ -399,8 +399,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   // so a field nobody touched follows whatever the server last said.
   const [draft, setDraft] = useSettingsDraft(conversationId);
   const title = draft.title ?? data.conversation.title;
-  const introHtml = draft.introHtml ?? data.conversation.introHtml;
-  const outroHtml = draft.outroHtml ?? data.conversation.outroHtml;
+  const introMarkdown = draft.introMarkdown ?? data.conversation.introMarkdown;
+  const outroMarkdown = draft.outroMarkdown ?? data.conversation.outroMarkdown;
   const accessPolicy = draft.accessPolicy ?? data.conversation.accessPolicy;
   const admission = draft.admission ?? admissionOf(data.conversation);
   const eligibilityEventId = draft.eligibilityEventId ?? data.eligibility.eventId;
@@ -455,8 +455,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       if (draft.eligibilityLabel !== undefined) edits.eligibilityLabel = draft.eligibilityLabel;
     } else {
       if (draft.title !== undefined) edits.title = draft.title;
-      if (draft.introHtml !== undefined) edits.introHtml = draft.introHtml;
-      if (draft.outroHtml !== undefined) edits.outroHtml = draft.outroHtml;
+      if (draft.introMarkdown !== undefined) edits.introMarkdown = draft.introMarkdown;
+      if (draft.outroMarkdown !== undefined) edits.outroMarkdown = draft.outroMarkdown;
       if (draft.accessPolicy !== undefined) edits.accessPolicy = draft.accessPolicy;
       if (draft.tier !== undefined) edits.recommendationTier = draft.tier;
     }
@@ -739,12 +739,12 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               {canEdit ? <>
                 <label>{msg('admin-label-title')}<input value={title} maxLength={255} required {...invalid('title')} onChange={(event) => edit({title: event.target.value})} /></label>
                 <FieldError field="title" />
-                <label>{msg('admin-label-intro')}<textarea value={introHtml} rows={7} onChange={(event) => edit({introHtml: event.target.value})} /></label>
-                <label>{msg('admin-label-outro')}<textarea value={outroHtml} rows={5} onChange={(event) => edit({outroHtml: event.target.value})} /></label>
+                <label>{msg('admin-label-intro-markdown')}<textarea value={introMarkdown} rows={7} onChange={(event) => edit({introMarkdown: event.target.value})} /></label>
+                <label>{msg('admin-label-outro-markdown')}<textarea value={outroMarkdown} rows={5} onChange={(event) => edit({outroMarkdown: event.target.value})} /></label>
               </> : <>
                 <SettingValue label={msg('admin-label-title')} value={data.conversation.title} />
-                <SettingHtml label={msg('admin-label-intro')} html={data.conversation.introHtml} className="intro-text" />
-                <SettingHtml label={msg('admin-label-outro')} html={data.conversation.outroHtml} className="outro-text" />
+                <SettingHtml label={msg('admin-label-intro-markdown')} html={data.conversation.introHtml} className="intro-text" />
+                <SettingHtml label={msg('admin-label-outro-markdown')} html={data.conversation.outroHtml} className="outro-text" />
               </>}
               {/* Admin-written texts meant for publication are CC0, like participants'
                   contributions; the deed link is built as on the join screen. */}

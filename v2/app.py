@@ -22,7 +22,6 @@ from typing import NoReturn
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urljoin
 
 import coolname
-import nh3
 from urllib.parse import unquote
 
 import requests
@@ -53,6 +52,7 @@ from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import similar_statements, statement_checks
 from services import moderation_log
 from services.featured_correction import closed_reason, correct_featured_text
+from services.markdown_text import render_markdown
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -540,7 +540,7 @@ def _voucher_switch_details(conv) -> dict:
         'currentConsultation': (
             {'title': own.title, 'href': _path_conversation(own.slug)}
             if own is not None else None),
-        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(conv.intro_text)},
+        'consultation': {'title': conv.title, 'excerpt': _intro_excerpt(render_markdown(conv.intro_text))},
     }
 
 
@@ -644,8 +644,6 @@ def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -
     return {'links': {'conversation': _path_conversation(conv.slug)}}
 
 
-_TEXT_ALLOWED_TAGS  = {'p', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'br'}
-_TEXT_ALLOWED_ATTRS = {'a': {'href', 'title'}}
 _POLIS_ID_RE     = re.compile(r'^[A-Za-z0-9]{6,20}$')
 _SLUG_RE         = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 _REDIS_RATELIMIT_SCHEMES = ('redis://', 'rediss://')
@@ -2139,11 +2137,6 @@ def _touch_last_engagement(participation: 'Participation | None', *, commit: boo
             current_app.logger.exception('last_engagement update failed')
             return False
     return True
-
-
-def _sanitise_text(html: str) -> str:
-    return nh3.clean(html or '', tags=_TEXT_ALLOWED_TAGS,
-                     attributes=_TEXT_ALLOWED_ATTRS, strip_comments=True)
 
 
 def _valid_polis_id(v: str) -> bool:
@@ -4754,8 +4747,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             slug=body['slug'], title=body['title'].strip(), polis_id=polis_id,
             active=True, access_policy=body['accessPolicy'],
             phase_route=body['phaseRoute'],
-            intro_text=_sanitise_text(body['introHtml']),
-            outro_text=_sanitise_text(body['outroHtml']),
+            intro_text=body['introMarkdown'].strip(),
+            outro_text=body['outroMarkdown'].strip(),
             eligibility_event_id=None,
             eligibility_label=None,
             statement_moderation_policy='moderate',
@@ -5999,11 +5992,11 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
                          else 'invite_only' if body.get('gated') else 'public')
     result = update_conversation_settings(
         conversation=conv,
-        title=body['title'], intro_html=body['introHtml'],
-        outro_html=body['outroHtml'], access_policy=access_policy,
+        title=body['title'], intro_markdown=body['introMarkdown'],
+        outro_markdown=body['outroMarkdown'], access_policy=access_policy,
         eligibility_event_id=body['eligibilityEventId'],
         eligibility_label=body['eligibilityLabel'],
-        tier=body['recommendationTier'], sanitise=_sanitise_text,
+        tier=body['recommendationTier'],
         session=db.session, audit=record_audit,
         gated=body.get('gated'),
         gating_type=body.get('gatingType'),
@@ -7762,6 +7755,42 @@ def create_app(test_config: dict | None = None) -> Flask:
         return ''.join(ch if ch.isprintable() and ch != '\\'
                        else ch.encode('unicode_escape').decode('ascii')
                        for ch in text)
+
+    @app.cli.command('markdown-check')
+    def markdown_check_cmd():
+        """Before the #631 migration: list introduction and closing texts that would change.
+
+        Read-only. Converts every stored introduction and closing text to Markdown the way
+        the migration will, and prints each one whose result would not look the same: the
+        consultation's slug and id, which text, the text as stored now (HTML), the Markdown
+        the migration would store and how that renders. Fix those texts by hand on
+        Settings › Basics, run this again, then migrate. Meaningless after migrating.
+        """
+        from importlib.util import module_from_spec, spec_from_file_location
+        from pathlib import Path
+
+        path = (Path(__file__).parent / 'migrations' / 'versions'
+                / '9461d309d17e_organizer_texts_as_markdown.py')
+        spec = spec_from_file_location('organizer_texts_as_markdown', path)
+        migration = module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        checked = found = 0
+        for conv in Conversation.query.order_by(Conversation.id):
+            for field, label in (('intro_text', 'introduction'), ('outro_text', 'closing text')):
+                stored = getattr(conv, field)
+                if not stored:
+                    continue
+                checked += 1
+                result = migration.changes(stored)
+                if result is None:
+                    continue
+                found += 1
+                markdown, rendered = result
+                click.echo(f'{conv.slug} (id {conv.id}), {label}:')
+                click.echo(f'  now:      {stored}')
+                click.echo(f'  markdown: {markdown}')
+                click.echo(f'  after:    {rendered}')
+        click.echo(f'{found} of {checked} texts would look different.')
 
     @app.cli.command('escaped-seeds')
     @click.argument('slug', required=False)

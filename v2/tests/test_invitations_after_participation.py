@@ -64,7 +64,7 @@ def _at(conversation, route, flag):
 
 def _invite_only(conversation, participant, *, invited=True):
     conversation.access_policy = 'invite_only'
-    conversation.intro_text = INTRO
+    conversation.intro_text = 'What this consultation is about.'
     conversation.gated = True
     conversation.gating_type = 'invite_only'
     if invited:

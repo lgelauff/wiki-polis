@@ -22,8 +22,8 @@ def test_workspace_contract_owns_legacy_tab_composition(
     auth_client, participant, conversation,
 ):
     _join(participant, conversation)
-    conversation.intro_text = '<p>A <strong>shared</strong> question.</p>'
-    conversation.outro_text = '<p>A closing note.</p>'
+    conversation.intro_text = 'A **shared** question.'
+    conversation.outro_text = 'A closing note.'
     conversation.phase_submission = True
     conversation.phase_personal_results = True
     conversation.phase_argument_mapping = True

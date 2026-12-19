@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from db import Conversation, Participant, Participation
 from services.access import AccessDecision
+from services.markdown_text import render_markdown
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ class ParticipationEntry:
             'id': self.conversation.id,
             'slug': self.conversation.slug,
             'title': self.conversation.title,
-            'descriptionHtml': self.conversation.intro_text,
+            'descriptionHtml': render_markdown(self.conversation.intro_text) or None,
             'eligibilityLabel': self.conversation.eligibility_label,
         }
         if self.state in {'invite_denied', 'access_lost'}:

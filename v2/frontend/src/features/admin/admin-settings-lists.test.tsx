@@ -26,7 +26,7 @@ const INVITATIONS_URL = url('/api/v1/admin/conversations/7/invitations');
 const settings: Settings = {
   conversation: {
     id: 7, slug: 'community-strategy', title: 'Community strategy',
-    introHtml: '', outroHtml: '', accessPolicy: 'invite_only',
+    introHtml: '', outroHtml: '', introMarkdown: '', outroMarkdown: '', accessPolicy: 'invite_only',
     gated: true, gatingType: 'invite_only', announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
     phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,
