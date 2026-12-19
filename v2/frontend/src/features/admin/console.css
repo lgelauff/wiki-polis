@@ -528,6 +528,31 @@
   font-size: 13px;
 }
 
+/* A form opened in a row (correcting a featured statement's text, #600): the whole width
+   under the text, label above its field, so the field never sits in a narrow column over
+   its own label. */
+.admin-shell .admin-row > .admin-row__edit {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  max-inline-size: var(--field-wide);
+}
+
+.admin-shell .admin-row__edit > label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-shell .admin-row__edit > textarea {
+  inline-size: 100%;
+}
+
+.admin-shell .admin-row__edit > :is(p, .admin-row__actions) {
+  margin: 0;
+  justify-content: flex-start;
+}
+
 @media (max-width: 719px) {
   .admin-shell .admin-rows {
     grid-template-columns: minmax(0, 1fr);
