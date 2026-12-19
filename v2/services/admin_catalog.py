@@ -1,10 +1,13 @@
 """Site-wide administration projection and local membership commands."""
 
+import copy
+import html
 from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from services.access import conversation_gating_type, is_gated_conversation
+from services.text_rules import clean_text
 
 
 def conversation_status(conversation) -> str:
@@ -168,6 +171,61 @@ class GlobalAdminConfiguredProtected(RuntimeError):
 class GlobalAdminAlreadyConfigured(RuntimeError):
     """A username set in the server configuration is already a site admin; granting it in
     the app as well would leave a grant the dashboard does not show (owner, 2026-10-11)."""
+
+
+class DuplicateSeedStatementsUnavailable(RuntimeError):
+    """The source's seed statements could not be read, so nothing was created (#408)."""
+
+
+# What a duplicate always takes from its source (#408), besides the texts and the route the
+# form sends. The access answers are copied only when the copy keeps the source's kind of
+# access: a practice item made real, or an open one made invite-only, starts from that kind's
+# own defaults, as New consultation does.
+DUPLICATE_ALWAYS_FIELDS = (
+    'language', 'recommended_quantities', 'argument_vote_method', 'argument_vote_data',
+    'statement_moderation_policy',
+)
+DUPLICATE_ACCESS_FIELDS = (
+    'gated', 'gating_type', 'eligibility_event_id', 'eligibility_label', 'announce',
+    'information', 'results_shared', 'show_usernames', 'access_request_text',
+)
+
+
+def duplicate_fields(source, *, access_policy: str) -> dict:
+    """The column values a duplicate of ``source`` takes over (#408).
+
+    Never participants, contributions, invitations, codes, featured statements, results,
+    report filters, the Phase 6 conversation, phase state or schedule: none of those is
+    named here, so the copy gets a new consultation's defaults for them.
+    """
+    fields = {name: copy.deepcopy(getattr(source, name)) for name in DUPLICATE_ALWAYS_FIELDS}
+    # A legacy row has no stored policy yet; a new consultation starts moderated.
+    fields['statement_moderation_policy'] = fields['statement_moderation_policy'] or 'moderate'
+    if access_policy == source.access_policy:
+        fields.update({name: getattr(source, name) for name in DUPLICATE_ACCESS_FIELDS})
+    return fields
+
+
+def duplicate_seed_texts(buckets) -> list[str] | None:
+    """The source's organizer-written seed statements, to re-create on the copy (#408).
+
+    Pending and approved seeds are taken, hidden ones are not (moderated out), and never a
+    statement a participant wrote. ``None`` when the source's statements could not be read.
+    Seeds sent before #616 sit in Polis HTML-escaped; they are unescaped once, as the seed
+    import's duplicate check reads them.
+    """
+    if buckets is None:
+        return None
+    pending, approved, _hidden = buckets
+    texts, seen = [], set()
+    for row in [*approved, *pending]:
+        if not row.get('is_seed'):
+            continue
+        text = clean_text(html.unescape(str(row.get('txt') or '')))
+        if text and text.casefold() not in seen:
+            seen.add(text.casefold())
+            texts.append(text)
+    return texts
 
 
 @dataclass(frozen=True)

@@ -1656,6 +1656,17 @@ export interface components {
             eligibilityEventId: string;
             eligibilityLabel: string;
             polisId: string | null;
+            duplicate?: components["schemas"]["AdminConversationDuplicate"];
+        };
+        /** @description Create the consultation as a duplicate of another (#408): it takes the source's language, guidance tier, argument vote method, statement approval and, when accessPolicy keeps the source's kind of access, its access answers. Never participants, contributions, invitations, codes, featured statements, results or phase state. The person duplicating becomes organizer of the copy. */
+        AdminConversationDuplicate: {
+            sourceId: number;
+            /** @description Re-create the source's organizer seed statements (not hidden ones) in the new voting conversation */
+            seedStatements: boolean;
+            /** @description Give the source's organizers and moderators the same roles on the copy */
+            roles: boolean;
+            /** @description Archive the source once the copy exists; only for a practice source duplicated as a real consultation */
+            archiveSource: boolean;
         };
         AdminConversationCreateResponse: {
             data: {
@@ -1667,6 +1678,16 @@ export interface components {
                 links: {
                     manage: string;
                     catalog: string;
+                };
+                /** @description Present when the request asked for a duplicate */
+                duplicate?: {
+                    sourceId: number;
+                    /** @description null when seed statements were not asked for */
+                    seedStatements: {
+                        copied: number;
+                        failed: number;
+                    } | null;
+                    sourceArchived: boolean;
                 };
             };
         };
@@ -2315,6 +2336,8 @@ export interface components {
                 edit: boolean;
                 /** @description Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started). */
                 switchDemo: boolean;
+                /** @description Whether this viewer may duplicate the consultation (site admins only, #408). */
+                duplicate?: boolean;
             };
             accessChange: {
                 /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
@@ -4240,6 +4263,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description The consultation to duplicate does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Slug conflict or unknown creation outcome */
             409: {
                 headers: {
@@ -4258,7 +4290,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Local save failed */
+            /** @description Local save failed, or the seed statements to duplicate could not be read (seed_statements_unavailable; nothing was created) */
             503: {
                 headers: {
                     [name: string]: unknown;

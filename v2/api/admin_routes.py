@@ -48,7 +48,7 @@ from services.admin_featured import (
 )
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
-    ConversationSlugConflict, GlobalAdminParticipantNotFound,
+    ConversationSlugConflict, DuplicateSeedStatementsUnavailable, GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
 from services.admin_settings import (
@@ -179,6 +179,14 @@ def register_admin_routes(
             'This person is already a site admin through the server configuration.', 409,
         )
 
+    def _valid_duplicate(value) -> bool:
+        return (isinstance(value, dict)
+                and set(value) == {'sourceId', 'seedStatements', 'roles', 'archiveSource'}
+                and isinstance(value['sourceId'], int) and not isinstance(value['sourceId'], bool)
+                and value['sourceId'] > 0
+                and all(isinstance(value[key], bool)
+                        for key in ('seedStatements', 'roles', 'archiveSource')))
+
     @bp.get('/admin')
     def get_admin_catalog():
         return _no_store(jsonify({'data': resolve_admin_catalog()}))
@@ -194,7 +202,9 @@ def register_admin_routes(
             'slug', 'title', 'introHtml', 'outroHtml', 'accessPolicy',
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
-        if (not isinstance(body, dict) or set(body) != required
+        # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
+        if (not isinstance(body, dict) or set(body) - {'duplicate'} != required
+                or ('duplicate' in body and not _valid_duplicate(body['duplicate']))
                 or not isinstance(body.get('slug'), str)
                 or not isinstance(body.get('title'), str)
                 or not body['title'].strip() or len(body['title'].strip()) > 255
@@ -215,6 +225,12 @@ def register_admin_routes(
         except ConversationSlugConflict:
             return error_response(
                 'slug_conflict', 'That conversation slug is already in use.', 409,
+            )
+        except DuplicateSeedStatementsUnavailable:
+            return error_response(
+                'seed_statements_unavailable',
+                'The seed statements of the consultation could not be read. Nothing was created.',
+                503,
             )
         except ConversationCreationUpstreamFailed:
             return error_response(

@@ -150,6 +150,7 @@ from services.admin_featured import (
 from services.admin_catalog import (
     build_admin_catalog, build_admin_home, home_conversations_to_count,
     create_conversation as create_admin_conversation, set_global_admin,
+    DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_seed_texts,
 )
 from services.admin_lifecycle import (
     ScheduleInPast,
@@ -4742,6 +4743,28 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
     # is ignored, as a settings save clears it (`services/admin_settings.py`). The fields
     # stay in the body so an older client is not refused.
 
+    # Duplicating (#408): the source and, when asked, its seed statements are read before
+    # anything is created, so a source that cannot be read leaves nothing half-made.
+    duplicate = body.get('duplicate')
+    source = seed_texts = None
+    if duplicate is not None:
+        source = db.session.get(Conversation, duplicate['sourceId'])
+        if source is None:
+            abort(404)
+        if duplicate['archiveSource'] and not (
+                source.access_policy == 'demo' and body['accessPolicy'] != 'demo'
+                and source.closed_at is None):
+            # Archiving the source is the practice-to-real offer only (owner, 2026-12-09).
+            abort(400, description='Only a practice consultation duplicated as a real one '
+                                   'can be archived by this command.')
+        if duplicate['seedStatements']:
+            seed_texts = duplicate_seed_texts(_load_statement_buckets(source))
+            if seed_texts is None:
+                raise DuplicateSeedStatementsUnavailable()
+    copied = (duplicate_fields(source, access_policy=body['accessPolicy'])
+              if source is not None else {})
+    moderation_policy = copied.get('statement_moderation_policy', 'moderate')
+
     def new_conversation(polis_id):
         conversation = Conversation(
             slug=body['slug'], title=body['title'].strip(), polis_id=polis_id,
@@ -4753,6 +4776,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             eligibility_label=None,
             statement_moderation_policy='moderate',
         )
+        for field, value in copied.items():
+            setattr(conversation, field, value)
         if conversation.access_policy == 'demo':
             apply_demo_access_settings(conversation)
         return conversation
@@ -4762,17 +4787,18 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         existing_slug=Conversation.query.filter_by(slug=body['slug']).first() is not None,
         managed_creation=managed,
         create_upstream=lambda title: _polis_server_client().create_conversation(
-            title, strict_moderation=True,
+            title, strict_moderation=moderation_policy == 'moderate',
         ),
         conversation_factory=new_conversation,
         session=db.session,
         audit=lambda conversation_id, slug: record_audit(
             'conversation.create', conv_id=conversation_id, slug=slug,
+            **({'duplicate_of': source.id} if source is not None else {}),
         ),
         upstream_errors=(PolisServerError,),
     )
     conversation = result.conversation
-    return {
+    payload = {
         'conversation': {
             'id': conversation.id,
             'slug': conversation.slug,
@@ -4782,6 +4808,57 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             'manage': _admin_client_link(conversation.id),
             'catalog': url_for('api_v1.get_admin_catalog'),
         },
+    }
+    if source is not None:
+        payload['duplicate'] = _finish_duplicate(
+            source=source, target=conversation, duplicate=duplicate, seed_texts=seed_texts,
+        )
+    return payload
+
+
+def _finish_duplicate(*, source, target, duplicate: dict, seed_texts) -> dict:
+    """What a duplicate adds once the copy exists (#408): roles, seed statements, and the
+    practice source archived. Each step is said in the receipt; a seed statement Polis
+    refuses is counted, never retried silently."""
+    actor = _current_participant()
+    actor_id = getattr(actor, 'id', None)
+    # The person duplicating becomes organizer of the copy; the source's organizers and
+    # moderators only when Roles is ticked.
+    wanted = {(actor_id, 'organizer')} if actor_id is not None else set()
+    if duplicate['roles']:
+        wanted |= {(role.participant_id, role.role) for role in source.roles}
+    for participant_id, role in sorted(wanted):
+        db.session.add(AdminRole(
+            participant_id=participant_id, conversation_id=target.id, role=role,
+            granted_by=actor_id,
+        ))
+    db.session.commit()
+    copied = failed = 0
+    if seed_texts:
+        try:
+            copied, failures, _unapproved = _polis_server_client().bulk_add_seeds(
+                target.polis_id, seed_texts,
+            )
+            failed = len(failures)
+        except PolisServerError:
+            failed = len(seed_texts)
+    archived = False
+    if duplicate['archiveSource']:
+        archived = set_conversation_archived(
+            conversation=source, archived=True, clear_schedule=_clear_scheduled_transition,
+            session=db.session, audit=record_audit,
+        ) or not source.active
+    record_audit(
+        'conversation.duplicate', conv_id=target.id, target_type='conversation',
+        target_id=source.id, roles=bool(duplicate['roles']),
+        roles_granted=len(wanted), seed_statements_copied=copied,
+        seed_statements_failed=failed, source_archived=archived,
+    )
+    return {
+        'sourceId': source.id,
+        'seedStatements': ({'copied': copied, 'failed': failed}
+                           if duplicate['seedStatements'] else None),
+        'sourceArchived': archived,
     }
 
 
@@ -5380,6 +5457,7 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
         )['label'],
         can_edit=can_edit,
         can_switch_demo=_is_global_admin(),
+        can_duplicate=_is_global_admin(),
         self_link=url_for(
             'api_v1.get_admin_conversation_settings', conversation_id=conv.id,
         ),

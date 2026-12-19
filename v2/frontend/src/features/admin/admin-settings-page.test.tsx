@@ -1505,3 +1505,28 @@ test('a moderator reads whether new statements are closed as text, with no check
   expect(screen.queryByRole('checkbox', {name: testMessages['stmts-new-closed-label']!})).toBeNull();
   expect(screen.getByText(testMessages['stmts-new-closed-label']!)).toBeVisible();
 });
+
+test('a started practice item offers a site admin a real duplicate instead (#408)', async () => {
+  serve({
+    ...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
+    capabilities: {edit: true, switchDemo: false, duplicate: true},
+    accessChange: {roundStarted: true, peopleAffected: true},
+  });
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.getByRole('link', {name: 'Duplicate it as a real consultation'}))
+    .toHaveAttribute('href', '/site-admin?duplicate=7&real=1');
+});
+
+test('the duplicate offer is not shown before the round starts or to an organizer', async () => {
+  serve({
+    ...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
+    capabilities: {edit: true, switchDemo: false},
+    accessChange: {roundStarted: true, peopleAffected: true},
+  });
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: 'Duplicate it as a real consultation'})).toBeNull();
+});

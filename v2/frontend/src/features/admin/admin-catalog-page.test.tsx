@@ -486,3 +486,40 @@ test('the Access column names the kind of restriction from the gating type', asy
     '(admin-common-policy-invited)',
   ]);
 });
+
+test('Duplicate fills New consultation from the source and sends what to copy (#408)', async () => {
+  const sent: unknown[] = [];
+  server.use(http.post(
+    new URL('/api/v1/admin/conversations', globalThis.location.origin).toString(),
+    async ({request}) => {
+      sent.push(await request.json() as unknown);
+      return HttpResponse.json({data: {
+        conversation: {id: 8, slug: 'community-strategy-2', title: 'Community strategy'},
+        links: {manage: '/admin/conversations/8', catalog: '/api/v1/admin'},
+        duplicate: {sourceId: 7, seedStatements: {copied: 1, failed: 2}, sourceArchived: false},
+      }}, {status: 201});
+    },
+  ));
+  serve([row(7, {title: 'Community strategy'})]);
+  renderPage();
+  await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
+
+  fireEvent.click(within(conversationsTable()).getByRole('button', {name: /Duplicate/}));
+  // Filled from the source's settings; the slug is the site admin's to give.
+  await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Community strategy'));
+  expect(screen.getByLabelText(/^Slug/)).toHaveValue('');
+  // No archive tick: the source is not a practice item.
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+  fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Create consultation'}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({
+    slug: 'community-strategy-2', title: 'Community strategy', accessPolicy: 'public',
+    duplicate: {sourceId: 7, seedStatements: true, roles: false, archiveSource: false},
+  });
+  // Seed statements that did not make it are said at the form, with the way to the copy.
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).getByRole('link')).toHaveAttribute('href', '/admin/conversations/8');
+});
