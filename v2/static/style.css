@@ -3658,6 +3658,15 @@ a { color: var(--pass); }
   margin: 0 0 .35rem;
 }
 
+/* A clear-majority statement (#699): a check (agree) or a cross (disagree) after the
+   text, in the colour of the vote bar's segment for its side (.p6-bar-agree,
+   .p6-bar-disagree), through the same variables so the two cannot drift (owner, 2026-12-18). */
+.report-clear-majority-mark {
+  font-weight: 600;
+}
+.report-clear-majority-mark--for { color: var(--agree); }
+.report-clear-majority-mark--against { color: var(--disagree); }
+
 /* ─────────────────────────────────────────────────────────────────────────────
    Arguments tab redesign — at-* components
    Additive; does not override existing arg-* rules.

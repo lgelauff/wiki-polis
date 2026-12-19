@@ -882,7 +882,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null,
+          agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -915,7 +915,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
   render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/report']}><App /></MemoryRouter></QueryClientProvider>);
 
   expect(await screen.findByRole('tab', {name: 'Preliminary results'})).toHaveAttribute('aria-selected', 'true');
-  expect(await screen.findByRole('heading', {name: 'Highest agreement'})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: testMessages['report-clear-majority']!})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Most divisive'})).toBeVisible();
   // No cross-round comparison table before close. The support line's own table (#229)
   // is the text form of that line, for the informed round alone.
@@ -962,7 +962,7 @@ test('renders preliminary results from the message catalogue, not from source li
       () => HttpResponse.json({
         ...testMessages,
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
-        'report-highest-agreement': 'CATALOGUE TOP AGREEMENT',
+        'report-clear-majority': 'CATALOGUE CLEAR MAJORITY',
         'report-most-divisive': 'CATALOGUE CONTENTION',
         'conv-bar-shares': '$1 in favour, $2 against and $3 abstaining',
         'results-percent-band': '$1 UP TO $2',
@@ -984,7 +984,7 @@ test('renders preliminary results from the message catalogue, not from source li
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null,
+          agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -1018,7 +1018,7 @@ test('renders preliminary results from the message catalogue, not from source li
 
   expect(await screen.findByRole('tab', {name: 'Preliminary results'})).toBeVisible();
   // Section headings and the single-round explanation resolve through the catalogue.
-  expect(await screen.findByRole('heading', {name: 'CATALOGUE TOP AGREEMENT'})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: 'CATALOGUE CLEAR MAJORITY'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
   expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
   // $1/$2 substitution, and the original English is gone
@@ -1041,8 +1041,9 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · frozen at publication')).toBeVisible();
   expect(screen.getByText('+10%')).toBeVisible();
-  expect(screen.getAllByTitle('Agree 60% · Disagree 25% · Pass 15%')).toHaveLength(3);
-  expect(screen.getByTitle('Agree 70% · Disagree 10% · Pass 20%')).toBeVisible();
+  // 60% is below the 2/3 clear-majority line, so the Explore tally shows as most divisive and in the table only.
+  expect(screen.getAllByTitle('Agree 60% · Disagree 25% · No opinion 15%')).toHaveLength(2);
+  expect(screen.getByTitle('Agree 70% · Disagree 10% · No opinion 20%')).toBeVisible();
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });
