@@ -14,6 +14,7 @@ import {
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
 import {AdminComing} from './admin-coming';
+import {MarkdownTextEditor} from './markdown-text-editor';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
@@ -739,8 +740,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               {canEdit ? <>
                 <label>{msg('admin-label-title')}<input value={title} maxLength={255} required {...invalid('title')} onChange={(event) => edit({title: event.target.value})} /></label>
                 <FieldError field="title" />
-                <label>{msg('admin-label-intro-markdown')}<textarea value={introMarkdown} rows={7} onChange={(event) => edit({introMarkdown: event.target.value})} /></label>
-                <label>{msg('admin-label-outro-markdown')}<textarea value={outroMarkdown} rows={5} onChange={(event) => edit({outroMarkdown: event.target.value})} /></label>
+                <MarkdownTextEditor label={msg('admin-label-intro-markdown')} value={introMarkdown} rows={7} onChange={(markdown) => edit({introMarkdown: markdown})} />
+                <MarkdownTextEditor label={msg('admin-label-outro-markdown')} value={outroMarkdown} rows={5} onChange={(markdown) => edit({outroMarkdown: markdown})} />
               </> : <>
                 <SettingValue label={msg('admin-label-title')} value={data.conversation.title} />
                 <SettingHtml label={msg('admin-label-intro-markdown')} html={data.conversation.introHtml} className="intro-text" />
