@@ -209,14 +209,16 @@ test('with no informed round, the Explore round sets the list and each row has o
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
   const first = reportFixture.statements[0]!;
   const withheld = {counts: null, percentages: null, belowFloor: true};
-  // Listed only so that a card shows it: the bar is the same wherever it appears.
-  renderReport({...reportFixture, statements: [{...first, initial: withheld, informed: withheld, agreementShift: null, clearMajority: {round: 'informed', side: 'for'}}]});
+  // The informed round lists it; its Explore tally was withheld.
+  renderReport({...reportFixture, statements: [{...first, initial: withheld, agreementShift: null, clearMajority: {round: 'informed', side: 'for'}}]});
 
   const heading = await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-clear-majority']}`)}, {timeout: 5000});
   const card = heading.closest<HTMLElement>('.report-section')!.querySelector<HTMLElement>('.report-card')!;
-  expect(within(card).getAllByText('fewer than 10 responses')).toHaveLength(2);
-  expect(card.querySelector('.p6-vote-bar')).toBeNull();
-  expect(card).not.toHaveTextContent('%');
+  const [explore, informed] = [...card.querySelectorAll<HTMLElement>('.report-card-bar')];
+  expect(within(explore!).getByText('fewer than 10 responses')).toBeVisible();
+  expect(explore!.querySelector('.p6-vote-bar')).toBeNull();
+  expect(explore).not.toHaveTextContent('%');
+  expect(informed!.querySelector('.p6-vote-bar')).not.toBeNull();
 });
 
 test('the public view shows percentages without the number of responses', async () => {
