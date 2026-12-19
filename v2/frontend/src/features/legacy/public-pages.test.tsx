@@ -6,6 +6,7 @@ import {expect, test} from 'vitest';
 
 import {App} from '../../app';
 import {createQueryClient} from '../../query-client';
+import {renderAsQqx} from '../../test/i18n';
 import {server} from '../../test/server';
 
 function renderRoute(route: string) {
@@ -58,6 +59,17 @@ test('renders server-projected developer login shortcuts without environment log
   expect(screen.getByRole('link', {name: 'log in'})).toHaveAttribute(
     'href', '/login?next=%2Fapp%2Fparity%2Ffork',
   );
+});
+
+test('the entry page links to the statement-writing guide, in the same tab', async () => {
+  renderAsQqx();
+  renderRoute('/app/parity/fork');
+
+  // Catches the guide being reachable only from inside the statement box again (#678), and
+  // the link gaining a new tab or its own copy of the guide's title.
+  const link = await screen.findByRole('link', {name: '(guidance-statement-heading)'});
+  expect(link).toHaveAttribute('href', '/help/statements');
+  expect(link).not.toHaveAttribute('target');
 });
 
 test('renders the complete statement-writing guide', async () => {
