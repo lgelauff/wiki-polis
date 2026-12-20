@@ -46,7 +46,7 @@ Moderator and organizer rights hold for their own consultation only. A site admi
 | Move on to the next phase | no | yes | yes |
 | Schedule the next phase | no | yes | yes |
 | Initialise Phase 6 | no | yes | yes |
-| Close the consultation early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes, through the advanced phase controls |
+| Close the consultation early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* |
 | Pause and resume | no | no | yes |
 | Advanced (non-linear) phase controls | no | no | yes |
 | **Settings** | | | |
@@ -62,7 +62,7 @@ Moderator and organizer rights hold for their own consultation only. A site admi
 | Full report and meta statements per opinion group after close | no, unless they joined as a participant | yes | yes |
 | Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
 | Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
-| Publish the report early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes, after moving to the end with the advanced phase controls |
+| Publish the report early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* |
 | **Danger section** | | | |
 | See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
 | Archive | no | no | yes |
