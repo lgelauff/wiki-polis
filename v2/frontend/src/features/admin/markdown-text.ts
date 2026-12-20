@@ -26,7 +26,11 @@ export const textSchema = new Schema({
     strong: {parseDOM: [{tag: 'strong'}, {tag: 'b'}], toDOM: () => ['strong', 0]},
     link: {
       attrs: {href: {}, title: {default: null}}, inclusive: false,
-      parseDOM: [{tag: 'a[href]', getAttrs: (dom) => ({href: (dom as HTMLElement).getAttribute('href'), title: (dom as HTMLElement).getAttribute('title')})}],
+      // A pasted link with an address the toolbar would refuse keeps its text, without the link.
+      parseDOM: [{tag: 'a[href]', getAttrs: (dom) => {
+        const href = (dom as HTMLElement).getAttribute('href') ?? '';
+        return isAllowedLink(href) ? {href, title: (dom as HTMLElement).getAttribute('title')} : false;
+      }}],
       // Inside the editor a link is not followed on click; the href is only shown.
       toDOM: (mark) => ['a', {href: mark.attrs.href, title: mark.attrs.title, rel: 'noopener'}, 0],
     },

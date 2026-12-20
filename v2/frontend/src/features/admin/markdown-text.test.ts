@@ -1,4 +1,5 @@
 import {expect, test} from 'vitest';
+import {DOMParser as PMDOMParser} from 'prosemirror-model';
 import {EditorState, TextSelection} from 'prosemirror-state';
 import {docToMarkdown, hasTypedHtml, insertBreak, isAllowedLink, linkDestination, markdownToDoc, textSchema} from './markdown-text';
 
@@ -99,5 +100,17 @@ test('typed HTML is found where the server would remove it, and only there', () 
   }
   for (const markdown of ['a < b and c > d', 'Hello **bold**', '[link](https://example.org)', '']) {
     expect(hasTypedHtml(markdown), markdown).toBe(false);
+  }
+});
+
+test('a pasted link keeps its address only when the toolbar would accept it', () => {
+  const pasted = (html: string) => {
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    return docToMarkdown(PMDOMParser.fromSchema(textSchema).parse(host));
+  };
+  expect(pasted('<p><a href="https://example.org">site</a></p>')).toBe('[site](https://example.org)');
+  for (const href of ['javascript:alert(1)', 'data:text/html,x', '//example.org', 'example.org']) {
+    expect(pasted(`<p><a href="${href}">site</a></p>`), href).toBe('site');
   }
 });
