@@ -59,6 +59,10 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) 
   reported Polis round. Explore-only publications add `round: "submission"`. For older
   Explore-only publications without that marker, the report reads the current moderation
   decisions from Explore, since the original snapshot only covered informed voting.
+  It also holds `explore_meta`, saved at publication: the Explore meta statements (`tid`,
+  `text`), their overall counts and each Explore group's answers to them (`groups` is null
+  when Polis had no groups). The published report builds its meta statements from it;
+  without it the report reads Polis live (B3-P20 a).
 - **Join-time eligibility gate (#146):** `eligibility_event_id` str(80) nullable ·
   `eligibility_label` str(255) nullable. The policy is checked only when the consultation's
   access is wiki-based (`gating_type='wiki_based'`); a save under any other access clears
