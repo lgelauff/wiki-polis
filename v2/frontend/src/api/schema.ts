@@ -5327,7 +5327,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Participation required */
+            /** @description Participation required (code `join_required`) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -2799,7 +2799,12 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
         conversation_id=conv.id,
     ).first()
     if participation is None:
-        abort(409, description='Join this conversation before viewing its outputs.')
+        # Its own code, so the page can offer the join button instead of a "not open yet" (#740).
+        response, status = error_response(
+            'join_required', 'Join this conversation before viewing its outputs.', 409,
+        )
+        response.status_code = status
+        abort(response)
     if _output_definition(output_key) is None:
         abort(404)
     output = next(

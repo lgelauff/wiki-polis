@@ -32,7 +32,7 @@
 	"home-open-consultations": "Section heading listing publicly-open consultations to signed-out visitors.",
 	"home-count-total": "Count shown next to a section heading. $1 is the number of items.",
 	"home-card-join-aria": "Accessible label for a consultation card link. $1 is the consultation title.",
-	"home-action-join": "Call-to-action on a consultation card to join it. The arrow is decorative. Rendered in capitals by CSS; write it in sentence case.",
+	"home-action-join": "Call-to-action on a consultation card to join it. The arrow is decorative. Rendered in capitals by CSS; write it in sentence case. Also the button under {{msg-proto|results-join-required}}, to the page where someone joins the consultation.",
 	"home-action-continue": "Call-to-action on a consultation card the user has already joined. The arrow is decorative. Rendered in capitals by CSS; write it in sentence case.",
 	"home-action-view": "Call-to-action on a consultation card with nothing for the user to do: caught up, inactive or closed. Rendered in capitals by CSS; the arrow is decorative.",
 	"home-action-admin": "Call-to-action to open the admin panel for a consultation the user moderates. The arrow is decorative. Rendered in capitals by CSS; write it in sentence case.",
@@ -289,6 +289,7 @@
 	"report-matched-note": "Caveat about the change measured for participants present in both rounds, and about extending it to everyone.",
 	"report-groups-heading": "Section heading for the opinion-group clusters.",
 	"report-initial-groups-heading": "The heading above opinion groups from the Explore voting round in the site-admin preview.",
+	"report-initial-groups-sub": "Sub-label beside {{msg-proto|report-initial-groups-heading}} with the number of opinion groups found in the Explore round. $1 is the count. Same pattern as {{msg-proto|report-groups-sub}}, which names the informed opinion round.",
 	"report-group-below-floor": "Label in the site-admin preview in place of a group’s size and distinguishing statements when the group has fewer than 10 people.",
 	"report-preview-group-sharing": "A warning in the site-admin report preview about sharing opinion groups before publication.",
 	"report-groups-sub": "Sub-label with the number of opinion groups. $1 is the count.",
@@ -1375,6 +1376,6 @@
 	"report-example-table-heading": "Name of one kind of box in the final report, in {{msg-proto|report-examples-heading}}: the small tables in the Highlights.",
 	"report-example-table-body": "How to read a table in the Highlights ({{msg-proto|report-example-table-heading}}) of the final report. An example table follows it. The dash in quotes is the mark shown in the table.",
 	"report-counting-heading": "Sub-heading in {{msg-proto|report-howto-heading}}: where the figures come from, their status and the method used.",
-	"results-join-required": "Shown on the results page instead of the results when the signed-in person has not joined the conversation (for example a moderator who did not take part).",
+	"results-join-required": "Shown on the results page, the public moderation log and the output pages instead of their content when the signed-in person has not joined the conversation (for example a moderator who did not take part). A button with {{msg-proto|home-action-join}} follows it.",
 	"results-not-open": "Shown on the results page instead of the results when they are not open yet: before the informed opinion round has ended and the consultation has closed. Same place as {{msg-proto|results-join-required}}."
 }

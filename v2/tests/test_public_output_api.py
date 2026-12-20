@@ -132,7 +132,7 @@ def test_output_contract_requires_participation(
     )
 
     assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'conflict'
+    assert response.get_json()['error']['code'] == 'join_required'
 
 
 def test_output_contract_projects_ready_context(
