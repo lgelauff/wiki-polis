@@ -3750,8 +3750,8 @@ def _with_own_answers(
     a cache may hold, the session, a log line or an audit row. The participant comes from
     the session and the consultation from the checked URL. Without a bound subject, or
     when the Polis database fails or is slow, the results come back unmarked.
-    ``with_explore`` also reads the own Explore answers, for the change table of the
-    final report; it is asked for only where that table is shown.
+    ``with_explore`` also reads the own Explore answers, for the "You: X, then Y." line
+    under the flows of the final report; it is asked for only where the flows are shown.
     """
     rows = [dict(row) for row in results.get('statements', [])]
     tid_by_featured = _informed_tids_by_featured(conv, results)
@@ -3854,13 +3854,6 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
-        # Kept or changed between the rounds: the full report after close only, and only
-        # when enough people answered in both rounds for a breakdown.
-        changes_offered = bool(
-            full_view and conv.closed_at
-            and results and results.get('pg_available') and results.get('informed_round', True)
-            and answer_views.breakdown_offered(matched_rounds)
-        )
         # The cross table of two statements: full view only, and only in a consultation
         # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
         pairs_offered = bool(
@@ -3868,14 +3861,16 @@ def _results_report_api_payload(slug: str) -> dict:
             and results.get('informed_round', True)
             and answer_views.breakdown_offered(results.get('p6_participants'))
         )
-        # A participant sees either table only after giving enough responses themself
+        # A participant sees the pair table only after giving enough responses themself
         # (B3-P30); a reader who did not join (an organizer or site admin after close) is
-        # not held to it. Read only where a table is offered at all.
-        if (participation is not None and (changes_offered or pairs_offered)
+        # not held to it. Read only where the table is offered at all.
+        if (participation is not None and pairs_offered
                 and not _gave_enough_responses_for_tables(conv, participant)):
-            changes_offered = pairs_offered = False
-        # The paired shift (#728) is one tested number per statement: every viewer of the
-        # final report gets it. The table of counts goes only where it is offered.
+            pairs_offered = False
+        # The paired shift and the flows of who changed their response (#728) go to every
+        # reader of the final report, signed in or not (owner, 2026-12-19): aggregate
+        # counts, the same for everyone, each statement held to the floor on its own and
+        # small moves bucketed by answer_views.build_answer_changes.
         if (conv.closed_at and results and results.get('pg_available')
                 and results.get('informed_round', True)):
             featured, change_counts = _answer_change_counts(conv, results, result_filter)
@@ -3883,8 +3878,7 @@ def _results_report_api_payload(slug: str) -> dict:
                 paired_shifts = reporting_rules.paired_shifts(
                     {fs_id: change_counts.get(tid, {}) for fs_id, tid in featured},
                 )
-                if changes_offered:
-                    answer_changes = answer_views.build_answer_changes(change_counts, featured)
+                answer_changes = answer_views.build_answer_changes(change_counts, featured)
         # Own answers are for someone who joined, whatever other role they hold (#229).
         # While the report leaves any participant out, nobody gets marks: the app cannot
         # tell whether this viewer is one of them without reading their Polis pid, and a

@@ -3263,14 +3263,27 @@
           },
           "answerChanges": {
             "type": "array",
-            "description": "Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement.",
+            "description": "Who changed their response (#728): per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. In every final report after close, for every reader, signed in or not; absent from the preliminary results and the site-admin preview. Aggregate counts only, the same for every reader: the reader's own answers follow from personalDelta on the statement, in their own view only.",
             "items": {
               "type": "object",
-              "required": ["featuredStatementId", "table"],
+              "required": ["featuredStatementId", "belowFloor", "counts"],
               "additionalProperties": false,
               "properties": {
                 "featuredStatementId": {"type": "integer", "minimum": 1},
-                "table": {"$ref": "#/components/schemas/AnswerTable"}
+                "belowFloor": {"type": "boolean", "description": "Fewer people than the reporting floor (10 by default) answered this statement in both rounds: counts is null."},
+                "counts": {
+                  "description": "The table of people, rows by Explore answer and columns by informed answer. A move (a cell off the diagonal) of 1 to 4 people is null: fewer than 5. The diagonal, people who gave the same response twice, is exact. No total is sent, so a null cannot be worked back from one. Null when belowFloor.",
+                  "oneOf": [
+                    {
+                      "type": "array", "minItems": 3, "maxItems": 3,
+                      "items": {
+                        "type": "array", "minItems": 3, "maxItems": 3,
+                        "items": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]}
+                      }
+                    },
+                    {"type": "null"}
+                  ]
+                }
               }
             }
           },
@@ -3421,7 +3434,7 @@
           "viewerChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read."},
           "viewerGroupChoice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Not used: always null. Opinion groups are not part of the personal view."},
           "viewerMatchesGroup": {"type": ["boolean", "null"], "description": "Not used: always null."},
-          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}], "description": "The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise."},
+          "personalDelta": {"oneOf": [{"$ref": "#/components/schemas/PersonalDelta"}, {"type": "null"}], "description": "The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds, in that reader's own response; null otherwise."},
           "arguments": {
             "type": "object",
             "required": ["for", "against"],

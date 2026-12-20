@@ -404,8 +404,8 @@ export function ReportResponses({report}: {report: Report}) {
   </section>;
 }
 
-/** Who changed their response (#728): a flow per featured statement, for the readers who
- *  get the change counts (the full report after close). Largest tested shift first, ties
+/** Who changed their response (#728): a flow per featured statement, for every reader of
+ *  the final report (the server sends the counts nowhere else). Largest tested shift first, ties
  *  by statement number; statements with too few people in both rounds last. */
 function ChangedResponses({report}: {report: Report}) {
   const msg = useMessage();
@@ -414,7 +414,7 @@ function ChangedResponses({report}: {report: Report}) {
   const byId = new Map(report.statements.map((statement, order) => [statement.featuredStatementId, {statement, order}]));
   const rows = changes.flatMap((change) => {
     const row = byId.get(change.featuredStatementId);
-    return row ? [{...row, change, few: change.table.belowFloor || !change.table.counts}] : [];
+    return row ? [{...row, change, few: change.belowFloor || !change.counts}] : [];
   }).sort((left, right) => Number(left.few) - Number(right.few)
     || Math.abs(right.statement.agreementShift ?? 0) - Math.abs(left.statement.agreementShift ?? 0)
     || byNumber(left, right));
