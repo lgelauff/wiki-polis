@@ -14,6 +14,7 @@ import {
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
 import {AdminComing} from './admin-coming';
+import {InternalLink} from '../../internal-link';
 import {MarkdownTextEditor} from './markdown-text-editor';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
@@ -785,6 +786,12 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               {canSwitchPractice && <label>{msg('admin-label-access')}<select value={accessPolicy} onChange={(event) => edit({accessPolicy: event.target.value as Policy})}>
                 <option value="public">{msg('admin-common-policy-open')}</option><option value="demo">{msg('admin-common-policy-practice')}</option>
               </select></label>}
+              {/* Once the round has started a practice item cannot become real (Q117); a site
+                  admin is offered a real duplicate instead (#408, owner 2026-12-09). */}
+              {practice && data.accessChange.roundStarted && data.capabilities.duplicate && <p className="settings-hint">
+                {msg('admin-duplicate-practice-locked')}{' '}
+                <InternalLink href={`/site-admin?duplicate=${conversationId}&real=1`}>{msg('admin-duplicate-as-real')}</InternalLink>
+              </p>}
             </section>}
             <ApprovalSection conversationId={conversationId} canEdit={canEdit}
               strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})}

@@ -1519,3 +1519,28 @@ test('the short title is saved with Basics (#688)', async () => {
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({shortTitle: 'blocking users', title: 'Community strategy'});
 });
+
+test('a started practice item offers a site admin a real duplicate instead (#408)', async () => {
+  serve({
+    ...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
+    capabilities: {edit: true, switchDemo: false, duplicate: true},
+    accessChange: {roundStarted: true, peopleAffected: true},
+  });
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.getByRole('link', {name: testMessages['admin-duplicate-as-real']!}))
+    .toHaveAttribute('href', '/site-admin?duplicate=7&real=1');
+});
+
+test('the duplicate offer is not shown before the round starts or to an organizer', async () => {
+  serve({
+    ...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
+    capabilities: {edit: true, switchDemo: false},
+    accessChange: {roundStarted: true, peopleAffected: true},
+  });
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: testMessages['admin-duplicate-as-real']!})).toBeNull();
+});

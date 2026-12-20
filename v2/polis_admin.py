@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from urllib.parse import urlparse
 
@@ -1042,15 +1043,17 @@ class PolisServerClient:
             )
             return None
 
-    def _approve_seed(self, sess, headers: dict, conversation_id: str, tid: int) -> bool:
+    def _approve_seed(self, sess, headers: dict, conversation_id: str, tid: int,
+                      is_meta: bool = False) -> bool:
         """Approve an organizer seed explicitly (#240), so its state does not depend
         on whether the Polis account happens to moderate this conversation.
         Returns False, and logs, when the statement exists but approval failed."""
         try:
-            # A seed that was just created is active and not meta, so those values
-            # are sent as they are; no flag read is needed for a new statement.
+            # A seed that was just created is active and not meta; the values are sent
+            # as they should be, so no flag read is needed for a new statement. A copied
+            # meta statement (#408) is made meta in the same write.
             self._put_statement_with(sess, headers, conversation_id, tid, mod=1,
-                                     active=True, is_meta=False, action='moderation')
+                                     active=True, is_meta=bool(is_meta), action='moderation')
         except PolisServerError:
             logger.warning(
                 'Seed statement %s in %s was created but not approved',
@@ -1084,20 +1087,42 @@ class PolisServerClient:
         were not created, and failed_approvals counts created statements whose
         approval failed. Raises PolisServerError only if login itself fails.
         """
-        sess, auth_headers = self._login()
-        headers = {**self._HEADERS, **auth_headers}
         successes = failed_approvals = 0
         failures: list[tuple[str, PolisServerError]] = []
-        for text in texts:
+        for text, (created, tid, error, approved) in zip(
+                texts, list(self.add_seeds_each(conversation_id, texts))):
+            if not created:
+                failures.append((text, error))
+                continue
+            successes += 1
+            if not approved:
+                failed_approvals += 1
+        return successes, failures, failed_approvals
+
+    def add_seeds_each(
+        self, conversation_id: str, texts: list[str], metas: list[bool] | None = None,
+    ) -> Iterator[tuple[bool, int | None, PolisServerError | None, bool]]:
+        """Add and approve seed statements with a single login, yielding one outcome per
+        text as it is done, so a caller that is stopped halfway knows what was made.
+
+        Each outcome is (created, tid, error, approved), in the order of ``texts``: a
+        statement that was not created has its error; one created without a usable tid has
+        tid None and is not approved. ``metas``, when given, marks which texts are approved
+        as meta statements. Raises PolisServerError (on the first ``next``) only if login
+        itself fails. Nothing here logs a statement's text.
+        """
+        sess, auth_headers = self._login()
+        headers = {**self._HEADERS, **auth_headers}
+        for index, text in enumerate(texts):
             try:
                 tid = self._post_seed(sess, headers, conversation_id, text)
             except (requests.RequestException, PolisServerError) as exc:
-                failures.append((text, PolisServerError(str(exc)) if not isinstance(exc, PolisServerError) else exc))
+                yield (False, None, PolisServerError(str(exc)) if not isinstance(exc, PolisServerError) else exc, False)
                 continue
-            successes += 1
-            if tid is None or not self._approve_seed(sess, headers, conversation_id, tid):
-                failed_approvals += 1
-        return successes, failures, failed_approvals
+            is_meta = bool(metas[index]) if metas is not None else False
+            approved = tid is not None and self._approve_seed(
+                sess, headers, conversation_id, tid, is_meta=is_meta)
+            yield (True, tid, None, approved)
 
     def add_seed_return_id(self, conversation_id: str, text: str) -> int:
         """Add a seed statement and return the Polis statement ID (tid).

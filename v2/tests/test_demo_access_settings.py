@@ -292,7 +292,7 @@ def test_organizer_may_edit_but_not_switch_demo(client, conversation, participan
 
     caps = client.get(_endpoint(conversation)).get_json()['data']['capabilities']
 
-    assert caps == {'edit': True, 'switchDemo': False}
+    assert caps == {'edit': True, 'switchDemo': False, 'duplicate': False}
 
 
 def test_moderator_may_neither_edit_nor_switch_demo(client, conversation, participant):
@@ -305,12 +305,12 @@ def test_moderator_may_neither_edit_nor_switch_demo(client, conversation, partic
 
     caps = client.get(_endpoint(conversation)).get_json()['data']['capabilities']
 
-    assert caps == {'edit': False, 'switchDemo': False}
+    assert caps == {'edit': False, 'switchDemo': False, 'duplicate': False}
 
 
 def test_site_admin_sees_the_switch_demo_capability(admin_client, conversation):
     caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
-    assert caps == {'edit': True, 'switchDemo': True}
+    assert caps == {'edit': True, 'switchDemo': True, 'duplicate': True}
 
 
 # ── creation ────────────────────────────────────────────────────────────────
@@ -452,7 +452,7 @@ def test_the_switch_into_practice_is_not_offered_once_the_round_has_started(
 
     caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
 
-    assert caps == {'edit': True, 'switchDemo': False}
+    assert caps == {'edit': True, 'switchDemo': False, 'duplicate': True}
 
 
 def test_practice_switch_is_offered_before_the_round_starts(admin_client, conversation):
@@ -461,7 +461,7 @@ def test_practice_switch_is_offered_before_the_round_starts(admin_client, conver
 
     caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
 
-    assert caps == {'edit': True, 'switchDemo': True}
+    assert caps == {'edit': True, 'switchDemo': True, 'duplicate': True}
 
 
 @pytest.mark.parametrize('stage', ROUND_STARTED)
@@ -476,7 +476,7 @@ def test_practice_switch_is_not_offered_once_the_round_has_started(
 
     caps = admin_client.get(_endpoint(conversation)).get_json()['data']['capabilities']
 
-    assert caps == {'edit': True, 'switchDemo': False}
+    assert caps == {'edit': True, 'switchDemo': False, 'duplicate': True}
 
 
 def test_round_phase_flags_are_the_phase_sequence_flags_after_preparation():

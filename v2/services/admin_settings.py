@@ -76,7 +76,7 @@ def build_admin_settings(
     *, conversation, recommendation_tiers: dict, recommendation_profile: dict,
     phase_route_label: str, can_edit: bool, self_link: str, lifecycle_link: str,
     can_switch_demo: bool = False, eligibility_policies: list[dict] | None = None,
-    people_affected: bool = False,
+    people_affected: bool = False, can_duplicate: bool = False,
 ) -> dict:
     event_id = conversation.eligibility_event_id or ''
     return {
@@ -130,8 +130,11 @@ def build_admin_settings(
         },
         # Once the round has started a consultation moves neither out of practice (Q117)
         # nor into it (the move could not be undone), so the switch is not offered.
+        # ``duplicate``: this viewer may duplicate the consultation (site admins, #408); a
+        # practice one whose round has started is offered "duplicate as a real one" instead.
         'capabilities': {'edit': can_edit, 'switchDemo': (
-            can_edit and can_switch_demo and not round_has_started(conversation))},
+            can_edit and can_switch_demo and not round_has_started(conversation)),
+            'duplicate': bool(can_duplicate)},
         # What a change of the admission answer can touch (owner Q134: a warning, not a
         # ban). ``peopleAffected``: someone has joined or an invitation is stored, so a
         # narrower answer can take access away from somebody; only the yes or no leaves

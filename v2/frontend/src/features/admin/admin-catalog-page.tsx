@@ -1,11 +1,12 @@
-import {useCallback, useId, useState, type FormEvent, type ReactNode} from 'react';
+import {useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
-import {useNavigate} from 'react-router-dom';
+import {useLocation, useNavigate} from 'react-router-dom';
 
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
   adminCatalogQuery,
+  adminSettingsQuery,
   postAdminConversation,
   postGlobalAdminGrant,
   putGlobalAdmin,
@@ -22,6 +23,18 @@ import {MarkdownTextEditor} from './markdown-text-editor';
 type Catalog = components['schemas']['AdminCatalog'];
 type CreateRequest = components['schemas']['AdminConversationCreateRequest'];
 type Row = Catalog['conversations'][number];
+type Duplicate = components['schemas']['AdminConversationDuplicate'];
+/** The duplicate being prepared (#408): what the request sends, plus the source's title,
+ *  which only the form needs. */
+type DuplicateDraft = Duplicate & {sourceTitle: string};
+/** Which of the source's statements the copy re-creates (#408, owner 2026-12-20); the
+ *  first is the default. */
+const duplicateStatementChoices = [
+  ['none', 'admin-duplicate-statements-none'],
+  ['seeds', 'admin-duplicate-statements-seeds'],
+  ['approved', 'admin-duplicate-statements-approved'],
+  ['featured', 'admin-duplicate-statements-featured'],
+] as const satisfies readonly (readonly [Duplicate['seedStatements'], string])[];
 
 const emptyConversation: CreateRequest = {
   slug: '', title: '', introMarkdown: '', outroMarkdown: '', accessPolicy: 'public',
@@ -57,7 +70,9 @@ function siteAdminRefusal(msg: Message, error: Error): string | null {
 }
 
 /** One row: title, who gets in, where it stands, and the three ways into it. */
-function ConversationRow({conversation}: {conversation: Row}) {
+function ConversationRow({conversation, onDuplicate}: {
+  conversation: Row; onDuplicate: (row: Row) => void;
+}) {
   const msg = useMessage();
   return (
     <tr>
@@ -76,6 +91,11 @@ function ConversationRow({conversation}: {conversation: Row}) {
         <InternalLink href={`${conversation.links.manage}/settings`} className="admin-row__link">
           {msg('admin-overview-card-settings')}
         </InternalLink>
+        {' '}
+        {/* Duplicate (#408) opens New consultation below, filled from this one. */}
+        <button type="button" className="admin-row__text-button" onClick={() => onDuplicate(conversation)}>
+          {msg('admin-btn-duplicate')}<span className="sr-only">{` — ${conversation.title}`}</span>
+        </button>
       </td>
     </tr>
   );
@@ -135,14 +155,36 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const grantErrorId = useId();
+  const [duplicate, setDuplicate] = useState<DuplicateDraft | null>(null);
+  // Set when a duplicate was created but some statements were not: said at the (cleared)
+  // form with a link to the copy, instead of leaving the page.
+  const [createdLink, setCreatedLink] = useState<string | null>(null);
+  const newFormRef = useRef<HTMLDetailsElement>(null);
+  // Not useSearchParams: it brings a third-party polyfill URL into the bundle.
+  const searchParams = new URLSearchParams(useLocation().search);
 
   function replaceCatalog(catalog: Catalog) {
     queryClient.setQueryData<Catalog>(options.queryKey, catalog);
   }
 
   const creation = useMutation({
-    mutationFn: () => postAdminConversation(draft, csrfToken),
-    onSuccess: (result) => { navigate(result.links.manage); },
+    mutationFn: () => postAdminConversation(duplicate ? {...draft, duplicate: {
+      sourceId: duplicate.sourceId, seedStatements: duplicate.seedStatements,
+      roles: duplicate.roles,
+    }} : draft, csrfToken),
+    onSuccess: (result) => {
+      const failed = result.duplicate?.seedStatements?.failed ?? 0;
+      if (failed > 0) {
+        // The copy exists: the form is cleared, so a second Create cannot send it again,
+        // and the list shows the new row.
+        resetNewForm();
+        setCreatedLink(result.links.manage);
+        setCreateError(msg('admin-duplicate-seed-failed', failed));
+        void queryClient.invalidateQueries({queryKey: options.queryKey});
+        return;
+      }
+      navigate(result.links.manage);
+    },
     onError: (error: Error) => {
       // A refused field is said in the reader's language, at the field and in the alert
       // line; the server's own message is only for a refusal no field explains.
@@ -181,10 +223,75 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     }),
   });
 
+  /** Fill New consultation from a source (#408): its texts, access and route; a new slug is
+   *  the site admin's to give. The title is the source's with "copy" added, still editable.
+   *  `real` is the practice-to-real offer from Settings: the copy is open, and the practice
+   *  consultation stays as it is next to it (owner, 2026-12-20). */
+  async function startDuplicate(row: Row, real = false) {
+    setCreateError(null);
+    setCreatedLink(null);
+    let settings;
+    try {
+      settings = await queryClient.fetchQuery(adminSettingsQuery(row.id));
+    } catch (error) {
+      // Said at the New consultation form, opened for it.
+      setNewOpen(true);
+      setCreateError(errorMessage(error as Error) ?? msg('adminconv-command-failed'));
+      return;
+    }
+    const source = settings.conversation;
+    const practice = source.accessPolicy === 'demo';
+    setDraft({
+      ...emptyConversation,
+      title: msg('admin-duplicate-title', source.title), introMarkdown: source.introMarkdown, outroMarkdown: source.outroMarkdown,
+      accessPolicy: real && practice ? 'public' : source.accessPolicy,
+      phaseRoute: source.phaseRoute,
+    });
+    setDuplicate({
+      sourceId: row.id, sourceTitle: source.title,
+      seedStatements: 'none', roles: false,
+    });
+    setCreateError(null);
+    setCreatedLink(null);
+    setNewOpen(true);
+    newFormRef.current?.scrollIntoView({block: 'start'});
+  }
+
+  function resetNewForm() {
+    setDuplicate(null);
+    setDraft({...emptyConversation, phaseRoute: data.phaseRoutes[0]?.key ?? ''});
+  }
+
+  function cancelDuplicate() {
+    resetNewForm();
+    setCreateError(null);
+    setCreatedLink(null);
+  }
+
+  // Settings' practice-to-real offer links here with `?duplicate=<id>&real=1` (#408).
+  const requested = Number(searchParams.get('duplicate'));
+  const requestedReal = searchParams.get('real') === '1';
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !requested) return;
+    started.current = true;
+    // Taken off the address once read, so Back or a reload does not start it again.
+    navigate({search: ''}, {replace: true});
+    const row = data.conversations.find((item) => item.id === requested);
+    if (!row) {
+      setNewOpen(true);
+      setCreateError(msg('adminconv-command-failed'));
+      return;
+    }
+    void startDuplicate(row, requestedReal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the link it came from
+  }, [requested, requestedReal, data.conversations]);
+
   function submitConversation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     // Cleared first, so a second refusal puts the alert back and it is announced again.
     setCreateError(null);
+    setCreatedLink(null);
     creation.mutate();
   }
 
@@ -218,30 +325,34 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
           <table className="admin-table" aria-labelledby="admin-convs-heading">
             <ColumnHeads />
             <tbody>{consultations.map((conversation) => (
-              <ConversationRow key={conversation.id} conversation={conversation} />
+              <ConversationRow key={conversation.id} conversation={conversation} onDuplicate={(row) => { void startDuplicate(row); }} />
             ))}</tbody>
           </table>
         </div>
 
         {practice.length > 0 && <Group label={msg('base-mode-demo')} count={practice.length}>
           {practice.map((conversation) => (
-            <ConversationRow key={conversation.id} conversation={conversation} />
+            <ConversationRow key={conversation.id} conversation={conversation} onDuplicate={(row) => { void startDuplicate(row); }} />
           ))}
         </Group>}
 
         {archived.length > 0 && <Group label={msg('admin-site-group-other')} count={archived.length}>
           {archived.map((conversation) => (
-            <ConversationRow key={conversation.id} conversation={conversation} />
+            <ConversationRow key={conversation.id} conversation={conversation} onDuplicate={(row) => { void startDuplicate(row); }} />
           ))}
         </Group>}
 
 
         {/* Folded by default (owner, 2026-10-09): creating a consultation is rare, the list is what a
             site admin comes for. It stays open once opened, so an error after Create stays in view. */}
-        <details className="admin-form admin-fold" open={newOpen}
+        <details className="admin-form admin-fold" open={newOpen} ref={newFormRef}
           onToggle={(event) => setNewOpen(event.currentTarget.open)}>
           <summary><h2>{msg('admin-new-conv-heading')}</h2></summary>
           <form onSubmit={submitConversation}>
+            {duplicate && <p className="settings-hint">
+              {msg('admin-duplicate-of', duplicate.sourceTitle)}{' '}
+              <button type="button" className="admin-row__text-button" onClick={cancelDuplicate}>{msg('common-cancel')}</button>
+            </p>}
             <label className="admin-field admin-field--medium">{msg('admin-label-slug')}<input type="text" className="admin-mono" placeholder={msg('admin-slug-ph')} required pattern="[a-z0-9]+(-[a-z0-9]+)*" title={msg('admin-slug-title')} value={draft.slug} onChange={(event) => setDraft({...draft, slug: event.target.value})} /></label>
             <label className="admin-field">{msg('admin-label-title')}<input type="text" required value={draft.title} onChange={(event) => setDraft({...draft, title: event.target.value})} /></label>
             <label className="admin-field admin-field--medium">{msg('admin-label-access')}<select value={draft.accessPolicy} onChange={(event) => setDraft({...draft, accessPolicy: event.target.value as CreateRequest['accessPolicy']})}><option value="public">{msg('admin-common-policy-open')}</option><option value="invite_only">{msg('admin-common-policy-invited')}</option><option value="demo">{msg('admin-common-policy-practice')}</option></select></label>
@@ -252,10 +363,22 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
                 (owner, 2026-12-09, S1). */}
             <MarkdownTextEditor label={msg('admin-label-intro-markdown')} rows={4} value={draft.introMarkdown} onChange={(markdown) => setDraft((current) => ({...current, introMarkdown: markdown}))} />
             <MarkdownTextEditor label={msg('admin-label-outro-markdown')} rows={4} value={draft.outroMarkdown} onChange={(markdown) => setDraft((current) => ({...current, outroMarkdown: markdown}))} />
+            {duplicate && <>
+              <fieldset className="access-choices">
+                <legend>{msg('admin-duplicate-statements')}</legend>
+                {duplicateStatementChoices.map(([choice, label]) => (
+                  <label className="access-choice" key={choice}>
+                    <input type="radio" name="duplicate_statements" value={choice} checked={duplicate.seedStatements === choice} onChange={() => setDuplicate({...duplicate, seedStatements: choice})} />
+                    <span>{msg(label)}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <label className="checkbox-label"><input type="checkbox" checked={duplicate.roles} onChange={(event) => setDuplicate({...duplicate, roles: event.target.checked})} />{msg('admin-duplicate-roles')}</label>
+            </>}
             <div className="admin-form__actions">
               <button type="submit" className="admin-button admin-button--primary" disabled={creation.isPending}>{msg('admin-btn-create-conv')}</button>
             </div>
-            {createError && <p className="admin-error" role="alert">{createError}</p>}
+            {createError && <p className="admin-error" role="alert">{createError}{createdLink && <>{' '}<InternalLink href={createdLink}>{msg('admin-btn-manage')}</InternalLink></>}</p>}
           </form>
         </details>
 

@@ -42,7 +42,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
-                ConversationBan, ConversationInvite, FeaturedStatement, Participant,
+                ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
                 Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
                 StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
@@ -154,6 +154,7 @@ from services.admin_featured import (
 from services.admin_catalog import (
     build_admin_catalog, build_admin_home, home_conversations_to_count,
     create_conversation as create_admin_conversation, set_global_admin,
+    DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_statements,
 )
 from services.admin_lifecycle import (
     ScheduleInPast,
@@ -4989,6 +4990,32 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
     # is ignored, as a settings save clears it (`services/admin_settings.py`). The fields
     # stay in the body so an older client is not refused.
 
+    # Duplicating (#408): the source and, when asked, its seed statements are read before
+    # anything is created, so a source that cannot be read leaves nothing half-made.
+    duplicate = body.get('duplicate')
+    source = statements = None
+    if duplicate is not None:
+        source = db.session.get(Conversation, duplicate['sourceId'])
+        if source is None:
+            abort(404)
+        if duplicate['seedStatements'] != 'none':
+            featured_tids = frozenset(
+                row.polis_statement_id
+                for row in FeaturedStatement.query.filter_by(conversation_id=source.id)
+            ) if duplicate['seedStatements'] == 'featured' else frozenset()
+            # The voting service's own database only: the Particiapi fallback has no
+            # moderation and lists rejected statements as approved, so without the
+            # database nothing is created (503).
+            statements = duplicate_statements(
+                _polis_server_client().get_statements(source.polis_id),
+                duplicate['seedStatements'], featured_tids=featured_tids,
+            )
+            if statements is None:
+                raise DuplicateSeedStatementsUnavailable()
+    copied = (duplicate_fields(source, access_policy=body['accessPolicy'])
+              if source is not None else {})
+    moderation_policy = copied.get('statement_moderation_policy', 'moderate')
+
     def new_conversation(polis_id):
         conversation = Conversation(
             slug=body['slug'], title=body['title'].strip(), polis_id=polis_id,
@@ -5000,6 +5027,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             eligibility_label=None,
             statement_moderation_policy='moderate',
         )
+        for field, value in copied.items():
+            setattr(conversation, field, value)
         if conversation.access_policy == 'demo':
             apply_demo_access_settings(conversation)
         return conversation
@@ -5009,17 +5038,18 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         existing_slug=Conversation.query.filter_by(slug=body['slug']).first() is not None,
         managed_creation=managed,
         create_upstream=lambda title: _polis_server_client().create_conversation(
-            title, strict_moderation=True,
+            title, strict_moderation=moderation_policy == 'moderate',
         ),
         conversation_factory=new_conversation,
         session=db.session,
         audit=lambda conversation_id, slug: record_audit(
             'conversation.create', conv_id=conversation_id, slug=slug,
+            **({'duplicate_of': source.id} if source is not None else {}),
         ),
         upstream_errors=(PolisServerError,),
     )
     conversation = result.conversation
-    return {
+    payload = {
         'conversation': {
             'id': conversation.id,
             'slug': conversation.slug,
@@ -5029,6 +5059,91 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             'manage': _admin_client_link(conversation.id),
             'catalog': url_for('api_v1.get_admin_catalog'),
         },
+    }
+    if source is not None:
+        payload['duplicate'] = _finish_duplicate(
+            source=source, target=conversation, duplicate=duplicate, statements=statements,
+        )
+    return payload
+
+
+def _finish_duplicate(*, source, target, duplicate: dict, statements) -> dict:
+    """What a duplicate adds once the copy exists (#408): roles and statements. The source
+    is left exactly as it was (owner, 2026-12-20): the copy sits next to it.
+
+    Every copied statement is posted as a seed statement by the system account in the
+    copy's Polis conversation; a ``CopiedStatement`` row keeps where it came from (source
+    conversation, source tid, and whether a participant wrote it); a meta statement is
+    approved as meta. A statement Polis refuses, or creates but does not approve, is counted
+    as failed in the receipt, never retried silently. Whatever stops the copying halfway,
+    what was made keeps its provenance and the audit row is written. Statement text is
+    never logged."""
+    actor = _current_participant()
+    actor_id = getattr(actor, 'id', None)
+    # The person duplicating becomes organizer of the copy; the source's organizers and
+    # moderators only when Roles is ticked.
+    wanted = {(actor_id, 'organizer')} if actor_id is not None else set()
+    if duplicate['roles']:
+        wanted |= {(role.participant_id, role.role) for role in source.roles}
+    for participant_id, role in sorted(wanted):
+        db.session.add(AdminRole(
+            participant_id=participant_id, conversation_id=target.id, role=role,
+            granted_by=actor_id,
+        ))
+    db.session.commit()
+    copied = []
+    unapproved = 0
+    done = 0
+    statements = statements or []
+    try:
+        outcomes = _polis_server_client().add_seeds_each(
+            target.polis_id, [statement.text for statement in statements],
+            metas=[statement.meta for statement in statements],
+        ) if statements else ()
+        for statement, (created, tid, _error, approved) in zip(statements, outcomes):
+            done += 1
+            if not created:
+                continue
+            # Created: it exists in the copy, so its provenance is kept even when the
+            # approval failed and it waits as pending (counted as failed in the receipt).
+            db.session.add(CopiedStatement(
+                conversation_id=target.id, polis_statement_id=tid,
+                source_conversation_id=source.id, source_statement_id=statement.source_tid,
+                by_participant=statement.by_participant,
+            ))
+            if approved:
+                copied.append(statement)
+            else:
+                unapproved += 1
+    except Exception as exc:  # noqa: BLE001 -- what was made is still recorded below
+        # Ids and the exception class only: a Polis error can quote the statement.
+        current_app.logger.warning(
+            'duplicate %s of %s: copying statements stopped after %d of %d (%s)',
+            target.id, source.id, done, len(statements), type(exc).__name__,
+        )
+    try:
+        db.session.commit()
+    except Exception as exc:  # noqa: BLE001 -- the audit row is still written
+        db.session.rollback()
+        current_app.logger.warning(
+            'duplicate %s of %s: provenance not saved (%s)',
+            target.id, source.id, type(exc).__name__,
+        )
+    failed = len(statements) - len(copied)
+    record_audit(
+        'conversation.duplicate', conv_id=target.id, target_type='conversation',
+        target_id=source.id, roles=bool(duplicate['roles']),
+        roles_granted=len(wanted), statements=duplicate['seedStatements'],
+        statements_copied=len(copied),
+        statements_copied_seed=sum(not item.by_participant for item in copied),
+        statements_copied_participant=sum(item.by_participant for item in copied),
+        statements_copied_meta=sum(item.meta for item in copied),
+        statements_failed=failed, statements_unapproved=unapproved,
+    )
+    return {
+        'sourceId': source.id,
+        'seedStatements': ({'copied': len(copied), 'failed': failed}
+                           if duplicate['seedStatements'] != 'none' else None),
     }
 
 
@@ -5636,6 +5751,7 @@ def _admin_settings_api_payload(conv_id: int) -> dict:
         )['label'],
         can_edit=can_edit,
         can_switch_demo=_is_global_admin(),
+        can_duplicate=_is_global_admin(),
         self_link=url_for(
             'api_v1.get_admin_conversation_settings', conversation_id=conv.id,
         ),

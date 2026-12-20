@@ -1684,6 +1684,18 @@ export interface components {
             eligibilityEventId: string;
             eligibilityLabel: string;
             polisId: string | null;
+            duplicate?: components["schemas"]["AdminConversationDuplicate"];
+        };
+        /** @description Create the consultation as a duplicate of another (#408): it takes the source's language, guidance tier, argument vote method, statement approval and, when accessPolicy keeps the source's kind of access, its access answers. Never participants, votes, arguments, invitations, codes, featured-statement marks, results or phase state; statements only as seedStatements says. The person duplicating becomes organizer of the copy. */
+        AdminConversationDuplicate: {
+            sourceId: number;
+            /**
+             * @description Which of the source's statements to re-create in the new voting conversation, each as a seed statement: none; seeds, the organizers' seed statements (pending and approved); approved, every approved statement, seeds and participants' alike; featured, the approved featured statements in their current wording (the text, not the featured mark). Hidden statements are never copied, a meta statement only when approved, and it stays meta. Read from the voting service's database only; without it nothing is created (503). Each copy's origin (source consultation and statement id) is stored, not shown.
+             * @enum {string}
+             */
+            seedStatements: "none" | "seeds" | "approved" | "featured";
+            /** @description Give the source's organizers and moderators the same roles on the copy */
+            roles: boolean;
         };
         AdminConversationCreateResponse: {
             data: {
@@ -1695,6 +1707,15 @@ export interface components {
                 links: {
                     manage: string;
                     catalog: string;
+                };
+                /** @description Present when the request asked for a duplicate */
+                duplicate?: {
+                    sourceId: number;
+                    /** @description null when no statements were asked for (seedStatements none). failed counts statements not created and those created but not approved */
+                    seedStatements: {
+                        copied: number;
+                        failed: number;
+                    } | null;
                 };
             };
         };
@@ -2369,6 +2390,8 @@ export interface components {
                 edit: boolean;
                 /** @description Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started). */
                 switchDemo: boolean;
+                /** @description Whether this viewer may duplicate the consultation (site admins only, #408). */
+                duplicate?: boolean;
             };
             accessChange: {
                 /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
@@ -4382,6 +4405,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description The consultation to duplicate does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Slug conflict or unknown creation outcome */
             409: {
                 headers: {
@@ -4400,7 +4432,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Local save failed */
+            /** @description Local save failed, or the statements to duplicate could not be read (seed_statements_unavailable; nothing was created) */
             503: {
                 headers: {
                     [name: string]: unknown;

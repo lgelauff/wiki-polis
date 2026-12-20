@@ -92,6 +92,7 @@ TAGS:
     - admin-access-practice
     - admin-access-started-confirm
     - admin-btn-create-conv
+    - admin-btn-duplicate
     - admin-btn-grant
     - admin-btn-manage
     - admin-btn-remove
@@ -137,6 +138,17 @@ TAGS:
     - admin-content-tabs-aria
     - admin-convs-heading
     - admin-crumb-aria
+    - admin-duplicate-as-real
+    - admin-duplicate-of
+    - admin-duplicate-practice-locked
+    - admin-duplicate-roles
+    - admin-duplicate-seed-failed
+    - admin-duplicate-statements
+    - admin-duplicate-statements-approved
+    - admin-duplicate-statements-featured
+    - admin-duplicate-statements-none
+    - admin-duplicate-statements-seeds
+    - admin-duplicate-title
     - admin-globals-empty
     - admin-globals-heading
     - admin-home-empty
