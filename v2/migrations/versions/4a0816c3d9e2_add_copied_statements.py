@@ -1,6 +1,6 @@
 """where a duplicated consultation's statements came from (#408)
 
-Revision ID: e9f0a1b2c3d4
+Revision ID: 4a0816c3d9e2
 Revises: d8e9f0a1b2c3
 Create Date: 2026-12-20 14:00:00.000000
 
@@ -13,7 +13,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = 'e9f0a1b2c3d4'
+revision = '4a0816c3d9e2'
 down_revision = 'd8e9f0a1b2c3'
 branch_labels = None
 depends_on = None
