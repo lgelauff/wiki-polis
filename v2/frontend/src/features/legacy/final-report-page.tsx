@@ -9,7 +9,7 @@ import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
-import {informedRound, LegacyVoteBar, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline} from './report-sections';
+import {informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -58,7 +58,7 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
-    {(statements > 0 || participants > 0) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
+    {moderationNoteShown(report) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
     {!report.dataAvailability.detailedCounts && <p className="muted" style={{fontSize: 13, marginTop: '.5rem'}}>{msg('report-participation-unavailable')}</p>}
   </>;
 }

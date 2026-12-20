@@ -269,14 +269,17 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     assert 'Strong reason for' not in json.dumps(data)
     # Once for the moderation filter, once for the timeline's statement counts (#728).
     assert server.get_statements.call_args_list == [call(conversation.polis_id)] * 2
-    server.get_phase6_vote_counts.assert_called_once_with(conversation.polis_id, [1], [])
+    # The results read, then the timeline's responses over the published statements (#728).
+    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
+    assert server.get_phase6_vote_counts.call_count == 2
     db.session.refresh(conversation)
     assert conversation.report_filter_snapshot == snapshot
 
 
-def test_final_report_counts_the_timeline_and_numbers_its_statements(client, conversation):
-    """#728: statements published and not published (meta statements left out), every
-    argument submitted (hidden ones too), responses per round; each statement's number is
+def test_final_report_counts_the_timeline_and_numbers_its_statements(admin_client, conversation):
+    """#728: statements published (pending ones too) and hidden by moderation, meta
+    statements left out; visible arguments only; responses to published, non-meta
+    statements. "+N" counts what the moderation note counts. Each statement's number is
     its Explore one."""
     conversation.phase_route = 'no_informed_vote'
     conversation.active = False
@@ -287,21 +290,24 @@ def test_final_report_counts_the_timeline_and_numbers_its_statements(client, con
     _with_arguments(one)
     db.session.add(Argument(featured_statement_id=one.id, side='con', body='Hidden', hidden=True))
     db.session.commit()
-    server = _server(counts={1: _counts(12, 5, 3)})
+    server = _server(counts={
+        1: _counts(12, 5, 3), 7: _counts(2, 1, 1), 5: _counts(9, 9, 9), 9: _counts(9, 9, 9),
+    })
     server.get_statements.return_value = (
         [{'tid': 7}],
         [{'tid': 1}, {'tid': 2}, {'tid': 3}, {'tid': 9, 'is_meta': True}],
-        [{'tid': 5}, {'tid': 6, 'is_meta': True}],
+        [{'tid': 5}],
     )
 
     with patch('app._polis_server_client', return_value=server):
-        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
     assert data['contributions'] == {
-        'statements': {'published': 3, 'unpublished': 2},
-        'arguments': 2,
-        'responses': {'initial': 120, 'informed': None},
+        'statements': {'published': 4, 'unpublished': 1},
+        'arguments': 1,
+        'responses': {'initial': 24, 'informed': None},
     }
+    assert data['contributions']['statements']['unpublished'] == data['moderation']['excludedStatements']
     assert [row['number'] for row in data['statements']] == [1, 2, 3]
 
 

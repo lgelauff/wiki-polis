@@ -40,7 +40,7 @@ const base: Report = {
   dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens: false, responseFloor: 10},
   moderation: {excludedStatements: 1, excludedParticipants: 0},
   statements: [statement(1, 7), statement(2, 3), statement(3, 5), statement(4, 2)],
-  contributions: {statements: {published: 38, unpublished: 3}, arguments: 12, responses: {initial: 500, informed: 240}},
+  contributions: {statements: {published: 38, unpublished: 1}, arguments: 12, responses: {initial: 500, informed: 240}},
   opinionGroups: [],
   viewer: {participating: false, pseudonym: null, revealState: null},
   links: {self: '/api', conversation: '/c/flows', about: '/c/flows/about'},
@@ -66,7 +66,7 @@ test('statement cards and Highlights rows carry the statement number; split ties
   await screen.findByRole('heading', {name: /\(report-split-heading\)/}, {timeout: 5000});
 
   const splitRows = [...document.querySelectorAll('.report-highlights tbody th')].map((row) => row.textContent);
-  expect(splitRows).toEqual(['#6Statement 3.', '#4Statement 2.', '#9Statement 1.']);
+  expect(splitRows).toEqual(['(report-statement-number: 6)Statement 3.', '(report-statement-number: 4)Statement 2.', '(report-statement-number: 9)Statement 1.']);
 });
 
 test('the timeline counts statements with a "+N" to the moderation note, arguments and responses, and dots a pause', async () => {
@@ -77,7 +77,7 @@ test('the timeline counts statements with a "+N" to the moderation note, argumen
   const counts = steps.map((step) => [...step.querySelectorAll('.report-step-counts > li')].map((line) => line.textContent));
   expect(counts[0]).toEqual([
     '(conv-participant-count: 40)',
-    '(report-timeline-statements: 38) (report-timeline-unpublished: 3)(report-timeline-unpublished-title: 3)',
+    '(report-timeline-statements: 38) (report-timeline-unpublished: 1)(report-timeline-unpublished-title: 1)',
     '(report-timeline-responses: 500)',
   ]);
   expect(counts[1]).toEqual(['(report-timeline-arguments: 12)', '(report-timeline-featured: 4)']);
@@ -85,6 +85,24 @@ test('the timeline counts statements with a "+N" to the moderation note, argumen
   expect(container.querySelector('.report-step-more')).toHaveAttribute('href', '#report-moderation');
   // Time passed between Explore and Arguments; Arguments ran straight into informed opinion.
   expect(steps.map((step) => step.classList.contains('report-step--pause'))).toEqual([true, false, false]);
+});
+
+test.each([
+  ['a note with the same number', base, true],
+  ['a note that counts something else', {...base, moderation: {excludedStatements: 2, excludedParticipants: 0}}, false],
+  ['no note', {...base, resultsAvailable: false, participation: {...base.participation, matchedRounds: null}}, false],
+])('with %s on the page, "+N" is a link to it or opens in place', async (_case, report, linked) => {
+  const {container} = renderReport(report);
+  await screen.findByRole('list', {name: '(report-timeline-aria)'}, {timeout: 5000});
+
+  const more = container.querySelector('.report-step-more')!;
+  expect(more.tagName).toBe(linked ? 'A' : 'DETAILS');
+  if (!linked) expect(more.querySelector('summary')).not.toBeNull();
+  // Every in-page link lands on something; nothing explains itself by tooltip only.
+  for (const link of container.querySelectorAll('a[href^="#"]')) {
+    expect(document.getElementById(link.getAttribute('href')!.slice(1))).not.toBeNull();
+  }
+  expect(container.querySelector('.report-steps [title]')).toBeNull();
 });
 
 test('"In this report" links to each part on the page', async () => {

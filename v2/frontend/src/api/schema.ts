@@ -3539,17 +3539,17 @@ export interface components {
             /** @description The timeline's counts (#728), final report only. A count that could not be read is null. */
             contributions?: {
                 statements: {
-                    /** @description Explore statements available for responses after moderation; meta statements left out. */
+                    /** @description Explore statements published for responses, pending ones included (as everywhere else in the report); meta statements left out. */
                     published: number;
-                    /** @description Explore statements submitted and not published (hidden or never moderated); meta statements left out. */
+                    /** @description Explore statements hidden by moderation; meta statements left out. Pending statements count as published. */
                     unpublished: number;
                 } | null;
-                /** @description Arguments submitted on the featured statements, hidden ones included. */
+                /** @description Visible arguments on the featured statements; arguments hidden by moderation are left out. */
                 arguments: number | null;
                 responses: {
-                    /** @description Responses in Explore: each participant's latest response to each statement. */
+                    /** @description Responses in Explore: each included participant's latest response to each published, non-meta Explore statement (hidden statements left out). */
                     initial: number | null;
-                    /** @description Responses in the informed opinion round; null when the route has none. */
+                    /** @description Responses in the informed opinion round, counted the same way over its published statements, leaving out the participants the report's moderation filter excludes; null when the route has none. */
                     informed: number | null;
                 };
             };

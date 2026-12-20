@@ -3789,6 +3789,10 @@ a { color: var(--pass); }
 /* Timeline (#728): a pause between phases is a dotted link; "+N" points to the moderation note. */
 .report-steps > li.report-step--pause::after { border-left-style: dotted; }
 .report-step-more { font-size: 12px; color: var(--muted); }
+details.report-step-more, details.report-step-more > summary { display: inline; }
+details.report-step-more > summary { cursor: pointer; list-style: none; text-decoration: underline dotted; }
+details.report-step-more > summary::-webkit-details-marker { display: none; }
+details.report-step-more[open] > summary { margin-right: .3rem; }
 
 /* In this report */
 .report-contents { margin: 0 0 1.5rem; }

@@ -1,9 +1,9 @@
 import type {ReactNode} from 'react';
 
 import type {components} from '../../api/schema';
-import {useMessage} from '../../i18n/messages';
+import {useLocale, useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
-import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
@@ -83,7 +83,17 @@ export function byNumber(left: {statement: Statement; order: number}, right: {st
 
 /** The statement's number, as organizers see it (#N). */
 export function StatementNumber({statement}: {statement: Statement}) {
-  return statement.number === null ? null : <span className="report-num">#{statement.number}</span>;
+  const msg = useMessage();
+  const locale = useLocale();
+  return statement.number === null ? null
+    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statement.number))}</span>;
+}
+
+/** Whether the page shows the moderation note (#report-moderation): it sits in the
+ *  participation summary, which needs results or a matched-rounds count. */
+export function moderationNoteShown(report: Report) {
+  return (report.resultsAvailable || report.participation.matchedRounds != null)
+    && ((report.moderation.excludedStatements ?? 0) > 0 || (report.moderation.excludedParticipants ?? 0) > 0);
 }
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
@@ -124,23 +134,25 @@ export function ReportTimeline({report}: {report: Report}) {
   const participants = (value: Report['participation']['initialRound']) => value === null ? null
     : typeof value === 'number' ? msg('conv-participant-count', value)
     : msg('results-participant-range', formatRange(value));
-  const moderationNote = (report.moderation.excludedStatements ?? 0) > 0 || (report.moderation.excludedParticipants ?? 0) > 0;
   const featured = report.resultsAvailable && informedRound(report) === 'included'
     ? msg('report-timeline-featured', report.statements.length) : null;
   const made = report.contributions;
   const count = (key: string, value: number | null | undefined) => value == null ? null : msg(key, value);
   const unpublished = made?.statements?.unpublished ?? 0;
+  const explained = msg('report-timeline-unpublished-title', unpublished);
+  // Screen readers read the sentence in place of "+N".
   const more = <>
     <span aria-hidden="true">{msg('report-timeline-unpublished', unpublished)}</span>
-    <span className="sr-only">{msg('report-timeline-unpublished-title', unpublished)}</span>
+    <span className="sr-only">{explained}</span>
   </>;
-  const title = msg('report-timeline-unpublished-title', unpublished);
-  // "+N" leads to the moderation note when the page has one.
+  // "+N" leads to the moderation note when the page shows it with the same number;
+  // otherwise it opens to the sentence, for keyboard and touch alike.
+  const toNote = moderationNoteShown(report) && report.moderation.excludedStatements === unpublished;
   const statements = made?.statements ? <>
     {count('report-timeline-statements', made.statements.published)}
-    {unpublished > 0 && <> {moderationNote
-      ? <a className="report-step-more" href="#report-moderation" title={title}>{more}</a>
-      : <span className="report-step-more" title={title}>{more}</span>}</>}
+    {unpublished > 0 && <> {toNote
+      ? <a className="report-step-more" href="#report-moderation">{more}</a>
+      : <details className="report-step-more"><summary>{more}</summary><span aria-hidden="true">{explained}</span></details>}</>}
   </> : null;
   const counts: Record<string, ReactNode[]> = {
     submission: [participants(report.participation.initialRound), statements, count('report-timeline-responses', made?.responses.initial)],
