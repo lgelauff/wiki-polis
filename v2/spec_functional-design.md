@@ -77,6 +77,29 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Participant reminders: queue, run, dry runs, test sends | no | no | yes | yes |
 | Download who agreed to updates | no | no | yes, when granted in the app (a site admin set only in the server configuration is refused) | yes |
 
+### Job descriptions
+
+What each role is for, as a few principles for agents and developers (not a help page). The rights in detail are in the table above.
+
+**Moderator: implements the moderation policy**
+- Applies the consultation's moderation policy to statements, arguments, flags and participants. It does not run the consultation.
+- Judges what was written against the policy, not whether an opinion is popular; sees participants by pseudonym.
+- Takes no decisions about the consultation itself: no settings, no phases, no report.
+- Raises with an organizer what the policy does not settle.
+
+**Organizer: in charge of the consultation**
+- Is in charge of one consultation from setup to report: who takes part, which phases, when it moves on, and the report.
+- A consultation can have several organizers. Each can take almost every decision alone; there is no vote or second sign-off between them.
+- Can also do everything a moderator does.
+- *End state (goal, not built):* runs the consultation without a site admin, including pausing, the advanced phase controls, and granting moderators and organizers.
+
+**Site admin: maintains the system as a whole**
+- Is responsible for the platform as a whole, not for any one consultation: creates consultations, gives people their roles, and takes the decisions that reach beyond one consultation or cannot be undone (archive, delete, the Practice Environment, reminders).
+- Helps organizers when they need it.
+- Deals with orphaned consultations and processes: one whose organizers are gone or no longer act, or a process left running or stuck.
+- *Now:* can do everything in every consultation.
+- *End state (goal, not built, no work planned):* steps into a consultation only by first becoming its organizer, except to publish the report and for the decisions above.
+
 ---
 
 ## Conversations
