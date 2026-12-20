@@ -1217,7 +1217,7 @@ test('renders explicit argument contribution states and submits through the type
   expect(await screen.findByText(
     'Our movement should invest more in shared technical infrastructure.',
   )).toBeVisible();
-  expect(screen.getByText('in favour · against ✓')).toBeVisible();
+  expect(screen.getByText('In favour: to do · Against: done')).toBeVisible();
   expect(screen.getByText('Opens after step 1')).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', {name: 'Add your argument in favour'}));
