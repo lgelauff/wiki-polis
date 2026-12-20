@@ -474,7 +474,7 @@ export async function putAdminReminderChannels(
   ))).data;
 }
 
-/** A site admin's preview of the results report, or, once the report is published, the
+/** The organizers' and site admins' preview of the results report, or, once the report is published, the
  *  published report's path to go to instead. */
 export type AdminReportPreview =
   | {state: 'preview'; report: components['schemas']['ResultsReport']}

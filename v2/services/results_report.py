@@ -82,7 +82,7 @@ def build_results_report(
     meta_statements: list[dict] | None = None,
     meta_statements_by_group: dict | None = None,
 ) -> dict:
-    """Build the results report. ``preview`` marks a site-admin preview, never published.
+    """Build the results report. ``preview`` marks a report preview, never published.
 
     ``phase6_results`` may hold the Explore round's results (``'informed_round': False``,
     #598) in a preview before the informed opinion round has results, or in a published

@@ -953,7 +953,7 @@ def _build_phase6_results(
     p2_total_participants = _agg['p2_total']
     pa_results            = _agg['pa_results']
 
-    # No own answers here: this builder serves every viewer and the site-admin preview.
+    # No own answers here: this builder serves every viewer and the report preview.
     # The participant results route adds the requesting participant's own answers to
     # its own copy of the rows (_with_own_answers, #229). Opinion groups stay out of the
     # personal view: nothing here reads group membership.
@@ -6203,7 +6203,7 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
 
 
 def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) -> dict:
-    """Site-admin preview of the results report, in any phase, before publication.
+    """The report preview for organizers and site admins: any phase, before publication.
 
     Read-only by design: it reads the live moderation filter
     (``_current_phase6_results_filter``), never ``_snapshot_report_filter``, which writes

@@ -173,7 +173,7 @@ export function AdminSectionIndexRoute({firstTab}: {firstTab: string}) {
   return <Navigate replace to={{pathname: firstTab, search, hash}} />;
 }
 export const AdminTerminationRoute = () => <AdminRoute kind="termination" />;
-/** `…/report-preview`: a site admin's preview of the results report, never published. */
+/** `…/report-preview`: the organizers' and site admins' preview of the results report, never published. */
 export const AdminReportPreviewRoute = () => <AdminRoute kind="report-preview" />;
 export const AdminStatementsRoute = () => <AdminRoute kind="statements" />;
 export const AdminParticipantsRoute = () => <AdminRoute kind="participants" />;

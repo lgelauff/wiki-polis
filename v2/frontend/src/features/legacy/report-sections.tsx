@@ -76,7 +76,7 @@ function rankSplit(report: Report) {
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
  *  the public view (#233). Percentages are whole numbers, rounded by the server; in a
- *  site admin's preview they are bands, and the bar is drawn from their middles. Inside the
+ *  report preview they are bands, and the bar is drawn from their middles. Inside the
  *  bar only the larger of agree and disagree is labelled; the line under it gives all three. */
 export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
   const {percentages, counts} = tally;
