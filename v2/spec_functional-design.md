@@ -16,7 +16,7 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 **Participant** — signed in via a Wikimedia account or a single-consultation access code. Can join conversations they can access, vote, submit statements, and read and vote on arguments.
 
-**Moderator** — a participant with elevated trust for one *specific* consultation, there to keep its content in order: statements, arguments, flags and participants. Reads the consultation's phases and settings but changes neither, and sees participants by pseudonym only *(the owner may revisit Participants)*. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages, or Admin home in the console (`/admin`, [#538](https://github.com/lgelauff/wiki-polis/issues/538)), which lists the consultations where you hold a role.
+**Moderator** — a participant with elevated trust for one *specific* consultation, there to keep its content in order: statements, arguments, flags and participants. Reads the consultation's phases and settings but changes neither, and sees the Participants page by pseudonym only *(the owner may revisit Participants)*; the roles and invitation lists show usernames. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages, or Admin home in the console (`/admin`, [#538](https://github.com/lgelauff/wiki-polis/issues/538)), which lists the consultations where you hold a role.
 
 **Organizer** — a consultation-scoped role above moderator, there to run one consultation: everything a moderator may do, plus its settings and access, and moving it through its phases. The way in is the same as a moderator's.
 
@@ -37,23 +37,23 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Mark community flags as handled | yes | yes | yes | as organizer |
 | Feature statements; hide, unhide or delete arguments | yes | yes | yes | as organizer |
 | Block and unblock participants | yes | yes | yes | as organizer |
-| See participants' usernames and eligibility labels | no (pseudonyms only) | yes | yes | as organizer |
+| See usernames and eligibility labels on the Participants page | no (pseudonyms only; the roles and invitation lists do show usernames) | yes | yes | as organizer |
 | Withdraw the access of a participant who joined with an access code | no | yes | yes | as organizer |
 | Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it (they can give themselves one) | as organizer |
 | **Content and seeds** | | | | |
-| Add, import and tag (meta) seed statements, before any phase and during Explore | yes | yes | yes | as organizer |
+| Add and import seed statements, before any phase and during Explore | yes | yes | yes | as organizer |
+| Tag a seed statement as meta, in any phase (never a featured statement) | yes | yes | yes | as organizer |
 | Close or reopen new participant statements | no | yes | yes | as organizer |
 | **Phases and schedule** | | | | |
 | Phase stepper and statistics | read-only | yes | yes | as organizer |
 | Move on to the next phase | no | yes | yes | as organizer |
 | Schedule the next phase | no | yes | yes | as organizer |
 | Initialise Phase 6 | no | yes | yes | as organizer |
-| Close the consultation early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | as organizer |
 | Pause and resume | no | no (end state: yes) | yes | as organizer |
 | Advanced (non-linear) phase controls | no | no (end state: yes) | yes | as organizer |
 | **Settings** | | | | |
 | Basics and Access: strict moderation, eligibility policy, reminder channels, recommendation tier and the rest | read-only | yes | yes | as organizer |
-| Move a consultation into or out of the Practice Environment | no | no | yes | yes |
+| Move a consultation into or out of the Practice Environment | no | no | yes, until the round has started | yes |
 | Invitations: add and remove | read-only | yes | yes | as organizer |
 | Access codes: make, import, withdraw | read-only (counts, never a code) | yes | yes | as organizer |
 | **Access and roles** | | | | |
@@ -61,13 +61,14 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Grant or remove moderator and organizer roles | no | no | yes | yes |
 | Grant or remove site admins | no | no | yes | yes |
 | **Report and publishing** | | | | |
-| Full report and meta statements per opinion group after close | no, unless they joined as a participant | yes | yes | as organizer |
+| Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | as organizer |
+| Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | as organizer |
 | Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | as organizer |
 | Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | as organizer |
-| Publish the report early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | as organizer |
+| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | as organizer |
 | **Danger section** | | | | |
 | See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | as organizer |
-| Archive | no | no | yes | yes |
+| Archive and reopen | no | no | yes | yes |
 | Delete a consultation that has no valid votes | no | no | yes | yes |
 | **Site-wide** | | | | |
 | Admin home (the consultations where you hold a role) | yes | yes | yes | yes |
@@ -373,7 +374,7 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 
 **Scheduled transitions.** An organizer or site admin can schedule a future phase advance (`scheduled_transition_at` / `scheduled_transition_target`); a Toolforge cron job (`phase-scheduler`, running `flask process-phase-schedules`) applies it. A pending schedule can be frozen or cancelled. An archived consultation has no schedules: archiving cancels a pending one, and a schedule cannot be set or frozen while the consultation is archived.
 
-**Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — the organizer explicitly publishes the final report as a deliberate action.
+**Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — a site admin explicitly publishes the final report as a deliberate action (organizers too *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))*).
 
 Two control surfaces:
 
