@@ -583,6 +583,27 @@ test('the final report preview link is offered where Publish is, on the route pu
   expect(screen.getByRole('link', {name: PRELIMINARY_LINK})).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
 });
 
+test('a readiness point not yet done links to where it is done; a done point is plain text', async () => {
+  // Owner, 2026-12-20 (#738).
+  serve({...earlyLifecycle, publicationReadiness: {...earlyLifecycle.publicationReadiness, preconditions: [
+    {id: 'cleanup_reviewed_results', label: 'POINT RESULTS', met: null, note: null},
+    {id: 'cleanup_moderated_flagged', label: 'POINT FLAGS', met: null, note: null},
+    {id: 'cleanup_reviewed_exclusions', label: 'POINT PEOPLE', met: null, note: null},
+    {id: 'cleanup_report_intro', label: 'POINT INTRO', met: null, note: null},
+    {id: 'phase6_initialized', label: 'POINT INIT', met: true, note: null},
+  ]}});
+  renderConsole();
+  const flags = await screen.findByRole('link', {name: 'POINT FLAGS'}, {timeout: 10_000});
+  expect(flags).toHaveAttribute('href', '/admin/conversations/7/moderation/flags');
+  expect(screen.getByRole('link', {name: 'POINT RESULTS'})).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(screen.getByRole('link', {name: 'POINT PEOPLE'})).toHaveAttribute('href', '/admin/conversations/7/moderation/people');
+  expect(screen.queryByRole('link', {name: 'POINT INTRO'})).toBeNull();
+  expect(screen.queryByRole('link', {name: 'POINT INIT'})).toBeNull();
+  // Ticking a point marks it done: its link goes.
+  fireEvent.click(screen.getByRole('checkbox', {name: 'POINT FLAGS'}));
+  expect(screen.queryByRole('link', {name: 'POINT FLAGS'})).toBeNull();
+});
+
 test('an organizer sees Ending the consultation with publishing and the preview, but not delete or archive', async () => {
   // Owner, 2026-12-20: organizers may publish the report, early or at the end, and preview
   // it; deleting, archiving and reopening stay with site admins.
