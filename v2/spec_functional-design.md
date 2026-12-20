@@ -63,11 +63,11 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | **Report and publishing** | | | | |
 | Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | — |
 | Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | — |
-| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | — |
-| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | — |
-| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | — |
+| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
+| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
+| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
 | **Danger section** | | | | |
-| See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | — |
+| See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
 | Archive and reopen | no | no | yes | yes |
 | Delete a consultation that has no valid votes | no | no | yes | yes |
 | **Site-wide** | | | | |
