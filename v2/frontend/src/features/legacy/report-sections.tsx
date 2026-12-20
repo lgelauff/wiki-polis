@@ -3,8 +3,10 @@ import {useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
+import {richHtml} from '../../i18n/rich-html';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
+import {wordDiff} from './text-diff';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -238,13 +240,44 @@ function SplitTable({report, statements}: {report: Report; statements: Statement
   </table>;
 }
 
+/** Whether the statement's text was corrected (#600): any statement, featured or not,
+ *  that carries its original wording. A difference in spacing alone is no correction. */
+export function isCorrected(statement: Pick<Statement, 'statement' | 'originalStatement'>) {
+  return statement.originalStatement !== null
+    && wordDiff(statement.originalStatement, statement.statement).some((part) => part.kind === 'removed' || part.kind === 'added');
+}
+
+/** A statement's text in a card of the report body. A corrected one shows the correction
+ *  inline, the removed words struck and the added ones underlined (#600, owner Q155);
+ *  screen readers hear which is which, not only the styling. Everywhere else (table
+ *  headings, captions, options) the report shows the corrected text only (owner, 2026-12-20). */
+export function StatementLine({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  if (!isCorrected(statement)) return <>{statement.statement}</>;
+  return <>
+    {wordDiff(statement.originalStatement!, statement.statement).map((part, index) => (
+      part.kind === 'same' || part.kind === 'gap' ? <span key={index}>{part.text}</span>
+        : part.kind === 'removed'
+          ? <del key={index}><span className="sr-only">{msg('report-corrected-removed')} </span>{part.text}</del>
+          : <ins key={index}><span className="sr-only">{msg('report-corrected-added')} </span>{part.text}</ins>
+    ))}
+  </>;
+}
+
+/** The line under a corrected statement's card: what was corrected and which responses count. */
+export function CorrectedNote({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  return isCorrected(statement) ? <p className="muted report-corrected-note" dangerouslySetInnerHTML={richHtml(msg('report-corrected-note'))} /> : null;
+}
+
 /** One statement: a bar per round it was in, each marked with its round's symbol when the
  *  report has two rounds. */
 export function ResponseCard({report, statement, marked = false}: {report: Report; statement: Statement; marked?: boolean}) {
   const floor = report.dataAvailability.responseFloor;
   const rounds = shownRounds(report).filter((round) => tallyOf(statement, round));
   return <div className="report-card">
-    <p className="report-stmt-text">{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
+    <p className="report-stmt-text"><StatementLine statement={statement} />{marked && <ClearMajorityMark statement={statement} />}</p>
+    <CorrectedNote statement={statement} />
     {rounds.map((round) => <div className="report-card-round" key={round}>
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
       <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor} /></div>
@@ -305,6 +338,7 @@ export function ReadingGuide({report}: {report: Report}) {
       <li><span className="report-clear-majority-mark report-clear-majority-mark--against" aria-hidden="true">✗</span>{msg('report-clear-majority-against-mark')}</li>
       {Object.keys(PHASE_SYMBOL).map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
     </ul>
+    {report.statements.some(isCorrected) && <p className="muted report-rule">{msg('report-howto-corrected')}</p>}
     <h3 className="report-section-sub-heading">{msg('report-examples-heading')}</h3>
     <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>

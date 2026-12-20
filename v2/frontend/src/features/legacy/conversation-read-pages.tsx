@@ -150,6 +150,17 @@ function AboutStatistic({value, label}: {value: components['schemas']['ReportedP
   return <span><strong>{value === null ? <><span aria-hidden="true">—</span><span className="sr-only">{msg('about-stat-unknown')}</span></> : format(value)}</strong><br /><span className="muted">{label}</span></span>;
 }
 
+/** A row about statements rather than about a participant. */
+function statementRow(event: {statementId: number | null; statementCount: number | null}) {
+  return event.statementId !== null || event.statementCount !== null;
+}
+
+/** A decision row without text: its statement is not shown to this reader. A correction is
+ * of a featured statement, which was approved; without text its cell stays blank. */
+function textHidden(event: {action: string; statementId: number | null}) {
+  return event.statementId !== null && event.action !== 'StatementCorrected';
+}
+
 /** The log is refused like the results (403 before joining): say so instead of a blank page. */
 export function ModerationLogPage() {
   const slug = requiredParam('slug', useParams().slug);
@@ -177,13 +188,18 @@ function ModerationLog({slug}: {slug: string}) {
 
         {data.events.length > 0 ? (
           <table className="admin-table">
-            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
+            <thead><tr>{!data.anonymized && <th>{msg('modlog-th-when')}</th>}<th>{msg('modlog-th-action')}</th><th>{data.anonymized ? msg('modlog-th-participant') : msg('modlog-th-pseudonym')}</th><th>{msg('modlog-th-statement-number')}</th><th>{msg('modlog-th-statement')}</th><th>{msg('modlog-th-scope')}</th><th>{msg('modlog-th-moderator')}</th></tr></thead>
             <tbody>
               {data.events.map((event, index) => (
-                <tr key={`${event.occurredAt}-${event.pseudonym}-${index}`}>
+                <tr key={`${event.occurredAt}-${event.pseudonym}-${event.statementId}-${index}`}>
                   {!data.anonymized && <td className="muted">{event.occurredAt && <time dateTime={event.occurredAt}>{dates.dateTime(event.occurredAt)}</time>}</td>}
                   <td>{moderationAction(msg, event.action)}</td>
-                  <td>{data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
+                  {/* A statement row has no participant: its author is never shown (#549). */}
+                  <td>{statementRow(event) ? null : data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
+                  <td>{event.statementId}</td>
+                  <td>{event.statementText !== null ? <bdi className="modlog-statement-text">{event.statementText}</bdi>
+                    : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount)
+                    : textHidden(event) ? <span className="muted">{msg('modlog-statement-text-hidden')}</span> : null}</td>
                   <td>{moderationScope(msg, event.scope)}</td>
                   <td>{event.actor ?? <span className="muted">{event.actorKind === 'site_admin' ? msg('modlog-actor-site-admin') : msg('modlog-unknown')}</span>}</td>
                 </tr>

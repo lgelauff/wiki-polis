@@ -38,6 +38,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     featuredStatementId: 31,
     statement: 'Regional communities should share infrastructure funding.',
+    originalStatement: null,
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
     agreementShift: 10, clearMajority: null,
@@ -589,6 +590,47 @@ test('under qqx, the final report states the two-thirds rule, not the preliminar
 
   expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
   expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
+});
+
+test('a corrected statement shows the correction in its card only, named for screen readers (#600)', async () => {
+  renderReport({...reportFixture, statements: [{
+    ...reportFixture.statements[0]!,
+    statement: 'Regional communities should share infrastructure funding.',
+    originalStatement: 'Regional comunities should share infrastructure funding.',
+    clearMajority: {round: 'informed', side: 'for'},
+  }]}, 'qqx');
+
+  const card = (await screen.findAllByRole('deletion', {}, {timeout: 10_000}))[0]!.closest('.report-card')!;
+  expect(card).not.toBeNull();
+  expect(within(card as HTMLElement).getByRole('deletion')).toHaveTextContent('(report-corrected-removed) comunities');
+  expect(within(card as HTMLElement).getByRole('insertion')).toHaveTextContent('(report-corrected-added) communities');
+  expect(within(card as HTMLElement).getByText('(report-corrected-note)')).toBeInTheDocument();
+  // Table headings carry the corrected text only.
+  for (const heading of document.querySelectorAll('th, caption, option')) {
+    expect(heading.querySelector('del, ins')).toBeNull();
+  }
+  expect(screen.getAllByRole('rowheader', {name: 'Regional communities should share infrastructure funding.'}).length).toBeGreaterThan(0);
+  expect(screen.getByText('(report-howto-corrected)')).toBeInTheDocument();
+});
+
+test('an uncorrected statement is shown as plain text, without the correction lines', async () => {
+  renderReport({...reportFixture, statements: [{...reportFixture.statements[0]!, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
+
+  await screen.findAllByText('Regional communities should share infrastructure funding.', {}, {timeout: 10_000});
+  expect(screen.queryByRole('deletion')).toBeNull();
+  expect(screen.queryByText('(report-corrected-note)')).toBeNull();
+  expect(screen.queryByText('(report-howto-corrected)')).toBeNull();
+});
+
+test('a statement whose original differs only in spacing is not shown as corrected', async () => {
+  renderReport({...reportFixture, statements: [{
+    ...reportFixture.statements[0]!,
+    originalStatement: 'Regional communities  should share infrastructure funding. ',
+    clearMajority: {round: 'informed', side: 'for'},
+  }]}, 'qqx');
+
+  await screen.findAllByText('Regional communities should share infrastructure funding.', {}, {timeout: 10_000});
+  expect(screen.queryByText('(report-corrected-note)')).toBeNull();
 });
 
 test('under qqx, each opinion-group section names the round its groups come from', async () => {

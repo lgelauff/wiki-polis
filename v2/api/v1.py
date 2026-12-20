@@ -180,6 +180,7 @@ def create_api_v1_blueprint(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
+    correct_admin_featured_text: Callable[[int, int, str], dict],
     resolve_admin_report_preview: Callable[[int], dict],
     submit_argument: Callable[[str, int, dict], tuple[dict, int]],
     skip_argument: Callable[[str, int, str], dict],
@@ -350,6 +351,7 @@ def create_api_v1_blueprint(
         set_admin_schedule=set_admin_schedule,
         set_admin_phases=set_admin_phases,
         publish_admin_report=publish_admin_report,
+        correct_admin_featured_text=correct_admin_featured_text,
         resolve_admin_report_preview=resolve_admin_report_preview,
     )
 
@@ -382,6 +384,7 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({'data': data}))
 
     @bp.get('/conversations/<slug>/moderation-log')
+    @limiter.limit('120 per minute')
     def get_moderation_log(slug: str):
         return _no_store(jsonify({
             'data': resolve_moderation_log(slug),

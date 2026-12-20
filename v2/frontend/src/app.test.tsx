@@ -880,6 +880,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
         statements: [{
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
+          originalStatement: null,
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
@@ -1027,6 +1028,7 @@ test('renders preliminary results from the message catalogue, not from source li
         statements: [{
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
+          originalStatement: null,
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
           agreementShift: null, clearMajority: {round: 'informed', side: 'for'},

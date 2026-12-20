@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -34,7 +34,7 @@ const workspace = (candidates: Candidate[]): Workspace => ({
   dataAvailability: {candidates: true},
   phase: {argumentMappingActive: false, informedVotingLive: false},
   guidance: {recommendedCount: 15, note: 'Choose across viewpoints.', agreementFloor: 10, agreementMarkShare: 0.7},
-  capabilities: {manage: true},
+  capabilities: {manage: true, correctText: false},
   links: {self: FEATURED_URL, lifecycle: '/admin/conversations/7/lifecycle'},
 });
 
@@ -102,4 +102,81 @@ test('a share the server withheld says so, with the floor it sent', async () => 
   expect(withheld).toHaveLength(3);
   for (const td of withheld) expect(td.querySelector('.sr-only')).toHaveTextContent('(featured-agreement-few: 10)');
   expect(row.getByRole('cell', {name: '18'})).toBeInTheDocument();
+});
+
+/** Correcting a typo in a selected statement (#600). */
+const selectedRow = {
+  featuredId: 5, statementId: 11, text: 'We shoud meet less.', systemSuggested: false,
+  provenance: null, arguments: [],
+};
+const TEXT_URL = new URL(
+  '/api/v1/admin/conversations/7/featured-selections/5/text', globalThis.location.origin,
+).toString();
+
+test('without the capability a selected statement offers no correction', async () => {
+  serve({...workspace([]), selected: [selectedRow]});
+  renderAsQqx();
+  renderPage();
+
+  await screen.findByText('We shoud meet less.', {exact: false}, {timeout: 10_000});
+  expect(screen.queryByRole('button', {name: /featured-correct-button/})).toBeNull();
+});
+
+test('an organizer corrects the text in a labelled field and the row reloads', async () => {
+  serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
+  const sent: unknown[] = [];
+  server.use(http.put(TEXT_URL, async ({request}) => {
+    sent.push(await request.json());
+    return HttpResponse.json({data: {featuredId: 5, statementId: 11, text: 'We should meet less.', changed: true, links: {featured: FEATURED_URL}}});
+  }));
+  renderAsQqx();
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
+  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 11)'});
+  expect(field).toHaveFocus();
+  expect(field).toHaveAccessibleDescription(/featured-correct-hint/);
+  fireEvent.change(field, {target: {value: ' We should meet less. '}});
+  fireEvent.click(screen.getByRole('button', {name: '(admin-save)'}));
+
+  await waitFor(() => expect(sent).toEqual([{text: 'We should meet less.'}]));
+  await waitFor(() => expect(screen.queryByRole('textbox', {name: /featured-correct-label/})).toBeNull());
+  await waitFor(() => expect(screen.getByRole('button', {name: /featured-correct-button/})).toHaveFocus());
+});
+
+test('cancelling a correction returns focus to its button', async () => {
+  serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
+  renderAsQqx();
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
+  fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
+
+  await waitFor(() => expect(screen.getByRole('button', {name: /featured-correct-button/})).toHaveFocus());
+});
+
+test('a correction refused because a round started says so at the field and keeps the text', async () => {
+  serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
+  server.use(http.put(TEXT_URL, () => {
+    // The round started meanwhile: from now on the workspace no longer offers correcting.
+    serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: false}});
+    return HttpResponse.json(
+      {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'voting_round_open'}}}, {status: 409},
+    );
+  }));
+  renderAsQqx();
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
+  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 11)'});
+  fireEvent.change(field, {target: {value: 'We should meet less.'}});
+  fireEvent.click(screen.getByRole('button', {name: '(admin-save)'}));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('(featured-correct-closed)');
+  expect(field).toHaveValue('We should meet less.');
+  expect(field).toHaveAccessibleDescription(/featured-correct-closed/);
+
+  // The page reloaded on the refusal, so closing the field leaves no Correct button.
+  fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
+  await waitFor(() => expect(screen.queryByRole('button', {name: /featured-correct-button/})).toBeNull());
 });

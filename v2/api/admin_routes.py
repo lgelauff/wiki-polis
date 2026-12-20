@@ -64,6 +64,9 @@ from services.reminder_staff_run import (
 from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
 from services.reminders import PARTICIPANT_QUEUE_TYPES, REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
 from services.results_report import ReportPublished
+from services.featured_correction import (CorrectionClosed, CorrectionDuplicate,
+                                          CorrectionNoOriginal)
+from services.text_rules import clean_text, fits
 from services.admin_participants import NotACodeAccount
 from services.vouchers import (
     AccessCodeSaveFailed, BATCH_MAX_CODES, LABEL_MAX_LENGTH, is_too_short,
@@ -148,6 +151,7 @@ def register_admin_routes(
     resolve_admin_featured: Callable[[int], dict],
     select_admin_featured: Callable[[int, int, dict], dict],
     remove_admin_featured: Callable[[int, int], dict],
+    correct_admin_featured_text: Callable[[int, int, str], dict],
     set_admin_featured_argument: Callable[[int, int, dict], dict],
     delete_admin_featured_argument: Callable[[int, int], dict],
     advance_admin_phase: Callable[[int, dict], dict],
@@ -1016,6 +1020,37 @@ def register_admin_routes(
                 'command_outcome_unknown',
                 'The informed-voting round changed, but the local save failed. Do not retry.',
                 409,
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text')
+    def put_admin_featured_text(conversation_id: int, featured_id: int):
+        # Correct a typo in a featured statement between the voting rounds (#600).
+        body = request.get_json(silent=True)
+        text = clean_text(body['text']) if (
+            isinstance(body, dict) and set(body) == {'text'} and isinstance(body['text'], str)
+        ) else None
+        if text is None or not fits(text):
+            return error_response(
+                'validation_failed', 'Statement text must contain 1 to 280 characters.', 400,
+            )
+        try:
+            data = correct_admin_featured_text(conversation_id, featured_id, text)
+        except CorrectionClosed as exc:
+            return error_response(
+                'correction_closed',
+                'A featured statement can be corrected only between the voting rounds, '
+                'before the informed vote starts.', 409, details={'reason': exc.reason},
+            )
+        except CorrectionDuplicate:
+            return error_response(
+                'duplicate_statement',
+                'Another featured statement already has this text.', 409,
+            )
+        except CorrectionNoOriginal:
+            return error_response(
+                'verification_unavailable',
+                'The original statement could not be read; nothing was corrected.', 503,
             )
         return _no_store(jsonify({'data': data}))
 
