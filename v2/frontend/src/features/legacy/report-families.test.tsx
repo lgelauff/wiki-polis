@@ -44,7 +44,7 @@ const base: Report = {
   dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens: false, responseFloor: 10, informedRound: 'skipped'},
   moderation: {excludedStatements: 0, excludedParticipants: 0},
   statements: [{
-    featuredStatementId: 1, statement: 'Statement 1.', number: 11, initial: tally, informed: null,
+    featuredStatementId: 1, statement: 'Statement 1.', originalStatement: null, number: 11, initial: tally, informed: null,
     agreementShift: null, clearMajority: null,
     viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   }],
