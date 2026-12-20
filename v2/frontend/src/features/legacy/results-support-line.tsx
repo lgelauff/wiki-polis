@@ -29,10 +29,11 @@ export function stackMarks(marks: {id: number; support: number}[]): Map<number, 
   return placed;
 }
 
-export function ownAnswerLabel(msg: Message, choice: Choice | null): string {
+/** The report calls a pass "no opinion"; the participant pages call it "pass" (owner, 2026-12-20). */
+export function ownAnswerLabel(msg: Message, choice: Choice | null, inReport = false): string {
   return choice === 'agree' ? msg('conv-p6-voted-agree')
     : choice === 'disagree' ? msg('conv-p6-voted-disagree')
-    : choice === 'pass' ? msg('conv-p6-voted-pass')
+    : choice === 'pass' ? msg(inReport ? 'report-col-no-opinion' : 'conv-p6-voted-pass')
     : msg('results-lens-not-answered');
 }
 
@@ -48,9 +49,10 @@ export function answerLabel(msg: Message, choice: Choice): string {
  *  and the number of responses where the report shows counts. `personal` says the server
  *  sent the viewer's own answers; only then does a mark say how the viewer answered.
  *  Before the final report the agree share is a band: the mark sits at the band's middle,
- *  as a vote bar draws it, and the lowest band (under 10%) at 0. */
-export function ResultsSupportLine({statements, personal, floor, headingLevel}: {
-  statements: Statement[]; personal: boolean; floor: number; headingLevel: 2 | 3;
+ *  as a vote bar draws it, and the lowest band (under 10%) at 0. `inReport` is set in the
+ *  final report, which calls a pass "no opinion"; the preliminary results call it "pass". */
+export function ResultsSupportLine({statements, personal, floor, headingLevel, inReport = false}: {
+  statements: Statement[]; personal: boolean; floor: number; headingLevel: 2 | 3; inReport?: boolean;
 }) {
   const msg = useMessage();
   const format = usePercentFormat();
@@ -67,7 +69,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
   const height = (Math.max(...levels.values()) + 1) * LEVEL_HEIGHT;
   const percentage = (value: number) => format(value, {digits: 0});
   const split = (percentages: Percentages) =>
-    msg('conv-bar-title', reported(percentages.agree), reported(percentages.disagree), reported(percentages.pass));
+    msg(inReport ? 'report-bar-title' : 'conv-bar-title', reported(percentages.agree), reported(percentages.disagree), reported(percentages.pass));
   // Before close a site admin's preview carries the number of responses as a range.
   const responsesText = (responses: Responses) => typeof responses === 'number'
     ? msg('results-lens-responses', responses)
@@ -93,7 +95,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
             <span className="lens-mark-dot" aria-hidden="true">{typeof responses === 'number' ? responses : ''}</span>
             <span className="sr-only">{statement.statement}</span>
             <span className="sr-only">{split(percentages)}</span>
-            {personal && <span className="sr-only">{ownAnswerLabel(msg, statement.viewerChoice)}</span>}
+            {personal && <span className="sr-only">{ownAnswerLabel(msg, statement.viewerChoice, inReport)}</span>}
           </button>;
         })}
       </div>
@@ -105,7 +107,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
       <span>{msg('results-lens-own-legend')}</span>
       {(['agree', 'pass', 'disagree', null] as const).map((choice) => <span className="lens-legend-item" key={choice ?? 'none'}>
         <span className={`lens-mark-dot lens-mark-dot--${choice ?? 'none'}`} aria-hidden="true" />
-        {ownAnswerLabel(msg, choice)}
+        {ownAnswerLabel(msg, choice, inReport)}
       </span>)}
     </p>}
     <div className="lens-detail" aria-live="polite">
@@ -114,7 +116,8 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
         <p className="lens-note">{split(current.percentages)}</p>
         {current.responses !== null && <p className="lens-note">{responsesText(current.responses)}</p>}
         {personal && <p className="lens-note">{current.statement.viewerChoice
-          ? msg('conv-vote-you-voted', answerLabel(msg, current.statement.viewerChoice))
+          ? msg('conv-vote-you-voted', inReport && current.statement.viewerChoice === 'pass'
+            ? msg('report-col-no-opinion') : answerLabel(msg, current.statement.viewerChoice))
           : msg('results-lens-not-answered')}</p>}
       </>}
     </div>
@@ -133,7 +136,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
             <th scope="row" className="lens-table-statement">{statement.statement}</th>
             <td>{reported(percentages.agree)}</td>
             {hasCounts && <td>{responses === null ? '' : typeof responses === 'number' ? responses : formatCount(responses)}</td>}
-            {personal && <td>{ownAnswerLabel(msg, statement.viewerChoice)}</td>}
+            {personal && <td>{ownAnswerLabel(msg, statement.viewerChoice, inReport)}</td>}
           </tr>)}</tbody>
       </table>
     </details>

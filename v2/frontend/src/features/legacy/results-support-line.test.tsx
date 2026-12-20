@@ -26,12 +26,12 @@ const withheld: Statement = {
 };
 
 /** Rendered under qqx, so the page shows message keys and no test depends on wording. */
-function renderLine(statements: Statement[], personal: boolean) {
+function renderLine(statements: Statement[], personal: boolean, inReport = false) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <Suspense fallback={null}>
         <MessageProvider locale="qqx">
-          <ResultsSupportLine statements={statements} personal={personal} floor={10} headingLevel={2} />
+          <ResultsSupportLine statements={statements} personal={personal} floor={10} headingLevel={2} inReport={inReport} />
         </MessageProvider>
       </Suspense>
     </QueryClientProvider>,
@@ -162,4 +162,15 @@ test('before the final report a mark sits at its band middle, the lowest band at
   expect(within(detail).getByText(/conv-bar-title: \(results-percent-band: 60%, 70%\)/)).toBeInTheDocument();
   expect(within(detail).getByText(/results-lens-responses-range: \(results-count-range: 20, 24\)/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/65%/);
+});
+
+test('in the final report a pass is "no opinion": the report keys, not the participant ones', async () => {
+  renderLine([statement(1, 70, 'agree'), statement(3, 30, 'pass')], true, true);
+  const mark = (await marks()).find((button) => button.style.insetInlineStart === '30%')!;
+  expect(within(mark).getByText('(report-col-no-opinion)')).toBeInTheDocument();
+  fireEvent.click(mark);
+  const detail = document.querySelector<HTMLElement>('.lens-detail')!;
+  expect(within(detail).getByText(/^\(report-bar-title: /)).toBeInTheDocument();
+  expect(within(detail).getByText('(conv-vote-you-voted: (report-col-no-opinion))')).toBeInTheDocument();
+  expect(screen.queryByText(/conv-p6-voted-pass|conv-vote-pass|conv-bar-title/)).not.toBeInTheDocument();
 });

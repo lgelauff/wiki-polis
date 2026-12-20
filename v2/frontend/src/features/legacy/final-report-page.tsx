@@ -283,7 +283,7 @@ function ResultsBody({report}: {report: Report}) {
     <ReportResponses report={report} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
-      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
+      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} inReport />}
     {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
     {informed === 'included' && <ResultsAnswerChanges report={report} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
