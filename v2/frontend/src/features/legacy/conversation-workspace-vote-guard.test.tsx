@@ -24,6 +24,9 @@ import {server} from '../../test/server';
 import {createQueryClient} from '../../query-client';
 import {VOTE_INPUT_GUARD_MS, VOTE_KEY_GUARD_MS} from './conversation-workspace-page';
 
+// A full page render on a busy CI runner can take over 10 s; stays below the 30 s testTimeout.
+const FIRST_RENDER_WAIT = 25_000;
+
 const url = (path: string) => new URL(path, globalThis.location.origin).toString();
 const WORKSPACE_URL = url('/api/v1/conversations/community-strategy/workspace');
 const EXPLORE_URL = url('/api/v1/conversations/community-strategy/explore');
@@ -180,7 +183,7 @@ test('the guards are half a second for a tap and 1.5 s for a key, and the first 
 
   // The card a participant lands on: nothing can have leaked onto it from another card, so
   // the key press they make right after reading it counts, guard window or not.
-  press(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  press(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
 
   expect(await screen.findByText('Your response: Agree', {selector: '#voted-label'})).toBeVisible();
   expect(deck.votes).toEqual([{statementId: 12, choice: 'agree'}]);
@@ -192,7 +195,7 @@ test('while the next card loads the old card keeps its receipt, and Move on twic
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   deck.answerAndMoveOn();
   deck.holdDeck();
@@ -234,7 +237,7 @@ test('when the reload brings the same card back, the block is lifted and a vote 
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   // The deck does not advance: the reload serves the first card again.
   tap(screen.getByRole('button', {name: /Move on/}));
@@ -256,7 +259,7 @@ test('when the reload fails, the error is shown, the block is lifted and a vote 
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   deck.failDeck();
   tap(screen.getByRole('button', {name: /Move on/}));
@@ -281,7 +284,7 @@ test('when the reload is refused for maintenance, the maintenance notice is show
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   deck.failDeck('maintenance');
   tap(screen.getByRole('button', {name: /Move on/}));
@@ -293,7 +296,7 @@ test('a keyboard activation within 1.5 s of a new card is ignored, and one after
   const deck = serveTwoCards();
   renderApp();
 
-  press(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  press(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   press(screen.getByRole('button', {name: /Move on/}));
   deck.answerAndMoveOn();
@@ -318,7 +321,7 @@ test('a vote tap within the guard window of a new card sends nothing, and one af
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   tap(screen.getByRole('button', {name: /Move on/}));
   deck.answerAndMoveOn();
@@ -350,7 +353,7 @@ test('the guard covers every statement after the first, not just the second', as
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   tap(screen.getByRole('button', {name: /Move on/}));
   deck.answerAndMoveOn();
@@ -381,7 +384,7 @@ test('an assistive-technology click on a new card gets the pointer window, not t
   const deck = serveTwoCards();
   renderApp();
 
-  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  tap(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   await screen.findByText('Your response: Agree', {selector: '#voted-label'});
   tap(screen.getByRole('button', {name: /Move on/}));
   deck.answerAndMoveOn();
