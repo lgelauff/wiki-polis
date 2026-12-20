@@ -601,11 +601,12 @@ test('a corrected statement\'s number carries the letter a; an uncorrected one d
   const first = reportFixture.statements[0]!;
   renderReport({...reportFixture, statements: [
     {...first, statement: 'Regional communities should share infrastructure funding.',
-      originalStatement: 'Regional comunities should share infrastructure funding.'},
-    {...first, featuredStatementId: first.featuredStatementId + 1, number: 15, statement: 'Another statement.', originalStatement: null},
+      originalStatement: 'Regional comunities should share infrastructure funding.', clearMajority: {round: 'informed', side: 'for'}},
+    {...first, featuredStatementId: first.featuredStatementId + 1, number: 15, statement: 'Another statement.', originalStatement: null,
+      clearMajority: {round: 'informed', side: 'for'}},
   ]}, 'qqx');
 
-  await screen.findAllByRole('deletion', {}, {timeout: 10_000});
+  await screen.findAllByText('(report-statement-number: 14a)', {}, {timeout: 10_000});
   const numbers = new Set([...document.querySelectorAll('.report-num')].map((pill) => pill.textContent));
   expect(numbers).toContain('(report-statement-number: 14a)');
   expect(numbers).toContain('(report-statement-number: 15)');
