@@ -16,7 +16,7 @@ function statement(id: number, viewerChoice: Statement['viewerChoice'] = null): 
   return {
     featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: null,
     informed: {counts: null, percentages: {agree: 50, pass: 10, disagree: 40}, belowFloor: false},
-    agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
@@ -79,7 +79,7 @@ test('the view opens on the pair the server chose, as a labelled two by two tabl
 
   expect(within(grid).getByRole('rowheader', {name: 'Statement 2'})).toBeInTheDocument();
   expect(within(grid).getByRole('columnheader', {name: 'Statement 3'})).toBeInTheDocument();
-  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-/}).map((cell) => cell.textContent))
+  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-|report-col-no-opinion/}).map((cell) => cell.textContent))
     .toEqual(['(conv-vote-agree)', '(conv-vote-disagree)']);
   expect(cells(grid)).toEqual([
     ['43%(conv-participant-count: 10)', '22%(conv-participant-count: 5)'],
@@ -177,8 +177,8 @@ test('the change table opens on a statement with enough people and says who kept
   expect(screen.getByRole('combobox', {name: '(report-col-statement)'})).toHaveValue('2');
   expect(within(grid).getByRole('rowheader', {name: '(report-col-initial)'})).toBeInTheDocument();
   expect(within(grid).getByRole('columnheader', {name: '(report-col-informed)'})).toBeInTheDocument();
-  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-/}).map((cell) => cell.textContent))
-    .toEqual(['(conv-vote-agree)', '(conv-vote-pass)', '(conv-vote-disagree)']);
+  expect(within(grid).getAllByRole('columnheader', {name: /conv-vote-|report-col-no-opinion/}).map((cell) => cell.textContent))
+    .toEqual(['(conv-vote-agree)', '(report-col-no-opinion)', '(conv-vote-disagree)']);
   expect(cells(grid)[0]).toEqual(['60%(conv-participant-count: 15)', '0%(conv-participant-count: 0)', '36%(conv-participant-count: 9)']);
   expect(screen.getByText(/results-lens-change-base: \(conv-participant-count: 25\)/)).toBeInTheDocument();
   // 15 + 0 + 1 on the diagonal kept their answer; the other 9 changed it.
