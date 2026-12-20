@@ -941,6 +941,29 @@ test('a signed-in visitor who has not joined sees why the report is withheld, no
   expect(document.body.textContent).not.toContain('Server-side English');
 });
 
+test('the withheld report sits in the page container and links to the join page', async () => {
+  server.use(http.get(
+    new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'forbidden', message: 'Server-side English that must not reach the page.'}}, {status: 403}),
+  ));
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/report']}><App /></MemoryRouter></QueryClientProvider>);
+
+  const message = await screen.findByText(testMessages['results-join-required']!);
+  expect(message.closest('.container')).not.toBeNull();
+  expect(screen.getByRole('link', {name: testMessages['home-action-join']!})).toHaveAttribute('href', '/accept/community-strategy');
+});
+
+test('a signed-in visitor who has not joined sees why the moderation log is withheld, not a blank page', async () => {
+  server.use(http.get(
+    new URL('/api/v1/conversations/community-strategy/moderation-log', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'forbidden', message: 'Server-side English that must not reach the page.'}}, {status: 403}),
+  ));
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter initialEntries={['/c/community-strategy/moderation-log']}><App /></MemoryRouter></QueryClientProvider>);
+
+  expect(await screen.findByText(testMessages['results-join-required']!)).toBeVisible();
+  expect(document.body.textContent).not.toContain('Server-side English');
+});
+
 test('before the results open the report route says so, not a blank page', async () => {
   server.use(http.get(
     new URL('/api/v1/conversations/community-strategy/results', globalThis.location.origin).toString(),
