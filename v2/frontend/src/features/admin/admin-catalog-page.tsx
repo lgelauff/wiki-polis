@@ -155,8 +155,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const dismissToast = useCallback(() => setToast(null), []);
   const grantErrorId = useId();
   const [duplicate, setDuplicate] = useState<DuplicateDraft | null>(null);
-  // Set when a duplicate was created but some seed statements were not: said at the form
-  // with a link to the copy, instead of leaving the page.
+  // Set when a duplicate was created but some statements were not: said at the (cleared)
+  // form with a link to the copy, instead of leaving the page.
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const newFormRef = useRef<HTMLDetailsElement>(null);
   // Not useSearchParams: it brings a third-party polyfill URL into the bundle.
@@ -174,8 +174,12 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     onSuccess: (result) => {
       const failed = result.duplicate?.seedStatements?.failed ?? 0;
       if (failed > 0) {
+        // The copy exists: the form is cleared, so a second Create cannot send it again,
+        // and the list shows the new row.
+        resetNewForm();
         setCreatedLink(result.links.manage);
         setCreateError(msg('admin-duplicate-seed-failed', failed));
+        void queryClient.invalidateQueries({queryKey: options.queryKey});
         return;
       }
       navigate(result.links.manage);
@@ -223,7 +227,17 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
    *  `real` is the practice-to-real offer from Settings: the copy is open, and the practice
    *  consultation stays as it is next to it (owner, 2026-12-20). */
   async function startDuplicate(row: Row, real = false) {
-    const settings = await queryClient.fetchQuery(adminSettingsQuery(row.id));
+    setCreateError(null);
+    setCreatedLink(null);
+    let settings;
+    try {
+      settings = await queryClient.fetchQuery(adminSettingsQuery(row.id));
+    } catch (error) {
+      // Said at the New consultation form, opened for it.
+      setNewOpen(true);
+      setCreateError(errorMessage(error as Error) ?? msg('adminconv-command-failed'));
+      return;
+    }
     const source = settings.conversation;
     const practice = source.accessPolicy === 'demo';
     setDraft({
@@ -242,9 +256,13 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     newFormRef.current?.scrollIntoView({block: 'start'});
   }
 
-  function cancelDuplicate() {
+  function resetNewForm() {
     setDuplicate(null);
     setDraft({...emptyConversation, phaseRoute: data.phaseRoutes[0]?.key ?? ''});
+  }
+
+  function cancelDuplicate() {
+    resetNewForm();
     setCreateError(null);
     setCreatedLink(null);
   }
@@ -255,9 +273,15 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const started = useRef(false);
   useEffect(() => {
     if (started.current || !requested) return;
-    const row = data.conversations.find((item) => item.id === requested);
-    if (!row) return;
     started.current = true;
+    // Taken off the address once read, so Back or a reload does not start it again.
+    navigate({search: ''}, {replace: true});
+    const row = data.conversations.find((item) => item.id === requested);
+    if (!row) {
+      setNewOpen(true);
+      setCreateError(msg('adminconv-command-failed'));
+      return;
+    }
     void startDuplicate(row, requestedReal);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the link it came from
   }, [requested, requestedReal, data.conversations]);

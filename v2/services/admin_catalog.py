@@ -225,8 +225,9 @@ def duplicate_statements(buckets, choice: str, *, featured_tids=frozenset()):
 
     ``choice``: ``seeds``, the organizers' seed statements, pending and approved;
     ``approved``, every approved statement, seeds and participants' alike; ``featured``,
-    the featured statements, in their current Polis wording. Hidden statements (moderated
-    out) are never taken, and a meta statement only when it is approved. Repeated wording
+    the approved featured statements, in their current Polis wording (the copy gets the
+    text, not the featured mark). Hidden statements (moderated out) are never taken, and a
+    meta statement only when it is approved; it stays meta in the copy. Repeated wording
     is taken once. Seeds sent before #616 sit in Polis HTML-escaped; they are unescaped
     once, as the seed import's duplicate check reads them.
     """
@@ -246,8 +247,9 @@ def duplicate_statements(buckets, choice: str, *, featured_tids=frozenset()):
     elif choice == 'approved':
         candidates = [(row, True) for row in approved]
     elif choice == 'featured':
+        # Approved only: a pending statement nobody has moderated is not copied, as the
+        # copy would approve it.
         candidates = [(row, True) for row in approved if tid(row) in featured_tids]
-        candidates += [(row, False) for row in pending if tid(row) in featured_tids]
     else:
         return []
     statements, seen = [], set()

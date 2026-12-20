@@ -804,7 +804,7 @@
     "admin-duplicate-statements-seeds": "Original seed statements",
     "admin-duplicate-statements-approved": "All currently approved statements",
     "admin-duplicate-statements-featured": "All featured statements",
-    "admin-duplicate-roles": "Give its organizers and moderators the same roles",
+    "admin-duplicate-roles": "Give the original's organizers and moderators the same roles",
     "admin-duplicate-seed-failed": "The copy was created, but {{PLURAL:$1|one statement|$1 statements}} could not be copied.",
     "admin-duplicate-practice-locked": "The round has started, so this practice consultation can no longer become a real one.",
     "admin-duplicate-as-real": "Make a real copy next to it",

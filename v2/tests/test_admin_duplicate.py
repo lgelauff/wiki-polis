@@ -10,6 +10,7 @@ from db import (
     Participant, Participation, db,
 )
 from app import _PHASE_FLAGS
+from polis_admin import PolisServerError
 from services.admin_catalog import (
     DUPLICATE_ACCESS_FIELDS, DUPLICATE_ALWAYS_FIELDS, conversation_status,
 )
@@ -78,7 +79,7 @@ def _copy():
 def test_copy_takes_every_always_field_and_none_of_the_never_data(
     admin_client, admin_participant, source,
 ):
-    with patch('app._load_statement_buckets') as read_seeds, \
+    with patch('app.PolisServerClient.get_statements') as read_seeds, \
             patch('app.PolisServerClient.add_seeds_each') as add_seeds:
         response = admin_client.post('/api/v1/admin/conversations', json=_body(source.id))
 
@@ -131,7 +132,8 @@ _HIDDEN = {row['tid'] for row in _BUCKETS[2]}
 _BY_PARTICIPANT = {row['tid'] for bucket in _BUCKETS for row in bucket if not row['is_seed']}
 
 # What each choice copies, by source tid, in the order sent. Featured: the source has 7
-# (approved) and 4 and 6 (hidden) featured. Meta statements only when approved.
+# (approved), 5 (pending) and 4 and 6 (hidden) featured; only approved ones are copied.
+# Meta statements only when approved.
 _EXPECTED = {
     'seeds': [2, 9, 1],
     'approved': [2, 3, 7, 9],
@@ -139,7 +141,7 @@ _EXPECTED = {
 }
 
 
-def _created(_polis_id, texts):
+def _created(_polis_id, texts, metas=None):
     return [(True, 100 + index, None, True) for index, _text in enumerate(texts)]
 
 
@@ -150,6 +152,7 @@ def test_each_choice_copies_its_statements_with_their_provenance(
     db.session.add_all([
         FeaturedStatement(conversation_id=source.id, polis_statement_id=4),
         FeaturedStatement(conversation_id=source.id, polis_statement_id=6),
+        FeaturedStatement(conversation_id=source.id, polis_statement_id=5),
     ])
     db.session.commit()
     before = _source_state(source)
@@ -158,7 +161,7 @@ def test_each_choice_copies_its_statements_with_their_provenance(
     expected = _EXPECTED[choice]
 
     caplog.set_level('DEBUG')
-    with patch('app._load_statement_buckets', return_value=_BUCKETS), \
+    with patch('app.PolisServerClient.get_statements', return_value=_BUCKETS), \
             patch('app.PolisServerClient.add_seeds_each', side_effect=_created) as add_seeds:
         response = admin_client.post(
             '/api/v1/admin/conversations', json=_body(source.id, seeds=choice),
@@ -167,7 +170,9 @@ def test_each_choice_copies_its_statements_with_their_provenance(
     assert response.status_code == 201, response.get_json()
     copy = _copy()
     # What is copied: exactly the chosen statements, each once, posted on the copy.
-    add_seeds.assert_called_once_with('copy1234567', [_TEXT[tid] for tid in expected])
+    add_seeds.assert_called_once_with(
+        'copy1234567', [_TEXT[tid] for tid in expected],
+        metas=[tid in {8, 9} for tid in expected])
     assert not _HIDDEN & set(expected)
     assert response.get_json()['data']['duplicate']['seedStatements'] == {
         'copied': len(expected), 'failed': 0}
@@ -185,7 +190,7 @@ def test_each_choice_copies_its_statements_with_their_provenance(
     assert detail['statements_copied_participant'] == len(_BY_PARTICIPANT & set(expected))
     assert detail['statements_copied_seed'] == len(set(expected) - _BY_PARTICIPANT)
     assert detail['statements_copied_meta'] == len({8, 9} & set(expected))
-    assert detail['statements_failed'] == 0
+    assert detail['statements_failed'] == 0 and detail['statements_unapproved'] == 0
     # Statement text is in no log line and no audit row.
     audit_details = repr([row.detail for row in AuditEvent.query.all()])
     for text in _TEXT.values():
@@ -199,11 +204,11 @@ def test_each_choice_copies_its_statements_with_their_provenance(
 
 
 def test_a_statement_polis_refuses_is_counted_and_has_no_provenance(admin_client, source):
-    def first_refused(_polis_id, texts):
+    def first_refused(_polis_id, texts, metas=None):
         return [(False, None, None, False)] + [
             (True, 200 + index, None, True) for index in range(len(texts) - 1)]
 
-    with patch('app._load_statement_buckets', return_value=_BUCKETS), \
+    with patch('app.PolisServerClient.get_statements', return_value=_BUCKETS), \
             patch('app.PolisServerClient.add_seeds_each', side_effect=first_refused):
         response = admin_client.post(
             '/api/v1/admin/conversations', json=_body(source.id, seeds='approved'),
@@ -213,6 +218,90 @@ def test_a_statement_polis_refuses_is_counted_and_has_no_provenance(admin_client
     assert response.get_json()['data']['duplicate']['seedStatements'] == {
         'copied': 3, 'failed': 1}
     assert sorted(row.source_statement_id for row in CopiedStatement.query) == [3, 7, 9]
+
+
+def test_statements_are_read_only_from_the_voting_database(admin_client, source):
+    """Without the voting service's database, the Particiapi list (no moderation: a
+    rejected statement shows as approved) is not used: nothing is created (503)."""
+    particiapi = ([], [{'tid': 4, 'txt': 'Rejected by moderators'},
+                       {'tid': 3, 'txt': 'Fine statement'}], [])
+    with patch('app.PolisServerClient.get_statements', return_value=None), \
+            patch('app.PolisParticipantClient.get_statements', return_value=particiapi), \
+            patch('app.PolisServerClient.add_seeds_each') as add_seeds:
+        response = admin_client.post(
+            '/api/v1/admin/conversations', json=_body(source.id, seeds='approved'),
+        )
+
+    assert response.status_code == 503
+    assert response.get_json()['error']['code'] == 'seed_statements_unavailable'
+    add_seeds.assert_not_called()
+    assert _copy() is None
+
+
+def test_a_meta_statement_stays_meta_in_the_copy(admin_client, source):
+    """The approval write of each copied statement carries its meta mark."""
+    tid_of = {text: tid for tid, text in _TEXT.items()}
+    approvals = {}
+
+    def put(_sess, _headers, _conversation, tid, **flags):
+        approvals[tid - 1000] = flags['is_meta']
+
+    with patch('app.PolisServerClient.get_statements', return_value=_BUCKETS), \
+            patch('polis_admin.PolisServerClient._login', return_value=(None, {})), \
+            patch('polis_admin.PolisServerClient._post_seed',
+                  side_effect=lambda _sess, _headers, _conv, text: 1000 + tid_of[text]), \
+            patch('polis_admin.PolisServerClient._put_statement_with', side_effect=put):
+        response = admin_client.post(
+            '/api/v1/admin/conversations', json=_body(source.id, seeds='approved'),
+        )
+
+    assert response.status_code == 201
+    assert approvals == {2: False, 3: False, 7: False, 9: True}
+    detail = AuditEvent.query.filter_by(operation='conversation.duplicate').one().detail
+    assert detail['statements_copied_meta'] == 1
+
+
+def test_a_statement_created_but_not_approved_counts_as_failed(admin_client, source):
+    def second_unapproved(_polis_id, texts, metas=None):
+        return [(True, 300 + index, None, index != 1) for index in range(len(texts))]
+
+    with patch('app.PolisServerClient.get_statements', return_value=_BUCKETS), \
+            patch('app.PolisServerClient.add_seeds_each', side_effect=second_unapproved):
+        response = admin_client.post(
+            '/api/v1/admin/conversations', json=_body(source.id, seeds='approved'),
+        )
+
+    assert response.get_json()['data']['duplicate']['seedStatements'] == {
+        'copied': 3, 'failed': 1}
+    # It exists in the copy (pending), so its provenance is kept.
+    assert sorted(row.source_statement_id for row in CopiedStatement.query) == [2, 3, 7, 9]
+    detail = AuditEvent.query.filter_by(operation='conversation.duplicate').one().detail
+    assert detail['statements_copied'] == 3 and detail['statements_unapproved'] == 1
+
+
+@pytest.mark.parametrize('error', [RuntimeError('boom'), PolisServerError('login down')])
+def test_copying_stopped_halfway_keeps_what_was_made_and_the_audit_row(
+    admin_client, source, error,
+):
+    def one_then_error(_polis_id, texts, metas=None):
+        if isinstance(error, PolisServerError):
+            raise error  # a login failure: nothing was made
+        yield (True, 400, None, True)
+        raise error
+
+    with patch('app.PolisServerClient.get_statements', return_value=_BUCKETS), \
+            patch('app.PolisServerClient.add_seeds_each', side_effect=one_then_error):
+        response = admin_client.post(
+            '/api/v1/admin/conversations', json=_body(source.id, seeds='approved'),
+        )
+
+    assert response.status_code == 201
+    made = 0 if isinstance(error, PolisServerError) else 1
+    assert response.get_json()['data']['duplicate']['seedStatements'] == {
+        'copied': made, 'failed': 4 - made}
+    assert CopiedStatement.query.count() == made
+    detail = AuditEvent.query.filter_by(operation='conversation.duplicate').one().detail
+    assert detail['statements_copied'] == made and detail['statements_failed'] == 4 - made
 
 
 @pytest.mark.parametrize('value', [True, False, 'all', None])
@@ -226,7 +315,7 @@ def test_an_unknown_statement_choice_is_refused(admin_client, source, value):
 
 
 def test_unreadable_seed_statements_create_nothing(admin_client, source):
-    with patch('app._load_statement_buckets', return_value=None):
+    with patch('app.PolisServerClient.get_statements', return_value=None):
         response = admin_client.post(
             '/api/v1/admin/conversations', json=_body(source.id, seeds='seeds'),
         )

@@ -4844,9 +4844,12 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
                 row.polis_statement_id
                 for row in FeaturedStatement.query.filter_by(conversation_id=source.id)
             ) if duplicate['seedStatements'] == 'featured' else frozenset()
+            # The voting service's own database only: the Particiapi fallback has no
+            # moderation and lists rejected statements as approved, so without the
+            # database nothing is created (503).
             statements = duplicate_statements(
-                _load_statement_buckets(source), duplicate['seedStatements'],
-                featured_tids=featured_tids,
+                _polis_server_client().get_statements(source.polis_id),
+                duplicate['seedStatements'], featured_tids=featured_tids,
             )
             if statements is None:
                 raise DuplicateSeedStatementsUnavailable()
@@ -4911,8 +4914,11 @@ def _finish_duplicate(*, source, target, duplicate: dict, statements) -> dict:
 
     Every copied statement is posted as a seed statement by the system account in the
     copy's Polis conversation; a ``CopiedStatement`` row keeps where it came from (source
-    conversation, source tid, and whether a participant wrote it). A statement Polis refuses
-    is counted in the receipt, never retried silently. Statement text is never logged."""
+    conversation, source tid, and whether a participant wrote it); a meta statement is
+    approved as meta. A statement Polis refuses, or creates but does not approve, is counted
+    as failed in the receipt, never retried silently. Whatever stops the copying halfway,
+    what was made keeps its provenance and the audit row is written. Statement text is
+    never logged."""
     actor = _current_participant()
     actor_id = getattr(actor, 'id', None)
     # The person duplicating becomes organizer of the copy; the source's organizers and
@@ -4927,25 +4933,44 @@ def _finish_duplicate(*, source, target, duplicate: dict, statements) -> dict:
         ))
     db.session.commit()
     copied = []
-    failed = 0
-    if statements:
-        try:
-            outcomes = _polis_server_client().add_seeds_each(
-                target.polis_id, [statement.text for statement in statements],
-            )
-        except PolisServerError:
-            outcomes = [(False, None, None, False)] * len(statements)
-        for statement, (created, tid, _error, _approved) in zip(statements, outcomes):
+    unapproved = 0
+    done = 0
+    statements = statements or []
+    try:
+        outcomes = _polis_server_client().add_seeds_each(
+            target.polis_id, [statement.text for statement in statements],
+            metas=[statement.meta for statement in statements],
+        ) if statements else ()
+        for statement, (created, tid, _error, approved) in zip(statements, outcomes):
+            done += 1
             if not created:
-                failed += 1
                 continue
-            copied.append(statement)
+            # Created: it exists in the copy, so its provenance is kept even when the
+            # approval failed and it waits as pending (counted as failed in the receipt).
             db.session.add(CopiedStatement(
                 conversation_id=target.id, polis_statement_id=tid,
                 source_conversation_id=source.id, source_statement_id=statement.source_tid,
                 by_participant=statement.by_participant,
             ))
+            if approved:
+                copied.append(statement)
+            else:
+                unapproved += 1
+    except Exception as exc:  # noqa: BLE001 -- what was made is still recorded below
+        # Ids and the exception class only: a Polis error can quote the statement.
+        current_app.logger.warning(
+            'duplicate %s of %s: copying statements stopped after %d of %d (%s)',
+            target.id, source.id, done, len(statements), type(exc).__name__,
+        )
+    try:
         db.session.commit()
+    except Exception as exc:  # noqa: BLE001 -- the audit row is still written
+        db.session.rollback()
+        current_app.logger.warning(
+            'duplicate %s of %s: provenance not saved (%s)',
+            target.id, source.id, type(exc).__name__,
+        )
+    failed = len(statements) - len(copied)
     record_audit(
         'conversation.duplicate', conv_id=target.id, target_type='conversation',
         target_id=source.id, roles=bool(duplicate['roles']),
@@ -4954,7 +4979,7 @@ def _finish_duplicate(*, source, target, duplicate: dict, statements) -> dict:
         statements_copied_seed=sum(not item.by_participant for item in copied),
         statements_copied_participant=sum(item.by_participant for item in copied),
         statements_copied_meta=sum(item.meta for item in copied),
-        statements_failed=failed,
+        statements_failed=failed, statements_unapproved=unapproved,
     )
     return {
         'sourceId': source.id,

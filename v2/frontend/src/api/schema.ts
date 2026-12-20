@@ -1662,7 +1662,7 @@ export interface components {
         AdminConversationDuplicate: {
             sourceId: number;
             /**
-             * @description Which of the source's statements to re-create in the new voting conversation, each as a seed statement: none; seeds, the organizers' seed statements (pending and approved); approved, every approved statement, seeds and participants' alike; featured, the featured statements in their current wording. Hidden statements are never copied, a meta statement only when approved. Each copy's origin (source consultation and statement id) is stored, not shown.
+             * @description Which of the source's statements to re-create in the new voting conversation, each as a seed statement: none; seeds, the organizers' seed statements (pending and approved); approved, every approved statement, seeds and participants' alike; featured, the approved featured statements in their current wording (the text, not the featured mark). Hidden statements are never copied, a meta statement only when approved, and it stays meta. Read from the voting service's database only; without it nothing is created (503). Each copy's origin (source consultation and statement id) is stored, not shown.
              * @enum {string}
              */
             seedStatements: "none" | "seeds" | "approved" | "featured";
@@ -1683,7 +1683,7 @@ export interface components {
                 /** @description Present when the request asked for a duplicate */
                 duplicate?: {
                     sourceId: number;
-                    /** @description null when no statements were asked for (seedStatements none) */
+                    /** @description null when no statements were asked for (seedStatements none). failed counts statements not created and those created but not approved */
                     seedStatements: {
                         copied: number;
                         failed: number;

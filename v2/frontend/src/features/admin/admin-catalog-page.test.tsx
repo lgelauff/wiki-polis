@@ -501,6 +501,10 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
     },
   ));
   serve([row(7, {title: 'Community strategy'})]);
+  let catalogReads = 0;
+  server.events.on('request:start', ({request}) => {
+    if (request.method === 'GET' && request.url === CATALOG_URL) catalogReads += 1;
+  });
   renderPage();
   await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
 
@@ -520,6 +524,7 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
   expect(screen.getAllByRole('checkbox')).toHaveLength(1);
   fireEvent.click(choices[2]!);
   fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
+  const readsBefore = catalogReads;
   fireEvent.click(screen.getByRole('button', {name: 'Create consultation'}));
 
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -530,4 +535,25 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
   // Statements that did not make it are said at the form, with the way to the copy.
   const alert = await screen.findByRole('alert');
   expect(within(alert).getByRole('link')).toHaveAttribute('href', '/admin/conversations/8');
+  // The copy exists, so the form is cleared: a second Create cannot send it again, and the
+  // list is read again to show the new row.
+  expect(screen.getByLabelText('Title')).toHaveValue('');
+  expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  await waitFor(() => expect(catalogReads).toBeGreaterThan(readsBefore));
+  server.events.removeAllListeners('request:start');
+});
+
+test('a source whose settings cannot be read is said at the form (#408)', async () => {
+  server.use(http.get(
+    new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'internal_error', message: 'x'}}, {status: 500}),
+  ));
+  serve([row(7, {title: 'Community strategy'})]);
+  renderPage();
+  await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
+
+  fireEvent.click(within(conversationsTable()).getByRole('button', {name: /Duplicate/}));
+
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.queryAllByRole('radio')).toHaveLength(0);
 });
