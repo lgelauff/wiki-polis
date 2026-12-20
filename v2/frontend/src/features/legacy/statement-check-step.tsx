@@ -69,7 +69,8 @@ export function useStatementChecks(slug: string, csrfToken: string, criteria: Cr
  *  a check noticed something (owner, 2026-12-15). Each finding is one short line above the
  *  buttons, with "Writing tips" after it, and no heading or box of its own (#711). One "Keep
  *  editing" / "Submit" pair; "Use this text" only where a check offers one. Advice only:
- *  Submit is always there. Focus goes to the findings, which are the one announcement; it
+ *  Submit is always there. Focus goes to the findings, which are the one announcement: a
+ *  group named by the finding lines themselves, so a screen reader reads them on focus. It
  *  draws no outline there, as nothing there is typed into. */
 export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubmit}: {
   id: string;
@@ -82,13 +83,17 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
 }) {
   const msg = useMessage();
   const lines = useRef<HTMLDivElement>(null);
+  const ids = useId();
   useEffect(() => { lines.current?.focus(); }, []);
   return (
     <div id={id} className="statement-check statement-check--lines">
-      <div ref={lines} tabIndex={-1} className="statement-check-findings">
+      <div ref={lines} tabIndex={-1} className="statement-check-findings" role="group"
+        aria-labelledby={findings.map((finding) => `${ids}-${finding.criterion}`).join(' ')}>
         {findings.map((finding, index) => (
           <div key={finding.criterion} className="statement-check-finding">
-            {finding.existing ? <SimilarStatement existing={finding.existing} /> : msg(MESSAGES[finding.criterion])}
+            <span id={`${ids}-${finding.criterion}`}>
+              {finding.existing ? <SimilarStatement existing={finding.existing} /> : msg(MESSAGES[finding.criterion])}
+            </span>
             {index === findings.length - 1 && !finding.existing && <>{' '}<OpenTips tips={tips} /></>}
             {finding.suggestion !== null && <>
               <p className="statement-check-suggestion">

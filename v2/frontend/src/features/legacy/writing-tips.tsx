@@ -30,7 +30,7 @@ export type WritingTipsState = ReturnType<typeof useWritingTips>;
 
 /** "Writing tips", and the pop-up it opens. The pop-up sits above the button, so it never
  *  covers the text box, and it is not modal: the page stays usable around it. It closes
- *  with Esc, a click outside it or its close button. */
+ *  with Esc (also once the focus has left it), a click outside it or its close button. */
 export function WritingTipsButton({tips}: {tips: WritingTipsState}) {
   const msg = useMessage();
   const ids = useId();
@@ -47,8 +47,15 @@ export function WritingTipsButton({tips}: {tips: WritingTipsState}) {
       const target = event.target as Node;
       if (!popup.current?.contains(target) && !anchor.current?.contains(target)) hideRef.current();
     };
+    // Esc inside the pop-up is handled on the pop-up itself; this catches Esc after Tab
+    // has taken the focus out of it, which would otherwise leave it open.
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') hideRef.current(); };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
   }, [open, anchor]);
 
   return (

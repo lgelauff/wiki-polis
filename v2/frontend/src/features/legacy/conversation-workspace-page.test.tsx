@@ -612,6 +612,8 @@ test('Check lists what was noticed as text, moves focus to the step and sends no
 
   // The step moves focus in an effect after it renders, so wait for it.
   await waitFor(() => expect(heading).toHaveFocus());
+  // What takes the focus has a name, so a screen reader reads the findings.
+  expect(heading).toHaveAccessibleName();
   const items = [...heading.querySelectorAll('.statement-check-finding')];
   // Catches a failed check being mentioned, and a quiet one listed as a problem; the last
   // line ends with "Writing tips", which opens the tips pop-up (#711).

@@ -81,6 +81,16 @@ test('the close button and a click outside close it, focus back on "Writing tips
   expect(opener()).toHaveFocus();
 });
 
+test('Esc still closes it after Tab has taken the focus out of it', async () => {
+  const box = await renderBox();
+  fireEvent.click(opener());
+  // Focus has moved on past "Close", to the text box.
+  box.focus();
+  fireEvent.keyDown(box, {key: 'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(opener()).toHaveFocus();
+});
+
 test('a pause in writing offers the tips once; that offer opens the same pop-up', async () => {
   // The messages load on real timers (findBy polls with setTimeout); the pause timer
   // starts with the first change, after the switch to fake ones.
