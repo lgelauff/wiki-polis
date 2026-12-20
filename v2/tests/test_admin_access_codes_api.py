@@ -761,7 +761,7 @@ def test_the_two_withdraw_screens_do_not_link_a_code_to_a_pseudonym(app, room):
     # Neither screen's answers hold what the other one knows.
     for row in _roster(organizer, room):
         assert set(row) == {'participantId', 'username', 'pseudonym', 'statementProgress',
-                            'arguments', 'lastEngagementAt', 'canWithdrawAccess', 'access'}
+                            'informedProgress', 'arguments', 'lastEngagementAt', 'canWithdrawAccess', 'access'}
     for response in (by_code, organizer.get(_url(room))):
         text = response.get_data(as_text=True)
         assert 'quiet-otter' not in text and 'brisk-heron' not in text

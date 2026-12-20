@@ -861,6 +861,7 @@
 	"participants-progress-unavailable": "Shown when statement progress cannot be loaded.",
 	"participants-th-voted": "Column header: how many statements the participant has answered.",
 	"participants-th-remaining": "Column header: statements remaining.",
+	"participants-th-in-phase": "Label of a count on the admin participants list once the informed opinion phase has opened (#690), so that it is clear which phase the count belongs to.\n\nParameters:\n* $1 - the count's label, {{msg-proto|participants-th-voted}} or {{msg-proto|participants-th-remaining}}\n* $2 - the phase, {{msg-proto|phase-label-submission}} or {{msg-proto|phase-label-informed_voting}}",
 	"participants-th-args-submitted": "Column header: arguments submitted.",
 	"participants-th-args-voted": "Column header: how many arguments the participant has rated.",
 	"participants-th-last-engagement": "Column header: last engagement time.",

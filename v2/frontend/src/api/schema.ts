@@ -2897,7 +2897,11 @@ export interface components {
             participants: components["schemas"]["AdminParticipant"][];
             dataAvailability: {
                 statementProgress: boolean;
+                /** @description False when the informed opinion phase has opened and its counts could not be read */
+                informedProgress?: boolean;
             };
+            /** @description Whether the informed opinion phase has opened (#690): each row then has informedProgress besides statementProgress, and the list says which phase each count belongs to */
+            informedStarted?: boolean;
             capabilities: {
                 setParticipantAccess: boolean;
             };
@@ -2914,6 +2918,8 @@ export interface components {
             username: string | null;
             pseudonym: string;
             statementProgress: components["schemas"]["AdminStatementProgress"] | null;
+            /** @description Progress on the featured statements in the informed opinion phase, counted as the person's own screen counts it (#690). Null before that phase opens, or when it cannot be read. */
+            informedProgress?: components["schemas"]["AdminStatementProgress"] | null;
             arguments: {
                 submitted: number;
                 prioritized: number;

@@ -862,6 +862,7 @@
     "participants-progress-unavailable": "Progress on statement responses is unavailable because the Polis statistics database could not be read. Argument counts and last engagement are shown from the local database.",
     "participants-th-voted": "Statements answered",
     "participants-th-remaining": "Statements remaining",
+    "participants-th-in-phase": "$1 ($2)",
     "participants-th-args-submitted": "Arguments submitted",
     "participants-th-args-voted": "Arguments rated",
     "participants-th-last-engagement": "Last engagement",
