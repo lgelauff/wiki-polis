@@ -9,6 +9,7 @@ from sqlalchemy.orm import joinedload
 
 from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, ConversationInvite,
                 EligibilityVerdict, Participant, Participation, db)
+from polis_admin import _OWN_VOTES_TIMEOUT_MS
 from services.access import (check_access, conversation_gating_type,
                              is_gated_conversation)
 from services.argument_mapping import arguments_all_done
@@ -284,18 +285,22 @@ def _listed(conv: Conversation, participant: Participant | None, *,
     ).allowed
 
 
-def _informed_all_done(conv: Conversation, subject: str | None, polis_client) -> bool | None:
+def _informed_all_done(conv: Conversation, subject: str | None,
+                       polis_client) -> tuple[bool | None, bool]:
     """An informed vote on every featured statement the informed deck can answer, as its
     own ``allDone`` counts (#519). None when it cannot be known: no subject, or the Polis
-    lookup failed; then the consultation is not called caught up."""
+    lookup failed; then the consultation is not called caught up. The second value says
+    whether the Polis lookup failed."""
     if not subject:
-        return None
+        return None, False
     answered = polis_client.get_voted_statements_for_participants(
-        conv.phase6_polis_conversation_id, [subject])
-    if answered is None or subject not in answered:
-        return None
+        conv.phase6_polis_conversation_id, [subject], timeout_ms=_OWN_VOTES_TIMEOUT_MS)
+    if answered is None:
+        return None, True
+    if subject not in answered:
+        return None, False
     votable = votable_statement_ids(conv.id)
-    return bool(votable) and votable <= answered[subject]
+    return bool(votable) and votable <= answered[subject], False
 
 
 def build_conversation_lane(
@@ -429,6 +434,10 @@ def build_conversation_lane(
         }
 
     # The completion of the other two action phases (#519), only where they are open.
+    # The informed read is one Polis query per consultation inside the page load: after
+    # the first failure the rest are skipped and stay unknown, so an outage costs one
+    # short wait, not one per consultation.
+    polis_failed = False
     for conv in joined_conversations:
         signal = lane.signals_map[conv.id]
         if not participant_can_act(active=conv.active, paused=conv.paused,
@@ -436,8 +445,9 @@ def build_conversation_lane(
             continue
         if 'argument_mapping' in signal['phases']:
             signal['arguments_done'] = arguments_all_done(conv, lane.pseudonym_map[conv.id])
-        if 'informed_voting' in signal['phases'] and conv.phase6_polis_conversation_id:
-            signal['informed_done'] = _informed_all_done(
+        if ('informed_voting' in signal['phases'] and conv.phase6_polis_conversation_id
+                and not polis_failed):
+            signal['informed_done'], polis_failed = _informed_all_done(
                 conv, participant_subject(participant, conv), polis_client)
 
     buckets: dict[ConversationBucket, list[Conversation]] = {

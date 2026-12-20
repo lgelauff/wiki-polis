@@ -6,8 +6,8 @@ import pytest
 
 from unittest.mock import patch
 
-from db import (Argument, ArgumentSideState, ArgumentVote, FeaturedStatement,
-                Participation, db)
+from db import (Argument, ArgumentSideState, ArgumentVote, Conversation,
+                FeaturedStatement, Participation, db)
 from services.conversation_lanes import classify_joined_conversation
 
 
@@ -241,7 +241,7 @@ def _informed(conversation):
 
 def _answered(tids):
     return patch('app.PolisServerClient.get_voted_statements_for_participants',
-                 side_effect=lambda zinvite, subjects: {s: set(tids) for s in subjects if s})
+                 side_effect=lambda zinvite, subjects, **_: {s: set(tids) for s in subjects if s})
 
 
 def test_informed_vote_on_every_featured_statement_is_caught_up(
@@ -278,6 +278,33 @@ def test_informed_vote_unknown_is_not_caught_up(app, auth_client, joined_convers
     with patch('app.PolisServerClient.get_voted_statements_for_participants',
                return_value=None):
         assert _state(auth_client) == 'needsAttention'
+
+
+def test_informed_reads_stop_after_the_first_failure(
+    app, auth_client, joined_conversation, participant,
+):
+    """One Polis read per informed-phase consultation runs inside the home page load.
+    After the first one fails the rest are skipped, and none is called caught up."""
+    app.config['PARTICIAPI_SUB_SECRET'] = 'lane-subject-secret'
+    _informed(joined_conversation)
+    _featured(joined_conversation, 1, phase6_tid=11)
+    second = Conversation(slug='test-conv-2', polis_id='abc1234568', title='Second',
+                          active=True, access_policy='public', phase_informed_voting=True,
+                          phase6_polis_conversation_id='phase6conv2')
+    db.session.add(second)
+    db.session.commit()
+    db.session.add(Participation(participant_id=participant.id,
+                                 conversation_id=second.id, pseudonym='lane-owl'))
+    db.session.commit()
+    _featured(second, 1, phase6_tid=21)
+
+    with patch('app.PolisServerClient.get_voted_statements_for_participants',
+               return_value=None) as read:
+        groups = _lanes(auth_client)
+    assert read.call_count == 1
+    assert read.call_args.kwargs['timeout_ms'] > 0
+    assert set(_slugs(groups, 'needsAttention')) >= {'test-conv', 'test-conv-2'}
+    assert _slugs(groups, 'caughtUp') == []
 
 
 def test_two_open_action_phases_are_caught_up_only_when_both_are_done(
