@@ -2,6 +2,7 @@ import type {components} from '../../api/schema';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {formatCount, useReportedPercentFormat} from '../../i18n/numbers';
 import {PhaseSymbol} from './report-sections';
+import {displayStatementNumber} from '../../statement-number';
 
 type Report = components['schemas']['ResultsReport'];
 type Family = components['schemas']['ResultsStatementFamilies']['list'][number];
@@ -31,7 +32,7 @@ function FamilyCard({family}: {family: Family}) {
   const msg = useMessage();
   const root = family.wordings[0]!;
   return <details className="report-fam">
-    <summary><span className="report-num">#{root.number}</span>{root.statement}{' '}
+    <summary><span className="report-num">#{displayStatementNumber(root.number)}</span>{root.statement}{' '}
       <span className="muted">{msg('report-families-wordings', family.wordings.length)}</span></summary>
     <table className="report-hl-table">
       <thead><tr>
@@ -41,7 +42,7 @@ function FamilyCard({family}: {family: Family}) {
       <tbody>{family.wordings.map((wording) => <tr key={wording.number}>
         <th scope="row" style={{paddingInlineStart: `${wording.depth * 1.2}rem`}}>
           {wording.depth > 0 && <span aria-hidden="true">↳ </span>}
-          <span className="report-num">#{wording.number}</span>{wording.statement}
+          <span className="report-num">#{displayStatementNumber(wording.number)}</span>{wording.statement}
           {wording.seed && <span className="muted"> · {msg('report-families-seed')}</span>}
         </th>
         <td className="report-hl-num"><Agree wording={wording} /></td>

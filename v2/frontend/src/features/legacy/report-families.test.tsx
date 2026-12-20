@@ -78,7 +78,7 @@ test('families: counts, five closed lines with the rest behind more, and a link 
 
   expect(within(part).getByText('(report-families-count: 14, 8, 6)')).toBeInTheDocument();
   const lines = [...part.querySelectorAll(':scope > details.report-fam > summary')];
-  expect(lines.map((line) => line.querySelector('.report-num')?.textContent)).toEqual(['#11', '#9', '#2', '#3', '#4']);
+  expect(lines.map((line) => line.querySelector('.report-num')?.textContent)).toEqual(['#12', '#10', '#3', '#4', '#5']);
   expect(lines[0]).toHaveTextContent('(report-families-wordings: 4)');
   const more = part.querySelector(':scope > details.report-more')!;
   expect(more.querySelector('summary')).toHaveTextContent('(report-hl-more: 1)');
@@ -93,7 +93,7 @@ test('a family table indents edits, marks seeds, shows ? below the floor and lin
   const part = await section();
   const rows = [...part.querySelectorAll('details.report-fam')[0]!.querySelectorAll('tbody tr')];
 
-  expect(rows.map((row) => row.querySelector('.report-num')?.textContent)).toEqual(['#11', '#14', '#27', '#36']);
+  expect(rows.map((row) => row.querySelector('.report-num')?.textContent)).toEqual(['#12', '#15', '#28', '#37']);
   expect(rows[0]).toHaveTextContent('(report-families-seed)');
   expect(rows[1]).not.toHaveTextContent('(report-families-seed)');
   expect(rows[3]!.querySelector('.report-fam-unknown')).toHaveAttribute('title', '(report-families-too-few)');

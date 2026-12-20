@@ -66,7 +66,7 @@ test('statement cards and Highlights rows carry the statement number; split ties
   await screen.findByRole('heading', {name: /\(report-split-heading\)/}, {timeout: 5000});
 
   const splitRows = [...document.querySelectorAll('.report-highlights tbody th')].map((row) => row.textContent);
-  expect(splitRows).toEqual(['(report-statement-number: 6)Statement 3.', '(report-statement-number: 4)Statement 2.', '(report-statement-number: 9)Statement 1.']);
+  expect(splitRows).toEqual(['(report-statement-number: 7)Statement 3.', '(report-statement-number: 5)Statement 2.', '(report-statement-number: 10)Statement 1.']);
 });
 
 test('the timeline counts statements with a "+N" to the moderation note, arguments and responses, and dots a pause', async () => {

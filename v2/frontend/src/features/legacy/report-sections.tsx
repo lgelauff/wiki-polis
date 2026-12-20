@@ -11,6 +11,7 @@ import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {FlowCard, SMALL_MOVE} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 import {wordDiff} from './text-diff';
+import {statementNumber} from '../../statement-number';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -116,7 +117,7 @@ export function StatementNumber({statement}: {statement: Statement}) {
   const locale = useLocale();
   // A corrected statement (#600) carries a letter, as in "#14a": derived, nothing stored.
   return statement.number === null ? null
-    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statement.number) + (isCorrected(statement) ? 'a' : ''))}</span>;
+    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statementNumber(statement.number)) + (isCorrected(statement) ? 'a' : ''))}</span>;
 }
 
 /** Whether the page shows the moderation note (#report-moderation): it sits in the

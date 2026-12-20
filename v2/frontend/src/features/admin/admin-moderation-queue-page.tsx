@@ -19,6 +19,7 @@ import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
 import {useRowFocus} from './admin-row-focus';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
+import {displayStatementNumber} from '../../statement-number';
 
 type Statement = components['schemas']['AdminStatement'];
 type Workspace = components['schemas']['AdminStatementWorkspace'];
@@ -95,7 +96,7 @@ function QueueRow({conversationId, statement, depth, context, csrfToken, move, o
       {context && <FamilyContext original={context} />}
       <div className="admin-row__text" style={familyIndent(depth)}>
         {statement.text}
-        <span className="admin-row__suffix">{` #${statement.id}`}</span>
+        <span className="admin-row__suffix">{` #${displayStatementNumber(statement.id)}`}</span>
         {source && (
           <StatementProvenance provenance={source}
             href={`/admin/conversations/${conversationId}/content/statements#statement-${source.derivedFromId}`} />
@@ -138,7 +139,7 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
     if (status !== LIST[position]) rowRemoved(statement.id);
     // The row leaves the list (or its glyph greys out); this says what happened, and is
     // said again when the next statement gets the same answer.
-    announcer.announce(msg(MOVED[status], statement.id));
+    announcer.announce(msg(MOVED[status], displayStatementNumber(statement.id)));
     // The receipt names the new state, so the row moves between the lists rather than
     // refetching: the queue keeps its scroll position and its sort while a moderator works.
     queryClient.setQueryData<Workspace>(options.queryKey, (workspace) => {
