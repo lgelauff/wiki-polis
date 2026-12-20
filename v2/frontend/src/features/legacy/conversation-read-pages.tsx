@@ -9,6 +9,7 @@ import {
   moderationLogQuery,
 } from '../../api/queries';
 import {LegacyShell} from './legacy-shell';
+import {ResultsAccessBoundary} from '../results/results-access-boundary';
 import {InternalLink} from '../../internal-link';
 import {intlLocale, useDateFormat} from '../../i18n/dates';
 import {useLocale, useMessage} from '../../i18n/messages';
@@ -154,10 +155,15 @@ function statementRow(event: {statementId: number | null; statementCount: number
   return event.statementId !== null || event.statementCount !== null;
 }
 
+/** The log is refused like the results (403 before joining): say so instead of a blank page. */
 export function ModerationLogPage() {
+  const slug = requiredParam('slug', useParams().slug);
+  return <ResultsAccessBoundary slug={slug}><ModerationLog slug={slug} /></ResultsAccessBoundary>;
+}
+
+function ModerationLog({slug}: {slug: string}) {
   const msg = useMessage();
   const dates = useDateFormat();
-  const slug = requiredParam('slug', useParams().slug);
   const {data} = useSuspenseQuery(moderationLogQuery(slug));
 
   return (

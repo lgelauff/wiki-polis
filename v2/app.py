@@ -1599,6 +1599,7 @@ def _apply_phase_transition(conv, ctx: dict) -> tuple[str, str]:
 
 def _publish_final_report(conv) -> Phase6ResultsFilter:
     result_filter = _snapshot_report_filter(conv)
+    _snapshot_meta_report(conv)
     conv.phase_public_results = True
     conv.active = False
     conv.paused = False
@@ -3697,52 +3698,130 @@ def _with_own_answers(
     return {**results, 'statements': rows, 'personal_lens_available': True}
 
 
-def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool,
-                            frozen_excluded_tids=None) -> tuple:
-    """The Explore round's meta statements for the report (#322): (overall, per group).
+def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
+                      frozen_excluded_tids=None) -> dict | None:
+    """Read from Polis what the report's meta statements are built from (#322).
 
     The app stores no list of meta statements, so their texts and marks are read from
     Polis. ``frozen_excluded_tids`` is the Explore moderation filter saved at publication,
     when there is one; it then decides which statements are left out, not today's
-    moderation. Both are None when the statements or their counts cannot be read.
+    moderation.
 
-    The per-group table is read and built only when ``by_group`` is set. The callers set it
-    for organizers and site admins only, so no other request touches it. Nothing here is
-    cached: the result differs by audience.
+    Returns {'statements', 'counts', 'math', 'math_failed'}, or None when the statements or
+    their counts cannot be read. 'math' is read only ``with_groups`` and is None when the
+    opinion groups cannot be read: the overall answers do not depend on it. 'math_failed'
+    tells a failed read (worth trying again) from Polis having no groups.
     """
     zinvite = conv.polis_id
     if not zinvite:
-        return None, None
+        return None
     client = _polis_server_client()
     try:
         rows = client.get_statements(zinvite)
-        statements = (
-            meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
-            if rows is not None else None
-        )
+        if rows is None:
+            return None
+        statements = meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
         if not statements:
-            return statements, None
+            return {'statements': statements, 'counts': {}, 'math': None, 'math_failed': False}
         counts = client.get_phase6_vote_counts(
             zinvite, [item['tid'] for item in statements], sorted(excluded_pids),
         )
         if counts is None:
-            return None, None
-        overall = meta_report.overall(statements, counts, banded=banded)
+            return None
     except Exception:
         current_app.logger.exception('Could not read the meta statements for %s', conv.slug)
+        return None
+    math, math_failed = None, False
+    if with_groups:
+        try:
+            math = client.get_round_opinion_math(zinvite)
+        except Exception:
+            current_app.logger.exception('Could not read the opinion groups for %s', conv.slug)
+            math_failed = True
+    return {'statements': statements, 'counts': counts, 'math': math, 'math_failed': math_failed}
+
+
+def _meta_report_from_inputs(inputs, *, participants_excluded: bool, by_group: bool,
+                             banded: bool) -> tuple:
+    """(overall, per group) from read or saved inputs; (None, None) without inputs.
+
+    The per-group table is built only when ``by_group`` is set. The callers set it for
+    organizers and site admins only. Nothing here is cached: the result differs by audience.
+    """
+    if inputs is None:
         return None, None
+    statements = inputs['statements']
+    if not statements:
+        return statements, None
+    overall = meta_report.overall(statements, inputs['counts'], banded=banded)
     if not by_group:
         return overall, None
-    # The overall answers do not depend on the group read: if it fails, the table per group
-    # is withheld and the overall answers stay.
-    try:
-        math = client.get_round_opinion_math(zinvite)
-    except Exception:
-        current_app.logger.exception('Could not read the opinion groups for %s', conv.slug)
-        math = None
     return overall, meta_report.by_group(
-        statements, math, counts, participants_excluded=bool(excluded_pids), banded=banded,
+        statements, inputs['math'], inputs['counts'],
+        participants_excluded=participants_excluded, banded=banded,
     )
+
+
+def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool,
+                            frozen_excluded_tids=None) -> tuple:
+    """The Explore round's meta statements, read live from Polis: (overall, per group).
+
+    For the preview, and for reports published before the inputs were saved at publication.
+    Both are None when the statements or their counts cannot be read.
+    """
+    inputs = _read_meta_inputs(
+        conv, excluded_pids=excluded_pids, with_groups=by_group,
+        frozen_excluded_tids=frozen_excluded_tids,
+    )
+    return _meta_report_from_inputs(
+        inputs, participants_excluded=bool(excluded_pids), by_group=by_group, banded=banded,
+    )
+
+
+def _explore_report_filter(snapshot) -> Phase6ResultsFilter | None:
+    """The Explore filter saved at publication, or None when the snapshot is not Explore's.
+
+    Only an Explore-round snapshot holds Explore statement ids and Explore pids. On a route
+    with informed voting the snapshot is the informed round's filter, whose pids number a
+    different Polis conversation, so none of it applies to the Explore counts. No Explore
+    participant exclusion is saved there (nothing excludes Explore participants until bans,
+    #60), so those counts leave no one out.
+    """
+    if isinstance(snapshot, dict) and snapshot.get('round') == 'submission':
+        return Phase6ResultsFilter.from_snapshot(snapshot)
+    return None
+
+
+def _snapshot_meta_report(conv) -> None:
+    """Save the meta statements' inputs with the report at publication (B3-P20 a).
+
+    The published report then no longer moves when a meta statement is moderated or Polis
+    regroups the Explore round later. The answers per group are saved for the meta
+    statements only, and only as counts per group, as the table is built from them.
+    A failed read saves nothing, the groups' included: the report then reads Polis live, as
+    reports published before this did, and a later view tries again. Polis having no groups
+    is saved as such. Nothing here blocks publication.
+    """
+    snapshot = conv.report_filter_snapshot
+    explore_filter = _explore_report_filter(snapshot)
+    inputs = _read_meta_inputs(
+        conv,
+        excluded_pids=explore_filter.excluded_pids if explore_filter else frozenset(),
+        with_groups=True,
+        frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
+    )
+    if inputs is None or inputs['math_failed']:
+        return
+    try:
+        saved = meta_report.to_snapshot(inputs['statements'], inputs['counts'], inputs['math'])
+    except Exception:
+        current_app.logger.exception('Could not save the meta statements for %s', conv.slug)
+        return
+    # A new dict: the JSON column notices a reassignment, not a change inside it.
+    conv.report_filter_snapshot = {
+        **(snapshot if isinstance(snapshot, dict) else {}),
+        'explore_meta': saved,
+    }
 
 
 def _results_report_api_payload(slug: str) -> dict:
@@ -3817,22 +3896,31 @@ def _results_report_api_payload(slug: str) -> dict:
         # Overall answers: the full view. Per opinion group: organizers and site admins
         # only, and only after close (#322, owner 2026-12-10).
         snapshot = conv.report_filter_snapshot
-        # Only an Explore-round snapshot holds Explore statement ids and Explore pids. On a
-        # route with informed voting the snapshot is the informed round's filter, whose pids
-        # number a different Polis conversation, so none of it applies to the Explore
-        # counts. No Explore participant exclusion is saved there (nothing excludes Explore
-        # participants until bans, #60), so those counts leave no one out.
-        explore_filter = (
-            Phase6ResultsFilter.from_snapshot(snapshot)
-            if isinstance(snapshot, dict) and snapshot.get('round') == 'submission'
-            else None
-        )
-        meta_statements, meta_by_group = _report_meta_statements(
-            conv,
-            excluded_pids=explore_filter.excluded_pids if explore_filter else frozenset(),
-            by_group=_can_organize(conv, participant), banded=not conv.closed_at,
-            frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
-        )
+        explore_filter = _explore_report_filter(snapshot)
+        excluded_pids = explore_filter.excluded_pids if explore_filter else frozenset()
+        by_group = _can_organize(conv, participant)
+        saved = snapshot.get('explore_meta') if isinstance(snapshot, dict) else None
+        inputs = None
+        if saved is not None:
+            try:
+                inputs = meta_report.from_snapshot(saved)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                current_app.logger.exception(
+                    'The saved meta statements of %s cannot be read; reading Polis', conv.slug)
+        if inputs is not None:
+            # Saved at publication: later moderation and regrouping in Polis leave it as
+            # published.
+            meta_statements, meta_by_group = _meta_report_from_inputs(
+                inputs, participants_excluded=bool(excluded_pids),
+                by_group=by_group, banded=False,
+            )
+        else:
+            # Published before the inputs were saved, their read failed at publication, or
+            # the saved copy cannot be read.
+            meta_statements, meta_by_group = _report_meta_statements(
+                conv, excluded_pids=excluded_pids, by_group=by_group, banded=False,
+                frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
+            )
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
