@@ -3773,6 +3773,16 @@ a { color: var(--pass); }
 .report-card .p6-bar-label { font-size: 13px; white-space: normal; }
 .report-more summary { cursor: pointer; font-size: 14px; font-weight: 600; min-height: 24px; }
 
+/* Statement families (#729): a closed line per family, its wordings as an indented table. */
+.report-fam { border-top: 1px solid var(--border); padding: .5rem 0; }
+.report-fam summary { cursor: pointer; font-size: 14px; min-height: 24px; }
+.report-fam-mark { margin-left: .2rem; text-decoration: none; }
+.report-fam-mark--up { color: var(--agree); }
+.report-fam-mark--down { color: var(--disagree); }
+.report-fam-unknown { color: var(--muted); cursor: help; }
+/* A small tag such as "experimental" (#729). */
+.report-tag { display: inline-block; padding: 0 .35rem; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; font-weight: 400; color: var(--muted); vertical-align: middle; }
+
 /* Statement numbers (#728): the number organizers see, as a small pill before the text. */
 .report-num {
   display: inline-block;
@@ -5192,3 +5202,5 @@ body[data-demo] {
 /* The viewer's own cell: a thick border and a text label, never colour alone. */
 .lens-grid td.lens-cell--own { border: 3px solid var(--ink); background: var(--surface2); }
 .lens-cell-own { display: block; font-weight: 600; margin-top: .15rem; }
+/* The opinion landscape's grid (#729): neutral greys, darker for a larger share. */
+.lens-grid td.lens-cell--shaded { background: color-mix(in srgb, var(--muted) calc(var(--share, 0) * .6%), transparent); }

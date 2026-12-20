@@ -3561,6 +3561,44 @@ export interface components {
                 /** @description The table of people, rows by Explore answer and columns by informed answer. A move (a cell off the diagonal) of 1 to 4 people is null: fewer than 5. The diagonal, people who gave the same response twice, is exact. No total is sent, so a null cannot be worked back from one. Null when belowFloor. */
                 counts: (number | null)[][] | null;
             }[];
+            statementFamilies?: components["schemas"]["ResultsStatementFamilies"];
+        };
+        /** @description Statement families (#729): the published Explore statements grouped by the "based on" links between them, each family starting from an original submission. Present only in the full report after close (joined participants, organizers, site admins); absent everywhere else. Nothing is merged: every wording is its own statement. */
+        ResultsStatementFamilies: {
+            /** @description Published Explore statements, meta statements left out. */
+            statements: number;
+            /** @description Families, one-wording families included. */
+            families: number;
+            /** @description Families with more than one wording, largest first, ties by the lowest statement number. */
+            list: {
+                /** @description The original first, then each edit under the wording it was based on (depth first, by statement number). */
+                wordings: {
+                    /** @description The Explore statement number. */
+                    number: number;
+                    statement: string;
+                    /** @description 0 for the original, 1 for an edit of it, and so on. */
+                    depth: number;
+                    /** @description Written by the organizers. */
+                    seed: boolean;
+                    /** @description Whole percent agree in Explore; null below the reporting floor or when the counts could not be read. */
+                    agree: number | null;
+                    /**
+                     * @description Against the wording it was based on, among the people who responded to both: clearly more (up) or clearly less (down) agree in a paired test (at least the reporting floor of such people, Holm-corrected over every edit tested, 5%); null when not tested or not significant.
+                     * @enum {unknown}
+                     */
+                    change: "up" | "down" | null;
+                }[];
+            }[];
+            /** @description Edits counted per kind of family: started by the organizers (a seed statement) and by participants. */
+            edits: {
+                /** @enum {unknown} */
+                start: "organizers" | "participants";
+                edits: number;
+                /** @description Edits marked up. */
+                more: number;
+                /** @description Edits marked down. */
+                less: number;
+            }[];
         };
         ResultsMetaStatement: {
             statement: string;
@@ -3654,7 +3692,7 @@ export interface components {
             viewerMatchesGroup: boolean | null;
             /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds, in that reader's own response; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
-            /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
+            /** @description The visible arguments on each side, most supported first, ties by age. In the site-admin preview once the Arguments phase is over, at most 3 per side; in the full final report (joined participants, organizers, site admins) of a route with the Arguments phase, all of them. Absent from the public report. Text only: no author and no counts. */
             arguments?: {
                 for: string[];
                 against: string[];

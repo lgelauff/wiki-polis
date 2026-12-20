@@ -91,6 +91,7 @@ test('"In this report" links to each part on the page', async () => {
   renderReport();
   const nav = await screen.findByRole('navigation', {name: '(report-contents-heading)'}, {timeout: 5000});
   const targets = within(nav).getAllByRole('link').map((link) => link.getAttribute('href'));
-  expect(targets).toEqual(['#report-highlights', '#report-responses', '#report-arguments', '#report-how-to-read']);
+  // No arguments, families or landscape in this report: no link to them (#729).
+  expect(targets).toEqual(['#report-highlights', '#report-responses', '#report-how-to-read']);
   for (const target of targets) expect(document.querySelector(target!)).not.toBeNull();
 });

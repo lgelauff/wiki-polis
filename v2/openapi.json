@@ -3286,6 +3286,60 @@
                 }
               }
             }
+          },
+          "statementFamilies": {"$ref": "#/components/schemas/ResultsStatementFamilies"}
+        }
+      },
+      "ResultsStatementFamilies": {
+        "type": "object",
+        "description": "Statement families (#729): the published Explore statements grouped by the \"based on\" links between them, each family starting from an original submission. Present only in the full report after close (joined participants, organizers, site admins); absent everywhere else. Nothing is merged: every wording is its own statement.",
+        "required": ["statements", "families", "list", "edits"],
+        "additionalProperties": false,
+        "properties": {
+          "statements": {"type": "integer", "minimum": 0, "description": "Published Explore statements, meta statements left out."},
+          "families": {"type": "integer", "minimum": 0, "description": "Families, one-wording families included."},
+          "list": {
+            "type": "array",
+            "description": "Families with more than one wording, largest first, ties by the lowest statement number.",
+            "items": {
+              "type": "object",
+              "required": ["wordings"],
+              "additionalProperties": false,
+              "properties": {
+                "wordings": {
+                  "type": "array",
+                  "description": "The original first, then each edit under the wording it was based on (depth first, by statement number).",
+                  "items": {
+                    "type": "object",
+                    "required": ["number", "statement", "depth", "seed", "agree", "change"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "number": {"type": "integer", "minimum": 0, "description": "The Explore statement number."},
+                      "statement": {"type": "string"},
+                      "depth": {"type": "integer", "minimum": 0, "description": "0 for the original, 1 for an edit of it, and so on."},
+                      "seed": {"type": "boolean", "description": "Written by the organizers."},
+                      "agree": {"type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Whole percent agree in Explore; null below the reporting floor or when the counts could not be read."},
+                      "change": {"enum": ["up", "down", null], "description": "Against the wording it was based on, among the people who responded to both: clearly more (up) or clearly less (down) agree in a paired test (at least the reporting floor of such people, Holm-corrected over every edit tested, 5%); null when not tested or not significant."}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "edits": {
+            "type": "array",
+            "description": "Edits counted per kind of family: started by the organizers (a seed statement) and by participants.",
+            "items": {
+              "type": "object",
+              "required": ["start", "edits", "more", "less"],
+              "additionalProperties": false,
+              "properties": {
+                "start": {"enum": ["organizers", "participants"]},
+                "edits": {"type": "integer", "minimum": 0},
+                "more": {"type": "integer", "minimum": 0, "description": "Edits marked up."},
+                "less": {"type": "integer", "minimum": 0, "description": "Edits marked down."}
+              }
+            }
           }
         }
       },
@@ -3385,7 +3439,7 @@
             "type": "object",
             "required": ["for", "against"],
             "additionalProperties": false,
-            "description": "Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts.",
+            "description": "The visible arguments on each side, most supported first, ties by age. In the site-admin preview once the Arguments phase is over, at most 3 per side; in the full final report (joined participants, organizers, site admins) of a route with the Arguments phase, all of them. Absent from the public report. Text only: no author and no counts.",
             "properties": {
               "for": {"type": "array", "items": {"type": "string"}},
               "against": {"type": "array", "items": {"type": "string"}}
