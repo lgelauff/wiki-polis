@@ -373,6 +373,7 @@ TAGS:
     - adminconv-confirm-archive
     - adminconv-confirm-delete
     - adminconv-confirm-publish
+    - adminconv-confirm-publish-early
     - adminconv-confirm-reopen
     - adminconv-countdown-days
     - adminconv-countdown-hours
@@ -441,6 +442,7 @@ TAGS:
     - adminconv-phase-public
     - adminconv-phase-submission
     - adminconv-preview-report
+    - adminconv-publish-early
     - adminconv-publish-irrev
     - adminconv-publish-report
     - adminconv-publish-unavailable

@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {Navigate} from 'react-router-dom';
+import {Navigate, useLocation} from 'react-router-dom';
 
 import {adminReportPreviewQuery} from '../../api/queries';
 import {FinalReportLegacyPage} from '../legacy/final-report-page';
@@ -12,7 +12,9 @@ import {FinalReportLegacyPage} from '../legacy/final-report-page';
 export function AdminReportPreviewPage({conversationId}: {conversationId: number}) {
   // Not suspense: see adminReportPreviewQuery. Errors (401, 403) still reach the admin
   // access boundary; while loading, the page shows nothing, as a suspended page does.
-  const {data} = useQuery({...adminReportPreviewQuery(conversationId), throwOnError: true});
+  // `?route=` previews the shorter route that publishing early would set (#738).
+  const route = new URLSearchParams(useLocation().search).get('route') ?? undefined;
+  const {data} = useQuery({...adminReportPreviewQuery(conversationId, route), throwOnError: true});
   if (!data) return null;
   if (data.state === 'published') return <Navigate replace to={data.reportPath} />;
   return <FinalReportLegacyPage report={data.report} />;

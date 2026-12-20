@@ -1260,13 +1260,13 @@
       }}
     },
     "/admin/conversations/{conversationId}/report-preview": {
-      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "route", "in": "query", "required": false, "description": "Preview as on the shorter route that publishing early would set (#738); any other route answers 409", "schema": {"type": "string"}}],
       "get": {"operationId": "getAdminConversationReportPreview", "summary": "Preview the results report in any phase, for site admins only", "description": "Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview', the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.", "responses": {
         "200": {"description": "Report preview", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-        "409": {"description": "The report is already published; details.report is its path", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        "409": {"description": "The report is already published (details.report is its path), or the route is not available for publishing early", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
     "/admin/eligibility-policies": {
@@ -1675,7 +1675,7 @@
       "AdminArchiveResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["archived", "changed", "lifecycle"], "additionalProperties": false, "properties": {"archived": {"type": "boolean"}, "changed": {"type": "boolean"}, "lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
       "AdminScheduleRequest": {"type": "object", "required": ["scheduledAt", "frozen"], "additionalProperties": false, "properties": {"scheduledAt": {"type": ["string", "null"], "format": "date-time"}, "frozen": {"type": "boolean"}}},
       "AdminScheduleResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "lifecycle"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
-      "AdminPublicationRequest": {"type": "object", "required": ["confirmedPreconditionIds"], "additionalProperties": false, "properties": {"confirmedPreconditionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}}},
+      "AdminPublicationRequest": {"type": "object", "required": ["confirmedPreconditionIds"], "additionalProperties": false, "properties": {"confirmedPreconditionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}, "phaseRoute": {"type": "string", "minLength": 1, "description": "Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter"}}},
       "AdminPublicationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["lifecycle"], "additionalProperties": false, "properties": {"lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
       "AdminPhaseAdvanceResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
@@ -1705,8 +1705,9 @@
           "schedule": {"type": "object", "required": ["canSchedule", "scheduledAt", "targetKey", "targetLabel", "frozen"], "additionalProperties": false, "properties": {
             "canSchedule": {"type": "boolean"}, "scheduledAt": {"type": ["string", "null"], "format": "date-time"}, "targetKey": {"type": ["string", "null"]}, "targetLabel": {"type": ["string", "null"]}, "frozen": {"type": "boolean"}
           }},
-          "publicationReadiness": {"type": "object", "required": ["windowOpen", "preconditions"], "additionalProperties": false, "properties": {
+          "publicationReadiness": {"type": "object", "required": ["windowOpen", "earlyClose", "preconditions"], "additionalProperties": false, "properties": {
             "windowOpen": {"type": "boolean"},
+            "earlyClose": {"description": "Publishing early (#738): the shorter route it would set and the route's phases it leaves out; null where it is not offered", "oneOf": [{"type": "null"}, {"type": "object", "required": ["route", "skippedPhases"], "additionalProperties": false, "properties": {"route": {"type": "string", "enum": ["short_results", "no_informed_vote"]}, "skippedPhases": {"type": "array", "items": {"type": "object", "required": ["key", "label"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "label": {"type": "string"}}}}}}]},
             "preconditions": {"type": "array", "items": {"type": "object", "required": ["id", "label", "met", "note"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "label": {"type": "string"}, "met": {"type": ["boolean", "null"]}, "note": {"type": ["string", "null"]}}}}
           }},
           "statistics": {"type": "object", "required": ["upstreamUnavailable", "groups", "informedVoting"], "additionalProperties": false, "properties": {

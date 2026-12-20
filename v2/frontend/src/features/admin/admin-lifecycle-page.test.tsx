@@ -35,7 +35,7 @@ const lifecycle: Lifecycle = {
     {key: 'argument_mapping', label: 'Arguments', effect: 'x', active: false, requiresInitialization: false, initialized: true},
   ]},
   schedule: {canSchedule: false, scheduledAt: null, targetKey: null, targetLabel: null, frozen: false},
-  publicationReadiness: {windowOpen: false, preconditions: []},
+  publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: []},
   statistics: {upstreamUnavailable: false, groups: [{key: 'submission', label: 'Explore', tiles: []}],
     informedVoting: {participants: 9, statementCount: 4, excludedStatementCount: 0, excludedParticipantCount: 0,
       // An open process: the statement is named, its exact shift is withheld.
@@ -537,4 +537,43 @@ test.each([
   renderConsole();
   await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
   expect(screen.queryByText('Reminders to staff') !== null).toBe(shown);
+});
+
+/** Featured selection on the full route, where publishing early (#738) is offered. */
+const earlyLifecycle: Lifecycle = {
+  ...lifecycle,
+  publicationReadiness: {windowOpen: false, preconditions: [{id: 'cleanup_reviewed_results', label: 'Reviewed preliminary results', met: null, note: null}],
+    earlyClose: {route: 'short_results', skippedPhases: [{key: 'argument_mapping', label: 'Arguments'}, {key: 'informed_voting', label: 'Informed vote'}]}},
+  capabilities: {...lifecycle.capabilities, publish: true},
+};
+
+test('the Publish report row publishes early on the shorter route, and previews that route', async () => {
+  const bodies: unknown[] = [];
+  server.use(http.post(new URL('/api/v1/admin/conversations/7/publication', globalThis.location.origin).toString(), async ({request}) => {
+    bodies.push(await request.json());
+    return HttpResponse.json({data: {lifecycle: closedLifecycle}}, {status: 201});
+  }));
+  serve(earlyLifecycle);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    const {container} = renderConsole();
+    const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+    expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+    const row = link.closest<HTMLElement>('.danger-row')!;
+    fireEvent.click(within(row).getByRole('checkbox'));
+    fireEvent.click(within(row).getByRole('button', {name: testMessages['adminconv-publish-report']!}));
+    await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], phaseRoute: 'short_results'}]));
+    expect(confirmation).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('without an early route the Publish report row stays unavailable before the Report phase', async () => {
+  serve(lifecycle);
+  renderConsole();
+  const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview');
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
 });

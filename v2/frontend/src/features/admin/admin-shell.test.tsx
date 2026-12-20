@@ -28,7 +28,7 @@ const lifecycle: Lifecycle = {
     {key: 'preparation', label: 'Preparation', effect: 'Configure and seed the conversation.', state: 'current'},
   ], transition: null, phase6Setup: null, advancedControls: []},
   schedule: {canSchedule: false, scheduledAt: null, targetKey: null, targetLabel: null, frozen: false},
-  publicationReadiness: {windowOpen: false, preconditions: []},
+  publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: []},
   statistics: {upstreamUnavailable: false, groups: [], informedVoting: null},
   counts: {participants: 12, openFlags: 3, featuredStatements: 4},
   capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
