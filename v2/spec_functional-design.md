@@ -16,11 +16,13 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 **Participant** — signed in via a Wikimedia account or a single-consultation access code. Can join conversations they can access, vote, submit statements, and read and vote on arguments.
 
-**Moderator** — a participant with elevated trust for one *specific* consultation. Can approve or hide statements and arguments, feature statements, resolve (mark as handled) community flags, block and unblock participants, and add seed statements before the first phase and during Explore. Sees the admin Overview, including the phase control and statistics, read-only: cannot change phases, pause, schedule, initialise Phase 6 or publish. Sees Settings read-only (Basics including strict moderation, Access, the Roles list with usernames, the Invitations list with usernames), and the Moderation and Content sections. People and Participants show moderator-only viewers pseudonyms only, no usernames *(the owner may revisit Participants)*. Cannot change any setting (strict moderation is organizer-only), access or participation, roles, or phases. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages; a console Admin home is planned ([#538](https://github.com/lgelauff/wiki-polis/issues/538)).
+**Moderator** — a participant with elevated trust for one *specific* consultation, there to keep its content in order: statements, arguments, flags and participants. Reads the consultation's phases and settings but changes neither, and sees participants by pseudonym only *(the owner may revisit Participants)*. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages, or Admin home in the console (`/admin`, [#538](https://github.com/lgelauff/wiki-polis/issues/538)), which lists the consultations where you hold a role.
 
-**Organizer** — a consultation-scoped role above moderator. In addition to moderation, an organizer can change the consultation's settings (strict moderation included), advance the consultation through its phases via the guided "Move on" flow or schedule the next transition, and initialise Phase 6.
+**Organizer** — a consultation-scoped role above moderator, there to run one consultation: everything a moderator may do, plus its settings and access, and moving it through its phases. The way in is the same as a moderator's.
 
-**Site admin** (global) — site-wide control. Can create and manage any consultation, assign roles, curate featured statements, and use the advanced (non-linear) phase toggles. The three consultation-facing tiers surface in the UI as *Site admin*, *Organizer*, and *Moderator*.
+**Site admin** (global) — runs the site: creates consultations, grants roles and site-admin access, and pauses, archives or deletes consultations. Passes every consultation's admin checks with or without a role there. On a consultation's participant pages (the full moderation log before close, an About page its access policy refuses) a site admin without a role is treated like anyone else, and can give themselves one. The way in is the site admin dashboard (`/site-admin`) and the admin link in the participant header. The three consultation-facing tiers surface in the UI as *Site admin*, *Organizer*, and *Moderator*.
+
+What each role may do is in the table below.
 
 ### Rights by role
 
@@ -37,7 +39,7 @@ Moderator and organizer rights hold for their own consultation only. A site admi
 | Block and unblock participants | yes | yes | yes |
 | See participants' usernames and eligibility labels | no (pseudonyms only) | yes | yes |
 | Withdraw the access of a participant who joined with an access code | no | yes | yes |
-| Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it |
+| Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it (they can give themselves one) |
 | **Content and seeds** | | | |
 | Add, import and tag (meta) seed statements, before any phase and during Explore | yes | yes | yes |
 | Close or reopen new participant statements | no | yes | yes |
