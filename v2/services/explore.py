@@ -524,8 +524,13 @@ def build_explore_state(
     new_statements_used: int,
     families: dict | None = None,
     recent_answers: list[int] | None = None,
+    new_statements_closed: bool = False,
 ) -> dict:
     """Build a privacy-safe, stable participant queue projection.
+
+    `new_statements_closed` is the organizer's hand switch (#304 part a): while it is on,
+    no new statement is unlocked whatever the quota says, and `newStatement.closed` says why.
+    Rewordings are not affected.
 
     `families` maps statement id to family root (#504). Without it every statement is its
     own family and the order is exactly the pin's.
@@ -591,7 +596,9 @@ def build_explore_state(
             'allDone': current is None,
         },
         'newStatement': {
-            'unlocked': new_statement_unlocked and quota_remaining > 0,
+            'unlocked': (new_statement_unlocked and quota_remaining > 0
+                         and not new_statements_closed),
+            'closed': bool(new_statements_closed),
             'unlockAfter': effective_unlock,
             'quota': new_statement_max,
             'used': new_statements_used,

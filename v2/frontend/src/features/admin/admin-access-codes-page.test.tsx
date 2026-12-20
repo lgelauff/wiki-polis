@@ -36,7 +36,7 @@ const settings: Settings = {
     introHtml: '', outroHtml: '', accessPolicy: 'invite_only',
     gated: true, gatingType: 'voucher', announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
-    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email',
+    phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,
     polisId: 'polis-community-strategy',
   },
   recommendations: {tier: 'medium', tiers: [
@@ -270,6 +270,36 @@ test('download builds the CSV from the codes on the page, without a request', as
   expect(requests).toEqual([]);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:codes');
   server.events.removeAllListeners();
+});
+
+test('closing the tab asks first while a new list is neither downloaded nor printed', async () => {
+  serve([]);
+  serveGenerate([[CODE], [OTHER]]);
+  Object.assign(URL, {createObjectURL: vi.fn(() => 'blob:codes'), revokeObjectURL: vi.fn()});
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  vi.stubGlobal('print', () => {});
+  const leave = () => {
+    const event = new Event('beforeunload', {cancelable: true});
+    globalThis.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  renderPage();
+  await screen.findByRole('heading', {name: '(admin-codes-generate-heading)'}, {timeout: 10_000});
+  expect(leave()).toBe(false);
+
+  await generate('1', 'First');
+  await screen.findByRole('heading', {name: '(admin-codes-new-heading: First)'});
+  expect(leave()).toBe(true);
+  fireEvent.click(within(sheet('First')).getByRole('button', {name: '(admin-codes-new-download)'}));
+  await waitFor(() => expect(leave()).toBe(false));
+
+  // A second list asks again until it is printed.
+  await generate('1', 'Second');
+  await screen.findByRole('heading', {name: '(admin-codes-new-heading: Second)'});
+  expect(leave()).toBe(true);
+  fireEvent.click(within(sheet('Second')).getByRole('button', {name: '(admin-codes-new-print)'}));
+  await waitFor(() => expect(leave()).toBe(false));
+  vi.unstubAllGlobals();
 });
 
 test('print marks the one list for the print stylesheet until printing is over', async () => {
