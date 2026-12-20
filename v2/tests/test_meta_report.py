@@ -630,7 +630,9 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
     conversation.phase_personal_results = True
     db.session.commit()
     admin = _as(app, 'site-admin')
-    with patch('app._polis_server_client', return_value=_server()):
+    # The answer's lifecycle would read the mocked Polis stats; it is not what is tested.
+    with patch('app._polis_server_client', return_value=_server()), \
+            patch('app._admin_lifecycle_api_payload', return_value={}):
         response = admin.post(
             f'/api/v1/admin/conversations/{conversation.id}/publication',
             json={'confirmedPreconditionIds': [
