@@ -293,6 +293,7 @@
     "report-matched-note": "The change in one person's opinion can only be measured directly for participants who answered in both the Explore round and the informed opinion round. Extending that result to everyone who took part in Explore needs a statistical correction, and the confidence intervals for it are still being developed, pending a review of the method.",
     "report-groups-heading": "Opinion groups",
     "report-initial-groups-heading": "Explore opinion groups",
+    "report-initial-groups-sub": "$1 {{PLURAL:$1|group|groups}} found in the Explore round",
     "report-group-below-floor": "fewer than 10 people",
     "report-preview-group-sharing": "Share these groups only if this preview is intended as the final report.",
     "report-groups-sub": "$1 {{PLURAL:$1|group|groups}} found in the informed opinion round",
