@@ -3643,6 +3643,18 @@ export interface components {
              */
             endedAt: string | null;
         };
+        ClearMajority: {
+            /**
+             * @description The round that sets the list: the last round whose tally is shown.
+             * @enum {string}
+             */
+            round: "initial" | "informed";
+            /**
+             * @description for: at least two thirds of the responses agree; against: at least two thirds disagree.
+             * @enum {string}
+             */
+            side: "for" | "against";
+        };
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
@@ -3652,6 +3664,8 @@ export interface components {
             informed: components["schemas"]["VoteTally"] | null;
             /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
+            /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
+            clearMajority: components["schemas"]["ClearMajority"] | null;
             /**
              * @description The reader's own answer in the informed opinion round, read for this request only. Null for a reader who did not join, in a preview, for an unanswered statement, and when the answer could not be read.
              * @enum {string|null}

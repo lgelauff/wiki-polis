@@ -1,0 +1,352 @@
+import type {components} from '../../api/schema';
+import {useMessage} from '../../i18n/messages';
+import {useDateFormat} from '../../i18n/dates';
+import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {phaseLabel} from '../../i18n/server-labels';
+import {richHtml} from '../../i18n/rich-html';
+import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
+import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
+import {wordDiff} from './text-diff';
+
+type Report = components['schemas']['ResultsReport'];
+type Statement = components['schemas']['ResultsStatement'];
+type Tally = components['schemas']['VoteTally'];
+type Round = 'initial' | 'informed';
+
+/** The phases the report names, each with its symbol (#720). The other route phases
+ *  (featured selection, clean-up) are the organizers' steps and get no pill. */
+const PHASE_SYMBOL: Record<string, string> = {
+  submission: 'explore', argument_mapping: 'arguments', informed_voting: 'informed-vote', public_results: 'report',
+};
+const ROUND_PHASE: Record<Round, string> = {initial: 'submission', informed: 'informed_voting'};
+
+/** Lists in Highlights stop at three statements; lists in Responses at five, the rest behind "more". */
+const HIGHLIGHT_ROWS = 3;
+const SECTION_ROWS = 5;
+/** Where people split: both sides at least a quarter of the responses (mock-up v3). */
+const SPLIT_SHARE = 25;
+
+/** A phase symbol, always in its circle. The name is said once in the timeline and by the
+ *  Highlights heading; elsewhere it comes on hover, tap or focus. */
+export function PhaseSymbol({phase}: {phase: string}) {
+  const msg = useMessage();
+  const name = phaseLabel(msg, phase);
+  return <span className="report-sym" role="img" aria-label={name} title={name} data-name={name} tabIndex={0}>
+    <span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase]}`} aria-hidden="true" />
+  </span>;
+}
+
+function PhaseChip({phase}: {phase: string}) {
+  const msg = useMessage();
+  return <span className="report-phase-chip">
+    <span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase]}`} /></span>
+    {phaseLabel(msg, phase)}
+  </span>;
+}
+
+/** Previews report the round's status. Published reports specify when the route skipped it. */
+export function informedRound(report: Report) {
+  return report.dataAvailability.informedRound ?? 'included';
+}
+
+/** The rounds whose tallies the report shows, in order. */
+function shownRounds(report: Report): Round[] {
+  if (informedRound(report) !== 'included') return ['initial'];
+  return report.statements.some((statement) => statement.initial) ? ['initial', 'informed'] : ['informed'];
+}
+
+function tallyOf(statement: Statement, round: Round) {
+  return round === 'initial' ? statement.initial : statement.informed;
+}
+
+/** The last round sets every list (owner, 2026-12-18). */
+function lastTally(report: Report, statement: Statement) {
+  const rounds = shownRounds(report);
+  return tallyOf(statement, rounds[rounds.length - 1]!);
+}
+
+/** Statements where agree and disagree are both at least a quarter of the last round's
+ *  responses: the smallest gap first, ties in statement order. */
+function rankSplit(report: Report) {
+  return report.statements.flatMap((statement, order) => {
+    const shares = lastTally(report, statement)?.percentages;
+    if (!shares) return [];
+    const [agree, disagree] = [percentMidpoint(shares.agree), percentMidpoint(shares.disagree)];
+    return agree >= SPLIT_SHARE && disagree >= SPLIT_SHARE ? [{statement, gap: Math.abs(agree - disagree), order}] : [];
+  }).sort((left, right) => left.gap - right.gap || left.order - right.order).map(({statement}) => statement);
+}
+
+/** A tally as the server sends it: withheld below `floor` responses, and without counts in
+ *  the public view (#233). Percentages are whole numbers, rounded by the server; in a
+ *  site admin's preview they are bands, and the bar is drawn from their middles. Inside the
+ *  bar only the larger of agree and disagree is labelled; the line under it gives all three. */
+export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
+  const {percentages, counts} = tally;
+  const msg = useMessage();
+  const percentage = useReportedPercentFormat();
+  const participantCount = useParticipantCountFormat();
+  if (!percentages) return <span className="p6-bar-label muted">{msg('results-tally-few', floor)}</span>;
+  const widths = voteBarWidths(percentages);
+  const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
+  // Before the final report a preview carries the number of responses as a range.
+  const label = !counts ? msg('conv-bar-shares', agree, disagree, pass)
+    : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
+    : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
+  const title = msg('report-bar-title', agree, disagree, pass);
+  const larger = widths.agree >= widths.disagree ? 'agree' : 'disagree';
+  const inside = (side: 'agree' | 'disagree') => side === larger && widths[side] >= 12 ? (side === 'agree' ? agree : disagree) : null;
+  return <>
+    <div className="p6-vote-bar" title={title}>
+      <div className="p6-bar-agree" style={{width: `${widths.agree}%`}}><span aria-hidden="true">{inside('agree')}</span></div>
+      <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
+      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}}><span aria-hidden="true">{inside('disagree')}</span></div>
+    </div>
+    <span className="p6-bar-label">{label}</span>
+  </>;
+}
+
+/** The phases that ran, as pills in route order, each with its dates and the counts that
+ *  belong to it. A phase that has not started is left out. */
+export function ReportTimeline({report}: {report: Report}) {
+  const msg = useMessage();
+  const dates = useDateFormat();
+  const formatCount = useParticipantCountFormat();
+  const participants = (value: Report['participation']['initialRound']) => value === null ? null
+    : typeof value === 'number' ? msg('conv-participant-count', value)
+    : msg('results-participant-range', formatCount(value));
+  const featured = report.resultsAvailable && informedRound(report) === 'included'
+    ? msg('report-timeline-featured', report.statements.length) : null;
+  const counts: Record<string, (string | null)[]> = {
+    submission: [participants(report.participation.initialRound)],
+    argument_mapping: [featured],
+    informed_voting: [participants(report.participation.informedRound), featured],
+  };
+  const phases = (report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.state !== 'not_started');
+  if (phases.length === 0) return null;
+  return <ol className="report-steps" aria-label={msg('report-timeline-aria')}>
+    {phases.map((phase) => {
+      // A phase reached before phase changes were recorded has no dates (#599).
+      const when = phase.state === 'running'
+        ? (phase.startedAt ? msg('report-process-running-since', dates.date(phase.startedAt)) : msg('report-process-running'))
+        : phase.startedAt && phase.endedAt ? msg('report-process-dates', dates.date(phase.startedAt), dates.date(phase.endedAt))
+        : msg('report-process-dates-tbd');
+      const lines = (counts[phase.key] ?? []).filter((line): line is string => line !== null);
+      return <li key={phase.key}>
+        <div className="report-step-pill">
+          <span className="report-step-name"><span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase.key]}`} /></span>{phaseLabel(msg, phase.key)}</span>
+          <span className="report-step-dates">{when}</span>
+        </div>
+        {lines.length > 0 && <ul className="report-step-counts">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
+      </li>;
+    })}
+  </ol>;
+}
+
+/** A Highlights table: a column per round only when the table holds more than one. */
+function HighlightTable({report, statements, caption, side}: {
+  report: Report; statements: Statement[]; caption?: string; side: 'agree' | 'disagree';
+}) {
+  const msg = useMessage();
+  const percentage = useReportedPercentFormat();
+  const rounds = shownRounds(report).filter((round) => statements.some((statement) => tallyOf(statement, round)?.percentages));
+  return <table className="report-hl-table">
+    {caption && <caption>{caption}</caption>}
+    <thead>
+      <tr>
+        <th scope="col" rowSpan={rounds.length > 1 ? 2 : 1}><span className="sr-only">{msg('report-col-statement')}</span></th>
+        <th scope="colgroup" colSpan={rounds.length} className="report-hl-num">{msg(side === 'agree' ? 'report-hl-col-agree' : 'report-hl-col-disagree')}</th>
+      </tr>
+      {rounds.length > 1 && <tr>{rounds.map((round) => <th scope="col" className="report-hl-num" key={round}><PhaseSymbol phase={ROUND_PHASE[round]} /></th>)}</tr>}
+    </thead>
+    <tbody>{statements.map((statement) => <tr key={statement.featuredStatementId}>
+      <th scope="row">{statement.statement}</th>
+      {rounds.map((round) => {
+        const shares = tallyOf(statement, round)?.percentages;
+        return <td className="report-hl-num" key={round}>{shares ? percentage(shares[side]) : <span className="muted">—</span>}</td>;
+      })}
+    </tr>)}</tbody>
+  </table>;
+}
+
+function HighlightPhases({report}: {report: Report}) {
+  return <span className="report-hl-phases">{shownRounds(report).map((round) => <PhaseSymbol phase={ROUND_PHASE[round]} key={round} />)}</span>;
+}
+
+function Details({target}: {target: string}) {
+  const msg = useMessage();
+  return <a className="report-hl-details" href={`#${target}`}>{msg('report-hl-details')} <span className="dir-glyph" aria-hidden="true">→</span></a>;
+}
+
+/** Fixed sentences filled in from the counts; each points to its section. Only the
+ *  highlights whose sections exist are built (#724): clear majority and where people split. */
+export function ReportHighlights({report}: {report: Report}) {
+  const msg = useMessage();
+  const majority = rankClearMajority(report.statements);
+  const agree = majority.filter((statement) => statement.clearMajority!.side === 'for');
+  const disagree = majority.filter((statement) => statement.clearMajority!.side === 'against');
+  const split = rankSplit(report);
+  const majorityLine = agree.length && disagree.length ? msg('report-hl-majority-both', agree.length, disagree.length)
+    : agree.length ? msg('report-hl-majority-agree', agree.length)
+    : disagree.length ? msg('report-hl-majority-disagree', disagree.length)
+    : msg('report-hl-majority-none');
+  // The count in each line is the full list; the table stops at HIGHLIGHT_ROWS and links the rest.
+  const more = (rows: Statement[], target: string) => rows.length > HIGHLIGHT_ROWS
+    && <p className="report-hl-more"><a href={`#${target}`}>{msg('report-hl-more', rows.length - HIGHLIGHT_ROWS)}</a></p>;
+  return <section className="report-section report-highlights" aria-labelledby="report-highlights">
+    <div className="report-hl-head">
+      <h2 className="report-section-heading" id="report-highlights">{msg('report-hl-heading')}</h2>
+      <p className="report-hl-key">{(report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.key !== 'public_results' && phase.state !== 'not_started')
+        .map((phase) => <PhaseChip phase={phase.key} key={phase.key} />)}</p>
+    </div>
+    <ul className="report-hl-list">
+      <li>
+        <p className="report-hl-line"><strong>{majorityLine}</strong></p>
+        <p className="report-hl-meta"><HighlightPhases report={report} /><Details target="report-clear-majority" /></p>
+        {agree.length > 0 && <HighlightTable report={report} statements={agree.slice(0, HIGHLIGHT_ROWS)} caption={msg('report-clear-majority-agree-heading')} side="agree" />}
+        {more(agree, 'report-clear-majority')}
+        {disagree.length > 0 && <HighlightTable report={report} statements={disagree.slice(0, HIGHLIGHT_ROWS)} caption={msg('report-clear-majority-disagree-heading')} side="disagree" />}
+        {more(disagree, 'report-clear-majority')}
+      </li>
+      <li>
+        <p className="report-hl-line"><strong>{split.length ? msg('report-hl-split', split.length) : msg('report-hl-split-none')}</strong></p>
+        {split.length > 0 && <>
+          <p className="report-hl-meta"><PhaseSymbol phase={ROUND_PHASE[shownRounds(report).at(-1)!]} /><Details target="report-split" /></p>
+          <SplitTable report={report} statements={split.slice(0, HIGHLIGHT_ROWS)} />
+          {more(split, 'report-split')}
+        </>}
+      </li>
+    </ul>
+    <p className="report-hl-foot muted">{msg('report-hl-foot')} <a href="#report-how-to-read">{msg('report-howto-heading')}</a></p>
+  </section>;
+}
+
+function SplitTable({report, statements}: {report: Report; statements: Statement[]}) {
+  const msg = useMessage();
+  const percentage = useReportedPercentFormat();
+  return <table className="report-hl-table">
+    <thead><tr>
+      <th scope="col"><span className="sr-only">{msg('report-col-statement')}</span></th>
+      <th scope="col" className="report-hl-num">{msg('report-hl-col-agree')}</th>
+      <th scope="col" className="report-hl-num">{msg('report-hl-col-disagree')}</th>
+    </tr></thead>
+    <tbody>{statements.map((statement) => {
+      const shares = lastTally(report, statement)!.percentages!;
+      return <tr key={statement.featuredStatementId}>
+        <th scope="row">{statement.statement}</th>
+        <td className="report-hl-num">{percentage(shares.agree)}</td>
+        <td className="report-hl-num">{percentage(shares.disagree)}</td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+/** Whether organizers corrected the statement's text between the rounds (#600). */
+export function isCorrected(statement: Statement) {
+  return statement.originalStatement !== null && statement.originalStatement !== statement.statement;
+}
+
+/** A statement's text in a card of the report body. A corrected one shows the correction
+ *  inline, the removed words struck and the added ones underlined (#600, owner Q155);
+ *  screen readers hear which is which, not only the styling. Everywhere else (table
+ *  headings, captions, options) the report shows the corrected text only (owner, 2026-12-20). */
+export function StatementLine({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  if (!isCorrected(statement)) return <>{statement.statement}</>;
+  return <>
+    {wordDiff(statement.originalStatement!, statement.statement).map((part, index) => (
+      part.kind === 'same' ? <span key={index}>{part.text}</span>
+        : part.kind === 'removed'
+          ? <del key={index}><span className="sr-only">{msg('report-corrected-removed')} </span>{part.text}</del>
+          : <ins key={index}><span className="sr-only">{msg('report-corrected-added')} </span>{part.text}</ins>
+    ))}
+  </>;
+}
+
+/** The line under a corrected statement's card: what was corrected and which responses count. */
+export function CorrectedNote({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  return isCorrected(statement) ? <p className="muted report-corrected-note" dangerouslySetInnerHTML={richHtml(msg('report-corrected-note'))} /> : null;
+}
+
+/** One statement: a bar per round it was in, each marked with its round's symbol when the
+ *  report has two rounds. */
+export function ResponseCard({report, statement, marked = false}: {report: Report; statement: Statement; marked?: boolean}) {
+  const floor = report.dataAvailability.responseFloor;
+  const rounds = shownRounds(report).filter((round) => tallyOf(statement, round));
+  return <div className="report-card">
+    <p className="report-stmt-text"><StatementLine statement={statement} />{marked && <ClearMajorityMark statement={statement} />}</p>
+    <CorrectedNote statement={statement} />
+    {rounds.map((round) => <div className="report-card-round" key={round}>
+      {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
+      <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor} /></div>
+    </div>)}
+  </div>;
+}
+
+function CardList({report, statements, marked}: {report: Report; statements: Statement[]; marked?: boolean}) {
+  const msg = useMessage();
+  const card = (statement: Statement) => <ResponseCard report={report} statement={statement} marked={marked ?? false} key={statement.featuredStatementId} />;
+  return <>
+    {statements.slice(0, SECTION_ROWS).map(card)}
+    {statements.length > SECTION_ROWS && <details className="report-more">
+      <summary>{msg('report-hl-more', statements.length - SECTION_ROWS)}</summary>
+      {statements.slice(SECTION_ROWS).map(card)}
+    </details>}
+  </>;
+}
+
+/** Responses: the clear-majority lists (#699) and where people split, as statement cards. */
+export function ReportResponses({report}: {report: Report}) {
+  const msg = useMessage();
+  const rule = useClearMajorityRule(report.publication);
+  const majority = rankClearMajority(report.statements);
+  const split = rankSplit(report);
+  return <section className="report-section" aria-labelledby="report-responses">
+    <h2 className="report-section-heading" id="report-responses">{msg('report-responses-heading')}</h2>
+    <h3 className="report-section-sub-heading" id="report-clear-majority">{msg('report-clear-majority')} <HighlightPhases report={report} /></h3>
+    <p className="muted report-rule">{rule}</p>
+    {majority.length === 0 && <p>{msg('report-hl-majority-none')}</p>}
+    {(['for', 'against'] as const).map((side) => {
+      const rows = majority.filter((statement) => statement.clearMajority!.side === side);
+      return rows.length > 0 && <div key={side}>
+        <h4 className="report-section-sub-heading">{side === 'for'
+          ? msg('report-clear-majority-agree-heading')
+          : msg('report-clear-majority-disagree-heading')}</h4>
+        <CardList report={report} statements={rows} marked />
+      </div>;
+    })}
+    <h3 className="report-section-sub-heading" id="report-split">{msg('report-split-heading')} <HighlightPhases report={report} /></h3>
+    <p className="muted report-rule">{msg('report-split-rule')}</p>
+    {split.length === 0 ? <p>{msg('report-hl-split-none')}</p> : <CardList report={report} statements={split} />}
+  </section>;
+}
+
+/** The legend and one example per kind of box. The examples are pictures: the text beside
+ *  each says the same, so they are hidden from screen readers. */
+export function ReadingGuide({report}: {report: Report}) {
+  const msg = useMessage();
+  const example = report.statements.find((statement) => lastTally(report, statement)?.percentages);
+  return <>
+    <h3 className="report-section-sub-heading">{msg('report-legend-heading')}</h3>
+    <ul className="report-legend">
+      <li><span className="report-swatch report-swatch--agree" aria-hidden="true" />{msg('report-badge-agree')}</li>
+      <li><span className="report-swatch report-swatch--pass" aria-hidden="true" />{msg('report-legend-no-opinion')}</li>
+      <li><span className="report-swatch report-swatch--disagree" aria-hidden="true" />{msg('report-badge-disagree')}</li>
+      <li><span className="report-clear-majority-mark report-clear-majority-mark--for" aria-hidden="true">✓</span>{msg('report-clear-majority-for-mark')}</li>
+      <li><span className="report-clear-majority-mark report-clear-majority-mark--against" aria-hidden="true">✗</span>{msg('report-clear-majority-against-mark')}</li>
+      {Object.keys(PHASE_SYMBOL).map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
+    </ul>
+    {report.statements.some(isCorrected) && <p className="muted report-rule">{msg('report-howto-corrected')}</p>}
+    <h3 className="report-section-sub-heading">{msg('report-examples-heading')}</h3>
+    <div className="report-example">
+      <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
+      <p className="muted">{msg('report-example-card-body')}</p>
+      {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
+    </div>
+    <div className="report-example">
+      <h4 className="report-section-sub-heading">{msg('report-example-table-heading')}</h4>
+      <p className="muted">{msg('report-example-table-body')}</p>
+      {example && <div className="report-example-box" aria-hidden="true" inert><HighlightTable report={report} statements={[example]} side="agree" /></div>}
+    </div>
+  </>;
+}

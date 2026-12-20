@@ -103,7 +103,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
     </div>
     {personal && <p className="muted lens-note lens-legend">
       <span>{msg('results-lens-own-legend')}</span>
-      {(['agree', 'disagree', 'pass', null] as const).map((choice) => <span className="lens-legend-item" key={choice ?? 'none'}>
+      {(['agree', 'pass', 'disagree', null] as const).map((choice) => <span className="lens-legend-item" key={choice ?? 'none'}>
         <span className={`lens-mark-dot lens-mark-dot--${choice ?? 'none'}`} aria-hidden="true" />
         {ownAnswerLabel(msg, choice)}
       </span>)}

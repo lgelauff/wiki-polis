@@ -1,0 +1,13 @@
+-- Step 2, Proto app database (ToolsDB). One row per featured statement in the
+-- conversations @@SLUGS@@. Counts only: no argument text, pseudonyms or usernames.
+SELECT c.slug, c.polis_id, c.phase6_polis_conversation_id AS p6_polis_id,
+       f.polis_statement_id AS tid, f.phase6_polis_statement_id AS p6_tid,
+       f.suggested_by_system, f.confirmed_by_admin,
+       (SELECT COUNT(*) FROM arguments a WHERE a.featured_statement_id=f.id AND a.side='pro' AND a.hidden=0) AS args_pro,
+       (SELECT COUNT(*) FROM arguments a WHERE a.featured_statement_id=f.id AND a.side='con' AND a.hidden=0) AS args_con,
+       (SELECT COUNT(*) FROM arguments a WHERE a.featured_statement_id=f.id AND a.hidden=1) AS args_hidden,
+       (SELECT COUNT(*) FROM argument_votes av JOIN arguments a ON a.id=av.argument_id
+         WHERE a.featured_statement_id=f.id) AS arg_votes
+FROM featured_statements f JOIN conversations c ON c.id=f.conversation_id
+WHERE c.slug IN (@@SLUGS@@)
+ORDER BY c.slug, f.polis_statement_id;

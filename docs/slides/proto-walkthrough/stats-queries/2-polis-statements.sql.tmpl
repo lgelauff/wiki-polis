@@ -1,0 +1,21 @@
+-- Step 2, Polis Postgres (VPS). One row per statement, for the conversations listed in
+-- @@ZINVITES@@ (first round and informed round). Includes statement text: owner OK 2026-12-10.
+-- No pid of voters, no xid. author_is_seed tells organizer seeds from participant statements.
+COPY (
+WITH z AS (SELECT zid, zinvite FROM zinvites WHERE zinvite IN (@@ZINVITES@@)),
+v AS (SELECT zid, tid, count(*) AS responses,
+             sum((vote=-1)::int) AS agree, sum((vote=0)::int) AS pass, sum((vote=1)::int) AS disagree
+      FROM votes_latest_unique WHERE zid IN (SELECT zid FROM z) GROUP BY zid, tid),
+m AS (SELECT DISTINCT ON (zid) zid, data FROM math_main
+      WHERE zid IN (SELECT zid FROM z) ORDER BY zid, modified DESC),
+gac AS (SELECT m.zid, (e.key)::int AS tid, (e.value)::text::float AS group_aware_consensus
+        FROM m, json_each((m.data->'group-aware-consensus')::json) e)
+SELECT z.zinvite, c.tid, c.is_seed, c.is_meta, c.mod, c.active,
+       to_timestamp(c.created/1000)::date AS created,
+       coalesce(v.responses,0) AS responses, coalesce(v.agree,0) AS agree,
+       coalesce(v.pass,0) AS pass, coalesce(v.disagree,0) AS disagree,
+       gac.group_aware_consensus, c.txt
+FROM comments c JOIN z USING (zid)
+LEFT JOIN v USING (zid, tid) LEFT JOIN gac USING (zid, tid)
+ORDER BY z.zinvite, c.tid
+) TO STDOUT WITH CSV HEADER;
