@@ -193,8 +193,10 @@ def test_a_failed_publication_leaves_the_route_and_phase_as_they_were(
         except RuntimeError:
             response = None
     assert response is None or response.status_code == 500
-    db.session.rollback()
-    db.session.refresh(conversation)
+    # A later write in the same session commits whatever the failure left pending; the
+    # rollback in publish_final_report is what keeps the shorter route out of it.
+    db.session.commit()
+    db.session.expire_all()
     assert conversation.phase_route == 'default_7'
     assert conversation.phase_personal_results is True
     assert conversation.phase_public_results is not True
