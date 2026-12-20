@@ -26,7 +26,7 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 Any PR that changes who may do what updates this table. Per route: [`docs/route_authorization_matrix.md`](docs/route_authorization_matrix.md); per admin page: [`docs/admin_site_map.md`](docs/admin_site_map.md).
 
-Moderator and organizer rights hold for their own consultation only. A site admin passes every consultation's checks with or without a role there, except where a note says otherwise. Cells marked *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* are decided but not yet in the code: today they are no.
+Moderator and organizer rights hold for their own consultation only. A site admin passes every consultation's checks with or without a role there, except where a note says otherwise. Cells marked *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* are decided but not yet in the code: today they are no, or possible only indirectly.
 
 | Action | Moderator | Organizer | Site admin |
 |---|---|---|---|
