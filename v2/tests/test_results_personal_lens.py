@@ -1228,16 +1228,14 @@ def test_every_small_table_is_shown_whole_or_withheld_whole():
         # The view opens only on a pair whose two by two table is shown.
         assert (pairs['default'] is not None) is (expected['quadrants'] == 'shown')
 
-        # The flow: withheld whole below the floor; otherwise every move (off the diagonal)
-        # of 1 to 4 people is None, decided here and not in the browser; the rest exact.
+        # The flow: withheld whole below the floor; otherwise every cell exact, a move of
+        # 1 to 4 people included ("fewer than 5" is the page's display choice, 2026-12-20).
         change = build_answer_changes({60: counts}, [(1, 60)], floor=10)[0]
         if expected['grid'] == 'floor':
             assert change == {'featuredStatementId': 1, 'belowFloor': True, 'counts': None}
         else:
             assert change['belowFloor'] is False
-            assert change['counts'] == [
-                [None if r != c and 0 < grid[r][c] < 5 else grid[r][c] for c in range(3)]
-                for r in range(3)]
+            assert change['counts'] == grid
             assert all(1 <= grid[r][c] <= 4 for r in range(3) for c in range(3)
                        if change['counts'][r][c] is None)
         seen.add((expected['grid'], expected['quadrants']))

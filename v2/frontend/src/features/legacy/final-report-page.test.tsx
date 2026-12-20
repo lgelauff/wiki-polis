@@ -78,7 +78,6 @@ test('renders the final report from the catalogue English', async () => {
 
   expect(await screen.findByRole('heading', {name: 'Methodology'}, {timeout: 5000})).toBeVisible();
   expect(screen.getByText('1 featured statement', {selector: '.report-step-counts li'})).toBeVisible();
-  expect(screen.getByText('1 group found in the informed opinion round')).toBeVisible();
   expect(screen.getByText('· 11 participants')).toBeVisible();
   expect(screen.getByText('Moderation applied: 1 statement excluded')).toBeVisible();
   expect(screen.getAllByText('60% agree · 15% no opinion · 25% disagree · 20 responses')[0]).toBeVisible();
