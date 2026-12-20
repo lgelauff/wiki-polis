@@ -162,11 +162,11 @@ pseudonym.
 ## Admin API — `/api/v1/admin/*`
 
 36 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
-global-admin-only, conversation-scoped acts are moderator-or-better, and seven routes (phase, recommendation
-tier, settings, statement-moderation policy, Phase 6 initialization, and adding or
-removing invitations) are organizer-or-better. Publishing the final report, pausing, archiving,
-scheduling a transition and setting the phase set are deliberately *not* available to a
-conversation organizer — a conversation-scoped organizer cannot end a consultation.
+global-admin-only, conversation-scoped acts are moderator-or-better, and nine routes (phase, recommendation
+tier, settings, statement-moderation policy, Phase 6 initialization, adding or
+removing invitations, publishing the final report and the report preview) are organizer-or-better.
+Pausing, archiving, deleting and setting the phase set are deliberately *not* available to a
+conversation organizer — a conversation-scoped organizer can publish the report (owner, 2026-12-20) but cannot archive or delete a consultation.
 
 One row carries a clarification a table of routes cannot know: role *grant* is
 global-admin-only even though role *listing* is moderator-gated
