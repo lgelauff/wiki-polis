@@ -236,8 +236,8 @@ export function ReportHighlights({report}: {report: Report}) {
   return <section className="report-section report-highlights" aria-labelledby="report-highlights">
     <div className="report-hl-head">
       <h2 className="report-section-heading" id="report-highlights">{msg('report-hl-heading')}</h2>
-      <p className="report-hl-key">{(report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.key !== 'public_results' && phase.state !== 'not_started')
-        .map((phase) => <PhaseChip phase={phase.key} key={phase.key} />)}</p>
+      {/* A chip per round whose figures Highlights shows: the key to the symbols below. */}
+      <p className="report-hl-key">{shownRounds(report).map((round) => <PhaseChip phase={ROUND_PHASE[round]} key={round} />)}</p>
     </div>
     <ul className="report-hl-list">
       <li>

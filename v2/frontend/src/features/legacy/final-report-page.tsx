@@ -131,15 +131,15 @@ function RoundComparison({statements, floor, preview}: {statements: Statement[];
   </div>;
 }
 
-function OpinionGroups({groups, heading, preview}: {
-  groups: Report['opinionGroups']; heading: string; preview: boolean;
+function OpinionGroups({groups, heading, sub, preview}: {
+  groups: Report['opinionGroups']; heading: string; sub: string; preview: boolean;
 }) {
   const msg = useMessage();
   const percentage = useReportedPercentFormat();
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
   return <div className="report-section">
-    <h2 className="report-section-heading">{heading} <span className="report-section-sub">{msg('report-groups-sub', groups.length)}</span></h2>
+    <h2 className="report-section-heading">{heading} <span className="report-section-sub">{sub}</span></h2>
     {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>}
     {groups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
       <p className="results-group-heading">
@@ -166,8 +166,8 @@ function ReportOpinionGroups({report}: {report: Report}) {
   if (!initial.length && !report.opinionGroups.length) return null;
   return <>
     {preview && (initial.length > 0 || report.opinionGroups.length > 0) && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
-    <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
-    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
+    <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} sub={msg('report-initial-groups-sub', initial.length)} preview={preview} />
+    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} sub={msg('report-groups-sub', report.opinionGroups.length)} preview={preview} />
   </>;
 }
 
@@ -257,7 +257,8 @@ function Methodology({informed, preview}: {informed: InformedRound; preview: boo
       </>}
       <h4 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h4>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
-      <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
+      {/* An open question for the organizers, not for readers of the report. */}
+      {preview && <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>}
     </>}
     <h4 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
