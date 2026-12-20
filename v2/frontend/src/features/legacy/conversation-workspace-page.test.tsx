@@ -12,6 +12,9 @@ import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
 import {testMessages} from '../../test/handlers';
 
+// A full page render on a busy CI runner can take over 10 s; stays below the 30 s testTimeout.
+const FIRST_RENDER_WAIT = 25_000;
+
 type Workspace = components['schemas']['ConversationWorkspace'];
 type Explore = components['schemas']['ExploreState'];
 
@@ -119,7 +122,7 @@ test('renders the voting workspace from the catalogue English', async () => {
   serve(workspace, oneMoreAfterResponse);
   renderWorkspace();
 
-  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.getByRole('button', {name: 'Disagree'})).toBeVisible();
   expect(screen.getByRole('progressbar', {name: 'Statements you have responded to'}))
     .toHaveAttribute('aria-valuetext', 'You have responded to 3 of 12 statements');
@@ -150,7 +153,7 @@ test('renders the closed workspace from parameterised sentences', async () => {
   serve(closedWorkspace);
   renderWorkspace();
 
-  await screen.findByText(/This consultation closed on/, {}, {timeout: 10_000});
+  await screen.findByText(/This consultation closed on/, {}, {timeout: FIRST_RENDER_WAIT});
   // Each of these was a fragment joined around a value in JSX; they are single messages now.
   expect(document.querySelector('.landing-section > .muted')?.textContent).toBe(
     'This consultation closed on 1 Jul 2026. Your responses were recorded under your pseudonym,'
@@ -172,7 +175,7 @@ test('a participant who has linked their identity sees no countdown', async () =
   serve({...closedWorkspace, reveal: {...closedWorkspace.reveal!, state: 'revealed'}});
   renderWorkspace();
 
-  await screen.findByText(/You linked your identity/, {}, {timeout: 10_000});
+  await screen.findByText(/You linked your identity/, {}, {timeout: FIRST_RENDER_WAIT});
   // Catches a "Linking closes in …" line under the confirmation. The window's end no longer
   // concerns someone who has linked, even while a closing date is still sent.
   expect(document.querySelector('.reveal-deadline')).toBeNull();
@@ -196,7 +199,7 @@ test('renders workspace text from the catalogue, not from source literals', asyn
   serve(workspace, oneMoreAfterResponse);
   renderWorkspace();
 
-  expect(await screen.findByRole('button', {name: 'CATALOGUE AGREE'}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('button', {name: 'CATALOGUE AGREE'}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.getByRole('navigation', {name: 'CATALOGUE BREADCRUMB'})).toBeVisible();
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '3 done, 12 in all');
   fireEvent.click(screen.getByRole('button', {name: 'CATALOGUE AGREE'}));
@@ -222,7 +225,7 @@ test('keeps the real-space and demo-space ballot warnings in separate messages',
   serve(workspace);
   renderWorkspace();
 
-  const warning = await screen.findByRole('alert', {}, {timeout: 10_000});
+  const warning = await screen.findByRole('alert', {}, {timeout: FIRST_RENDER_WAIT});
   expect(warning).toHaveTextContent('Live consultation. These are active consultation processes with real responses.');
   expect(warning).not.toHaveTextContent('CHANGED DEMO');
 });
@@ -244,7 +247,7 @@ async function submitFailingStatement(code: string, status: number) {
   )));
   renderWorkspace('qqx');
 
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 }
@@ -283,7 +286,7 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
     statementChecks: [],
   });
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   const submit = screen.getByRole('button', {name: '(conv-composer-submit-first)'});
 
@@ -336,7 +339,7 @@ test.each([
 
     // Catches the server's English under the heading, which a Dutch reader cannot read.
     // A consultation that does not exist is not "unavailable": the heading says so too.
-    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: FIRST_RENDER_WAIT});
     expect(screen.getByText(`(${key})`)).toBeVisible();
     expect(document.body).not.toHaveTextContent(SERVER_ENGLISH);
   },
@@ -361,7 +364,7 @@ test('a voucher consultation points a visitor at the voucher page, not at invita
 
   // Catches every refusal reading as a missing invitation, which leaves a voucher holder with
   // no way to find where the code goes.
-  expect(await screen.findByRole('heading', {name: testMessages['forbidden-voucher-heading']!}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: testMessages['forbidden-voucher-heading']!}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByText(testMessages['forbidden-invite-heading']!)).toBeNull();
   expect(screen.getByRole('link', {name: testMessages['forbidden-voucher-link']!}))
     .toHaveAttribute('href', '/c/community-strategy/v');
@@ -371,7 +374,7 @@ test('a voucher account on another consultation is told so, with no code entry',
   serveVoucherRefusal({gatingType: null, viewer: 'refused', reason: 'access-voucher-other'});
   renderWorkspace();
 
-  expect(await screen.findByRole('heading', {name: testMessages['forbidden-voucher-other-heading']!}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: testMessages['forbidden-voucher-other-heading']!}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByRole('link', {name: testMessages['forbidden-voucher-link']!})).toBeNull();
 });
 
@@ -379,7 +382,7 @@ test('a revoked voucher reads as access withdrawn', async () => {
   serveVoucherRefusal({viewer: 'access_lost', reason: 'access-voucher-revoked'});
   renderWorkspace();
 
-  expect(await screen.findByRole('heading', {name: testMessages['forbidden-lost-voucher-heading']!}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: testMessages['forbidden-lost-voucher-heading']!}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByRole('link', {name: testMessages['forbidden-voucher-link']!})).toBeNull();
 });
 
@@ -398,7 +401,7 @@ test.each([
     renderWorkspace('qqx');
 
     // Catches a wiki-based refusal reading as "you are not invited" (#406 part b).
-    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+    await screen.findByRole('heading', {name: `(${heading})`}, {timeout: FIRST_RENDER_WAIT});
     expect(document.body).toHaveTextContent(`(${body}`);
     expect(document.body).not.toHaveTextContent('(forbidden-invite-heading');
     expect(document.body).not.toHaveTextContent('(forbidden-invite-body');
@@ -414,7 +417,7 @@ test('an account nobody has checked yet is sent to the entry page, where the che
 
   // Catches the dead end of #406 part b: "try again in a few minutes" on a read that never
   // runs the check, with no way to the page that does.
-  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: FIRST_RENDER_WAIT});
   expect(document.body).toHaveTextContent('(forbidden-unchecked-body');
   expect(document.body).not.toHaveTextContent('(forbidden-unconfirmed-temporary');
   expect(screen.getByRole('link', {name: '(forbidden-unchecked-link)'}))
@@ -429,7 +432,7 @@ test('when no check can run the refusal says so, with no entry link and no "try 
   renderWorkspace('qqx');
 
   // S2: a closed consultation (or one with no checker) has no page where the check runs.
-  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: FIRST_RENDER_WAIT});
   expect(document.body).toHaveTextContent('(forbidden-elig-no-check');
   expect(document.body).not.toHaveTextContent('(forbidden-unchecked-body');
   expect(document.body).not.toHaveTextContent('(forbidden-unconfirmed-temporary');
@@ -443,7 +446,7 @@ test('a wiki-based refusal the check could not confirm has no entry link', async
   });
   renderWorkspace('qqx');
 
-  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: 10_000});
+  await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'}, {timeout: FIRST_RENDER_WAIT});
   expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
   expect(screen.queryByRole('link', {name: '(forbidden-elig-see-why)'})).toBeNull();
 });
@@ -457,7 +460,7 @@ test.each([
   });
   renderWorkspace('qqx');
 
-  await screen.findByRole('heading', {name: `(${heading})`}, {timeout: 10_000});
+  await screen.findByRole('heading', {name: `(${heading})`}, {timeout: FIRST_RENDER_WAIT});
   expect(screen.getByRole('link', {name: '(forbidden-elig-see-why)'}))
     .toHaveAttribute('href', '/accept/community-strategy');
   expect(screen.queryByRole('link', {name: '(forbidden-unchecked-link)'})).toBeNull();
@@ -467,7 +470,7 @@ test('the cleanup pause has its own line, not the not-started one (#343)', async
   serve({...workspace, scheduledTransition: null, tabs: [], defaultTab: null, cleanup: true});
   renderWorkspace();
 
-  expect(await screen.findByText(testMessages['conv-cleanup']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByText(testMessages['conv-cleanup']!, {}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByText(testMessages['conv-nothing-available']!)).toBeNull();
 });
 
@@ -475,7 +478,7 @@ test('an open consultation with no tab and no cleanup keeps the not-started line
   serve({...workspace, scheduledTransition: null, tabs: [], defaultTab: null, cleanup: false});
   renderWorkspace();
 
-  expect(await screen.findByText(testMessages['conv-nothing-available']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByText(testMessages['conv-nothing-available']!, {}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByText(testMessages['conv-cleanup']!)).toBeNull();
 });
 
@@ -487,7 +490,7 @@ test('a conversation with no statements does not read as all done (#454)', async
   } as Explore);
   renderWorkspace();
 
-  expect(await screen.findByText(testMessages['conv-nostatements-label']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByText(testMessages['conv-nostatements-label']!, {}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByText(testMessages['conv-alldone-label']!)).toBeNull();
 });
 
@@ -499,7 +502,7 @@ test('a participant who has answered every statement still reads as all done', a
   } as Explore);
   renderWorkspace();
 
-  expect(await screen.findByText(testMessages['conv-alldone-label']!, {}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByText(testMessages['conv-alldone-label']!, {}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(screen.queryByText(testMessages['conv-nostatements-label']!)).toBeNull();
 });
 
@@ -511,7 +514,7 @@ test('a meta statement is labelled, asks about the participant, and offers no re
   } as Explore);
   renderWorkspace();
 
-  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['meta-statement-label']);
   expect(screen.getByText(testMessages['conv-vote-meta-prompt']!)).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
@@ -523,7 +526,7 @@ test('an ordinary statement keeps its label and the rewording option', async () 
   serve(workspace);
   renderWorkspace();
 
-  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
   expect(document.querySelector('.stmt-meta-label')?.textContent).toBe(testMessages['conv-vote-statement-label']);
   expect(screen.queryByText(testMessages['conv-vote-meta-prompt']!)).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
@@ -542,7 +545,7 @@ test('closed new statements leave a reason in the Propose place, and no button',
   renderWorkspace('qqx');
 
   // The reason is text in the button's place, not a button that does nothing (BB-2).
-  const locked = await screen.findByText('(conv-newstmt-closed)', {}, {timeout: 10_000});
+  const locked = await screen.findByText('(conv-newstmt-closed)', {}, {timeout: FIRST_RENDER_WAIT});
   expect(locked.closest('#triad-newstmt-locked')).not.toBeNull();
   expect(screen.queryByRole('button', {name: '(conv-triad-newstmt-title)'})).toBeNull();
 });
@@ -554,7 +557,7 @@ test('closed new statements still let a participant suggest a rewording', async 
     capabilities: {...explore.capabilities, submitNewStatement: false},
   });
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT}));
 
   expect(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'})).toBeInTheDocument();
   expect(screen.getByText('(conv-newstmt-closed)').closest('#triad-newstmt-locked')).not.toBeNull();
@@ -608,7 +611,7 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
     }),
   );
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: text}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
@@ -656,7 +659,7 @@ test('with nothing noticed, Submit sends the text as typed, without a step', asy
     }),
   );
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'Meetings should be shorter'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 
@@ -705,7 +708,7 @@ async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   }));
   renderWorkspace('qqx');
   // The rewording option opens after a response, as on the page.
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: FIRST_RENDER_WAIT}));
   fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});

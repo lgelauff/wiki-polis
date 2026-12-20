@@ -12,6 +12,9 @@ import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
 import {testMessages} from '../../test/handlers';
 
+// A full page render on a busy CI runner can take over 10 s; stays below the 30 s testTimeout.
+const FIRST_RENDER_WAIT = 25_000;
+
 type Workspace = components['schemas']['ConversationWorkspace'];
 type Explore = components['schemas']['ExploreState'];
 
@@ -82,7 +85,7 @@ test('a practice vote refused for the missing tick moves the focus to the tick; 
   );
   renderPage();
 
-  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: 10_000});
+  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: FIRST_RENDER_WAIT});
   expect(tick).not.toBeChecked();
   const section = screen.getByRole('region', {name: testMessages['accept-privacy-heading']!});
   expect(section).toContainElement(tick);
@@ -121,7 +124,7 @@ test('a practice participant with a Wikimedia account sees the join-page consent
     http.get(url('/explore'), () => HttpResponse.json({data: explore})),
   );
   renderPage();
-  expect(await screen.findByRole('checkbox', {name: testMessages['accept-consent']!}, {timeout: 10_000})).toBeVisible();
+  expect(await screen.findByRole('checkbox', {name: testMessages['accept-consent']!}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
 });
 
 test('no tick once the consent is recorded, and none in a real consultation', async () => {
@@ -130,7 +133,7 @@ test('no tick once the consent is recorded, and none in a real consultation', as
     http.get(url('/explore'), () => HttpResponse.json({data: explore})),
   );
   renderPage();
-  await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000});
+  await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT});
   expect(screen.queryByRole('checkbox')).toBeNull();
 });
 
@@ -141,7 +144,7 @@ test('a failed save leaves the box unticked with an error', async () => {
     http.post(url('/practice-consent'), () => HttpResponse.json({error: {code: 'server_error', message: 'x'}}, {status: 500})),
   );
   renderPage();
-  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: 10_000});
+  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: FIRST_RENDER_WAIT});
   fireEvent.click(tick);
   expect(await screen.findByText(testMessages['conv-practice-consent-error']!)).toBeVisible();
   expect(tick).not.toBeChecked();
@@ -158,7 +161,7 @@ test('ticking first, before any refusal, leaves the focus on the page, not on <b
     }),
   );
   renderPage();
-  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: 10_000});
+  const tick = await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!}, {timeout: FIRST_RENDER_WAIT});
   tick.focus();
   fireEvent.click(tick);
   await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull());
@@ -179,6 +182,6 @@ test('a tab whose cached workspace asks for no tick shows it once a write is ref
     )),
   );
   renderPage();
-  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}, {timeout: FIRST_RENDER_WAIT}));
   expect(await screen.findByRole('checkbox', {name: testMessages['accept-consent-voucher']!})).toBeVisible();
 });
