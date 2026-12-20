@@ -111,7 +111,7 @@ export function byNumber(left: {statement: Statement; order: number}, right: {st
 }
 
 /** The statement's number, as organizers see it (#N). */
-export function StatementNumber({statement}: {statement: Statement}) {
+export function StatementNumber({statement}: {statement: Pick<Statement, 'number' | 'statement' | 'originalStatement'>}) {
   const msg = useMessage();
   const locale = useLocale();
   // A corrected statement (#600) carries a letter, as in "#14a": derived, nothing stored.
@@ -372,11 +372,12 @@ export function isCorrected(statement: Pick<Statement, 'statement' | 'originalSt
     && wordDiff(statement.originalStatement, statement.statement).some((part) => part.kind === 'removed' || part.kind === 'added');
 }
 
-/** A statement's text in a card of the report body. A corrected one shows the correction
- *  inline, the removed words struck and the added ones underlined (#600, owner Q155);
- *  screen readers hear which is which, not only the styling. Everywhere else (table
- *  headings, captions, options) the report shows the corrected text only (owner, 2026-12-20). */
-export function StatementLine({statement}: {statement: Statement}) {
+/** A statement's text in a card of the report body, and in an opened statement family
+ *  (owner Q57). A corrected one shows the correction inline, the removed words struck and
+ *  the added ones underlined (#600, owner Q155); screen readers hear which is which, not
+ *  only the styling. Everywhere else (table headings, captions, options) the report shows
+ *  the corrected text only (owner, 2026-12-20). */
+export function StatementLine({statement}: {statement: Pick<Statement, 'statement' | 'originalStatement'>}) {
   const msg = useMessage();
   if (!isCorrected(statement)) return <>{statement.statement}</>;
   return <>
@@ -390,7 +391,7 @@ export function StatementLine({statement}: {statement: Statement}) {
 }
 
 /** The line under a corrected statement's card: what was corrected and which responses count. */
-export function CorrectedNote({statement}: {statement: Statement}) {
+export function CorrectedNote({statement}: {statement: Pick<Statement, 'statement' | 'originalStatement'>}) {
   const msg = useMessage();
   return isCorrected(statement) ? <p className="muted report-corrected-note" dangerouslySetInnerHTML={richHtml(msg('report-corrected-note'))} /> : null;
 }

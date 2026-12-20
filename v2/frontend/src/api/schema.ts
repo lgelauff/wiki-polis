@@ -3678,7 +3678,10 @@ export interface components {
                 wordings: {
                     /** @description The Explore statement number. */
                     number: number;
+                    /** @description The latest wording: a statement the organizers corrected (#600) shows its correction. */
                     statement: string;
+                    /** @description A corrected statement's round-1 wording (#600); null when not corrected. */
+                    originalStatement: string | null;
                     /** @description 0 for the original, 1 for an edit of it, and so on. */
                     depth: number;
                     /** @description Written by the organizers. */

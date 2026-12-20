@@ -3747,10 +3747,13 @@ def _report_statement_families(conv, *, excluded_tids=frozenset(), excluded_pids
                  if len(linked) > 1 else {})
         return statement_families.build_families(published, parents, counts, pairs)
 
-    return _phase6_agg_cached(
+    block = _phase6_agg_cached(
         ('families', conv.id, conv.polis_id, tuple(sorted(excluded_tids)), tuple(sorted(excluded_pids))),
         _read, cacheable=lambda value: value is not None,
     )
+    # A corrected statement (#600) shows its latest wording, as on its card (owner Q57).
+    # Applied after the cache, so the cache holds the voting service's text only.
+    return statement_families.with_corrections(block, corrections(db.session, conv.id))
 
 
 def _own_explore_votes(
