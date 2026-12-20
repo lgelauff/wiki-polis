@@ -2235,6 +2235,8 @@ export interface components {
             title: string;
             introHtml: string;
             outroHtml: string;
+            /** @description Optional (#688): at most 40 characters once trimmed; empty clears it. Left out, the stored short title stays. */
+            shortTitle?: string;
             /** @enum {string} */
             accessPolicy: "public" | "invite_only" | "demo";
             gated: boolean;
@@ -2322,6 +2324,8 @@ export interface components {
         AdminSettings: {
             conversation: {
                 id: number;
+                /** @description The short title (#688), empty when none is given: reminders and the updates download then use the full title. */
+                shortTitle?: string;
                 slug: string;
                 title: string;
                 introHtml: string;

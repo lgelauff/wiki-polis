@@ -6120,6 +6120,7 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
         may_switch_demo=_is_global_admin(),
         eligibility_policies=_eligibility_policies,
         eligibility_configured=_eligibility_configured(),
+        short_title=body.get('shortTitle'),
     )
     return {
         'changed': result.changed,

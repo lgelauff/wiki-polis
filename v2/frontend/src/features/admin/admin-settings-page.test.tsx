@@ -1504,3 +1504,18 @@ test('a moderator reads whether new statements are closed as text, with no check
   expect(screen.queryByRole('checkbox', {name: testMessages['stmts-new-closed-label']!})).toBeNull();
   expect(screen.getByText(testMessages['stmts-new-closed-label']!)).toBeVisible();
 });
+
+test('the short title is saved with Basics (#688)', async () => {
+  serve({...settings, conversation: {...settings.conversation, shortTitle: 'old words'}});
+  const sent = recordPuts();
+  renderPage('basics');
+
+  const field = await screen.findByLabelText('Short title', {}, {timeout: 10_000});
+  expect(field).toHaveValue('old words');
+  expect(field).toHaveAttribute('maxLength', '40');
+  fireEvent.change(field, {target: {value: 'blocking users'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({shortTitle: 'blocking users', title: 'Community strategy'});
+});

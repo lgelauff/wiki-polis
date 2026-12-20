@@ -156,6 +156,7 @@ TAGS:
     - admin-label-intro
     - admin-label-outro
     - admin-label-route
+    - admin-label-short-title
     - admin-label-slug
     - admin-label-title
     - admin-label-wm-username
@@ -332,6 +333,7 @@ TAGS:
     - admin-shell-role-site-admin
     - admin-shell-sections
     - admin-shell-switch-aria
+    - admin-short-title-help
     - admin-site-admin-configured
     - admin-site-already-configured
     - admin-site-configured-protected

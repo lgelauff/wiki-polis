@@ -658,6 +658,8 @@
 	"admin-label-slug": "Form label for the conversation slug.",
 	"admin-slug-title": "Tooltip/validation hint for the slug field.",
 	"admin-label-title": "Form label for the conversation title.\n{{Identical|Title}}",
+	"admin-label-short-title": "Label of the optional short-title field in a consultation's settings, next to the title (#688). At most 40 characters; used in update mails, the platform's reminders and the updates download.",
+	"admin-short-title-help": "Help text under {{msg-proto|admin-label-short-title}} in a consultation's settings. \"Consultation on blocking users\" is an example of a mail subject start; translate it as such.",
 	"admin-label-route": "Form label for the phase-route select.",
 	"admin-label-elig-label": "Label of the text field under {{msg-proto|admin-access-policy-label}}, shown once a policy is chosen: the organizers' own name for the policy. Choosing a policy fills it with the policy's title; the organizer may reword it, for example in the consultation's language. Admin-only.",
 	"admin-access-policy-label": "Label of the field where an organizer chooses which canivote eligibility policy a participant's Wikimedia account must meet (canivote is the service that checks it). The field is a text box with a drop-down list: typing filters the list, and only a policy chosen from the list is saved. On Settings › Access and on the New consultation form. Admin-only.",

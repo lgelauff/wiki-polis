@@ -10,7 +10,7 @@ from datetime import date
 
 from flask import Blueprint, Response, jsonify, request
 
-from db import REMINDER_CHANNELS
+from db import REMINDER_CHANNELS, SHORT_TITLE_MAX
 
 from services.invites import (
     InvitationsClosed, InvitationsNotInEffect, InviteBatchSaveError,
@@ -670,8 +670,9 @@ def register_admin_routes(
         }
         access_without_legacy_alias = access_expected - {'accessPolicy'}
         fields = {}
+        # ``shortTitle`` (#688) is optional, so a client from before it is not refused.
         if (not isinstance(body, dict)
-                or set(body) not in (
+                or set(body) - {'shortTitle'} not in (
                     legacy_expected, access_expected, access_without_legacy_alias,
                 )):
             return error_response(
@@ -681,6 +682,9 @@ def register_admin_routes(
         if (not isinstance(body['title'], str) or not body['title'].strip()
                 or len(body['title'].strip()) > 255):
             fields['title'] = ['Write a title up to 255 characters.']
+        if 'shortTitle' in body and (not isinstance(body['shortTitle'], str)
+                                     or len(body['shortTitle'].strip()) > SHORT_TITLE_MAX):
+            fields['shortTitle'] = [f'Write at most {SHORT_TITLE_MAX} characters.']
         for key in ('introHtml', 'outroHtml', 'eligibilityEventId', 'eligibilityLabel'):
             if not isinstance(body[key], str):
                 fields[key] = ['Use text.']

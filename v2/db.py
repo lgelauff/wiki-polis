@@ -12,6 +12,7 @@ db = SQLAlchemy()
 ACCESS_POLICIES = ('public', 'invite_only', 'demo')
 GATING_TYPES   = ('invite_only', 'voucher', 'wiki_based')
 ADMIN_ROLES     = ('moderator', 'organizer')   # conversation-scoped; site-wide access is Participant.is_global_admin
+SHORT_TITLE_MAX = 40   # characters in a consultation's short title (#688)
 ARGUMENT_SIDES  = ('pro', 'con')
 FLAG_CONTENT_TYPES = ('statement', 'argument')
 FLAG_CATEGORIES = ('personal_attack', 'privacy', 'off_topic', 'other')
@@ -84,6 +85,10 @@ class Conversation(db.Model):
     slug         = db.Column(db.String(80), nullable=False, unique=True)
     polis_id     = db.Column(db.String(50), nullable=False, unique=True)  # Polis zinvite
     title        = db.Column(db.String(255), nullable=False)
+    # A few words for update mails and reminders (#688), at most SHORT_TITLE_MAX characters;
+    # None when the organizer gave none, and then the full title is used
+    # (``services.reminders.mail_title``).
+    short_title  = db.Column(db.String(SHORT_TITLE_MAX), nullable=True)
     language     = db.Column(db.String(10), nullable=False, default='en')  # BCP 47 tag
     intro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
     outro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
