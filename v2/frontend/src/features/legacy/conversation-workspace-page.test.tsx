@@ -100,6 +100,10 @@ function renderWorkspace(locale = 'en') {
 
 const VOTE_URL = new URL('/api/v1/conversations/community-strategy/statements/:statementId/vote', globalThis.location.origin).toString();
 
+/** Propose unlocks at five responses here, so one response after the three already given
+ *  leaves it locked with one to go. */
+const oneMoreAfterResponse = {...explore, newStatement: {...explore.newStatement, unlockAfter: 5}} as Explore;
+
 function serve(payload: Workspace, state: Explore = explore) {
   server.use(
     http.get(WORKSPACE_URL, () => HttpResponse.json({data: payload})),
@@ -112,7 +116,7 @@ function serve(payload: Workspace, state: Explore = explore) {
 }
 
 test('renders the voting workspace from the catalogue English', async () => {
-  serve(workspace);
+  serve(workspace, oneMoreAfterResponse);
   renderWorkspace();
 
   expect(await screen.findByRole('button', {name: 'Agree'}, {timeout: 10_000})).toBeVisible();
@@ -189,7 +193,7 @@ test('renders workspace text from the catalogue, not from source literals', asyn
     'conv-scheduled-transition': 'Then <em>$1</em> at $2, catalogue-side.',
     'conv-doc-title': 'Workspace for $1',
   })));
-  serve(workspace);
+  serve(workspace, oneMoreAfterResponse);
   renderWorkspace();
 
   expect(await screen.findByRole('button', {name: 'CATALOGUE AGREE'}, {timeout: 10_000})).toBeVisible();
