@@ -23,9 +23,9 @@ type Catalog = components['schemas']['AdminCatalog'];
 type CreateRequest = components['schemas']['AdminConversationCreateRequest'];
 type Row = Catalog['conversations'][number];
 type Duplicate = components['schemas']['AdminConversationDuplicate'];
-/** The duplicate being prepared (#408): what the request sends, plus the source's title and
- *  whether it is a practice item, which only the form needs. */
-type DuplicateDraft = Duplicate & {sourceTitle: string; sourcePractice: boolean};
+/** The duplicate being prepared (#408): what the request sends, plus the source's title,
+ *  which only the form needs. */
+type DuplicateDraft = Duplicate & {sourceTitle: string};
 
 const emptyConversation: CreateRequest = {
   slug: '', title: '', introHtml: '', outroHtml: '', accessPolicy: 'public',
@@ -161,7 +161,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const creation = useMutation({
     mutationFn: () => postAdminConversation(duplicate ? {...draft, duplicate: {
       sourceId: duplicate.sourceId, seedStatements: duplicate.seedStatements,
-      roles: duplicate.roles, archiveSource: duplicate.archiveSource && archiveOffered,
+      roles: duplicate.roles,
     }} : draft, csrfToken),
     onSuccess: (result) => {
       const failed = result.duplicate?.seedStatements?.failed ?? 0;
@@ -211,20 +211,22 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   });
 
   /** Fill New consultation from a source (#408): its texts, access and route; a new slug is
-   *  the site admin's to give. `real` is the practice-to-real offer from Settings. */
+   *  the site admin's to give. The title is the source's with "copy" added, still editable.
+   *  `real` is the practice-to-real offer from Settings: the copy is open, and the practice
+   *  consultation stays as it is next to it (owner, 2026-12-20). */
   async function startDuplicate(row: Row, real = false) {
     const settings = await queryClient.fetchQuery(adminSettingsQuery(row.id));
     const source = settings.conversation;
     const practice = source.accessPolicy === 'demo';
     setDraft({
       ...emptyConversation,
-      title: source.title, introHtml: source.introHtml, outroHtml: source.outroHtml,
+      title: msg('admin-duplicate-title', source.title), introHtml: source.introHtml, outroHtml: source.outroHtml,
       accessPolicy: real && practice ? 'public' : source.accessPolicy,
       phaseRoute: source.phaseRoute,
     });
     setDuplicate({
-      sourceId: row.id, sourceTitle: source.title, sourcePractice: practice,
-      seedStatements: false, roles: false, archiveSource: real && practice,
+      sourceId: row.id, sourceTitle: source.title,
+      seedStatements: false, roles: false,
     });
     setCreateError(null);
     setCreatedLink(null);
@@ -252,16 +254,11 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the link it came from
   }, [requested, requestedReal, data.conversations]);
 
-  // The archive tick is offered only for a practice source made real, as the server allows.
-  const archiveOffered = Boolean(duplicate?.sourcePractice && draft.accessPolicy !== 'demo');
-
   function submitConversation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     // Cleared first, so a second refusal puts the alert back and it is announced again.
     setCreateError(null);
     setCreatedLink(null);
-    if (duplicate && archiveOffered && duplicate.archiveSource
-        && !globalThis.confirm(msg('admin-duplicate-archive-confirm', duplicate.sourceTitle))) return;
     creation.mutate();
   }
 
@@ -336,7 +333,6 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
             {duplicate && <>
               <label className="checkbox-label"><input type="checkbox" checked={duplicate.seedStatements} onChange={(event) => setDuplicate({...duplicate, seedStatements: event.target.checked})} />{msg('admin-duplicate-seed')}</label>
               <label className="checkbox-label"><input type="checkbox" checked={duplicate.roles} onChange={(event) => setDuplicate({...duplicate, roles: event.target.checked})} />{msg('admin-duplicate-roles')}</label>
-              {archiveOffered && <label className="checkbox-label"><input type="checkbox" checked={duplicate.archiveSource} onChange={(event) => setDuplicate({...duplicate, archiveSource: event.target.checked})} />{msg('admin-duplicate-archive')}</label>}
             </>}
             <div className="admin-form__actions">
               <button type="submit" className="admin-button admin-button--primary" disabled={creation.isPending}>{msg('admin-btn-create-conv')}</button>

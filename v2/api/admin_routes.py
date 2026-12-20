@@ -181,11 +181,11 @@ def register_admin_routes(
 
     def _valid_duplicate(value) -> bool:
         return (isinstance(value, dict)
-                and set(value) == {'sourceId', 'seedStatements', 'roles', 'archiveSource'}
+                and set(value) == {'sourceId', 'seedStatements', 'roles'}
                 and isinstance(value['sourceId'], int) and not isinstance(value['sourceId'], bool)
                 and value['sourceId'] > 0
                 and all(isinstance(value[key], bool)
-                        for key in ('seedStatements', 'roles', 'archiveSource')))
+                        for key in ('seedStatements', 'roles')))
 
     @bp.get('/admin')
     def get_admin_catalog():

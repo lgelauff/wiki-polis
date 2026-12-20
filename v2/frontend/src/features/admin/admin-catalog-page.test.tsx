@@ -10,7 +10,7 @@ import {App} from '../../app';
 import {AdminCatalogPage} from './admin-catalog-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {adminCatalogFixture} from '../../test/handlers';
+import {adminCatalogFixture, testMessages} from '../../test/handlers';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {server} from '../../test/server';
 
@@ -496,7 +496,7 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
       return HttpResponse.json({data: {
         conversation: {id: 8, slug: 'community-strategy-2', title: 'Community strategy'},
         links: {manage: '/admin/conversations/8', catalog: '/api/v1/admin'},
-        duplicate: {sourceId: 7, seedStatements: {copied: 1, failed: 2}, sourceArchived: false},
+        duplicate: {sourceId: 7, seedStatements: {copied: 1, failed: 2}},
       }}, {status: 201});
     },
   ));
@@ -505,10 +505,13 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
   await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
 
   fireEvent.click(within(conversationsTable()).getByRole('button', {name: /Duplicate/}));
-  // Filled from the source's settings; the slug is the site admin's to give.
-  await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Community strategy'));
+  // Filled from the source's settings, the title marked as the copy; the slug is the site
+  // admin's to give.
+  const copyTitle = testMessages['admin-duplicate-title']!.replace('$1', 'Community strategy');
+  expect(copyTitle).not.toBe('Community strategy');
+  await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(copyTitle));
   expect(screen.getByLabelText(/^Slug/)).toHaveValue('');
-  // No archive tick: the source is not a practice item.
+  // Seeds and roles; nothing that would change the source.
   expect(screen.getAllByRole('checkbox')).toHaveLength(2);
   fireEvent.click(screen.getAllByRole('checkbox')[0]!);
   fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
@@ -516,8 +519,8 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({
-    slug: 'community-strategy-2', title: 'Community strategy', accessPolicy: 'public',
-    duplicate: {sourceId: 7, seedStatements: true, roles: false, archiveSource: false},
+    slug: 'community-strategy-2', title: copyTitle, accessPolicy: 'public',
+    duplicate: {sourceId: 7, seedStatements: true, roles: false},
   });
   // Seed statements that did not make it are said at the form, with the way to the copy.
   const alert = await screen.findByRole('alert');

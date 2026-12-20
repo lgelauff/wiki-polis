@@ -1515,7 +1515,7 @@ test('a started practice item offers a site admin a real duplicate instead (#408
   renderPage('basics');
 
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  expect(screen.getByRole('link', {name: 'Duplicate it as a real consultation'}))
+  expect(screen.getByRole('link', {name: testMessages['admin-duplicate-as-real']!}))
     .toHaveAttribute('href', '/site-admin?duplicate=7&real=1');
 });
 
@@ -1528,5 +1528,5 @@ test('the duplicate offer is not shown before the round starts or to an organize
   renderPage('basics');
 
   await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
-  expect(screen.queryByRole('link', {name: 'Duplicate it as a real consultation'})).toBeNull();
+  expect(screen.queryByRole('link', {name: testMessages['admin-duplicate-as-real']!})).toBeNull();
 });

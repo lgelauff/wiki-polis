@@ -4751,12 +4751,6 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
         source = db.session.get(Conversation, duplicate['sourceId'])
         if source is None:
             abort(404)
-        if duplicate['archiveSource'] and not (
-                source.access_policy == 'demo' and body['accessPolicy'] != 'demo'
-                and source.closed_at is None):
-            # Archiving the source is the practice-to-real offer only (owner, 2026-12-09).
-            abort(400, description='Only a practice consultation duplicated as a real one '
-                                   'can be archived by this command.')
         if duplicate['seedStatements']:
             seed_texts = duplicate_seed_texts(_load_statement_buckets(source))
             if seed_texts is None:
@@ -4817,9 +4811,9 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
 
 
 def _finish_duplicate(*, source, target, duplicate: dict, seed_texts) -> dict:
-    """What a duplicate adds once the copy exists (#408): roles, seed statements, and the
-    practice source archived. Each step is said in the receipt; a seed statement Polis
-    refuses is counted, never retried silently."""
+    """What a duplicate adds once the copy exists (#408): roles and seed statements. The
+    source is left exactly as it was (owner, 2026-12-20): the copy sits next to it. A seed
+    statement Polis refuses is counted in the receipt, never retried silently."""
     actor = _current_participant()
     actor_id = getattr(actor, 'id', None)
     # The person duplicating becomes organizer of the copy; the source's organizers and
@@ -4842,23 +4836,16 @@ def _finish_duplicate(*, source, target, duplicate: dict, seed_texts) -> dict:
             failed = len(failures)
         except PolisServerError:
             failed = len(seed_texts)
-    archived = False
-    if duplicate['archiveSource']:
-        archived = set_conversation_archived(
-            conversation=source, archived=True, clear_schedule=_clear_scheduled_transition,
-            session=db.session, audit=record_audit,
-        ) or not source.active
     record_audit(
         'conversation.duplicate', conv_id=target.id, target_type='conversation',
         target_id=source.id, roles=bool(duplicate['roles']),
         roles_granted=len(wanted), seed_statements_copied=copied,
-        seed_statements_failed=failed, source_archived=archived,
+        seed_statements_failed=failed,
     )
     return {
         'sourceId': source.id,
         'seedStatements': ({'copied': copied, 'failed': failed}
                            if duplicate['seedStatements'] else None),
-        'sourceArchived': archived,
     }
 
 

@@ -138,14 +138,13 @@ TAGS:
     - admin-content-tabs-aria
     - admin-convs-heading
     - admin-crumb-aria
-    - admin-duplicate-archive
-    - admin-duplicate-archive-confirm
     - admin-duplicate-as-real
     - admin-duplicate-of
     - admin-duplicate-practice-locked
     - admin-duplicate-roles
     - admin-duplicate-seed
     - admin-duplicate-seed-failed
+    - admin-duplicate-title
     - admin-globals-empty
     - admin-globals-heading
     - admin-home-empty

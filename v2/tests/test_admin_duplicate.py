@@ -9,7 +9,10 @@ from db import (
     AdminRole, AuditEvent, Conversation, ConversationInvite, FeaturedStatement, Participant,
     Participation, db,
 )
-from services.admin_catalog import DUPLICATE_ACCESS_FIELDS, DUPLICATE_ALWAYS_FIELDS
+from app import _PHASE_FLAGS
+from services.admin_catalog import (
+    DUPLICATE_ACCESS_FIELDS, DUPLICATE_ALWAYS_FIELDS, conversation_status,
+)
 from tests.conftest import _xid, login
 
 # Every column a copy takes from its source; the texts, route and access kind come from
@@ -57,13 +60,12 @@ def source(app):
     return conv
 
 
-def _body(source_id, *, seeds=False, roles=False, archive=False, **overrides):
+def _body(source_id, *, seeds=False, roles=False, **overrides):
     body = {
         'slug': 'the-copy', 'title': 'The copy', 'introHtml': '<p>Intro</p>',
         'outroHtml': '<p>Outro</p>', 'accessPolicy': 'invite_only', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': 'copy1234567',
-        'duplicate': {'sourceId': source_id, 'seedStatements': seeds, 'roles': roles,
-                      'archiveSource': archive},
+        'duplicate': {'sourceId': source_id, 'seedStatements': seeds, 'roles': roles},
     }
     body.update(overrides)
     return body
@@ -92,7 +94,7 @@ def test_copy_takes_every_always_field_and_none_of_the_never_data(
     assert copy.phase6_polis_conversation_id is None
     assert copy.report_filter_snapshot is None
     assert copy.scheduled_transition_at is None and copy.scheduled_transition_target is None
-    assert not copy.phase_argument_mapping and not copy.paused and copy.active
+    assert not copy.paused and copy.active
     assert not copy.new_statements_closed
     # Seeds and roles stay unticked: nothing read, nothing sent, only the duplicator's role.
     read_seeds.assert_not_called()
@@ -101,7 +103,7 @@ def test_copy_takes_every_always_field_and_none_of_the_never_data(
             AdminRole.query.filter_by(conversation_id=copy.id)] == [
         (admin_participant.id, 'organizer')]
     data = response.get_json()['data']['duplicate']
-    assert data == {'sourceId': source.id, 'seedStatements': None, 'sourceArchived': False}
+    assert data == {'sourceId': source.id, 'seedStatements': None}
     # The source is unchanged and the audit log names it.
     assert source.active and Participation.query.filter_by(conversation_id=source.id).count() == 1
     create = AuditEvent.query.filter_by(operation='conversation.create', conversation_id=copy.id).one()
@@ -184,32 +186,47 @@ def test_unknown_source_is_refused(admin_client):
     assert _copy() is None
 
 
-def test_practice_duplicated_as_real_can_archive_the_practice_one(admin_client):
+def _source_state(conversation):
+    db.session.expire_all()
+    conversation = db.session.get(Conversation, conversation.id)
+    return (conversation_status(conversation), conversation.active, conversation.closed_at,
+            conversation.access_policy, conversation.title,
+            {flag: getattr(conversation, flag) for flag in _PHASE_FLAGS})
+
+
+def test_the_source_is_unchanged_and_the_copy_starts_at_the_first_phase(admin_client, source):
+    """Owner, 2026-12-20: the source stays exactly as it is and the copy sits next to it,
+    at the start of the phase sequence, whatever phase the source had reached."""
+    before = _source_state(source)
+    assert any(before[-1].values())
+
+    response = admin_client.post('/api/v1/admin/conversations', json=_body(source.id))
+
+    assert response.status_code == 201
+    assert _source_state(source) == before
+    copy = _copy()
+    assert not any(getattr(copy, flag) for flag in _PHASE_FLAGS)
+    assert copy.active and copy.closed_at is None
+
+
+def test_practice_duplicated_as_real_leaves_the_practice_one_as_it_is(admin_client):
     practice = Conversation(
         slug='practice', polis_id='practice123', title='Practice', active=True,
         access_policy='demo', phase_submission=True,
     )
     db.session.add(practice)
     db.session.commit()
+    before = _source_state(practice)
 
     response = admin_client.post('/api/v1/admin/conversations', json=_body(
-        practice.id, archive=True, accessPolicy='public'))
+        practice.id, accessPolicy='public'))
 
     assert response.status_code == 201
-    assert response.get_json()['data']['duplicate']['sourceArchived'] is True
-    db.session.expire_all()
-    assert db.session.get(Conversation, practice.id).active is False
-    assert _copy().access_policy == 'public'
-
-
-def test_archiving_the_source_is_only_for_practice_made_real(admin_client, source):
-    response = admin_client.post(
-        '/api/v1/admin/conversations', json=_body(source.id, archive=True),
-    )
-
-    assert response.status_code == 400
-    assert _copy() is None
-    assert source.active
+    assert _source_state(practice) == before
+    copy = _copy()
+    assert copy.access_policy == 'public'
+    assert not any(getattr(copy, flag) for flag in _PHASE_FLAGS)
+    assert Conversation.query.count() == 2
 
 
 def test_settings_say_a_site_admin_may_duplicate(admin_client, source):

@@ -1665,8 +1665,6 @@ export interface components {
             seedStatements: boolean;
             /** @description Give the source's organizers and moderators the same roles on the copy */
             roles: boolean;
-            /** @description Archive the source once the copy exists; only for a practice source duplicated as a real consultation */
-            archiveSource: boolean;
         };
         AdminConversationCreateResponse: {
             data: {
@@ -1687,7 +1685,6 @@ export interface components {
                         copied: number;
                         failed: number;
                     } | null;
-                    sourceArchived: boolean;
                 };
             };
         };
