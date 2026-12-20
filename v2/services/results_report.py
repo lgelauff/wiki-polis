@@ -30,6 +30,10 @@ def _agreement_shift(row: dict) -> int | None:
     )
 
 
+# Which row of the results holds each round's counts.
+ROUND_ROW = {'initial': 'p2', 'informed': 'p6'}
+
+
 def _choice(vote: int | None) -> str | None:
     """The viewer's own vote as a stable identifier, from the raw Polis value.
 
@@ -40,17 +44,6 @@ def _choice(vote: int | None) -> str | None:
     SPA translates the identifier, so no display text crosses the API for it.
     """
     return {-1: 'agree', 1: 'disagree', 0: 'pass'}.get(vote) if vote is not None else None
-
-
-def _group_choice(votes: dict | None) -> str | None:
-    """Return the group's clear agree/disagree position; ties and all-pass are neutral."""
-    if not votes:
-        return None
-    agree = int(votes.get('n_agree') or 0)
-    disagree = int(votes.get('n_disagree') or 0)
-    if agree == disagree:
-        return None
-    return 'agree' if agree > disagree else 'disagree'
 
 
 def _personal_delta(row: dict) -> dict | None:
@@ -84,6 +77,8 @@ def build_results_report(
     initial_opinion_groups: list[dict] | None = None,
     preview: bool = False,
     informed_in_route: bool = True,
+    answer_pairs: dict | None = None,
+    answer_changes: list | None = None,
     meta_statements: list[dict] | None = None,
     meta_statements_by_group: dict | None = None,
 ) -> dict:
@@ -103,6 +98,10 @@ def build_results_report(
     Before the final report (preliminary results and a preview) every percentage is a band
     and the shift between rounds is withheld; see services.reporting_rules.
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
+    ``answer_pairs`` is the built cross table of two statements (services.answer_views),
+    or None where it is not offered; it goes to the full view only, never to a preview.
+    ``answer_changes`` is the built table of Explore against informed answers per
+    statement, or None; it goes to the full report after close only.
 
     ``meta_statements`` holds the overall answers to the Explore round's meta statements
     (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
@@ -122,15 +121,17 @@ def build_results_report(
     # admin's preview shows that shape too, so it looks as the report would if published now.
     report_shape = bool(conversation.closed_at) or preview
     final = bool(conversation.closed_at) and not preview
+    # The viewer's own answers (#229, scope of 2026-12-10): only for someone who joined,
+    # and only when this request read them. Never in a preview, which has no viewer.
     personal_lens = bool(
-        not report_shape and participation and results.get('personal_lens_available')
+        not preview and participation and results.get('personal_lens_available')
+    )
+    changes_shown = bool(
+        answer_changes is not None and conversation.closed_at and full_view and not preview
     )
     statements = []
     for row in results.get('statements', []):
-        # A participant's own choice in a results table is part of the personal lens
-        # (owner, 2026-10-17), which stays off until its privacy gate (#233) is defined.
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None
-        group_choice = _group_choice(row.get('my_group_votes')) if personal_lens else None
         statements.append({
             'featuredStatementId': row['fs_id'],
             'statement': row['text'],
@@ -145,14 +146,17 @@ def build_results_report(
             ),
             # An exact shift would narrow the two bands it sits between.
             'agreementShift': _agreement_shift(row) if detailed and final else None,
-            # A participant's own round delta and group comparison stay private and live.
+            # Filled in below, once every statement's counts are known (#699).
+            'clearMajority': None,
+            # The viewer's own informed-round answer, for the support line.
             'viewerChoice': viewer_choice,
-            'viewerGroupChoice': group_choice,
-            'viewerMatchesGroup': (
-                viewer_choice == group_choice
-                if viewer_choice is not None and group_choice is not None else None
-            ),
-            'personalDelta': _personal_delta(row) if personal_lens else None,
+            # Opinion groups are not part of the personal view (#229): always None,
+            # whatever a row holds. The fields stay in the schema for now.
+            'viewerGroupChoice': None,
+            'viewerMatchesGroup': None,
+            # The viewer's own Explore and informed answers, for their own cell in the
+            # change table: only where that table is shown.
+            'personalDelta': _personal_delta(row) if personal_lens and changes_shown else None,
         })
         if preview:
             # Preview only (#598): the public route has no audience gate for these (#568).
@@ -160,6 +164,26 @@ def build_results_report(
                 'for': list((row.get('arguments') or {}).get('pro', [])),
                 'against': list((row.get('arguments') or {}).get('con', [])),
             }
+    # The clear-majority list (#699): set by the last round whose tally is shown, the
+    # informed opinion round when it was held, else Explore (owner, 2026-12-18). The live
+    # preliminary view (banded, not report-shaped) lists at 70%, a band edge, so the list
+    # reveals nothing the bands do not; the final report and a preview at two thirds.
+    if detailed and informed_held:
+        majority_round = 'informed'
+    elif detailed and report_shape:
+        majority_round = 'initial'
+    else:
+        majority_round = None
+    if majority_round is not None:
+        row_key = ROUND_ROW[majority_round]
+        sides = reporting_rules.clear_majority({
+            index: (int((row.get(row_key) or {}).get('n_agree') or 0),
+                    int((row.get(row_key) or {}).get('n_disagree') or 0),
+                    int((row.get(row_key) or {}).get('n_voters') or 0))
+            for index, row in enumerate(results.get('statements', []))
+        }, banded=not report_shape)
+        for index, side in sides.items():
+            statements[index]['clearMajority'] = {'round': majority_round, 'side': side}
     # The rounds the preview's numbers and texts come from, as phase identifiers.
     sources = []
     if preview and phase6_results is not None:
@@ -227,6 +251,11 @@ def build_results_report(
     # leaves the key out rather than sending it as null (pr-check Batch 2 must-fix 8).
     if conversation.closed_at and full_view and not preview:
         payload['participation']['matchedRounds'] = matched_rounds
+    # Absent, not null, wherever the view is not offered (#229).
+    if answer_pairs is not None and full_view and not preview:
+        payload['answerPairs'] = answer_pairs
+    if changes_shown:
+        payload['answerChanges'] = answer_changes
     if report_shape and full_view and meta_statements is not None:
         payload['metaStatements'] = meta_statements
         if meta_statements and meta_statements_by_group is not None:

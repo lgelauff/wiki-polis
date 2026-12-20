@@ -58,6 +58,10 @@ function moderationError(msg: Message, error: Error): string {
     ? msg('flash-last-featured-hide') : msg('flash-moderation-failed');
 }
 
+/** More meta statements than this (not counting hidden ones) gets the quiet note (#322).
+ *  stmts-meta-many and its qqq entry say the same number in words. */
+const META_QUIET_LIMIT = 3;
+
 /** Which statements the page shows, chosen by the state switch. Approved is the default
  *  here: on the Content side the question is what the consultation says, not what is
  *  waiting, and what is waiting is Moderation's page. */
@@ -416,6 +420,11 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   );
   const rows = entries.map((entry) => entry.row);
 
+  // Meta statements are not limited; from the fourth one that is not hidden, one quiet line
+  // says so (decision 2026-11-07, #322). Hidden ones are not counted.
+  const metaInPlay = [...data.statements.approved, ...data.statements.pending]
+    .filter((statement) => statement.meta).length;
+
   const shown = new Set(rows.map((row) => row.id));
   const {listRef, emptyRef, rowRemoved} = useRowFocus(rows.map((row) => row.id));
 
@@ -433,6 +442,9 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
         <h1>{msg('admin-shell-content')}</h1>
         <AdminTabStrip label={msg('admin-content-tabs-aria')}
           tabs={contentTabs(conversationId, msg)} current="statements" />
+        {metaInPlay > META_QUIET_LIMIT && (
+          <p className="admin-note">{msg('stmts-meta-many', metaInPlay)}</p>
+        )}
 
         <div className="admin-toolbar">
           <div className="admin-switch">

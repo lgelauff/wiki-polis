@@ -4,7 +4,10 @@ import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
-import {rankOpinionStatements, voteBarWidths} from './statement-rankings';
+import {ResultsAnswerPairs} from './results-answer-tables';
+import {ResultsSupportLine} from './results-support-line';
+import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
+import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
@@ -27,11 +30,11 @@ function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
   </>;
 }
 
-// No "Yours" line: a participant's own choice in the results waits for the personal lens
-// (owner, 2026-10-17).
-function OpinionRows({statements, msg}: {statements: Statement[]; msg: Message}) {
+// No "Yours" line in these rows: a participant's own answers are on the support line
+// below (#229).
+function OpinionRows({statements, msg, marked = false}: {statements: Statement[]; msg: Message; marked?: boolean}) {
   return statements.map((statement) => statement.informed && <div className="report-stmt-row" key={statement.featuredStatementId}>
-    <p className="report-stmt-text">{statement.statement}</p>
+    <p className="report-stmt-text">{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
     <VoteBar tally={statement.informed} msg={msg} />
   </div>);
 }
@@ -40,8 +43,10 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   const {data} = useSuspenseQuery(resultsReportQuery(slug));
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
-  const {consensus, divisive} = rankOpinionStatements(data.statements, 'informed');
-  const hasRankedResults = consensus.length > 0 || divisive.length > 0;
+  const {divisive} = rankOpinionStatements(data.statements, 'informed');
+  const clearMajority = rankClearMajority(data.statements);
+  const clearMajorityRule = useClearMajorityRule(data.publication);
+  const hasRankedResults = clearMajority.length > 0 || divisive.length > 0;
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);
   return <div className="landing-section results-section">
@@ -63,15 +68,27 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
           : msg('conv-preliminary-no-votes')}</p>
       ) : (
         <>
-          {consensus.length > 0 && <section className="report-section">
-            <h3 className="report-section-sub-heading">{msg('report-highest-agreement')}</h3>
-            <OpinionRows statements={consensus} msg={msg} />
+          {clearMajority.length > 0 && <section className="report-section">
+            <h3 className="report-section-sub-heading">{msg('report-clear-majority')}</h3>
+            <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{clearMajorityRule}</p>
+            {(['for', 'against'] as const).map((side) => {
+              const rows = clearMajority.filter((statement) => statement.clearMajority!.side === side);
+              return rows.length > 0 && <div key={side}>
+                <h4 className="report-section-sub-heading">{side === 'for'
+                  ? msg('report-clear-majority-agree-heading')
+                  : msg('report-clear-majority-disagree-heading')}</h4>
+                <OpinionRows statements={rows} msg={msg} marked />
+              </div>;
+            })}
           </section>}
           {divisive.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-most-divisive')}</h3>
             <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{msg('report-divisive-intro')}</p>
             <OpinionRows statements={divisive} msg={msg} />
           </section>}
+          <ResultsSupportLine statements={data.statements} personal={data.dataAvailability.personalLens}
+            floor={data.dataAvailability.responseFloor} headingLevel={3} />
+          <ResultsAnswerPairs report={data} headingLevel={3} />
         </>
       )}
     </div>

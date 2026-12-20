@@ -107,8 +107,8 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
   // Seed from the server, not from an empty set. The API already reports which cards
   // this participant has answered; starting empty threw that away and rendered an
   // answered deck as untouched, which is how a returning participant ends up voting
-  // twice. The choice itself is not seeded because the read contract cannot carry it
-  // (#327) -- Particiapi's /participant returns vote ids only, not their values.
+  // twice. The choice of an earlier visit is not seeded into `votes`: it is read from
+  // the card on every render (`card.choice`, #327), so a refetch can bring it.
   const [terminalIds, setTerminalIds] = useState<Set<number>>(
     () => new Set(data.cards.filter((card) => card.voted).map((card) => card.featuredStatementId)),
   );
@@ -209,7 +209,8 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
       queryClient.setQueryData(queryKey, (deck) => {
         if (!deck) return deck;
         const cards = deck.cards.map((card) => (
-          card.featuredStatementId === receipt.featuredStatementId ? {...card, voted: true} : card
+          card.featuredStatementId === receipt.featuredStatementId
+            ? {...card, voted: true, choice: receipt.choice} : card
         ));
         // Counted as the server counts: only the cards that can be answered.
         const votable = cards.filter((card) => card.canVote);
@@ -262,11 +263,15 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
   // "You've given your informed opinion" invited overwriting a recorded vote (#319).
   return <>
     {(!done || finishing) && data.cards.map((card, position) => {
-      const selected = votes[card.featuredStatementId];
+      // This visit's own choice first, then the answer of an earlier visit as the server
+      // read it (#327). Both show the same way: the badge and the pressed button.
+      const selected = votes[card.featuredStatementId] ?? card.choice ?? undefined;
       const error = networkErrorId === card.featuredStatementId;
-      // Answered in an earlier visit: the server says there is a vote, but the read
-      // contract cannot say which (#327). Distinct from `selected`, which is this
-      // session's own choice and does carry a value.
+      // An answer given in this visit, or a failed vote, is news and is announced at once.
+      // An answer the server sent with the deck is not: it must not interrupt on load.
+      const badgeRole = error || votes[card.featuredStatementId] ? 'alert' : 'status';
+      // Answered in an earlier visit, but the server could not say which way (the
+      // voting service's database was unavailable, or the vote has no bound identity).
       const answeredEarlier = !selected && !error && terminalIds.has(card.featuredStatementId);
       return <div className={`p6-card${position !== index ? ' p6-card--hidden' : ''}${selected ? ' p6-card--voted' : ''}${terminalIds.has(card.featuredStatementId) ? ' p6-card--done' : ''}`} data-fs-id={card.featuredStatementId} key={card.featuredStatementId}>
         <div tabIndex={-1} data-focus-anchor className="sr-only" />
@@ -276,9 +281,9 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
               first makes the error unreachable once a card has been voted — and a
               rejected re-vote (a 409 on a paused round, which is the state the repair
               runbook puts the tool in) would silently keep showing the old choice. */}
-          <span className={`p6-voted-badge${!error && selected ? ` p6-voted-badge--${selected}` : ''}`} role="alert" hidden={!selected && !error}>{error ? accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-p6-vote-failed') : <><span aria-hidden="true">✓</span> {selected ? recordedLabel(msg, selected) : null}</>}</span>
-          {/* Answered before this visit. The badge above needs a known choice; this one
-              only claims that a vote exists, which is all the read contract supports.
+          <span className={`p6-voted-badge${!error && selected ? ` p6-voted-badge--${selected}` : ''}`} role={badgeRole} hidden={!selected && !error}>{error ? accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-p6-vote-failed') : <><span aria-hidden="true">✓</span> {selected ? recordedLabel(msg, selected) : null}</>}</span>
+          {/* Answered before this visit, choice unknown. The badge above needs a known
+              choice; this one only claims that a vote exists.
               Gated here rather than in CSS: the stylesheet is not loaded under test, so a
               CSS-only gate is both untestable and one typo away from claiming every
               untouched card is answered. */}
