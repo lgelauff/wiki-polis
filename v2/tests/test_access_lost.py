@@ -135,7 +135,7 @@ def test_the_workspace_loads_with_the_access_lost_notice(app, participant, lost)
     assert data['capabilities']['participate'] is False
     # The tick cannot be saved while access is lost, so it is not asked for.
     assert data['practiceConsent'] is None
-    assert [tab['key'] for tab in data['tabs']] == ['vote', 'arguments', 'informed-voting']
+    assert [tab['key'] for tab in data['tabs']] == ['informed-voting', 'arguments', 'vote']
     lost['canivote'].assert_not_called()
 
 

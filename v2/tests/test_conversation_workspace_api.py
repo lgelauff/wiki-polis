@@ -47,13 +47,13 @@ def test_workspace_contract_owns_legacy_tab_composition(
         'state': 'participant', 'pseudonym': 'workspace-otter',
     }
     assert data['spaceWarning'] == 'real'
-    assert data['defaultTab'] == 'vote'
+    assert data['defaultTab'] == 'informed-voting'
     assert [(tab['key'], tab['label']) for tab in data['tabs']] == [
-        ('vote', 'Vote'),
-        ('arguments', 'Arguments'),
         ('informed-voting', 'Informed vote'),
+        ('arguments', 'Arguments'),
+        ('vote', 'Vote'),
     ]
-    assert data['tabs'][0]['dataHref'] == (
+    assert data['tabs'][2]['dataHref'] == (
         '/api/v1/conversations/test-conv/explore'
     )
     assert 'intermediateResults' not in data['links']
@@ -298,3 +298,71 @@ def test_scheduled_transition_releases_preliminary_tab(auth_client, participant,
     after = auth_client.get(endpoint).get_json()['data']
     assert 'p6-results' in {tab['key'] for tab in after['tabs']}
     assert after['links']['results'] == '/api/v1/conversations/test-conv/results'
+
+
+
+# Task tabs and results tabs, each newest phase first.
+_ACTION_TABS = ('informed-voting', 'arguments', 'vote')
+_RESULT_TABS = ('p6-results', 'results')
+
+
+def _workspace_tabs(auth_client):
+    data = auth_client.get('/api/v1/conversations/test-conv/workspace').get_json()['data']
+    keys = [tab['key'] for tab in data['tabs']]
+    assert data['defaultTab'] == (keys[0] if keys else None)
+    return keys
+
+
+def _assert_task_first_newest_first(keys, context):
+    tasks = [key for key in keys if key in _ACTION_TABS]
+    results = [key for key in keys if key in _RESULT_TABS]
+    assert keys == tasks + results, context
+    assert tasks == [key for key in _ACTION_TABS if key in tasks], context
+    assert results == [key for key in _RESULT_TABS if key in results], context
+
+
+def test_workspace_puts_the_active_task_first_in_every_phase(
+    auth_client, participant, conversation,
+):
+    """Owner, 2026-12-20: in an active phase you see the active part first, the most recent
+    phase first; results follow, newest first. The first tab is the landing tab.
+    Structure only, no wording."""
+    _join(participant, conversation)
+    flags = ('phase_submission', 'phase_personal_results', 'phase_argument_mapping',
+             'phase_cleanup', 'phase_informed_voting', 'phase_public_results')
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    phases = (
+        ('phase_submission', 'vote'),
+        ('phase_personal_results', 'results'),
+        ('phase_argument_mapping', 'arguments'),
+        ('phase_cleanup', 'results'),
+        ('phase_informed_voting', 'informed-voting'),
+        # After the informed vote: the newest results land first.
+        ('phase_public_results', 'p6-results'),
+    )
+    seen_results_behind_a_task = False
+    with patch('app._build_phase6_results', return_value={'statements': []}):
+        for flag, landing in phases:
+            for other in flags:
+                setattr(conversation, other, other == flag)
+            db.session.commit()
+            keys = _workspace_tabs(auth_client)
+            assert keys and keys[0] == landing, (flag, keys)
+            _assert_task_first_newest_first(keys, (flag, keys))
+            seen_results_behind_a_task |= landing in _ACTION_TABS and len(keys) > 1
+        # The case the owner hit: a results tab exists next to an open task.
+        assert seen_results_behind_a_task
+
+        # Overlapping phases: the newest open task comes first.
+        for on, landing in (
+            (('phase_submission', 'phase_argument_mapping'), 'arguments'),
+            (('phase_argument_mapping', 'phase_informed_voting'), 'informed-voting'),
+            (('phase_submission', 'phase_informed_voting'), 'informed-voting'),
+        ):
+            for other in flags:
+                setattr(conversation, other, other in on)
+            db.session.commit()
+            keys = _workspace_tabs(auth_client)
+            assert keys[0] == landing and len(
+                [key for key in keys if key in _ACTION_TABS]) == 2, (on, keys)
+            _assert_task_first_newest_first(keys, (on, keys))
