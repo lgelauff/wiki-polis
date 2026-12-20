@@ -801,7 +801,7 @@ test('votes in Explore through the wiki-polis API contract', async () => {
   // text-transform is visual only, so the DOM text -- and what a screen reader reads -- is
   // sentence case. Asserting on it keeps the casing a CSS concern, not a message one.
   expect(await screen.findByText('Your response: Agree', {selector: '#voted-label'})).toBeVisible();
-  expect(screen.getByRole('button', {name: /Move on/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /Next statement/})).toBeVisible();
 });
 
 test('records a pass and opens the legacy post-vote choices', async () => {

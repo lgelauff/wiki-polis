@@ -127,9 +127,14 @@ test('a participant with access sees no access-lost notice', async () => {
 test('a statement refused for lost access keeps the typed text and says why', async () => {
   serve(INVITE_LOST);
   server.use(http.post(url('/statements'), () => accessLostRefusal(INVITE_LOST)));
+  server.use(http.put(url('/statements/7/vote'), () => HttpResponse.json({data: {
+    statementId: 7, choice: 'agree', passReason: null, links: {explore: '/api/v1/conversations/lost-access/explore'},
+  }})));
   renderPage();
 
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  // Propose is in the row a response opens (#503).
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'A new angle I typed.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));

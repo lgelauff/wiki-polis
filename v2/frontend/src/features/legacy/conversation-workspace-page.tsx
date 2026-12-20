@@ -208,7 +208,7 @@ function SpaceWarning({space}: {space: 'real' | 'demo'}) {
  *  (#505). Exported so the guard's tests can wait exactly as long as the guard does. */
 export const VOTE_INPUT_GUARD_MS = 500;
 /** How long they ignore a keyboard activation (Enter/Space): the new card's Agree button has
- *  the focus, so a held or repeated Enter from the Move on button would land on it (#505). */
+ *  the focus, so a held or repeated Enter from the Next statement button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
 
 function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
@@ -341,6 +341,8 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
         <div>
           <div className="v2-composer-title" id={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'}>{title}</div>
           <div className="v2-composer-helper" id={helperId}>{suggest ? msg('conv-suggest-helper') : msg('conv-newstmt-helper')}{' '}<InternalLink href="/help/statements" target="_blank" rel="noopener">{msg('conv-writing-tips')}<span className="sr-only">{' '}{msg('common-opens-in-new-tab')}</span></InternalLink></div>
+          {/* How many new statements are left shows here, where it matters, not on the row (#503, BB-3). */}
+          {!suggest && <div className="v2-composer-quota">{msg('conv-newstmt-remaining', data.newStatement.remaining, data.newStatement.quota)}</div>}
         </div>
         <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
       </div>
@@ -373,13 +375,15 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   );
 }
 
-function OptionTriad({active, allDone, thresholdUnlocked, closed, quota, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
-  active: boolean;
+/** The row under the card after a vote (#503): Reword | Next statement | Propose, with the
+ *  middle one filled and focused. Before the first vote there is no row. When every
+ *  statement is answered, only Propose is left. The side buttons carry their full names
+ *  and wrap inside the button on a narrow phone. */
+function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   allDone: boolean;
   thresholdUnlocked: boolean;
   /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
   closed: boolean;
-  quota: number;
   quotaRemaining: number;
   votesUntilUnlock: number;
   /** False for a meta statement: it is the organizer's wording and cannot be reworded (#415). */
@@ -389,32 +393,35 @@ function OptionTriad({active, allDone, thresholdUnlocked, closed, quota, quotaRe
   onNew: () => void;
 }) {
   const msg = useMessage();
-  const disabled = !active || allDone;
   const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
-  // Said as text on the locked card, like the other reasons it is locked.
+  // Until Propose can be used, its place says why, as text (BB-2): no button that does nothing.
   const availability = closed
     ? msg('conv-newstmt-closed')
     : !thresholdUnlocked
-    ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
-    : quotaRemaining === 0
-      ? msg('conv-newstmt-limit-reached')
-      : msg('conv-newstmt-remaining', quotaRemaining, quota);
+      ? msg('conv-newstmt-unlocks-more', votesUntilUnlock)
+      : msg('conv-newstmt-limit-reached');
+  const showSuggest = canSuggest && !allDone;
   return (
-    <div className={`v2-triad${active && !allDone ? ' v2-triad--active' : ''}${allDone ? ' v2-triad--alldone' : ''}`} id="v2-triad">
-      <div className="v2-triad-label" id="v2-triad-label" aria-live="polite">{allDone ? msg('conv-triad-alldone-label') : active ? msg('conv-triad-active-label') : msg('conv-triad-idle-label')}</div>
-      <div className={`v2-triad-grid${canSuggest ? '' : ' v2-triad-grid--two'}`} role="group" aria-labelledby="v2-triad-label">
-        {canSuggest && <button type="button" className="v2-option-card" id="triad-suggest" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onSuggest()}>
-          <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg></span></div>
-          <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-suggest-title')}</div><div className="v2-option-sub">{msg('conv-triad-suggest-sub')}</div><div className="v2-option-action">{msg('conv-triad-suggest-action')}</div></div>
+    <div className={`v2-triad${allDone ? ' v2-triad--alldone' : ''}`} id="v2-triad">
+      <div className="v2-triad-label" id="v2-triad-label" aria-live="polite">{allDone ? msg('conv-triad-alldone-label') : msg('conv-triad-active-label')}</div>
+      <div className={`v2-next-row${allDone ? ' v2-next-row--one' : showSuggest ? '' : ' v2-next-row--two'}`} role="group" aria-labelledby="v2-triad-label">
+        {showSuggest && <button type="button" className="v2-next-btn" id="triad-suggest" onClick={onSuggest}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>
+          <span>{msg('conv-triad-suggest-title')}</span>
         </button>}
-        <button type="button" className={`v2-option-card${active ? ' v2-option-card--primary' : ''}`} id="triad-next" aria-disabled={disabled} tabIndex={0} onClick={() => !disabled && onNext()}>
-          <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg></span></div>
-          <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-next-title')}</div><div className="v2-option-sub">{msg('conv-triad-next-sub')}</div><div className="v2-option-action">{msg('conv-triad-next-action')}</div></div>
-        </button>
-        <button type="button" className={`v2-option-card${newStatementUnlocked ? '' : ' v2-option-card--locked'}`} id="triad-newstmt" aria-disabled={!newStatementUnlocked} tabIndex={0} aria-describedby="triad-newstmt-sub" onClick={() => newStatementUnlocked && onNew()}>
-          <div className="v2-option-top"><span className="v2-option-glyph"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg></span>{!newStatementUnlocked && <svg className="v2-lock-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>}</div>
-          <div className="v2-option-bottom"><div className="v2-option-title">{msg('conv-triad-newstmt-title')}</div><div className="v2-option-sub" id="triad-newstmt-sub">{availability}</div><div className="v2-option-action" hidden={!newStatementUnlocked}>{msg('conv-triad-newstmt-action')}</div></div>
-        </button>
+        {!allDone && <button type="button" className="v2-next-btn v2-next-btn--primary" id="triad-next" onClick={onNext}>
+          <span>{msg('conv-triad-next-title')}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
+        </button>}
+        {newStatementUnlocked
+          ? <button type="button" className="v2-next-btn" id="triad-newstmt" onClick={onNew}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+            <span>{msg('conv-triad-newstmt-title')}</span>
+          </button>
+          : <p className="v2-next-locked" id="triad-newstmt-locked" tabIndex={-1}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+            <span className="sr-only">{msg('conv-triad-newstmt-title')}</span> <span>{availability}</span>
+          </p>}
       </div>
     </div>
   );
@@ -431,13 +438,15 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   // The error behind a failed reload of the next card, or null; false while none failed.
   const [nextFailed, setNextFailed] = useState<unknown>(false);
   const nextPending = useRef(false);
+  // Set when Next statement went on, so the focus can follow when no card is left (#503).
+  const movedOn = useRef(false);
   const statementId = data.currentStatement?.id ?? null;
   // A receipt belongs to the card it was given for: the next card never shows it, even in the
-  // render before Move on has finished.
+  // render before Next statement has finished.
   const receipt = storedReceipt && storedReceipt.statementId === statementId ? storedReceipt : null;
-  // #505: a double click, or a held Enter, on Move on must not answer a card unread.
-  // - While the next card loads, the old card keeps its receipt (no vote buttons), and Move on
-  //   does nothing more. From the moment Move on is pressed until the next card is on screen,
+  // #505: a double click, or a held Enter, on Next statement must not answer a card unread.
+  // - While the next card loads, the old card keeps its receipt (no vote buttons), and Next
+  //   statement does nothing more. From the moment it is pressed until the next card is on screen,
   //   no vote counts either: "change" on the old card must not take a second vote.
   // - A card that replaced another one then ignores a pointer click for VOTE_INPUT_GUARD_MS
   //   and a keyboard activation for VOTE_KEY_GUARD_MS.
@@ -488,10 +497,11 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     nextPending.current = false;
     setLoadingNext(false);
     if (result.isError) {
-      // The old card keeps its receipt, so Move on is right there to try again.
+      // The old card keeps its receipt, so Next statement is right there to try again.
       setNextFailed(result.error ?? true);
       return;
     }
+    movedOn.current = true;
     setReceipt(null);
     setComposer(null);
     setSubmitted(false);
@@ -513,37 +523,52 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const votesUntilUnlock = Math.max(
     0, data.newStatement.unlockAfter - completed,
   );
+  const canSuggest = data.capabilities.suggestWording;
+  // Next statement takes the focus after a response, so Enter goes on (#503). Once no card is
+  // left, the focus goes to what is left in the row: Propose, or the text that says why it is
+  // locked, rather than falling to the page when Next statement goes away.
   useEffect(() => {
-    if (!receipt || composer || submitted) return;
-    (document.getElementById('triad-suggest') ?? document.getElementById('triad-next'))?.focus();
-  }, [composer, receipt, submitted]);
+    if (composer || submitted) return;
+    if (receipt) {
+      document.getElementById('triad-next')?.focus();
+    } else if (allDone && movedOn.current) {
+      movedOn.current = false;
+      (document.getElementById('triad-newstmt') ?? document.getElementById('triad-newstmt-locked'))?.focus();
+    }
+  }, [allDone, composer, receipt, submitted]);
+  const rowShown = !composer && !submitted && (receipt !== null || allDone);
   return (
     <div className="voting-col">
       <div id="particiapi-client" aria-busy={loadingNext}>
         <Progress progress={progress} />
         <p className="sr-only" id="statement-live" role="status" aria-live="polite">{data.currentStatement?.text}</p>
         {!allDone && data.currentStatement && (
-          <div className={`statement-card${receipt ? ' statement-card--voted' : ''}`} id="statement-card">
+          <div className="statement-card" id="statement-card">
             <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
             <div className="statement-card-header">
               <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{data.currentStatement.isMeta ? msg('meta-statement-label') : msg('conv-vote-statement-label')}</span></span>
               <span className="stmt-meta-right" id="stmt-right-label">{msg('conv-vote-private')}</span>
+            </div>
+            {data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
+            <p id="statement-text" className="statement-text">{data.currentStatement.text}</p>
+            {/* The response takes the vote buttons' place (#503), which keep their height
+                under it, unseen and unreachable: the row below never lands where a vote
+                button was, so a double click cannot go on by accident (#505). */}
+            <div className={`vote-band${receipt ? ' vote-band--voted' : ''}`}>
+              {receipt
+                ? <div className="vote-band-buttons" aria-hidden="true" inert><VoteChoices disabled focus={false} onVote={() => undefined} /></div>
+                : <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
               {receipt && (
-                <span className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
+                <p className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
                   <span className="voted-badge-check"><svg width="7" height="7" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.5L4.8 9L10 3.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span> <span id="voted-label">{msg('conv-vote-you-voted', receipt.choice === 'agree' ? msg('conv-vote-agree') : receipt.choice === 'disagree' ? msg('conv-vote-disagree') : msg('conv-vote-pass'))}</span>
                   <button type="button" className="change-vote-btn" onClick={() => setReceipt(null)}>{msg('conv-vote-change')}</button>
-                </span>
+                </p>
               )}
             </div>
-            {!receipt && data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
-            {!receipt ? <p id="statement-text" className="statement-text">{data.currentStatement.text}</p> : <p id="voted-stmt-text" className="voted-stmt-text">{data.currentStatement.text}</p>}
-            {!receipt && <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
           </div>
         )}
 
-        {!composer && !submitted && (
-          <OptionTriad active={receipt !== null || allDone} allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quota={data.newStatement.quota} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={data.capabilities.suggestWording || allDone} onSuggest={() => setComposer('suggest')} onNext={next} onNew={() => setComposer('new')} />
-        )}
+        {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}
         {composer && <Composer mode={composer} data={data} newStatementUnlocked={!data.newStatement.closed && (thresholdUnlocked || data.newStatement.unlocked)} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
