@@ -11,7 +11,7 @@ import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
-import {CorrectedNote, informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
+import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -32,7 +32,8 @@ function previewMethod(msg: Message, report: Report): string {
   return msg('report-method-preview-partial');
 }
 
-const NO_ARGUMENTS = {for: [], against: []};
+/** Arguments shown per side before "more" (#729). */
+const ARGUMENT_ROWS = 3;
 
 function truncated(value: string, length: number) {
   return value.length > length ? `${value.slice(0, length - 1)}…` : value;
@@ -74,42 +75,51 @@ function InformedRoundPending({heading, sub}: {heading: string; sub?: string}) {
   </div>;
 }
 
-/** The arguments in favour and against each featured statement, most supported first.
- *  Only a site admin's preview carries them so far (#598). */
-function ArgumentMap({statements}: {statements: Statement[]}) {
+/** The arguments in favour and against each featured statement, by statement number;
+ *  on each side the most supported first, the top three open and the rest behind "more"
+ *  (#729). The server sends them in a site admin's preview and in the full final report;
+ *  a published report without any leaves the section out. */
+function ArgumentMap({report}: {report: Report}) {
   const msg = useMessage();
-  const argued = statements.flatMap((statement) => {
-    const args = statement.arguments ?? NO_ARGUMENTS;
-    return args.for.length > 0 || args.against.length > 0 ? [{statement, args}] : [];
-  });
-  return <div className="report-section">
-    <h2 className="report-section-heading" id="report-arguments">{msg('report-argmap-heading')}</h2>
-    {argued.length === 0
+  const rows = argued(report).map((statement, order) => ({statement, order})).sort(byNumber);
+  if (rows.length === 0 && report.publication !== 'preview') return null;
+  return <section className="report-section" aria-labelledby="report-arguments">
+    <h2 className="report-section-heading" id="report-arguments">{msg('report-argmap-heading')} <PhaseSymbol phase="argument_mapping" /></h2>
+    {rows.length === 0
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
-      : argued.map(({statement, args}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
-        <p className="report-stmt-text"><StatementLine statement={statement} /></p>
-        <CorrectedNote statement={statement} />
-        <div className="p6-args-panel">
-          {([['pro', args.for], ['con', args.against]] as const)
-            .filter(([, items]) => items.length > 0)
-            .map(([side, items]) => <div className={`p6-args-side p6-args-side--${side}`} key={side}>
-              <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
-              {items.map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
-            </div>)}
-        </div>
-      </div>)}
-  </div>;
+      : <>
+        <p className="muted report-rule">{msg('report-arguments-intro')}</p>
+        {rows.map(({statement}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
+          <p className="report-stmt-text"><StatementNumber statement={statement} /><StatementLine statement={statement} /></p>
+          <CorrectedNote statement={statement} />
+          <div className="p6-args-panel">
+            {([['pro', statement.arguments!.for], ['con', statement.arguments!.against]] as const)
+              .filter(([, items]) => items.length > 0)
+              .map(([side, items]) => <div className={`p6-args-side p6-args-side--${side}`} key={side}>
+                <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
+                {items.slice(0, ARGUMENT_ROWS).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+                {items.length > ARGUMENT_ROWS && <details className="report-more">
+                  <summary>{msg('report-hl-more', items.length - ARGUMENT_ROWS)}</summary>
+                  {items.slice(ARGUMENT_ROWS).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+                </details>}
+              </div>)}
+          </div>
+        </div>)}
+      </>}
+  </section>;
 }
 
-function OpinionGroups({groups, heading, preview}: {
-  groups: Report['opinionGroups']; heading: string; preview: boolean;
+/** Opinion groups, inside the opinion landscape: marked experimental (#729). */
+function OpinionGroups({groups, heading, preview, id}: {
+  groups: Report['opinionGroups']; heading: string; preview: boolean; id?: string;
 }) {
   const msg = useMessage();
   const percentage = useReportedPercentFormat();
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
-  return <div className="report-section">
-    <h2 className="report-section-heading">{heading}</h2>
+  return <div>
+    <h3 className="report-section-sub-heading" id={id}>{heading} <span className="report-tag">{msg('report-groups-experimental')}</span></h3>
+    <p className="muted report-rule">{msg('report-groups-experimental-note')}</p>
     {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>}
     {groups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
       <p className="results-group-heading">
@@ -137,8 +147,24 @@ function ReportOpinionGroups({report}: {report: Report}) {
   return <>
     {preview && (initial.length > 0 || report.opinionGroups.length > 0) && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
     <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
-    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
+    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} id="report-groups" />
   </>;
+}
+
+/** The opinion landscape (#729): two statements together, then the opinion groups. */
+function ReportLandscape({report}: {report: Report}) {
+  const msg = useMessage();
+  const informed = informedRound(report);
+  if (!hasLandscape(report)) return null;
+  return <section className="report-section" aria-labelledby="report-landscape">
+    <h2 className="report-section-heading" id="report-landscape">{msg('report-landscape-heading')}</h2>
+    {report.resultsAvailable && informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={3} landscape />}
+    <ReportOpinionGroups report={report} />
+    {informed === 'pending' && <>
+      <h3 className="report-section-sub-heading">{msg('report-groups-heading')}</h3>
+      <p className="report-placeholder"><em>{msg('report-informed-pending')}</em></p>
+    </>}
+  </section>;
 }
 
 /** The overall answers to the Explore round's meta statements (#322). The server sends
@@ -242,7 +268,7 @@ function ResultsBody({report}: {report: Report}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
-    <ReportOpinionGroups report={report} />
+    <ReportLandscape report={report} />
     <MetaStatements report={report} />
     <MetaStatementsByGroup report={report} />
   </>;
@@ -255,12 +281,10 @@ function ResultsBody({report}: {report: Report}) {
     <ReportResponses report={report} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
       personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
-    {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportFamilies report={report} />
-    <ArgumentMap statements={report.statements} />
-    <ReportOpinionGroups report={report} />
-    {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}
+    <ArgumentMap report={report} />
+    <ReportLandscape report={report} />
     {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">
       <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
       <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>

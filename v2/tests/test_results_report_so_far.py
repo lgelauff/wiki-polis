@@ -491,6 +491,40 @@ def test_public_report_with_the_informed_round_carries_no_arguments(client, conv
     assert 'Strong reason for' not in json.dumps(data)
 
 
+def test_full_report_carries_every_visible_argument_most_supported_first(admin_client, conversation):
+    """#729: the full final report lists every visible argument per side, not only three;
+    the public report (above) still carries none."""
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.commit()
+    featured = _featured(conversation)[0]
+    _with_arguments(featured)
+    db.session.add_all([Argument(featured_statement_id=featured.id, proposer_pseudonym=f'p{i}',
+                                 side='pro', body=f'Reason {i}') for i in range(4)]
+                       + [Argument(featured_statement_id=featured.id, side='pro', body='Hidden', hidden=True)])
+    db.session.commit()
+    results = _results()
+    results['statements'][0]['fs_id'] = featured.id
+
+    server = _server(counts={})
+    server.get_matched_round_participant_count.return_value = 5
+    server.get_round_opinion_math.return_value = None
+    server.get_answer_change_counts.return_value = None
+    server.get_answer_pair_counts.return_value = None
+    with patch('app._build_phase6_results', return_value=results), \
+            patch('app._polis_server_client', return_value=server):
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    row = next(item for item in data['statements'] if item['featuredStatementId'] == featured.id)
+    assert row['arguments'] == {
+        'for': ['Strong reason for', 'Reason 0', 'Reason 1', 'Reason 2', 'Reason 3'], 'against': [],
+    }
+    # The builder's rows are left as they were: a cached result never carries them.
+    assert 'arguments' not in results['statements'][0]
+
+
 def test_public_report_filter_is_still_the_informed_round_alone(app, conversation):
     server = _server(counts={}, hidden={5})
     with patch('app._polis_server_client', return_value=server):
