@@ -257,8 +257,9 @@ def test_a_group_under_ten_withholds_the_whole_table(app, conversation):
 
 
 def _explore_count_calls(server):
-    # The Explore reads for the meta statement (tid 7); the report timeline's responses
-    # read (#728) covers the other statements and is left out here.
+    """The Explore count reads for the meta statement (tid 7). The report timeline's
+    responses read (#728) and the statement families (#729) read the other statements'
+    counts separately, so they are left out here."""
     return [call.args for call in server.get_phase6_vote_counts.call_args_list
             if call.args[0] == 'abc1234567' and 7 in call.args[1]]
 

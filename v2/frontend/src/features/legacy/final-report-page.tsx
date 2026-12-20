@@ -9,6 +9,7 @@ import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
+import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
 import {CorrectedNote, informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
 
@@ -256,6 +257,7 @@ function ResultsBody({report}: {report: Report}) {
       personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
     {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
+    <ReportFamilies report={report} />
     <ArgumentMap statements={report.statements} />
     <ReportOpinionGroups report={report} />
     {informed === 'pending' && <InformedRoundPending heading={msg('report-groups-heading')} />}

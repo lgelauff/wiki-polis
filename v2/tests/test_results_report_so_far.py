@@ -14,7 +14,9 @@ import pytest
 
 from app import _current_phase6_results_filter
 from tests.test_results_report_api import _results
-from db import Argument, ArgumentVote, FeaturedStatement, Participant, Participation, db
+from db import (
+    Argument, ArgumentVote, FeaturedStatement, Participant, Participation, StatementProvenance, db,
+)
 
 
 def _url(conversation):
@@ -310,6 +312,58 @@ def test_final_report_counts_the_timeline_and_numbers_its_statements(admin_clien
     }
     assert data['contributions']['statements']['unpublished'] == data['moderation']['excludedStatements']
     assert [row['number'] for row in data['statements']] == [1, 2, 3]
+
+
+def _closed_with_families(conversation):
+    """A closed Explore-only consultation: 2 is based on 1, 4 on 2; 3 stands alone."""
+    conversation.phase_route = 'no_informed_vote'
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.add_all([
+        StatementProvenance(conversation_id=conversation.id, polis_statement_id=2, derived_from_tid=1),
+        StatementProvenance(conversation_id=conversation.id, polis_statement_id=4, derived_from_tid=2),
+    ])
+    db.session.commit()
+    _featured(conversation)
+    server = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 4, 0), 4: _counts(8, 2, 0)})
+    server.get_statements.return_value = (
+        [], [{'tid': tid, 'txt': f'Statement {tid}', 'is_seed': tid == 1} for tid in (1, 2, 3, 4)]
+        + [{'tid': 9, 'txt': 'Meta', 'is_meta': True}], [],
+    )
+    # 12 people answered 2 and 4: 11 of them moved from disagree to agree.
+    server.get_answer_pair_counts.return_value = {(2, 4): {(1, -1): 11, (-1, -1): 1}}
+    return server
+
+
+def test_full_report_carries_statement_families(admin_client, conversation):
+    """#729: the published Explore statements as families, with the paired edit test."""
+    server = _closed_with_families(conversation)
+
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    families = data['statementFamilies']
+    assert (families['statements'], families['families']) == (4, 2)
+    assert [(w['number'], w['depth'], w['agree'], w['change'])
+            for w in families['list'][0]['wordings']] == [
+        (1, 0, 60, None), (2, 1, None, None), (4, 2, 80, 'up'),
+    ]
+    assert families['edits'] == [
+        {'start': 'organizers', 'edits': 2, 'more': 1, 'less': 0},
+        {'start': 'participants', 'edits': 0, 'more': 0, 'less': 0},
+    ]
+    server.get_answer_pair_counts.assert_called_once_with(conversation.polis_id, [1, 2, 4], [])
+
+
+def test_public_report_carries_no_statement_families(client, conversation):
+    server = _closed_with_families(conversation)
+
+    with patch('app._polis_server_client', return_value=server):
+        data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert 'statementFamilies' not in data
+    server.get_answer_pair_counts.assert_not_called()
 
 
 def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(

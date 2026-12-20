@@ -76,7 +76,7 @@ from services.identity_reveal import (
 from services.informed_voting import build_informed_voting_state
 from services import meta_report, opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
-from services import answer_views
+from services import answer_views, statement_families
 from services.results_report import ReportPublished, build_results_report
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
@@ -3696,6 +3696,41 @@ def _report_contributions(conv) -> dict:
     )
 
 
+def _report_statement_families(conv, *, excluded_tids=frozenset(), excluded_pids=frozenset()):
+    """The final report's statement families (#729): the published Explore statements, the
+    "based on" links between them, their Explore tallies and, for each edit and the wording
+    it came from, how the people who responded to both answered. None when the statements
+    cannot be read. Aggregate and the same for every viewer of the full report.
+    """
+    if not conv.polis_id:
+        return None
+
+    def _read():
+        client = _polis_server_client()
+        rows = client.get_statements(conv.polis_id)
+        if not (isinstance(rows, tuple) and len(rows) == 3):
+            return None
+        published = {
+            row['tid']: row for row in rows[1]
+            if not row.get('is_meta') and row['tid'] not in excluded_tids
+        }
+        parents = _parent_map(conv.id)
+        pids = sorted(excluded_pids)
+        tids = sorted(published)
+        counts = client.get_phase6_vote_counts(conv.polis_id, tids, pids) if tids else {}
+        # Pairs are read only among statements that have a published edit or parent.
+        linked = sorted({tid for tid in tids if parents.get(tid) is not None}
+                        | {parent for parent in parents.values() if parent in published})
+        pairs = (client.get_answer_pair_counts(conv.polis_id, linked, pids)
+                 if len(linked) > 1 else {})
+        return statement_families.build_families(published, parents, counts, pairs)
+
+    return _phase6_agg_cached(
+        ('families', conv.id, conv.polis_id, tuple(sorted(excluded_tids)), tuple(sorted(excluded_pids))),
+        _read, cacheable=lambda value: value is not None,
+    )
+
+
 def _own_explore_votes(
     conv: Conversation, participant: Participant, tids: list[int],
 ) -> dict[int, int] | None:
@@ -3975,7 +4010,7 @@ def _results_report_api_payload(slug: str) -> dict:
             )
         if pairs_offered:
             answer_pairs = _answer_pairs(conv, results, result_filter)
-    meta_statements = meta_by_group = None
+    meta_statements = meta_by_group = families = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins
         # only, and only after close (#322, owner 2026-12-10).
@@ -4005,6 +4040,13 @@ def _results_report_api_payload(slug: str) -> dict:
                 conv, excluded_pids=excluded_pids, by_group=by_group, banded=False,
                 frozen_excluded_tids=explore_filter.excluded_tids if explore_filter else None,
             )
+        # Statement families (#729): Explore statements are participant text, so the full
+        # report only, like the arguments.
+        families = _report_statement_families(
+            conv,
+            excluded_tids=explore_filter.excluded_tids if explore_filter else frozenset(),
+            excluded_pids=excluded_pids,
+        )
     output_key = 'report' if conv.closed_at else 'preliminary-results'
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
@@ -4034,6 +4076,7 @@ def _results_report_api_payload(slug: str) -> dict:
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
+        statement_families=families,
     )
 
 

@@ -3619,6 +3619,44 @@ export interface components {
                 /** @description The table of people, rows by Explore answer and columns by informed answer, exact in every cell. The report shows a move (a cell off the diagonal) of 1 to 4 people as fewer than 5: a display choice, not a privacy guarantee. Null when belowFloor. */
                 counts: number[][] | null;
             }[];
+            statementFamilies?: components["schemas"]["ResultsStatementFamilies"];
+        };
+        /** @description Statement families (#729): the published Explore statements grouped by the "based on" links between them, each family starting from an original submission. Present only in the full report after close (joined participants, organizers, site admins); absent everywhere else. Nothing is merged: every wording is its own statement. */
+        ResultsStatementFamilies: {
+            /** @description Published Explore statements, meta statements left out. */
+            statements: number;
+            /** @description Families, one-wording families included. */
+            families: number;
+            /** @description Families with more than one wording, largest first, ties by the lowest statement number. */
+            list: {
+                /** @description The original first, then each edit under the wording it was based on (depth first, by statement number). */
+                wordings: {
+                    /** @description The Explore statement number. */
+                    number: number;
+                    statement: string;
+                    /** @description 0 for the original, 1 for an edit of it, and so on. */
+                    depth: number;
+                    /** @description Written by the organizers. */
+                    seed: boolean;
+                    /** @description Whole percent agree in Explore; null below the reporting floor or when the counts could not be read. */
+                    agree: number | null;
+                    /**
+                     * @description Against the wording it was based on, among the people who responded to both: clearly more (up) or clearly less (down) agree in a paired test (at least the reporting floor of such people, Holm-corrected over every edit tested, 5%); null when not tested or not significant.
+                     * @enum {unknown}
+                     */
+                    change: "up" | "down" | null;
+                }[];
+            }[];
+            /** @description Edits counted per kind of family: started by the organizers (a seed statement) and by participants. */
+            edits: {
+                /** @enum {unknown} */
+                start: "organizers" | "participants";
+                edits: number;
+                /** @description Edits marked up. */
+                more: number;
+                /** @description Edits marked down. */
+                less: number;
+            }[];
         };
         ResultsMetaStatement: {
             statement: string;

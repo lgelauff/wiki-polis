@@ -71,6 +71,7 @@ def build_results_report(
     contributions: dict | None = None,
     meta_statements: list[dict] | None = None,
     meta_statements_by_group: dict | None = None,
+    statement_families: dict | None = None,
 ) -> dict:
     """Build the results report. ``preview`` marks a site-admin preview, never published.
 
@@ -103,6 +104,8 @@ def build_results_report(
     (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
     the per-group table: the caller passes it for organizers and site admins only, and
     leaves it None for everyone else. Both keys are left out of every other payload.
+    ``statement_families`` (services.statement_families) goes to the full view of the
+    final report only (#729).
     """
     results = phase6_results or {}
     detailed = bool(results.get('pg_available'))
@@ -264,6 +267,8 @@ def build_results_report(
         payload['metaStatements'] = meta_statements
         if meta_statements and meta_statements_by_group is not None:
             payload['metaStatementsByGroup'] = meta_statements_by_group
+    if final and full_view and statement_families is not None:
+        payload['statementFamilies'] = statement_families
     if preview:
         payload['initialOpinionGroups'] = initial_opinion_groups or []
         if initial_opinion_groups and 'submission' not in sources:
