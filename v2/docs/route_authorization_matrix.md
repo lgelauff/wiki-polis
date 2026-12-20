@@ -189,7 +189,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/archive` | PUT | **global admin only** | `_set_admin_archive_api_payload` (app.py:4347) |
 | `/api/v1/admin/conversations/<id>/schedule` | PUT | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py:4363) |
 | `/api/v1/admin/conversations/<id>/phases` | PUT | **global admin only** | `_set_admin_phases_api_payload` (app.py:4387) |
-| `/api/v1/admin/conversations/<id>/publication` | POST | **global admin only** | `_publish_admin_report_api_payload` (app.py:4407) |
+| `/api/v1/admin/conversations/<id>/publication` | POST | conversation **organizer** or global admin, early (`phaseRoute`) or at the end (owner, 2026-12-20) | `_publish_admin_report_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/report-preview` | GET | conversation **organizer** or global admin (owner, 2026-12-20); refused before the 404, so an unknown id is 404 for a global admin only; the per-group meta-statement table only for a global admin | `_admin_report_preview_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py:4295) |
 | `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/recommendation-tier` | PUT | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py:4264) |

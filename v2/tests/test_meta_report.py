@@ -222,9 +222,13 @@ def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversat
     assert shown and all(cell['count'] is None and set(cell['percentage']) == {'lower', 'upper'}
                          for cell in shown)
 
+    # Organizers may open the preview (owner, 2026-12-20), with the overall answers but
+    # without the per-group table, which they read only after close.
     organizer = _as(app, 'organizer')
+    data = _get(organizer, _server(), _preview_url(conversation))
+    assert data['metaStatements'][0]['statement'] == META_TEXT
+    assert 'metaStatementsByGroup' not in data
     with patch('app._polis_server_client', return_value=_server()):
-        assert organizer.get(_preview_url(conversation)).status_code == 403
         assert organizer.get(RESULTS_URL).status_code == 403
 
 

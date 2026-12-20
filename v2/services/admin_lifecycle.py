@@ -125,8 +125,10 @@ def build_admin_lifecycle(
                 and transition is not None
             ),
             'pause': can_administer and bool(conversation.active),
+            # Publishing, early or at the end, is the organizers' and site admins' (owner,
+            # 2026-12-20); can_organize already includes site admins.
             'publish': (
-                can_administer
+                can_organize
                 and (
                     (publication == 'pending' and publication_readiness['windowOpen'])
                     or publication_readiness['earlyClose'] is not None
@@ -147,9 +149,9 @@ def build_admin_lifecycle(
                 and counts['featuredStatements'] > 0
             ),
             'archive': can_administer and conversation.closed_at is None,
-            # Site admins can preview the report in any phase until it is published;
-            # after that the published report itself is the thing to open.
-            'previewReport': can_administer and conversation.closed_at is None,
+            # Organizers and site admins can preview the report in any phase until it is
+            # published; after that the published report itself is the thing to open.
+            'previewReport': can_organize and conversation.closed_at is None,
         },
         'links': links,
     }

@@ -517,7 +517,7 @@ test('a site admin can preview the report from the Publish report row while it i
 });
 
 test.each([
-  ['without the capability (organizers and moderators)', {...lifecycle, capabilities: {...lifecycle.capabilities, previewReport: false}}],
+  ['without the capability (moderators)', {...lifecycle, capabilities: {...lifecycle.capabilities, previewReport: false}}],
   ['once the report is published', {...closedLifecycle, capabilities: {...closedLifecycle.capabilities, previewReport: false}}],
 ] as const)('no preview link %s', async (_case, payload) => {
   serve(payload);
@@ -568,6 +568,32 @@ test('the Publish report row publishes early on the shorter route, and previews 
   } finally {
     confirmation.mockRestore();
   }
+});
+
+test('an organizer sees Ending the consultation with publishing and the preview, but not delete or archive', async () => {
+  // Owner, 2026-12-20: organizers may publish the report, early or at the end, and preview
+  // it; deleting, archiving and reopening stay with site admins.
+  let terminationReads = 0;
+  server.use(http.get(TERMINATION_URL, () => {terminationReads += 1; return HttpResponse.json({}, {status: 403});}));
+  serve({...earlyLifecycle, operator: {roleLabel: 'Organizer'},
+    capabilities: {...earlyLifecycle.capabilities, pause: false, useAdvancedPhases: false, archive: false}});
+  renderConsole();
+
+  const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(screen.getByText(testMessages['adminconv-danger-label']!)).toBeVisible();
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeEnabled();
+  expect(screen.queryByText(testMessages['adminconv-delete-title']!)).toBeNull();
+  expect(screen.queryByText(testMessages['adminconv-archive-title']!)).toBeNull();
+  expect(terminationReads).toBe(0);
+});
+
+test('a moderator has no Ending the consultation section', async () => {
+  serve(moderatorLifecycle);
+  renderConsole();
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  expect(screen.queryByText(testMessages['adminconv-danger-label']!)).toBeNull();
+  expect(screen.queryByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeNull();
 });
 
 test('without an early route the Publish report row stays unavailable before the Report phase', async () => {

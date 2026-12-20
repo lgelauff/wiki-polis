@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from app import Phase6ResultsFilter
-from db import AdminRole, AuditEvent, db
+from db import AdminRole, AuditEvent, Conversation, db
 from tests.conftest import login
 
 CONFIRMED = [
@@ -27,7 +27,7 @@ def _publish(client, conversation, route):
             patch('app.PolisServerClient.set_vis_type', return_value=True):
         return client.post(
             f'/api/v1/admin/conversations/{conversation.id}/publication',
-            json={'confirmedPreconditionIds': CONFIRMED, 'phaseRoute': route},
+            json={'confirmedPreconditionIds': CONFIRMED, **({'phaseRoute': route} if route else {})},
         )
 
 
@@ -105,21 +105,80 @@ def test_publishing_early_never_takes_a_route_that_is_not_shorter(
     assert conversation.closed_at is None
 
 
-@pytest.mark.parametrize('role', ['moderator', 'organizer'])
-def test_publishing_early_is_for_site_admins_only(client, conversation, participant, role):
-    _in_phase(conversation, 'default_7', 'phase_personal_results')
+def _grant(participant, conversation, role):
     db.session.add(AdminRole(
         participant_id=participant.id, conversation_id=conversation.id, role=role,
     ))
     db.session.commit()
+
+
+def _other_conversation():
+    other = Conversation(
+        slug='other-conv', polis_id='other12345', title='Other', active=True,
+        access_policy='public',
+    )
+    db.session.add(other)
+    db.session.commit()
+    return other
+
+
+@pytest.mark.parametrize('route, flag, target', [
+    ('default_7', 'phase_personal_results', 'short_results'),
+    ('default_7', 'phase_public_results', None),
+])
+def test_an_organizer_publishes_early_and_at_the_end(
+    client, conversation, participant, route, flag, target,
+):
+    """Owner, 2026-12-20: organizers of the consultation may publish, early or at the end."""
+    _in_phase(conversation, route, flag)
+    if target is None:
+        conversation.phase6_polis_conversation_id = 'p6-private'
+        db.session.commit()
+    _grant(participant, conversation, 'organizer')
     login(client, 'testuser')
+    lifecycle = client.get(f'/api/v1/admin/conversations/{conversation.id}').get_json()['data']
+    assert lifecycle['capabilities']['publish'] is True
+    assert lifecycle['capabilities']['previewReport'] is True
+    assert lifecycle['capabilities']['archive'] is False
 
-    response = _publish(client, conversation, 'short_results')
+    response = _publish(client, conversation, target)
 
-    assert response.status_code == 403
+    assert response.status_code == 201, response.get_json()
+    db.session.refresh(conversation)
+    assert conversation.closed_at is not None
+    if target:
+        assert conversation.phase_route == target
+
+
+def test_a_moderator_or_another_consultations_organizer_cannot_publish(
+    client, conversation, participant,
+):
+    _in_phase(conversation, 'default_7', 'phase_personal_results')
+    _grant(participant, conversation, 'moderator')
+    _grant(participant, _other_conversation(), 'organizer')
+    login(client, 'testuser')
+    lifecycle = client.get(f'/api/v1/admin/conversations/{conversation.id}').get_json()['data']
+    assert lifecycle['capabilities']['publish'] is False
+    assert lifecycle['capabilities']['previewReport'] is False
+
+    for route in ('short_results', None):
+        response = _publish(client, conversation, route)
+        assert response.status_code == 403
     db.session.refresh(conversation)
     assert conversation.phase_route == 'default_7'
     assert conversation.closed_at is None
+
+
+def test_delete_and_archive_stay_with_site_admins(client, conversation, participant):
+    """Only publishing was opened to organizers; the rest of Ending the consultation was not."""
+    _grant(participant, conversation, 'organizer')
+    login(client, 'testuser')
+    base = f'/api/v1/admin/conversations/{conversation.id}'
+    assert client.get(f'{base}/termination').status_code == 403
+    assert client.put(f'{base}/archive', json={'archived': True}).status_code == 403
+    assert client.delete(base).status_code == 403
+    db.session.refresh(conversation)
+    assert conversation.active is True
 
 
 @pytest.mark.parametrize('closed', [True, False])

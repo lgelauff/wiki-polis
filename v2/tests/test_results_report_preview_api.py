@@ -1,4 +1,4 @@
-"""Site-admin report preview: any phase, never published, audited."""
+"""Report preview for site admins and organizers: any phase, never published, audited."""
 
 import json
 from datetime import datetime, timezone
@@ -8,7 +8,7 @@ from flask import g
 
 import app as app_module
 from app import Phase6ResultsFilter
-from db import AdminRole, AuditEvent, Participant, db
+from db import AdminRole, AuditEvent, Conversation, Participant, db
 from tests.conftest import login
 from tests.test_results_report_api import _results
 
@@ -150,18 +150,37 @@ def test_preview_skips_the_gate_of_a_private_process(admin_client, conversation)
     assert admin_client.get(_url(conversation)).status_code == 200
 
 
-def test_preview_is_for_site_admins_only(client, participant, conversation):
+def test_preview_is_for_site_admins_and_this_consultations_organizers(
+    client, participant, conversation,
+):
+    """Owner, 2026-12-20: organizers may open the preview; moderators and the organizers
+    of another consultation may not."""
     assert client.get(_url(conversation)).status_code == 401
+    other = Conversation(
+        slug='other-conv', polis_id='other12345', title='Other', active=True,
+        access_policy='public',
+    )
+    db.session.add(other)
+    db.session.flush()
+    db.session.add_all([
+        AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                  role='moderator'),
+        AdminRole(participant_id=participant.id, conversation_id=other.id,
+                  role='organizer'),
+    ])
+    db.session.commit()
+    login(client, 'testuser')
+
+    assert client.get(_url(conversation)).status_code == 403
+    assert AuditEvent.query.filter_by(operation='report.preview').count() == 0
 
     db.session.add(AdminRole(
         participant_id=participant.id, conversation_id=conversation.id, role='organizer',
     ))
     db.session.commit()
-    login(client, 'testuser')
-    response = client.get(_url(conversation))
-
-    assert response.status_code == 403
-    assert AuditEvent.query.filter_by(operation='report.preview').count() == 0
+    with patch('app._build_admin_report_preview', return_value=({'ok': True}, False)):
+        assert client.get(_url(conversation)).status_code == 200
+    assert AuditEvent.query.filter_by(operation='report.preview').count() == 1
 
 
 def test_preview_unknown_conversation_is_404_only_for_site_admins(

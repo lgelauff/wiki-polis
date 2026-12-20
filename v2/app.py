@@ -6181,9 +6181,9 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
 
 
 def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
-    conv = Conversation.query.get_or_404(conv_id)
-    if not _is_global_admin():
-        _refuse_admin()
+    # Publishing, early or at the end, is the organizers' (and site admins') (owner,
+    # 2026-12-20); a moderator gets nothing.
+    conv = _require_organizer_for_conv(conv_id)
     publish_final_report(
         conversation=conv,
         in_cleanup_window=_in_cleanup_window(conv),
@@ -6213,17 +6213,21 @@ def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) ->
     published report's link, and the console page goes there.
 
     The conversation access check is skipped on purpose: it has no site-admin exception,
-    so a gated process would refuse a site admin who does not pass its gate. The site-admin
-    check below replaces it. The preview is built as a non-participant sees the report:
-    no personal vote overlay and no identity-reveal callout.
+    so a gated process would refuse a site admin who does not pass its gate. The organizer
+    check below replaces it: the consultation's organizers and site admins may preview, as
+    they may publish (owner, 2026-12-20). The preview is built as a non-participant sees
+    the report: no personal vote overlay and no identity-reveal callout.
 
     With ``route``, the shorter route that publishing early would set (#738), the preview
     is built as on that route. The route is swapped on the loaded object only, never
     marked as changed, so nothing can write it; it is put back before the audit row.
     """
-    if not _is_global_admin():
+    # Refused before the 404, so only a site admin learns which ids exist.
+    conv = Conversation.query.get(conv_id)
+    if not (_can_organize(conv) if conv is not None else _is_global_admin()):
         _refuse_admin()
-    conv = Conversation.query.get_or_404(conv_id)
+    if conv is None:
+        abort(404)
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
     if route is None:
@@ -6266,10 +6270,12 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
         initial_groups = _report_opinion_groups(
             conv.polis_id, preview=True, filt=initial_filter,
         )
-        # This route is for site admins only (checked above), so the per-group table of
-        # the meta statements is part of the preview (#322).
+        # The per-group table of the meta statements is shown before close to site admins
+        # only (#322); organizers see it in the published report, after close.
+        site_admin = _is_global_admin()
         meta_statements, meta_by_group = _report_meta_statements(
-            conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
+            conv, excluded_pids=initial_filter.excluded_pids, by_group=site_admin,
+            banded=True,
         )
     informed_groups = []
     if _round_finished(conv, phases, 'informed_voting'):
