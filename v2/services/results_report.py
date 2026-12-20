@@ -18,18 +18,6 @@ def _tally(value: dict | None, *, exact_counts: bool, banded: bool) -> dict | No
     return reporting_rules.tally(value, exact_counts=exact_counts, banded=banded)
 
 
-def _agreement_shift(row: dict) -> int | None:
-    """The P2 -> P6 shift, from the counts here rather than trusted from the row: withheld
-    unless both rounds pass the floor, so it never outlives a withheld tally."""
-    initial, informed = row.get('p2'), row.get('p6')
-    if not initial or not informed:
-        return None
-    return reporting_rules.shift(
-        int(initial.get('n_agree') or 0), int(initial.get('n_voters') or 0),
-        int(informed.get('n_agree') or 0), int(informed.get('n_voters') or 0),
-    )
-
-
 # Which row of the results holds each round's counts.
 ROUND_ROW = {'initial': 'p2', 'informed': 'p6'}
 
@@ -79,6 +67,8 @@ def build_results_report(
     informed_in_route: bool = True,
     answer_pairs: dict | None = None,
     answer_changes: list | None = None,
+    paired_shifts: dict | None = None,
+    contributions: dict | None = None,
     meta_statements: list[dict] | None = None,
     meta_statements_by_group: dict | None = None,
 ) -> dict:
@@ -100,8 +90,14 @@ def build_results_report(
     ``phases`` is the route's timeline from services.phase_timeline: keys and dates only.
     ``answer_pairs`` is the built cross table of two statements (services.answer_views),
     or None where it is not offered; it goes to the full view only, never to a preview.
-    ``answer_changes`` is the built table of Explore against informed answers per
-    statement, or None; it goes to the full report after close only.
+    ``answer_changes`` is the built flow of Explore against informed answers per
+    statement (answer_views.build_answer_changes), or None; it goes to every reader of the
+    final report, and to no preliminary results or preview. A reader's own two answers
+    (``personalDelta``) go with it only in that reader's own view.
+    ``paired_shifts`` maps a featured statement id to its shift among the people who
+    responded in both rounds, already tested (reporting_rules.paired_shifts); the final
+    report shows it to every viewer, as a single number. ``contributions`` holds the
+    timeline's counts (statements, arguments, responses), final report only.
 
     ``meta_statements`` holds the overall answers to the Explore round's meta statements
     (services.meta_report) for the full view of the report. ``meta_statements_by_group`` is
@@ -126,9 +122,9 @@ def build_results_report(
     personal_lens = bool(
         not preview and participation and results.get('personal_lens_available')
     )
-    changes_shown = bool(
-        answer_changes is not None and conversation.closed_at and full_view and not preview
-    )
+    # The flows (#728) go to every reader of the final report, signed in or not; never to
+    # the preliminary results or a preview.
+    changes_shown = bool(answer_changes is not None and final)
     statements = []
     for row in results.get('statements', []):
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None
@@ -144,8 +140,11 @@ def build_results_report(
                 _tally(row.get('p6'), exact_counts=full_view and report_shape, banded=not final)
                 if detailed else None
             ),
-            # An exact shift would narrow the two bands it sits between.
-            'agreementShift': _agreement_shift(row) if detailed and final else None,
+            # The statement number organizers see (the Explore round's), when it has one.
+            'number': row.get('number'),
+            # Paired and tested (#728). Before the final report it is withheld: an exact
+            # shift would narrow the two bands it sits between.
+            'agreementShift': (paired_shifts or {}).get(row['fs_id']) if detailed and final else None,
             # Filled in below, once every statement's counts are known (#699).
             'clearMajority': None,
             # The viewer's own informed-round answer, for the support line.
@@ -256,6 +255,8 @@ def build_results_report(
         payload['answerPairs'] = answer_pairs
     if changes_shown:
         payload['answerChanges'] = answer_changes
+    if final and contributions is not None:
+        payload['contributions'] = contributions
     if report_shape and full_view and meta_statements is not None:
         payload['metaStatements'] = meta_statements
         if meta_statements and meta_statements_by_group is not None:

@@ -21,7 +21,7 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
   const mark = side && {round: 'informed' as const, side};
   return {
     featuredStatementId: id, statement: `Statement ${id}`, initial: tally, informed: tally,
-    agreementShift: null, clearMajority: mark, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
+    number: null, agreementShift: null, clearMajority: mark, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
     personalDelta: null,
   };
 }

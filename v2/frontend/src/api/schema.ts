@@ -3536,10 +3536,30 @@ export interface components {
             };
             links: components["schemas"]["ResultsLinks"];
             answerPairs?: components["schemas"]["AnswerPairs"];
-            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            /** @description The timeline's counts (#728), final report only. A count that could not be read is null. */
+            contributions?: {
+                statements: {
+                    /** @description Explore statements available for responses after moderation; meta statements left out. */
+                    published: number;
+                    /** @description Explore statements submitted and not published (hidden or never moderated); meta statements left out. */
+                    unpublished: number;
+                } | null;
+                /** @description Arguments submitted on the featured statements, hidden ones included. */
+                arguments: number | null;
+                responses: {
+                    /** @description Responses in Explore: each participant's latest response to each statement. */
+                    initial: number | null;
+                    /** @description Responses in the informed opinion round; null when the route has none. */
+                    informed: number | null;
+                };
+            };
+            /** @description Who changed their response (#728): per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. In every final report after close, for every reader, signed in or not; absent from the preliminary results and the site-admin preview. Aggregate counts only, the same for every reader: the reader's own answers follow from personalDelta on the statement, in their own view only. */
             answerChanges?: {
                 featuredStatementId: number;
-                table: components["schemas"]["AnswerTable"];
+                /** @description Fewer people than the reporting floor (10 by default) answered this statement in both rounds: counts is null. */
+                belowFloor: boolean;
+                /** @description The table of people, rows by Explore answer and columns by informed answer. A move (a cell off the diagonal) of 1 to 4 people is null: fewer than 5. The diagonal, people who gave the same response twice, is exact. No total is sent, so a null cannot be worked back from one. Null when belowFloor. */
+                counts: (number | null)[][] | null;
             }[];
         };
         ResultsMetaStatement: {
@@ -3612,9 +3632,11 @@ export interface components {
         ResultsStatement: {
             featuredStatementId: number;
             statement: string;
+            /** @description The statement number organizers see: its number in the Explore round. Null for a statement that was not in Explore. */
+            number: number | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
+            /** @description The change in agree among the people who responded in both rounds (informed minus Explore), whole points, rounded once. Null unless at least 10 people responded in both rounds and a paired test (agree against not agree, McNemar exact, Holm-corrected over the statements tested, 5%) finds the change significant; always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
             /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
@@ -3630,7 +3652,7 @@ export interface components {
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
             /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
-            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds, in that reader's own response; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
             /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
             arguments?: {

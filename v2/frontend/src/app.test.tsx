@@ -882,7 +882,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
+          number: null, agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -1041,7 +1041,7 @@ test('renders preliminary results from the message catalogue, not from source li
           statement: 'Regional communities should share infrastructure funding.',
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
+          number: null, agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -1097,10 +1097,10 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(await screen.findByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · frozen at publication')).toBeVisible();
-  expect(screen.getByText('+10%')).toBeVisible();
-  // Each round's bar shows on the statement's card and again in the round-comparison table.
-  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toHaveLength(2);
-  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%')).toHaveLength(2);
+  // The server's tested shift sits on the statement's card, beside each round's bar.
+  expect(screen.getAllByText('+10')[0]).toBeVisible();
+  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%').length).toBeGreaterThan(0);
+  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%').length).toBeGreaterThan(0);
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });

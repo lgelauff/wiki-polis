@@ -1003,6 +1003,7 @@ def _build_phase6_results(
         statements.append({
             'text':        fs.statement_text,
             'fs_id':       fs.id,
+            'number':      p2_tid,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
             'shift':       shift,
@@ -1074,6 +1075,7 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         'statements': [{
             'text': fs.statement_text,
             'fs_id': fs.id,
+            'number': fs.polis_statement_id,
             'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
             'p6': None,
             'shift': None,
@@ -3591,13 +3593,14 @@ def _round_tids_by_featured(conv, results: dict) -> dict[int, tuple[int, int]]:
     }
 
 
-def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) -> list | None:
+def _answer_change_counts(conv, results: dict, results_filter: Phase6ResultsFilter) -> tuple:
     """Per featured statement, the Explore answer against the informed answer (#229).
 
     Counts people who answered the statement in both rounds, matched in the Polis
     database by the uid the two rounds share. Aggregate and the same for every viewer,
-    so it may sit in the shared aggregate cache. Returns None when the counts cannot
-    be read.
+    so it may sit in the shared aggregate cache. Returns (featured, counts): featured is
+    [(featured statement id, informed tid)] in report order; counts is None when they
+    cannot be read.
     """
     tids = _round_tids_by_featured(conv, results)
     featured = [
@@ -3614,7 +3617,47 @@ def _answer_changes(conv, results: dict, results_filter: Phase6ResultsFilter) ->
             p6_excluded_pids=excluded,
         ),
     )
-    return answer_views.build_answer_changes(counts, featured)
+    return featured, counts
+
+
+def _report_contributions(conv) -> dict:
+    """The final report timeline's counts (#728): Explore statements published and not
+    published after moderation (meta statements left out), arguments submitted, and the
+    responses in each round. Aggregate and the same for every viewer. A count that
+    cannot be read is None.
+    """
+    def _count(value):
+        # Only a whole number is a count; anything else is a read that did not work.
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def _read():
+        client = _polis_server_client()
+        rows = client.get_statements(conv.polis_id) if conv.polis_id else None
+        statements = None
+        if isinstance(rows, tuple) and len(rows) == 3:
+            pending, approved, hidden = rows
+            statements = {
+                'published': sum(1 for row in approved if not row.get('is_meta')),
+                'unpublished': sum(1 for row in pending + hidden if not row.get('is_meta')),
+            }
+        arguments = (
+            db.session.query(db.func.count(Argument.id))
+            .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
+            .filter(FeaturedStatement.conversation_id == conv.id).scalar()
+        )
+        p6 = conv.phase6_polis_conversation_id
+        return {
+            'statements': statements,
+            'arguments': int(arguments or 0),
+            'responses': {
+                'initial': _count(client.get_valid_vote_count(conv.polis_id)) if conv.polis_id else None,
+                'informed': _count(client.get_valid_vote_count(p6)) if p6 else None,
+            },
+        }
+    return _phase6_agg_cached(
+        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id), _read,
+        cacheable=lambda value: value['statements'] is not None,
+    )
 
 
 def _own_explore_votes(
@@ -3676,8 +3719,8 @@ def _with_own_answers(
     a cache may hold, the session, a log line or an audit row. The participant comes from
     the session and the consultation from the checked URL. Without a bound subject, or
     when the Polis database fails or is slow, the results come back unmarked.
-    ``with_explore`` also reads the own Explore answers, for the change table of the
-    final report; it is asked for only where that table is shown.
+    ``with_explore`` also reads the own Explore answers, for the "You: X, then Y." line
+    under the flows of the final report; it is asked for only where the flows are shown.
     """
     rows = [dict(row) for row in results.get('statements', [])]
     tid_by_featured = _informed_tids_by_featured(conv, results)
@@ -3763,6 +3806,7 @@ def _results_report_api_payload(slug: str) -> dict:
     groups = []
     answer_pairs = None
     answer_changes = None
+    paired_shifts = None
     if conv.closed_at and not informed_in_route:
         results = _published_explore_results(conv)
     else:
@@ -3779,13 +3823,6 @@ def _results_report_api_payload(slug: str) -> dict:
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
             groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
-        # Kept or changed between the rounds: the full report after close only, and only
-        # when enough people answered in both rounds for a breakdown.
-        changes_offered = bool(
-            full_view and conv.closed_at
-            and results and results.get('pg_available') and results.get('informed_round', True)
-            and answer_views.breakdown_offered(matched_rounds)
-        )
         # The cross table of two statements: full view only, and only in a consultation
         # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
         pairs_offered = bool(
@@ -3793,14 +3830,24 @@ def _results_report_api_payload(slug: str) -> dict:
             and results.get('informed_round', True)
             and answer_views.breakdown_offered(results.get('p6_participants'))
         )
-        # A participant sees either table only after giving enough responses themself
+        # A participant sees the pair table only after giving enough responses themself
         # (B3-P30); a reader who did not join (an organizer or site admin after close) is
-        # not held to it. Read only where a table is offered at all.
-        if (participation is not None and (changes_offered or pairs_offered)
+        # not held to it. Read only where the table is offered at all.
+        if (participation is not None and pairs_offered
                 and not _gave_enough_responses_for_tables(conv, participant)):
-            changes_offered = pairs_offered = False
-        if changes_offered:
-            answer_changes = _answer_changes(conv, results, result_filter)
+            pairs_offered = False
+        # The paired shift and the flows of who changed their response (#728) go to every
+        # reader of the final report, signed in or not (owner, 2026-12-19): aggregate
+        # counts, the same for everyone, each statement held to the floor on its own and
+        # small moves bucketed by answer_views.build_answer_changes.
+        if (conv.closed_at and results and results.get('pg_available')
+                and results.get('informed_round', True)):
+            featured, change_counts = _answer_change_counts(conv, results, result_filter)
+            if change_counts is not None:
+                paired_shifts = reporting_rules.paired_shifts(
+                    {fs_id: change_counts.get(tid, {}) for fs_id, tid in featured},
+                )
+                answer_changes = answer_views.build_answer_changes(change_counts, featured)
         # Own answers are for someone who joined, whatever other role they hold (#229).
         # While the report leaves any participant out, nobody gets marks: the app cannot
         # tell whether this viewer is one of them without reading their Polis pid, and a
@@ -3857,6 +3904,8 @@ def _results_report_api_payload(slug: str) -> dict:
         matched_rounds=matched_rounds,
         answer_pairs=answer_pairs,
         answer_changes=answer_changes,
+        paired_shifts=paired_shifts,
+        contributions=_report_contributions(conv) if conv.closed_at else None,
         phases=phases,
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,
