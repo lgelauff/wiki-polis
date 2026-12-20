@@ -590,3 +590,34 @@ test('under qqx, the final report states the two-thirds rule, not the preliminar
   expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
   expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
 });
+
+test('under qqx, each opinion-group section names the round its groups come from', async () => {
+  renderAsQqx();
+  renderReport({...previewFixture, initialOpinionGroups: previewFixture.opinionGroups}, 'qqx');
+
+  const explore = await screen.findByRole('heading', {name: /\(report-initial-groups-heading\)/}, {timeout: 5000});
+  expect(explore.querySelector('.report-section-sub')).toHaveTextContent('(report-initial-groups-sub: 1)');
+  const informed = screen.getByRole('heading', {name: /^\(report-groups-heading\)/});
+  expect(informed.querySelector('.report-section-sub')).toHaveTextContent('(report-groups-sub: 1)');
+});
+
+test('the Highlights key shows a chip only for the rounds Highlights draws on', async () => {
+  // The process ran Explore and Arguments, but only the Explore round has figures.
+  const {container} = renderReport(exploreOnlyFixture);
+
+  await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
+  const chips = [...container.querySelectorAll('.report-hl-key .report-phase-chip')].map((chip) => chip.textContent);
+  expect(chips).toEqual([testMessages['phase-label-submission']]);
+});
+
+test('under qqx, the open question on confidence intervals is in the preview only, not in the published report', async () => {
+  renderAsQqx();
+  const published = renderReport(reportFixture, 'qqx');
+  await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
+  expect(published.container.querySelector('#methodology')!.textContent).not.toContain('(report-methodology-delta-placeholder)');
+  published.unmount();
+
+  const preview = renderReport(previewFixture, 'qqx');
+  await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
+  expect(preview.container.querySelector('#methodology')!.textContent).toContain('(report-methodology-delta-placeholder)');
+});
