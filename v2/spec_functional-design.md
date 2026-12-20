@@ -22,6 +22,57 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 **Site admin** (global) — site-wide control. Can create and manage any consultation, assign roles, curate featured statements, and use the advanced (non-linear) phase toggles. The three consultation-facing tiers surface in the UI as *Site admin*, *Organizer*, and *Moderator*.
 
+### Rights by role
+
+Any PR that changes who may do what updates this table. Per route: [`docs/route_authorization_matrix.md`](docs/route_authorization_matrix.md); per admin page: [`docs/admin_site_map.md`](docs/admin_site_map.md).
+
+Moderator and organizer rights hold for their own consultation only. A site admin passes every consultation's checks with or without a role there, except where a note says otherwise. Cells marked *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* are decided but not yet in the code: today they are no.
+
+| Action | Moderator | Organizer | Site admin |
+|---|---|---|---|
+| **Moderation** | | | |
+| Approve or hide statements, or send them back to the queue | yes | yes | yes |
+| Mark community flags as handled | yes | yes | yes |
+| Feature statements; hide, unhide or delete arguments | yes | yes | yes |
+| Block and unblock participants | yes | yes | yes |
+| See participants' usernames and eligibility labels | no (pseudonyms only) | yes | yes |
+| Withdraw the access of a participant who joined with an access code | no | yes | yes |
+| Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it |
+| **Content and seeds** | | | |
+| Add, import and tag (meta) seed statements, before any phase and during Explore | yes | yes | yes |
+| Close or reopen new participant statements | no | yes | yes |
+| **Phases and schedule** | | | |
+| Phase stepper and statistics | read-only | yes | yes |
+| Move on to the next phase | no | yes | yes |
+| Schedule the next phase | no | yes | yes |
+| Initialise Phase 6 | no | yes | yes |
+| Close the consultation early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes, through the advanced phase controls |
+| Pause and resume | no | no | yes |
+| Advanced (non-linear) phase controls | no | no | yes |
+| **Settings** | | | |
+| Basics and Access: strict moderation, eligibility policy, reminder channels, recommendation tier and the rest | read-only | yes | yes |
+| Move a consultation into or out of the Practice Environment | no | no | yes |
+| Invitations: add and remove | read-only | yes | yes |
+| Access codes: make, import, withdraw | read-only (counts, never a code) | yes | yes |
+| **Access and roles** | | | |
+| See the roles list | yes | yes | yes |
+| Grant or remove moderator and organizer roles | no | no | yes |
+| Grant or remove site admins | no | no | yes |
+| **Report and publishing** | | | |
+| Full report and meta statements per opinion group after close | no, unless they joined as a participant | yes | yes |
+| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
+| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
+| Publish the report early | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes, after moving to the end with the advanced phase controls |
+| **Danger section** | | | |
+| See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
+| Archive | no | no | yes |
+| Delete a consultation that has no valid votes | no | no | yes |
+| **Site-wide** | | | |
+| Admin home (the consultations where you hold a role) | yes | yes | yes |
+| Site admin dashboard; create consultations | no | no | yes |
+| Participant reminders: queue, run, dry runs, test sends | no | no | yes |
+| Download who agreed to updates | no | no | yes, when granted in the app (a site admin set only in the server configuration is refused) |
+
 ---
 
 ## Conversations
