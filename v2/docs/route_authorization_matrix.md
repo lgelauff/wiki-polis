@@ -1,9 +1,11 @@
 # Route authorization matrix
 
-> **Class: tracks-code reference.** Verified against `bf07842` (2026-09-28) by enumerating
-> the live `app.url_map` and reading the app-layer function each endpoint delegates to.
-> Every `app.py:<line>` below was checked to point at the `def` it names. Rows changed since
-> then cite the function name alone, since line numbers drift with every edit.
+> **Class: tracks-code reference.** Verified against `69f582e` (2026-12-20): every row was
+> compared with `ROUTE_ACCESS` in `tests/test_route_access.py`, and the rows added then were
+> read against the app-layer function each endpoint delegates to. The `app.py:<line>`
+> references date from the first verification at `bf07842` (2026-09-28) and have drifted
+> since; the function name beside each is the reference to follow. Rows changed or added
+> after that cite the function name alone, since line numbers drift with every edit.
 >
 > **Checked in CI:** `tests/test_route_access.py` (#551) holds the same rules as a table
 > and fails on a route in `app.url_map` it cannot place, so drift in the routes is a red
@@ -23,12 +25,12 @@ The thing to know before reading the tables: **there are no per-view authorizati
 decisions left in the route layer.** The React SPA owns every page, so Flask serves
 three kinds of thing, and only two of them carry an authorization decision:
 
-1. **The SPA shell.** 22 canonical paths (`_SPA_ROUTE_PATTERNS`, `app.py:2362`) plus the
+1. **The SPA shell.** 40 canonical paths (`_SPA_ROUTE_PATTERNS`, `app.py:2362`) plus the
    `/app/*` mirror are answered by the `_serve_canonical_spa_request` before-request hook
    (`app.py:5671`) and the `spa_shell` view (`app.py:5970`). The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
    `request.host` on purpose, so `TRUSTED_HOSTS` validation still applies.
-2. **The JSON API.** All 64 `/api/v1/*` routes. This is where authorization actually
+2. **The JSON API.** All 90 `/api/v1/*` routes. This is where authorization actually
    happens. `v2/api/v1.py` and `v2/api/admin_routes.py` are **thin adapters**: they
    validate the request body and translate exceptions into the error envelope, and they
    contain no authorization logic at all. Every decision is made by the app-layer
@@ -95,7 +97,7 @@ on those routes — send a schema-valid body when sweeping.
 
 ## Participant API — `/api/v1/conversations/*`
 
-22 routes. All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
+24 routes. All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
 (`app.py:1706`), and the SPA passes the token it reads from `GET /api/v1/session`.
 
 | Route | Method | Authorization | Enforced by |
@@ -126,8 +128,8 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py:2989) |
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
-`/api/v1/openapi.json` — are listed under "Public routes" below. 22 + 3 + 3 + 36 = the 64
-`/api/v1/*` routes.
+`/api/v1/openapi.json` — are listed under "Public routes" below, with the two access-code
+routes. 24 + 3 + 2 (public) + 3 (own account) + 58 (admin) = the 90 `/api/v1/*` routes.
 
 ---
 
@@ -161,12 +163,19 @@ pseudonym.
 
 ## Admin API — `/api/v1/admin/*`
 
-36 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
-global-admin-only, conversation-scoped acts are moderator-or-better, and seven routes (phase, recommendation
-tier, settings, statement-moderation policy, Phase 6 initialization, and adding or
-removing invitations) are organizer-or-better. Publishing the final report, pausing, archiving,
-scheduling a transition and setting the phase set are deliberately *not* available to a
-conversation organizer — a conversation-scoped organizer cannot end a consultation.
+58 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
+global-admin-only, except two reads: the admin home (any role in at least one consultation)
+and the eligibility policies (organizer of at least one). Conversation-scoped acts are
+moderator-or-better, and 15 routes are organizer-or-better: moving the phase on and
+scheduling that move, recommendation tier, reminder channels, closing new statements,
+settings, statement-moderation policy, Phase 6 initialization, adding or removing
+invitations, and the five access-code writes. Scheduling a transition is a phase control
+like moving on, so an organizer may do it (`_set_admin_schedule_api_payload`; the
+lifecycle's `canSchedule` is true only for a caller who can organize). Publishing the final
+report, which closes the consultation, pausing, archiving and setting the phase set are
+deliberately *not* available to a conversation organizer — a conversation-scoped organizer
+cannot end a consultation. The report preview, the staff reminder runs and the participant
+reminders are global-admin-only as well.
 
 One row carries a clarification a table of routes cannot know: role *grant* is
 global-admin-only even though role *listing* is moderator-gated
@@ -180,9 +189,12 @@ a username named there is a site admin regardless of the database, and the app c
 | Route | Method | Authorization | Enforced by |
 |---|---|---|---|
 | `/api/v1/admin` | GET | **global admin only** | `_admin_catalog_api_payload` (app.py) |
+| `/api/v1/admin/home` | GET | a role in at least one consultation, or global admin (401 signed out or a practice session, 403 signed in without either). Lists only the caller's own consultations, with role, status and open flags; a site admin without a role gets an empty list | `_admin_home_api_payload` (app.py) |
 | `/api/v1/admin/conversations` | POST | **global admin only**; `eligibilityEventId` and `eligibilityLabel` are ignored (a new consultation is never wiki-based, #406 part b) | `_create_admin_conversation_api_payload` (app.py) |
 | `/api/v1/admin/global-admin-grants` | POST | **global admin only**; a username set in the server configuration (`ADMIN_USERS`, the `admin-users` secret) is refused with 409 `already_configured_site_admin`, nothing granted, no audit row | `_grant_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
 | `/api/v1/admin/global-admins/<int:participant_id>` | PUT | **global admin only**; refused with 409, nothing changed, no audit row: removing a site admin set in the server configuration (`configured_site_admin_protected`, checked first), removing the caller's own access (`own_site_admin_protected`), or granting a configured username (`already_configured_site_admin`) | `_set_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
+| `/api/v1/admin/reminder-test` | GET | **global admin only** (#577). The wikis, the configured test accounts and whether each channel's bot login is set; never a credential | `_reminder_test_api_payload` (app.py) |
+| `/api/v1/admin/reminder-test-sends` | POST | **global admin only**, as the GET. Sends one test message from the bot, only to a configured test account, on a wiki and channel the bot knows (400 otherwise). Rate-limited 6/min. One audit row per request, never the recipient's name | `_send_reminder_test_api_payload`, `_run_reminder_test` (app.py) |
 | `/api/v1/admin/conversations/<id>` | DELETE | **global admin only**; deletes only when Polis reports zero valid votes (`delete_empty_conversation`), otherwise refuses | `_delete_admin_conversation_api_payload` (app.py:4206) |
 | `/api/v1/admin/conversations/<id>/termination` | GET | **global admin only** | `_admin_termination_api_payload` (app.py:3776) |
 | `/api/v1/admin/conversations/<id>/pause` | PUT | **global admin only** | `_set_admin_pause_api_payload` (app.py:4332) |
@@ -190,6 +202,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/schedule` | PUT | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py:4363) |
 | `/api/v1/admin/conversations/<id>/phases` | PUT | **global admin only** | `_set_admin_phases_api_payload` (app.py:4387) |
 | `/api/v1/admin/conversations/<id>/publication` | POST | **global admin only** | `_publish_admin_report_api_payload` (app.py:4407) |
+| `/api/v1/admin/conversations/<id>/report-preview` | GET | **global admin only**. The conversation access check is skipped on purpose (it has no site-admin exception); the site-admin check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py:4295) |
 | `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/recommendation-tier` | PUT | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py:4264) |
@@ -214,6 +227,7 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/statements` | GET | moderator or global admin | `_admin_statements_api_payload` (app.py:3812) |
 | `/api/v1/admin/conversations/<id>/statements` | POST | moderator or global admin | `_add_admin_seed_statement_api_payload` (app.py:3975) |
 | `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/moderation` | PUT | moderator or global admin | `_moderate_admin_statement_api_payload` (app.py:3895) |
+| `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/meta` | PUT | moderator or global admin, like adding seed statements (#322). Seed statements only (409 `meta_not_seed`); audit row `statement.meta` | `_set_admin_statement_meta_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/statement-moderation-policy` | PUT | conversation **organizer** or global admin | `_set_admin_statement_policy_api_payload` (app.py:3884) |
 | `/api/v1/admin/conversations/<id>/statement-imports` | POST | moderator or global admin | `_import_admin_seed_statements_api_payload` (app.py:3939) |
 | `/api/v1/admin/conversations/<id>/featured-statements` | GET | moderator or global admin | `_admin_featured_api_payload` (app.py:4011) |
@@ -226,6 +240,9 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/updates-download` | GET | **site admin by the database flag only** (`Participant.is_global_admin`): a username that is a site admin through `ADMIN_USERS` alone is refused with 403 until the flag is granted, and so is a practice session. Two counts (wiki-mail, talk page), no names, no audit row | `_updates_download_state_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/updates-downloads` | POST | as the GET, and checked before the consultation is looked up and before the body is read (so a caller without the flag gets 401/403 whatever it sends). A POST so that the CSRF check applies. Returns one file, built in memory and never stored: a CSV (username, agreed to wiki-mail, agreed to talk page, consultation, time made) or a plain `User talk:Name` list of talk-page opt-ins. One consultation per file; access-code, practice and banned accounts are never in it; usernames only, no pseudonym and no id. `Cache-Control: no-store`, `Content-Disposition: attachment`. An `updates.download` audit row (who, consultation, file, counts; no usernames) is written before the file is handed out; if it cannot be written, there is no file. Rate-limited 6/min | `_updates_download_file` (app.py), `services/updates_download.py` |
 | `/api/v1/admin/conversations/<id>/phase6-initialization` | POST | conversation **organizer** or global admin | `_initialize_admin_phase6_api_payload` (app.py:4323) |
+| `/api/v1/admin/conversations/<id>/reminder-dry-run` | GET | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). What a staff reminder for this consultation would reach, and whether a real send is available | `_staff_reminder_state_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/reminder-dry-runs` | POST | **global admin only**, as the GET. Dry run of one message type to this consultation's staff only (#576); nothing is sent. Rate-limited 6/min. Audit row `reminder.staff_dry_run` with counts per channel and outcome | `_run_staff_reminder_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/reminder-staff-sends` | POST | **global admin only**, as the GET. Sends one message type for real to this consultation's staff only (#576 part a); the body names the type and the counts the admin confirmed, the recipients are decided by the service. Rate-limited 6/min. Audit row `reminder.staff_send` with counts, never a recipient | `_send_staff_reminder_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/participant-reminders` | GET | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). Returns counts only: how many participants asked for each due message per channel, and the consultation's queued reminders with counts per outcome. Never a username or pseudonym | `_participant_reminders_api_payload` (app.py), `state` (services/reminder_participant_run.py) |
 | `/api/v1/admin/conversations/<id>/participant-reminders` | POST | **global admin only**, as the GET. Queues one reminder (message type and UTC day); records nobody and hands out nothing. Audit row `reminder.participant_queue`: who queued, consultation, type, day, counts per channel; never a recipient | `_queue_participant_reminder_api_payload` (app.py), `queue` (services/reminder_participant_run.py) |
 | `/api/v1/admin/conversations/<id>/participant-reminders/<int:reminder_id>/runs` | POST | **global admin only**, as the GET. Hands out one of this consultation's reminders now, always with the dry-run sender (the service takes no sender; `run_batch` refuses the real sender without an audience). 404 for a reminder of another consultation. Returns and audits (`reminder.participant_run`) counts per channel and outcome only | `_run_participant_reminder_api_payload` (app.py), `run_by_hand` (services/reminder_participant_run.py) |
@@ -267,8 +284,12 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 /  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
-/admin  /admin/conversations/<id>  .../settings  .../termination  .../statements
-.../featured  .../participants  .../flags  .../invites  .../roles
+/admin  /site-admin  /admin/conversations/<id>
+.../settings  .../settings/basics  .../settings/access  .../settings/invitations
+.../settings/vouchers  .../settings/roles  .../termination  .../report-preview
+.../statements  .../featured  .../participants  .../content  .../content/statements
+.../content/participants  .../flags  .../moderation  .../moderation/queue
+.../moderation/flags  .../moderation/featured  .../moderation/people  .../invites  .../roles
 /app  /app/<path>
 ```
 
