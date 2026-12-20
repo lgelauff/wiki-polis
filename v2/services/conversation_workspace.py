@@ -71,13 +71,15 @@ def build_conversation_workspace(
         'open'
     )
     actions_open = status == 'open'
+    # What the participant can act on now comes first and is the landing tab; results and
+    # reports follow (owner, 2026-12-20). An explicit #tab-<key> or route still opens that tab.
     tab_keys = [
         tab for tab, available in (
             ('vote', actions_open and conversation.phase_submission),
-            ('results', 'intermediateResults' in links),
             ('arguments', actions_open and conversation.phase_argument_mapping),
             ('informed-voting', actions_open and conversation.phase_informed_voting
              and conversation.phase6_polis_conversation_id),
+            ('results', 'intermediateResults' in links),
             ('p6-results', not conversation.closed_at and 'results' in links),
         ) if available
     ]

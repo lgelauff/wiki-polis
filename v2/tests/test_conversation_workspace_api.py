@@ -298,3 +298,43 @@ def test_scheduled_transition_releases_preliminary_tab(auth_client, participant,
     after = auth_client.get(endpoint).get_json()['data']
     assert 'p6-results' in {tab['key'] for tab in after['tabs']}
     assert after['links']['results'] == '/api/v1/conversations/test-conv/results'
+
+
+_ACTION_TABS = ('vote', 'arguments', 'informed-voting')
+
+
+def test_workspace_puts_the_active_task_first_in_every_phase(
+    auth_client, participant, conversation,
+):
+    """Owner, 2026-12-20: what the participant can act on comes first and is the landing
+    tab; intermediate and preliminary results follow. Structure only, no wording."""
+    _join(participant, conversation)
+    flags = ('phase_submission', 'phase_personal_results', 'phase_argument_mapping',
+             'phase_cleanup', 'phase_informed_voting', 'phase_public_results')
+    conversation.phase6_polis_conversation_id = 'phase6abc123'
+    phases = (
+        ('phase_submission', 'vote'),
+        ('phase_personal_results', None),
+        ('phase_argument_mapping', 'arguments'),
+        ('phase_cleanup', None),
+        ('phase_informed_voting', 'informed-voting'),
+        ('phase_public_results', None),
+    )
+    seen_results_behind_a_task = False
+    with patch('app._build_phase6_results', return_value={'statements': []}):
+        for flag, active in phases:
+            for other in flags:
+                setattr(conversation, other, other == flag)
+            db.session.commit()
+            data = auth_client.get(
+                '/api/v1/conversations/test-conv/workspace').get_json()['data']
+            keys = [tab['key'] for tab in data['tabs']]
+            assert data['defaultTab'] == (keys[0] if keys else None), flag
+            if active:
+                assert keys[0] == active, (flag, keys)
+            first_result = next(
+                (i for i, key in enumerate(keys) if key not in _ACTION_TABS), len(keys))
+            assert all(key not in _ACTION_TABS for key in keys[first_result:]), (flag, keys)
+            seen_results_behind_a_task |= bool(active) and first_result < len(keys)
+    # The case the owner hit: a results tab exists next to an open task.
+    assert seen_results_behind_a_task
