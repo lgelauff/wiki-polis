@@ -114,8 +114,9 @@ export function byNumber(left: {statement: Statement; order: number}, right: {st
 export function StatementNumber({statement}: {statement: Statement}) {
   const msg = useMessage();
   const locale = useLocale();
+  // A corrected statement (#600) carries a letter, as in "#14a": derived, nothing stored.
   return statement.number === null ? null
-    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statement.number))}</span>;
+    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statement.number) + (isCorrected(statement) ? 'a' : ''))}</span>;
 }
 
 /** Whether the page shows the moderation note (#report-moderation): it sits in the

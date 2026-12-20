@@ -597,6 +597,22 @@ test('a corrected statement shows the correction in its card only, named for scr
   expect(screen.getByText('(report-howto-corrected)')).toBeInTheDocument();
 });
 
+test('a corrected statement\'s number carries the letter a; an uncorrected one does not (#600)', async () => {
+  const first = reportFixture.statements[0]!;
+  renderReport({...reportFixture, statements: [
+    {...first, statement: 'Regional communities should share infrastructure funding.',
+      originalStatement: 'Regional comunities should share infrastructure funding.'},
+    {...first, featuredStatementId: first.featuredStatementId + 1, number: 15, statement: 'Another statement.', originalStatement: null},
+  ]}, 'qqx');
+
+  await screen.findAllByRole('deletion', {}, {timeout: 10_000});
+  const numbers = new Set([...document.querySelectorAll('.report-num')].map((pill) => pill.textContent));
+  expect(numbers).toContain('(report-statement-number: 14a)');
+  expect(numbers).toContain('(report-statement-number: 15)');
+  expect(numbers).not.toContain('(report-statement-number: 15a)');
+  expect(numbers).not.toContain('(report-statement-number: 14)');
+});
+
 test('an uncorrected statement is shown as plain text, without the correction lines', async () => {
   renderReport({...reportFixture, statements: [{...reportFixture.statements[0]!, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
 
