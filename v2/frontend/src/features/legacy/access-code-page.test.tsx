@@ -18,15 +18,18 @@ import {localeHref} from './legacy-shell';
 // here: what the page shows for each answer, and where a code may and may not go.
 
 // The address at the moment the page calls the entry API: a linked code must be out of it
-// by then. Recorded at the call, not in the network handler, which runs later.
-const atSend = vi.hoisted(() => ({addresses: [] as string[]}));
+// by then. Recorded at the call, not in the network handler, which runs later. The answer
+// the page awaits is kept too, so a test can wait for exactly that answer.
+const atSend = vi.hoisted(() => ({addresses: [] as string[], answers: [] as Promise<unknown>[]}));
 vi.mock('../../api/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/queries')>();
   return {
     ...actual,
     enterAccessCode: (...args: Parameters<typeof actual.enterAccessCode>) => {
       atSend.addresses.push(globalThis.location.href);
-      return actual.enterAccessCode(...args);
+      const answer = actual.enterAccessCode(...args);
+      atSend.answers.push(answer);
+      return answer;
     },
   };
 });
@@ -88,6 +91,7 @@ let client: QueryClient;
 let pageLoads: string[];
 beforeEach(() => {
   atSend.addresses.length = 0;
+  atSend.answers.length = 0;
   consumeLinkedCode(PAGE);
   pageLoads = [];
   vi.spyOn(fullPageLoad, 'to').mockImplementation((href) => { pageLoads.push(href); });
@@ -256,12 +260,10 @@ test('an answer that arrives after the visitor left the page moves them nowhere'
   serveSession();
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
-  let answered = false;
   server.use(
     http.get(ENTRY, () => HttpResponse.json({data: {title: TITLE, links: {conversation: `/c/${SLUG}`}}})),
     http.post(ENTRY, async () => {
       await held;
-      answered = true;
       return signedIn();
     }),
   );
@@ -272,11 +274,16 @@ test('an answer that arrives after the visitor left the page moves them nowhere'
   fireEvent.click(screen.getByRole('link', {name: testMessages['login-prompt-back']!}));
   await waitFor(() => expect(screen.getByTestId('router-location')).toHaveTextContent('/consultations'));
   const sessionReads = client.getQueryState(['session'])?.dataUpdateCount ?? 0;
+  const reread = vi.spyOn(client, 'invalidateQueries');
   release();
-  await waitFor(() => expect(answered).toBe(true));
+  // Awaited events, no clock: the page awaited this answer before the test did, so its own
+  // handling has run once the answer settles here.
+  await atSend.answers[0]!.catch(() => undefined);
   // The session changed on the server, so the app reads it again; it does not navigate.
-  await waitFor(() => expect(client.getQueryState(['session'])?.dataUpdateCount ?? 0).toBeGreaterThan(sessionReads));
   expect(pageLoads).toEqual([]);
+  expect(reread).toHaveBeenCalledTimes(1);
+  await reread.mock.results[0]!.value;
+  expect(client.getQueryState(['session'])?.dataUpdateCount ?? 0).toBeGreaterThan(sessionReads);
   expect(screen.getByTestId('router-location')).toHaveTextContent('/consultations');
 });
 

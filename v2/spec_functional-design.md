@@ -16,11 +16,66 @@ A deliberation tool for the Wikimedia community. Participants vote on atomic sta
 
 **Participant** — signed in via a Wikimedia account or a single-consultation access code. Can join conversations they can access, vote, submit statements, and read and vote on arguments.
 
-**Moderator** — a participant with elevated trust for one *specific* consultation. Can approve or hide statements and arguments, feature statements, resolve (mark as handled) community flags, block and unblock participants, and add seed statements before the first phase and during Explore. Sees the admin Overview, including the phase control and statistics, read-only: cannot change phases, pause, schedule, initialise Phase 6 or publish. Sees Settings read-only (Basics including strict moderation, Access, the Roles list with usernames, the Invitations list with usernames), and the Moderation and Content sections. People and Participants show moderator-only viewers pseudonyms only, no usernames *(the owner may revisit Participants)*. Cannot change any setting (strict moderation is organizer-only), access or participation, roles, or phases. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages; a console Admin home is planned ([#538](https://github.com/lgelauff/wiki-polis/issues/538)).
+**Moderator** — a participant with elevated trust for one *specific* consultation, there to keep its content in order: statements, arguments, flags and participants. Reads the consultation's phases and settings but changes neither, and sees the Participants page by pseudonym only *(the owner may revisit Participants)*; the roles and invitation lists show usernames. The way in is the **You moderate** list on the participant home, whose Admin link opens the consultation's admin pages, or Admin home in the console (`/admin`, [#538](https://github.com/lgelauff/wiki-polis/issues/538)), which lists the consultations where you hold a role.
 
-**Organizer** — a consultation-scoped role above moderator. In addition to moderation, an organizer can change the consultation's settings (strict moderation included), advance the consultation through its phases via the guided "Move on" flow or schedule the next transition, initialise Phase 6, preview the final report and publish it, early or at the end (owner, 2026-12-20). In "Ending the consultation" an organizer sees only publishing and the preview: deleting, archiving and reopening stay with site admins.
+**Organizer** — a consultation-scoped role above moderator, there to run one consultation: everything a moderator may do, plus its settings and access, and moving it through its phases. The way in is the same as a moderator's.
 
-**Site admin** (global) — site-wide control. Can create and manage any consultation, assign roles, curate featured statements, and use the advanced (non-linear) phase toggles. The three consultation-facing tiers surface in the UI as *Site admin*, *Organizer*, and *Moderator*.
+**Site admin** (global) — runs the site: creates consultations, grants roles and site-admin access, and pauses, archives or deletes consultations. Passes every consultation's admin checks with or without a role there. On a consultation's participant pages (the full moderation log before close, an About page its access policy refuses) a site admin without a role is treated like anyone else, and can give themselves one. The way in is the site admin dashboard (`/site-admin`) and the admin link in the participant header. In the [end state](#rights-by-role) a site admin acts inside a consultation only as its organizer. The three consultation-facing tiers surface in the UI as *Site admin*, *Organizer*, and *Moderator*.
+
+What each role may do is in the table below.
+
+### Rights by role
+
+Any PR that changes who may do what updates this table. Per route: [`docs/route_authorization_matrix.md`](docs/route_authorization_matrix.md); per admin page: [`docs/admin_site_map.md`](docs/admin_site_map.md).
+
+Moderator and organizer rights hold for their own consultation only. Today a site admin passes every consultation's checks with or without a role there, except where a note says otherwise. "Site admin (now)" is what the code does today. "Site admin (end state)" is the goal for a mature system: not built, and no work on it is planned. In the end state a site admin takes part in nothing specific to a consultation unless they first become its organizer, so a dash (—) in that column means: only as its organizer, after giving themselves that role. Cells marked *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* are decided but not yet in the code: today they are no, or possible only indirectly.
+
+| Action | Moderator | Organizer | Site admin (now) | Site admin (end state) |
+|---|---|---|---|---|
+| **Moderation** | | | | |
+| Approve or hide statements, or send them back to the queue | yes | yes | yes | — |
+| Mark community flags as handled | yes | yes | yes | — |
+| Feature statements; hide, unhide or delete arguments | yes | yes | yes | — |
+| Block and unblock participants | yes | yes | yes | — |
+| See usernames and eligibility labels on the Participants page | no (pseudonyms only; the roles and invitation lists do show usernames) | yes | yes | — |
+| Withdraw the access of a participant who joined with an access code | no | yes | yes | — |
+| Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it (they can give themselves one) | — |
+| **Content and seeds** | | | | |
+| Add and import seed statements, before any phase and during Explore | yes | yes | yes | — |
+| Tag a seed statement as meta, in any phase (never a featured statement) | yes | yes | yes | — |
+| Close or reopen new participant statements | no | yes | yes | — |
+| **Phases and schedule** | | | | |
+| Phase stepper and statistics | read-only | yes | yes | — |
+| Move on to the next phase | no | yes | yes | — |
+| Schedule the next phase | no | yes | yes | — |
+| Initialise Phase 6 | no | yes | yes | — |
+| Pause and resume | no | no (end state: yes) | yes | — |
+| Advanced (non-linear) phase controls | no | no (end state: yes) | yes | — |
+| **Settings** | | | | |
+| Basics and Access: strict moderation, eligibility policy, reminder channels, recommendation tier and the rest | read-only | yes | yes | — |
+| Move a consultation into or out of the Practice Environment | no | no | yes, until the round has started | yes |
+| Invitations: add and remove | read-only | yes | yes | — |
+| Access codes: make, import, withdraw | read-only (counts, never a code) | yes | yes | — |
+| **Access and roles** | | | | |
+| See the roles list | yes | yes | yes | yes |
+| Grant or remove moderators | no | no (end state: yes) | yes | yes |
+| Grant or remove organizers | no | no (end state: yes) | yes | yes |
+| Grant or remove site admins | no | no | yes | yes |
+| **Report and publishing** | | | | |
+| Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | — |
+| Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | — |
+| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
+| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
+| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
+| **Danger section** | | | | |
+| See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
+| Archive and reopen | no | no | yes | yes |
+| Delete a consultation that has no valid votes | no | no | yes | yes |
+| **Site-wide** | | | | |
+| Admin home (the consultations where you hold a role) | yes | yes | yes | yes |
+| Site admin dashboard; create consultations | no | no | yes | yes |
+| Participant reminders: queue, run, dry runs, test sends | no | no | yes | yes |
+| Download who agreed to updates | no | no | yes, when granted in the app (a site admin set only in the server configuration is refused) | yes |
 
 ---
 
@@ -320,7 +375,7 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 
 **Scheduled transitions.** An organizer or site admin can schedule a future phase advance (`scheduled_transition_at` / `scheduled_transition_target`); a Toolforge cron job (`phase-scheduler`, running `flask process-phase-schedules`) applies it. A pending schedule can be frozen or cancelled. An archived consultation has no schedules: archiving cancels a pending one, and a schedule cannot be set or frozen while the consultation is archived.
 
-**Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — the organizer explicitly publishes the final report as a deliberate action.
+**Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — a site admin explicitly publishes the final report as a deliberate action (organizers too *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))*).
 
 **Publishing early** ([#738](https://github.com/lgelauff/wiki-polis/issues/738)). In Featured selection and in Cleanup, "Publish the report" in the danger section ("Ending the consultation") is available before the Report phase. It takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one. The row names the rounds that will be dropped; it has the same readiness checklist and confirmation as publishing at the end, and warns that the dropped rounds can't be added back. Publishing early sets `phase_route` to the shorter route, moves to the Report phase and publishes in one step, exactly as at the end: the report filter is snapshotted and the identity-reveal clock starts. From then on the consultation is the shorter route in every respect: the report, its timeline and its method describe only the rounds that ran. The report preview linked from the row (`?route=`) shows the report as it would be published early. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase and `conversation.close`. Like publishing at the end, it is open to the consultation's organizers and to site admins (owner, 2026-12-20); a moderator gets neither the row nor the action.
 
