@@ -89,7 +89,7 @@ export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
   const widths = voteBarWidths(percentages);
   const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
   // Before the final report a preview carries the number of responses as a range.
-  const label = !counts ? msg('conv-bar-shares', agree, disagree, pass)
+  const label = !counts ? msg('report-bar-shares-no-count', agree, disagree, pass)
     : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
     : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
   const title = msg('report-bar-title', agree, disagree, pass);
