@@ -164,16 +164,15 @@ pseudonym.
 58 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
 global-admin-only, except two reads: the admin home (any role in at least one consultation)
 and the eligibility policies (organizer of at least one). Conversation-scoped acts are
-moderator-or-better, and 15 routes are organizer-or-better: moving the phase on and
+moderator-or-better, and 17 routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
 settings, statement-moderation policy, Phase 6 initialization, adding or removing
-invitations, and the five access-code writes. Scheduling a transition is a phase control
+invitations, the five access-code writes, publishing the final report (early or at the end)
+and the report preview (owner, 2026-12-20). Scheduling a transition is a phase control
 like moving on, so an organizer may do it (`_set_admin_schedule_api_payload`; the
-lifecycle's `canSchedule` is true only for a caller who can organize). Publishing the final
-report, which closes the consultation, pausing, archiving and setting the phase set are
-deliberately *not* available to a conversation organizer — a conversation-scoped organizer
-cannot end a consultation. The report preview, the termination read, deleting an empty
-consultation, the staff reminder runs and the participant reminders are global-admin-only
+lifecycle's `canSchedule` is true only for a caller who can organize). Pausing, archiving
+and setting the phase set are deliberately *not* available to a conversation organizer. The
+termination read, deleting an empty consultation, the staff reminder runs and the participant reminders are global-admin-only
 as well, and the updates download needs the database site-admin flag (`ADMIN_USERS` alone
 is refused).
 
@@ -201,8 +200,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/archive` | PUT | **global admin only** | `_set_admin_archive_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/schedule` | PUT | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phases` | PUT | **global admin only** | `_set_admin_phases_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/publication` | POST | **global admin only** | `_publish_admin_report_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/report-preview` | GET | **global admin only**. The conversation access check is skipped on purpose (it has no site-admin exception); the site-admin check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/publication` | POST | conversation **organizer** or global admin, early (`phaseRoute`) or at the end (owner, 2026-12-20) | `_publish_admin_report_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/report-preview` | GET | conversation **organizer** or global admin (owner, 2026-12-20); refused before the 404, so an unknown id is 404 for a global admin only. The conversation access check is skipped on purpose (it has no site-admin exception); the organizer check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py) |
 | `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/recommendation-tier` | PUT | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py) |

@@ -18,7 +18,7 @@ type Statement = components['schemas']['ResultsStatement'];
 type GroupCell = components['schemas']['ResultsGroupCell'];
 type InformedRound = NonNullable<Report['dataAvailability']['informedRound']>;
 
-/** The method line of a site admin's preview, chosen from the rounds the preview uses
+/** The method line of the report preview, chosen from the rounds the preview uses
  *  (`context.sources`), so it never names a round the page does not show (#598). The
  *  Explore wording fits only the case it describes: Explore tallies and arguments, with the
  *  informed opinion round still to come. Any other mix, such as a running Arguments phase
@@ -77,7 +77,7 @@ function InformedRoundPending({heading, sub}: {heading: string; sub?: string}) {
 
 /** The arguments in favour and against each featured statement, by statement number;
  *  on each side the most supported first, the top three open and the rest behind "more"
- *  (#729). The server sends them in a site admin's preview and in the full final report;
+ *  (#729). The server sends them in the report preview and in the full final report;
  *  a published report without any leaves the section out. */
 function ArgumentMap({report}: {report: Report}) {
   const msg = useMessage();
@@ -194,7 +194,7 @@ function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: n
   const percentage = useReportedPercentFormat();
   if (cell.display === 'small') return <>{msg('results-count-under', formatCount(locale, smallCountLimit))}</>;
   if (cell.display === 'withheld' || (cell.count === null && cell.percentage === null)) return <span className="muted">{msg('report-meta-cell-withheld')}</span>;
-  // Before the final report (a site admin's preview) a cell has a band and no count.
+  // Before the final report (the report preview) a cell has a band and no count.
   if (cell.count === null) return <>{percentage(cell.percentage!)}</>;
   if (cell.percentage === null) return <>{formatCount(locale, cell.count)}</>;
   return <>{msg('report-meta-cell-count', formatCount(locale, cell.count), percentage(cell.percentage))}</>;
@@ -331,7 +331,7 @@ function HowToRead({report}: {report: Report}) {
 export function FinalReportLegacyPage({report}: {report: Report}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
-  // A site admin's preview (never published) is marked on the page itself, so a
+  // The report preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
   // The preview's tab title says it is a preview; the published report keeps the shell's.

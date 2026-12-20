@@ -40,7 +40,7 @@ def meta_statements(statement_rows, *, frozen_excluded_tids=None) -> list[dict]:
 def overall(statements: list[dict], counts: dict, *, banded: bool) -> list[dict]:
     """The overall answers. A statement with fewer responses than the floor is withheld.
 
-    banded is true before the final report (a site admin's preview): each percentage
+    banded is true before the final report (the report preview): each percentage
     is then a band and the number of responses a range of five, as for every other tally.
     """
     return [{
@@ -102,7 +102,7 @@ def by_group(statements: list[dict], math, counts: dict, *, participants_exclude
     One statement's table is withheld when a group has too few responses to it, or when no
     safe choice of hidden cells exists.
 
-    banded is true before the final report (a site admin's preview, owner Q196): a shown
+    banded is true before the final report (the report preview, owner Q196): a shown
     cell then carries its percentage as a band and no count, since the exact count would
     give the exact share back. Which cells are hidden is decided on the exact counts as
     before.

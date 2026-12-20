@@ -25,10 +25,10 @@ import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
-import {useMessage, type Message} from '../../i18n/messages';
+import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {accessPolicyLabel, phaseLabel, routeLabel} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
-import {useDateFormat} from '../../i18n/dates';
+import {intlLocale, useDateFormat} from '../../i18n/dates';
 import {AdminParticipantReminder} from './admin-participant-reminder';
 import {AdminStaffReminder} from './admin-staff-reminder';
 import {AdminUpdatesDownload} from './admin-updates-download';
@@ -236,22 +236,44 @@ function ClosedDescription({lifecycle}: {lifecycle: Lifecycle}) {
   return <>{closedAt ? closed : msg('adminconv-closed-undated')} {msg('adminconv-closed-cannot-reopen')}</>;
 }
 
-function DangerSection({conversationId, csrfToken, lifecycle, fail, onArchive, archivePending}: {
+/** "Ending the consultation": publishing (early or at the end) and the report preview are
+ *  the organizers' and site admins' (owner, 2026-12-20); deleting, archiving and reopening
+ *  stay with site admins, so organizers never load the termination state. */
+function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, onArchive, archivePending, onPublished}: {
+  conversationId: number; csrfToken: string; lifecycle: Lifecycle; siteAdmin: boolean; fail: (error: Error) => void;
+  onArchive: (archived: boolean) => void; archivePending: boolean; onPublished: (lifecycle: Lifecycle) => void;
+}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  // Publishing early (#738) takes the shorter route the server offers; it re-checks it.
+  const early = lifecycle.publicationReadiness.earlyClose;
+  const publication = useMutation({
+    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, early ? {confirmedPreconditionIds, phaseRoute: early.route} : {confirmedPreconditionIds}, csrfToken),
+    onSuccess: (result) => onPublished(result.lifecycle),
+    onError: fail,
+  });
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const closed = lifecycle.conversation.status === 'closed';
+  const archived = lifecycle.conversation.status === 'archived';
+  const cleanup = lifecycle.publicationReadiness.windowOpen || early !== null;
+  const skipped = early ? new Intl.ListFormat(intlLocale(locale), {type: 'conjunction'}).format(early.skippedPhases.map((phase) => phaseLabel(msg, phase.key, phase.label))) : '';
+  const reportPath = escapeHtml(`/c/${lifecycle.conversation.slug}/report`);
+  return <div className="console-section"><div className="console-section-label" style={{color: 'var(--danger)'}}>{msg('adminconv-danger-label')}</div><div className="danger-zone">
+    {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview${early ? `?route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(early ? msg('adminconv-publish-early', escapeHtml(skipped), reportPath, early.skippedPhases.length) : msg('adminconv-publish-irrev', reportPath))} /> : <div className="danger-row-desc">{msg('adminconv-publish-unavailable')}</div>}</div>{cleanup && lifecycle.capabilities.publish ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(early ? msg('adminconv-confirm-publish-early', skipped, early.skippedPhases.length) : msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{row.label}</span></label> : <span className="readiness-label">{row.label} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
+    {siteAdmin && <SiteAdminDangerRows conversationId={conversationId} csrfToken={csrfToken} lifecycle={lifecycle} fail={fail} onArchive={onArchive} archivePending={archivePending} />}
+  </div></div>;
+}
+
+function SiteAdminDangerRows({conversationId, csrfToken, lifecycle, fail, onArchive, archivePending}: {
   conversationId: number; csrfToken: string; lifecycle: Lifecycle; fail: (error: Error) => void;
   onArchive: (archived: boolean) => void; archivePending: boolean;
 }) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(adminTerminationQuery(conversationId));
   const deletion = useMutation({mutationFn: () => deleteAdminConversation(conversationId, csrfToken), onError: fail});
-  const publication = useMutation({
-    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, {confirmedPreconditionIds}, csrfToken),
-    onError: fail,
-  });
-  const [confirmed, setConfirmed] = useState<string[]>([]);
   const ids = useId();
   const closed = lifecycle.conversation.status === 'closed';
   const archived = lifecycle.conversation.status === 'archived';
-  const cleanup = lifecycle.publicationReadiness.windowOpen;
   const deletionReason = data.deletion.state === 'unavailable'
     ? msg('adminconv-delete-unverified')
     : data.deletion.validVoteCount === 0
@@ -261,11 +283,10 @@ function DangerSection({conversationId, csrfToken, lifecycle, fail, onArchive, a
         : closed
           ? msg('adminconv-delete-published', data.deletion.validVoteCount ?? 0)
           : msg('adminconv-delete-hasvotes', data.deletion.validVoteCount ?? 0);
-  return <div className="console-section"><div className="console-section-label" style={{color: 'var(--danger)'}}>{msg('adminconv-danger-label')}</div><div className="danger-zone">
-    {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(msg('adminconv-publish-irrev', escapeHtml(`/c/${lifecycle.conversation.slug}/report`)))} /> : <div className="danger-row-desc">{msg('adminconv-publish-unavailable')}</div>}</div>{cleanup ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{row.label}</span></label> : <span className="readiness-label">{row.label} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
+  return <>
     <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-delete-title')}</div><div className="danger-row-desc">{msg('adminconv-delete-desc')} {deletionReason}</div></div><form style={{display: 'inline'}} onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-delete'))) deletion.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} /><button type="submit" className="btn-small btn-danger" disabled={data.deletion.state !== 'eligible'} aria-disabled={data.deletion.state !== 'eligible'}>{msg('adminconv-delete-btn')}</button></form></div>
     {archived && lifecycle.capabilities.archive ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-reopen-title')}</div><div className="danger-row-desc" id={`${ids}-reopen`}>{msg('adminconv-reopen-desc')}</div></div><button type="button" className="btn-small" aria-describedby={`${ids}-reopen`} disabled={archivePending} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-reopen'))) onArchive(false);}}>{msg('adminconv-reopen-btn')}</button></div> : data.deletion.state === 'blocked_by_votes' && lifecycle.capabilities.archive ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-archive-title')}</div><div className="danger-row-desc" id={`${ids}-archive`}>{msg('adminconv-archive-desc')}</div></div><button type="button" className="btn-small" aria-describedby={`${ids}-archive`} disabled={archivePending} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-archive'))) onArchive(true);}}>{msg('adminconv-archive-btn')}</button></div> : null}
-  </div></div>;
+  </>;
 }
 
 /** For a viewer who cannot move the phase on (a moderator): no readiness list and no
@@ -399,7 +420,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       {isAdmin && <AdminStaffReminder conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <AdminParticipantReminder conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <AdminUpdatesDownload conversationId={conversationId} csrfToken={csrfToken} />}
-      {isAdmin && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} />}
+      {(isAdmin || (canOrganize && data.conversation.status !== 'archived')) && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} siteAdmin={isAdmin} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} onPublished={setLifecycle} />}
     </div>
   </AdminShell>;
 }

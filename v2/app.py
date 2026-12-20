@@ -39,6 +39,7 @@ from sqlalchemy import text as _sa_text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
@@ -956,7 +957,7 @@ def _build_phase6_results(
     p2_total_participants = _agg['p2_total']
     pa_results            = _agg['pa_results']
 
-    # No own answers here: this builder serves every viewer and the site-admin preview.
+    # No own answers here: this builder serves every viewer and the report preview.
     # The participant results route adds the requesting participant's own answers to
     # its own copy of the rows (_with_own_answers, #229). Opinion groups stay out of the
     # personal view: nothing here reads group membership.
@@ -1307,6 +1308,32 @@ def _in_cleanup_window(conv) -> bool:
         and bool(conv.phase_public_results)
         and conv.closed_at is None
     )
+
+
+# Publishing early takes a shorter route (#738): from Featured selection the short route,
+# from Cleanup the route without an informed vote. Never a longer one.
+_EARLY_CLOSE_ROUTES = {'featured_selection': 'short_results', 'cleanup': 'no_informed_vote'}
+
+
+def _early_close_route(conv) -> str | None:
+    """The shorter route that publishing now would set, or None where it is not offered."""
+    if not conv.active or conv.closed_at or not _is_linear_phase_state(conv):
+        return None
+    stage = _phase_sequence_for(conv)[_current_stage_index(conv)]
+    target = _EARLY_CLOSE_ROUTES.get(stage['key'])
+    current = PHASE_ROUTES[_valid_phase_route(conv.phase_route)]['keys']
+    if target is None or not set(PHASE_ROUTES[target]['keys']) < set(current):
+        return None
+    return target
+
+
+def _shorten_route_to_report(conv, route: str) -> tuple[str, str]:
+    """Take the shorter route and move to its Report phase, as the guided move would."""
+    source = _phase_sequence_for(conv)[_current_stage_index(conv)]
+    from_route = _valid_phase_route(conv.phase_route)
+    conv.phase_route = route
+    _apply_phase_transition(conv, {'source': source, 'target': _PHASE_BY_KEY['public_results']})
+    return from_route, source['key']
 
 
 def _current_stage_index(conv) -> int:
@@ -5415,7 +5442,9 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     participant = _current_participant()
     sequence = _phase_sequence_for(conv)
     active = _active_phases(conv)
-    phase6_required = _route_has_phase(conv, 'informed_voting')
+    early_route = _early_close_route(conv)
+    # Publishing early leaves the informed vote out, so it needs no Phase 6 round.
+    phase6_required = _route_has_phase(conv, 'informed_voting') and early_route is None
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
     polis_stats = client.get_polis_stats(conv.polis_id)
@@ -5481,6 +5510,13 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         schedule=_schedule_context(conv),
         publication_readiness={
             'windowOpen': _in_cleanup_window(conv),
+            'earlyClose': {
+                'route': early_route,
+                'skippedPhases': [
+                    {'key': stage['key'], 'label': stage['label']} for stage in sequence
+                    if stage['key'] not in PHASE_ROUTES[early_route]['keys']
+                ],
+            } if early_route else None,
             'preconditions': [
                 {'id': key, 'label': label, 'met': None, 'note': None}
                 for key, label in _PUBLICATION_READINESS
@@ -6428,9 +6464,9 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
 
 
 def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
-    conv = Conversation.query.get_or_404(conv_id)
-    if not _is_global_admin():
-        _refuse_admin()
+    # Publishing, early or at the end, is the organizers' (and site admins') (owner,
+    # 2026-12-20); a moderator gets nothing.
+    conv = _require_organizer_for_conv(conv_id)
     publish_final_report(
         conversation=conv,
         in_cleanup_window=_in_cleanup_window(conv),
@@ -6441,12 +6477,16 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         session=db.session,
         invalidate_results=_invalidate_phase6_results_cache,
         audit=record_audit,
+        requested_route=body.get('phaseRoute'),
+        early_route=_early_close_route(conv),
+        shorten_route=_shorten_route_to_report,
+        sync_visibility=_sync_vis_type,
     )
     return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
 
 
-def _admin_report_preview_api_payload(conv_id: int) -> dict:
-    """Site-admin preview of the results report, in any phase, before publication.
+def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) -> dict:
+    """The report preview for organizers and site admins: any phase, before publication.
 
     Read-only by design: it reads the live moderation filter
     (``_current_phase6_results_filter``), never ``_snapshot_report_filter``, which writes
@@ -6456,15 +6496,48 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
     published report's link, and the console page goes there.
 
     The conversation access check is skipped on purpose: it has no site-admin exception,
-    so a gated process would refuse a site admin who does not pass its gate. The site-admin
-    check below replaces it. The preview is built as a non-participant sees the report:
-    no personal vote overlay and no identity-reveal callout.
+    so a gated process would refuse a site admin who does not pass its gate. The organizer
+    check below replaces it: the consultation's organizers and site admins may preview, as
+    they may publish (owner, 2026-12-20). The preview is built as a non-participant sees
+    the report: no personal vote overlay and no identity-reveal callout.
+
+    With ``route``, the shorter route that publishing early would set (#738), the preview
+    is built as on that route. The route is swapped on the loaded object only, never
+    marked as changed, so nothing can write it; it is put back before the audit row.
+    Only the route is swapped, not the phase flags: the preview's timeline shows the
+    Report phase as not started yet, while every figure is as publishing early would
+    show it.
     """
-    if not _is_global_admin():
+    # Refused before the 404, so only a site admin learns which ids exist.
+    conv = Conversation.query.get(conv_id)
+    if not (_can_organize(conv) if conv is not None else _is_global_admin()):
         _refuse_admin()
-    conv = Conversation.query.get_or_404(conv_id)
+    if conv is None:
+        abort(404)
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
+    if route is None:
+        payload, results_available = _build_admin_report_preview(conv)
+    elif route != _early_close_route(conv):
+        abort(409, description='This route is not available for publishing early.')
+    else:
+        stored_route = conv.phase_route
+        set_committed_value(conv, 'phase_route', route)
+        try:
+            payload, results_available = _build_admin_report_preview(conv)
+        finally:
+            set_committed_value(conv, 'phase_route', stored_route)
+    # Ids and enums only (record_audit's privacy contract).
+    record_audit(
+        'report.preview', conv_id=conv.id,
+        target_type='conversation', target_id=conv.id,
+        phase=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
+        results_available=results_available,
+    )
+    return payload
+
+
+def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     phases = _report_phase_timeline(conv)
     results = _build_preview_results(conv, phases)
     if results:
@@ -6483,8 +6556,9 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         initial_groups = _report_opinion_groups(
             conv.polis_id, preview=True, filt=initial_filter,
         )
-        # This route is for site admins only (checked above), so the per-group table of
-        # the meta statements is part of the preview (#322).
+        # This route is for organizers and site admins only (checked above), so the
+        # per-group table of the meta statements is part of the preview (#322; owner,
+        # 2026-12-20).
         meta_statements, meta_by_group = _report_meta_statements(
             conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
         )
@@ -6516,14 +6590,7 @@ def _admin_report_preview_api_payload(conv_id: int) -> dict:
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
     )
-    # Ids and enums only (record_audit's privacy contract).
-    record_audit(
-        'report.preview', conv_id=conv.id,
-        target_type='conversation', target_id=conv.id,
-        phase=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
-        results_available=results is not None,
-    )
-    return payload
+    return payload, results is not None
 
 
 def _replace_admin_roles_api_payload(

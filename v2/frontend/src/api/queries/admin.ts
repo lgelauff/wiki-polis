@@ -474,7 +474,7 @@ export async function putAdminReminderChannels(
   ))).data;
 }
 
-/** A site admin's preview of the results report, or, once the report is published, the
+/** The organizers' and site admins' preview of the results report, or, once the report is published, the
  *  published report's path to go to instead. */
 export type AdminReportPreview =
   | {state: 'preview'; report: components['schemas']['ResultsReport']}
@@ -485,13 +485,13 @@ export type AdminReportPreview =
  *  refetch, so leaving the tab and coming back adds no rows. Read it with `useQuery`, not
  *  `useSuspenseQuery`: suspense raises gcTime to at least a second, so a quick reopen
  *  would be served from the cache. */
-export const adminReportPreviewQuery = (conversationId: number) => queryOptions({
-  queryKey: ['admin-report-preview', conversationId],
+export const adminReportPreviewQuery = (conversationId: number, route?: string) => queryOptions({
+  queryKey: ['admin-report-preview', conversationId, route ?? null],
   queryFn: async (): Promise<AdminReportPreview> => {
     try {
       const {data} = await requireApiData(api.GET(
         '/admin/conversations/{conversationId}/report-preview',
-        {params: {path: {conversationId}}},
+        {params: route ? {path: {conversationId}, query: {route}} : {path: {conversationId}}},
       ));
       return {state: 'preview', report: data};
     } catch (error) {

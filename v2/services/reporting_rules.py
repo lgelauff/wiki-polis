@@ -12,7 +12,7 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
   responded in both rounds (#728).
 - ``label_share`` (0.7): agree share of agree + disagree at which a statement is marked.
 - ``MIN_GROUP_MEMBERS`` (10): an opinion group's positions and size are shown only if it
-  has at least this many members (D10). Outside the site-admin preview the groups are
+  has at least this many members (D10). Outside the report preview the groups are
   shown only if every group has at least this many members; if any group is smaller,
   all groups are withheld.
 - ``MIN_OWN_RESPONSES`` (10, the base minimum ``MIN_TOTAL``): a participant sees the
@@ -29,7 +29,7 @@ METHODOLOGY, although polis_report keeps its own rule (exact counts).
 Percentages are whole numbers, rounded once, from integers, with halves rounded away from
 zero: 12.5 -> 13 and -12.5 -> -13, so a fall and a rise of the same size look the same.
 
-Before the final report (intermediate and preliminary results, a site admin's preview) a
+Before the final report (intermediate and preliminary results, the report preview) a
 percentage of responses is served as a band of ``PERCENT_BAND_WIDTH`` points instead of a
 whole percent, and the shift between rounds is withheld: an exact figure says more than a
 small group supports (owner, 2026-12-11; provisional, the band edges will be fine-tuned).
@@ -38,7 +38,7 @@ The final report, after close, keeps whole percentages and shifts.
 What the bands do not hide (owner, 2026-12-12, accepted): agree, pass and disagree add up
 to 100%, so when all three shares are multiples of ten the lower edges of the three bands
 add up to 100 and the exact shares follow. A band is a coarser figure, not a guarantee
-that the exact share cannot be inferred. For that reason a site admin's preview carries
+that the exact share cannot be inferred. For that reason the report preview carries
 the number of responses as a range of five before close, never the exact number: bands
 beside an exact number of responses would give the exact counts back.
 

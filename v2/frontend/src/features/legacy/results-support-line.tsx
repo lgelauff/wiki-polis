@@ -71,7 +71,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
   const percentage = (value: number) => format(value, {digits: 0});
   const split = (percentages: Percentages) =>
     msg('report-bar-title', reported(percentages.agree), reported(percentages.disagree), reported(percentages.pass));
-  // Before close a site admin's preview carries the number of responses as a range.
+  // Before close the report preview carries the number of responses as a range.
   const responsesText = (responses: Responses) => typeof responses === 'number'
     ? msg('results-lens-responses', responses)
     : msg('results-lens-responses-range', formatCount(responses));

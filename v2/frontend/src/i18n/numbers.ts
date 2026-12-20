@@ -50,7 +50,7 @@ export function usePercentFormat() {
 type ReportedPercentage = components['schemas']['ReportedPercentage'];
 
 /** A percentage of responses as the server reports it: a whole percent in the final report,
- *  a band before it (preliminary and intermediate results, a site admin's preview). The band
+ *  a band before it (preliminary and intermediate results, the report preview). The band
  *  is written in words ("10% to 20%"), so a screen reader reads it as a range. */
 export function useReportedPercentFormat() {
   const format = usePercentFormat();

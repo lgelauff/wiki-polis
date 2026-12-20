@@ -35,7 +35,7 @@ const lifecycle: Lifecycle = {
     {key: 'argument_mapping', label: 'Arguments', effect: 'x', active: false, requiresInitialization: false, initialized: true},
   ]},
   schedule: {canSchedule: false, scheduledAt: null, targetKey: null, targetLabel: null, frozen: false},
-  publicationReadiness: {windowOpen: false, preconditions: []},
+  publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: []},
   statistics: {upstreamUnavailable: false, groups: [{key: 'submission', label: 'Explore', tiles: []}],
     informedVoting: {participants: 9, statementCount: 4, excludedStatementCount: 0, excludedParticipantCount: 0,
       // An open process: the statement is named, its exact shift is withheld.
@@ -517,7 +517,7 @@ test('a site admin can preview the report from the Publish report row while it i
 });
 
 test.each([
-  ['without the capability (organizers and moderators)', {...lifecycle, capabilities: {...lifecycle.capabilities, previewReport: false}}],
+  ['without the capability (moderators)', {...lifecycle, capabilities: {...lifecycle.capabilities, previewReport: false}}],
   ['once the report is published', {...closedLifecycle, capabilities: {...closedLifecycle.capabilities, previewReport: false}}],
 ] as const)('no preview link %s', async (_case, payload) => {
   serve(payload);
@@ -537,4 +537,78 @@ test.each([
   renderConsole();
   await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
   expect(screen.queryByText('Reminders to staff') !== null).toBe(shown);
+});
+
+/** Featured selection on the full route, where publishing early (#738) is offered. */
+const earlyLifecycle: Lifecycle = {
+  ...lifecycle,
+  publicationReadiness: {windowOpen: false, preconditions: [{id: 'cleanup_reviewed_results', label: 'Reviewed preliminary results', met: null, note: null}],
+    earlyClose: {route: 'short_results', skippedPhases: [{key: 'argument_mapping', label: 'Arguments'}, {key: 'informed_voting', label: 'Informed vote'}]}},
+  capabilities: {...lifecycle.capabilities, publish: true},
+};
+
+test('the Publish report row publishes early on the shorter route, and previews that route', async () => {
+  const bodies: unknown[] = [];
+  server.use(http.post(new URL('/api/v1/admin/conversations/7/publication', globalThis.location.origin).toString(), async ({request}) => {
+    bodies.push(await request.json());
+    return HttpResponse.json({data: {lifecycle: closedLifecycle}}, {status: 201});
+  }));
+  serve(earlyLifecycle);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    const {container} = renderConsole();
+    const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+    expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+    const row = link.closest<HTMLElement>('.danger-row')!;
+    fireEvent.click(within(row).getByRole('checkbox'));
+    fireEvent.click(within(row).getByRole('button', {name: testMessages['adminconv-publish-report']!}));
+    await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], phaseRoute: 'short_results'}]));
+    expect(confirmation).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('an organizer sees Ending the consultation with publishing and the preview, but not delete or archive', async () => {
+  // Owner, 2026-12-20: organizers may publish the report, early or at the end, and preview
+  // it; deleting, archiving and reopening stay with site admins.
+  let terminationReads = 0;
+  server.use(http.get(TERMINATION_URL, () => {terminationReads += 1; return HttpResponse.json({}, {status: 403});}));
+  serve({...earlyLifecycle, operator: {roleLabel: 'Organizer'},
+    capabilities: {...earlyLifecycle.capabilities, pause: false, useAdvancedPhases: false, archive: false}});
+  renderConsole();
+
+  const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(screen.getByText(testMessages['adminconv-danger-label']!)).toBeVisible();
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeEnabled();
+  expect(screen.queryByText(testMessages['adminconv-delete-title']!)).toBeNull();
+  expect(screen.queryByText(testMessages['adminconv-archive-title']!)).toBeNull();
+  expect(terminationReads).toBe(0);
+});
+
+test('a moderator has no Ending the consultation section', async () => {
+  serve(moderatorLifecycle);
+  renderConsole();
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  expect(screen.queryByText(testMessages['adminconv-danger-label']!)).toBeNull();
+  expect(screen.queryByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeNull();
+});
+
+test('without the publish capability the Publish report row offers no form, even with an early route', async () => {
+  // The server computes capabilities.publish (an unmet readiness row, say); the page follows it.
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false}});
+  const {container} = renderConsole();
+  const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+  expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
+});
+
+test('without an early route the Publish report row stays unavailable before the Report phase', async () => {
+  serve(lifecycle);
+  renderConsole();
+  const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview');
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
 });
