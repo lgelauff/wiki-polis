@@ -119,6 +119,9 @@ test('under qqx, each percentage is a band in the label and the tooltip, and the
   expect(widths('agree')).toBeCloseTo(6500 / 105, 3);
   expect(widths('disagree')).toBeCloseTo(2500 / 105, 3);
   expect(widths('pass')).toBeCloseTo(1500 / 105, 3);
+  // Segments left to right: agree, pass, disagree.
+  expect([...document.querySelector('.p6-vote-bar')!.children].map((node) => node.className))
+    .toEqual(['p6-bar-agree', 'p6-bar-pass', 'p6-bar-disagree']);
   // No whole percent anywhere in the panel.
   expect(document.querySelector('.results-section')?.textContent).not.toMatch(/63|13%|25%/);
 });
