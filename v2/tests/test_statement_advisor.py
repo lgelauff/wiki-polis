@@ -98,6 +98,14 @@ def test_a_sentence_ending_is_enough_even_in_title_case():
     assert not _warned(advise("About time we met in person!"), CheckId.FORM)
 
 
+def test_a_claim_word_outweighs_the_title_signs():
+    # An opener or Title Case is a title sign only when no claim word is present.
+    assert not _warned(advise("Policies on remote work should change"), CheckId.FORM)
+    assert not _warned(advise("The future of work is remote"), CheckId.FORM)
+    assert _warned(advise("The future of public transport"), CheckId.FORM)
+    assert _warned(advise("Climate Policy Options"), CheckId.FORM)
+
+
 def test_without_an_ending_a_longer_plain_sentence_still_passes():
     # No title sign: not Title Case, no opener, more than three words.
     assert not _warned(advise("Dogs have friendly personalities"), CheckId.FORM)

@@ -119,16 +119,17 @@ def looks_like_title(text: str, words: list[str] | None = None) -> bool:
 
     Ending in a full stop or an exclamation mark makes it a sentence. Without one, it is
     a title on a title sign only: Title Case, a noun-phrase opener ("The future of",
-    "Policy on", "About"), or a fragment of at most three words with no claim word.
+    "Policy on", "About"), or a fragment of at most three words. A claim word ("should",
+    "is", ...) outweighs every sign: "The future of work is remote" is a claim.
     """
     stripped = text.strip()
     words = _words(stripped) if words is None else words
-    if not words or _SENTENCE_END.search(stripped):
+    if not words or _SENTENCE_END.search(stripped) or _CLAIM_CUES.search(stripped):
         return False
     return bool(
         _title_case(stripped)
         or _TITLE_OPENERS.match(stripped)
-        or (len(words) <= _FRAGMENT_MAX_WORDS and not _CLAIM_CUES.search(stripped))
+        or len(words) <= _FRAGMENT_MAX_WORDS
     )
 
 
