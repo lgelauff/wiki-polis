@@ -1095,8 +1095,12 @@ def register_admin_routes(
     def put_admin_conversation_phase(conversation_id: int):
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
+        # ``sourcePhase`` (#346): the phase the page showed. Optional, so a tab opened
+        # before the deploy keeps working as before (BC-1).
         if (not isinstance(body, dict)
-                or set(body) != {'confirmedPreconditionIds'}
+                or set(body) - {'sourcePhase'} != {'confirmedPreconditionIds'}
+                or ('sourcePhase' in body
+                    and (not isinstance(body['sourcePhase'], str) or not body['sourcePhase']))
                 or not isinstance(confirmed, list)
                 or any(not isinstance(value, str) or not value for value in confirmed)
                 or len(set(confirmed)) != len(confirmed)):

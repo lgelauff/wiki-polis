@@ -995,6 +995,7 @@
 	"adminconv-met": "Note that a readiness precondition is met.",
 	"adminconv-not-met": "Note that a readiness precondition is not yet met.",
 	"adminconv-move-hint": "Hint under the move-on checklist.",
+	"adminconv-phase-already-moved": "Error notice on the consultation's lifecycle page when Move on was pressed on a page that was out of date: the phase had already moved (a scheduled change fired, or someone else moved it). The page then reloads its data (#346).",
 	"adminconv-move-on-to": "Submit button that advances the consultation. $1 is the name of the phase being moved to.",
 	"adminconv-moving-on": "Submit button text while the phase transition is in progress.",
 	"adminconv-need-time": "Note offering to pause before moving on.",
