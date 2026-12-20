@@ -12,21 +12,18 @@ type Change = NonNullable<Report['answerChanges']>[number];
  *  agree, no opinion, disagree. The same order runs from top to bottom in each pill. */
 const CHOICES = ['agree', 'pass', 'disagree'] as const;
 type Choice = typeof CHOICES[number];
-/** Moves of fewer people than this are not given one by one (owner, 2026-12-18): the server
- *  sends such a move as null. */
+/** A move of fewer people than this reads "fewer than 5" wherever its number is shown in
+ *  text (owner, 2026-12-20). A display choice, to keep readers on the larger moves, not a
+ *  privacy guarantee: the server sends exact counts and the bands are drawn at true width. */
 export const SMALL_MOVE = 5;
-/** The size a move of "fewer than 5" is drawn at, in people: the middle of 1 to 4. */
-const SMALL_DRAWN = SMALL_MOVE / 2;
 
 export function choiceLabel(msg: Message, choice: Choice) {
   return choice === 'agree' ? msg('report-badge-agree')
     : choice === 'pass' ? msg('report-legend-no-opinion') : msg('report-badge-disagree');
 }
 
-/** A move of `people`, or of fewer than SMALL_MOVE when `people` is null. */
-type Move = {from: number; to: number; people: number | null};
-type Counts = (number | null)[][];
-
+type Move = {from: number; to: number; people: number};
+type Counts = number[][];
 
 /** The people who gave a different response in the second round, one entry per move, in
  *  the table's order. Those who kept their response are not moves. */
@@ -34,21 +31,18 @@ export function movesOf(counts: Counts): Move[] {
   return counts.flatMap((row, from) => row.flatMap((people, to) => from !== to && people !== 0 ? [{from, to, people}] : []));
 }
 
-/** The fewest and the most people a sum of cells can hold: a null cell holds 1 to 4. */
-function span(cells: (number | null)[]): [number, number] {
-  return cells.reduce<[number, number]>(([low, high], cell) => cell === null
-    ? [low + 1, high + SMALL_MOVE - 1] : [low + cell, high + cell], [0, 0]);
+/** The number of a move as text: "fewer than 5" for a move of 1 to 4 people. */
+export function moveCount(msg: Message, locale: string, people: number) {
+  return people < SMALL_MOVE ? msg('results-count-under', formatCount(locale, SMALL_MOVE)) : formatCount(locale, people);
 }
 
 /** The two pills and the bands between them. A pill is everyone who responded in both
  *  rounds, split by response at its true size; a band is the people who made one move,
  *  in the colour of the response they came from. A picture only: the numbers are in the
  *  list beside it, and each band names its move on hover. */
-function FlowPicture({counts: given}: {counts: Counts}) {
+function FlowPicture({counts}: {counts: Counts}) {
   const msg = useMessage();
   const locale = useLocale();
-  // A move of fewer than 5 is drawn at a middle size: the picture is not the place to read it.
-  const counts = given.map((row) => row.map((cell) => cell ?? SMALL_DRAWN));
   const total = counts.reduce((sum, row) => sum + row.reduce((a, b) => a + b, 0), 0);
   const height = 100;
   const scale = (people: number) => people / total * height;
@@ -58,13 +52,13 @@ function FlowPicture({counts: given}: {counts: Counts}) {
   const [leftTop, rightTop] = [tops(rowSums), tops(columnSums)];
   const leftUsed = [0, 0, 0];
   const rightUsed = [0, 0, 0];
-  const bands = movesOf(given).map((move) => {
-    const band = scale(move.people ?? SMALL_DRAWN);
+  const bands = movesOf(counts).map((move) => {
+    const band = scale(move.people);
     const y0 = leftTop[move.from]! + leftUsed[move.from]!;
     const y1 = rightTop[move.to]! + rightUsed[move.to]!;
     leftUsed[move.from]! += band;
     rightUsed[move.to]! += band;
-    const people = move.people === null ? msg('results-count-under', formatCount(locale, SMALL_MOVE)) : formatCount(locale, move.people);
+    const people = moveCount(msg, locale, move.people);
     return <path key={`${move.from}-${move.to}`} className={`report-flow-band report-flow-band--${CHOICES[move.from]}`}
       d={`M14 ${y0}C60 ${y0} 60 ${y1} 106 ${y1}L106 ${y1 + band}C60 ${y1 + band} 60 ${y0 + band} 14 ${y0 + band}Z`}>
       <title>{msg('report-changed-move', choiceLabel(msg, CHOICES[move.from]!), choiceLabel(msg, CHOICES[move.to]!), people)}</title>
@@ -106,25 +100,21 @@ export function FlowCard({change, statement, floor, personal, number, shift}: {
     </div>;
   }
   const moves = movesOf(counts);
-  const kept = counts.reduce((sum, row, index) => sum + (row[index] ?? 0), 0);
-  const changed = span(moves.map((move) => move.people));
+  const kept = counts.reduce((sum, row, index) => sum + row[index]!, 0);
+  const changed = moves.reduce((sum, move) => sum + move.people, 0);
   const count = (people: number) => formatCount(locale, people);
-  // A sum that holds a move of fewer than 5 is known only as a range.
-  const range = ([low, high]: [number, number]) => low === high ? count(low) : msg('results-count-range', count(low), count(high));
-  const small = msg('results-count-under', count(SMALL_MOVE));
-  // The largest move given as a number; ties go to the first in the table's order. A move of
-  // fewer than 5 is never the largest: when every move is one, no move is named.
-  const largest = moves.reduce<Move | null>((best, move) => move.people !== null && (!best || move.people > best.people!) ? move : best, null);
+  // The move most people made; ties go to the first in the table's order.
+  const largest = moves.reduce<Move | null>((best, move) => !best || move.people > best.people ? move : best, null);
   const delta = personal ? statement.personalDelta : null;
   return <div className="report-card report-flow-card">
     <div>
       <p className="report-stmt-text">{number}{statement.statement}{shift}</p>
       <details className="report-more">
-        <summary>{msg('report-changed-summary', range(changed), range([kept + changed[0], kept + changed[1]]))}</summary>
+        <summary>{msg('report-changed-summary', count(changed), count(kept + changed))}</summary>
         <ul className="report-flow-moves">
           {moves.map((move) => <li key={`${move.from}-${move.to}`}>{msg('report-changed-move',
             choiceLabel(msg, CHOICES[move.from]!), choiceLabel(msg, CHOICES[move.to]!),
-            move.people === null ? small : count(move.people))}</li>)}
+            moveCount(msg, locale, move.people))}</li>)}
           <li>{msg('report-changed-kept', count(kept))}</li>
         </ul>
       </details>

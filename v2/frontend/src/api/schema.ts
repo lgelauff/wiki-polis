@@ -3558,8 +3558,8 @@ export interface components {
                 featuredStatementId: number;
                 /** @description Fewer people than the reporting floor (10 by default) answered this statement in both rounds: counts is null. */
                 belowFloor: boolean;
-                /** @description The table of people, rows by Explore answer and columns by informed answer. A move (a cell off the diagonal) of 1 to 4 people is null: fewer than 5. The diagonal, people who gave the same response twice, is exact. No total is sent, so a null cannot be worked back from one. Null when belowFloor. */
-                counts: (number | null)[][] | null;
+                /** @description The table of people, rows by Explore answer and columns by informed answer, exact in every cell. The report shows a move (a cell off the diagonal) of 1 to 4 people as fewer than 5: a display choice, not a privacy guarantee. Null when belowFloor. */
+                counts: number[][] | null;
             }[];
         };
         ResultsMetaStatement: {

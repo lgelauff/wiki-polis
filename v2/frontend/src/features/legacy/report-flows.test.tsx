@@ -27,14 +27,14 @@ function statement(id: number, number: number | null, shift: number | null = nul
   };
 }
 
-/** A flow as the server sends it: a move of fewer than 5 people is null. */
-function flow(featuredStatementId: number, counts: (number | null)[][] | null): Change {
+/** A flow as the server sends it: exact counts, or null with too few people in both rounds. */
+function flow(featuredStatementId: number, counts: number[][] | null): Change {
   return {featuredStatementId, belowFloor: counts === null, counts};
 }
 
 // Rows Explore, columns informed opinion, both agree / no opinion / disagree.
-// 12 kept agree, 6 no opinion -> agree, fewer than 5 disagree -> agree, 7 kept disagree, 2 kept no opinion.
-const MOVED = [[12, 0, 0], [6, 2, 0], [null, 0, 7]];
+// 12 kept agree, 6 no opinion -> agree, 3 disagree -> agree, 7 kept disagree, 2 kept no opinion.
+const MOVED = [[12, 0, 0], [6, 2, 0], [3, 0, 7]];
 
 const base: Report = {
   slug: 'flows', title: 'Flows', publication: 'final', resultsAvailable: true,
@@ -91,8 +91,8 @@ test('a flow lists moves of 5 or more, "fewer than 5" for the rest, and who kept
   renderReport();
   const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '#7')!;
 
-  // The move of fewer than 5 makes the sums ranges: 6 + 1 to 4 changed, of 21 + 7 to 10.
-  expect(within(card).getByText('(report-changed-summary: (results-count-range: 7, 10), (results-count-range: 28, 31))')).toBeInTheDocument();
+  // The sums are exact: 6 + 3 changed, of 30.
+  expect(within(card).getByText('(report-changed-summary: 9, 30)')).toBeInTheDocument();
   const moves = [...card.querySelectorAll('.report-flow-moves li')].map((item) => item.textContent);
   expect(moves).toEqual([
     '(report-changed-move: (report-legend-no-opinion), (report-badge-agree), 6)',
@@ -103,6 +103,35 @@ test('a flow lists moves of 5 or more, "fewer than 5" for the rest, and who kept
   // One band per move, in the colour of the response it came from; who kept is not drawn.
   expect([...card.querySelectorAll('.report-flow-band')].map((band) => band.getAttribute('class'))).toEqual([
     'report-flow-band report-flow-band--pass', 'report-flow-band report-flow-band--disagree',
+  ]);
+  // On hover, too, a move of 1 to 4 reads "fewer than 5".
+  expect([...card.querySelectorAll('.report-flow-band title')].map((title) => title.textContent)).toEqual([
+    '(report-changed-move: (report-legend-no-opinion), (report-badge-agree), 6)',
+    '(report-changed-move: (report-badge-disagree), (report-badge-agree), (results-count-under: 5))',
+  ]);
+});
+
+/** A band's height in the picture: the path starts at y0 on the left and closes at y0 + band. */
+function bandHeight(band: Element) {
+  const numbers = band.getAttribute('d')!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+  return Math.round((numbers[numbers.length - 1]! - numbers[1]!) * 1000) / 1000;
+}
+
+test('a band is drawn at its true width, a move of fewer than 5 included', async () => {
+  renderReport();
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '#7')!;
+  // 30 people fill the picture's height of 100: 6 people are 20, 3 people are 10.
+  expect([...card.querySelectorAll('.report-flow-band')].map(bandHeight)).toEqual([20, 10]);
+});
+
+test('when every move is fewer than 5, the largest is still named and no number is given', async () => {
+  renderReport({...base, answerChanges: [flow(1, [[20, 1, 0], [0, 2, 0], [4, 0, 7]]), ...base.answerChanges!.slice(1)]});
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '#7')!;
+  expect(within(card).getByText('(report-changed-largest: (report-badge-disagree), (report-badge-agree))')).toBeInTheDocument();
+  expect([...card.querySelectorAll('.report-flow-moves li')].map((item) => item.textContent)).toEqual([
+    '(report-changed-move: (report-badge-agree), (report-legend-no-opinion), (results-count-under: 5))',
+    '(report-changed-move: (report-badge-disagree), (report-badge-agree), (results-count-under: 5))',
+    '(report-changed-kept: 29)',
   ]);
 });
 

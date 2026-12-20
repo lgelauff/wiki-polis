@@ -3833,8 +3833,9 @@ def _results_report_api_payload(slug: str) -> dict:
             pairs_offered = False
         # The paired shift and the flows of who changed their response (#728) go to every
         # reader of the final report, signed in or not (owner, 2026-12-19): aggregate
-        # counts, the same for everyone, each statement held to the floor on its own and
-        # small moves bucketed by answer_views.build_answer_changes.
+        # counts, the same for everyone, each statement held to the floor on its own; the
+        # counts are exact (the report shows a move of 1 to 4 as "fewer than 5", a display
+        # choice, owner 2026-12-20).
         if (conv.closed_at and results and results.get('pg_available')
                 and results.get('informed_round', True)):
             featured, change_counts = _answer_change_counts(conv, results, result_filter)

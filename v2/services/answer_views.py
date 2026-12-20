@@ -126,11 +126,10 @@ def build_answer_changes(
     ``change_counts`` maps an informed-round tid to {(explore vote, informed vote):
     people}, counting only people who answered the statement in both rounds. A statement
     with fewer than ``floor`` such people (10 by default) gets ``belowFloor`` and no
-    numbers. Otherwise ``counts`` is the table in the order agree, pass, disagree, with
-    every move (a cell off the diagonal) of 1 to ``MIN_CELL`` - 1 people sent as None:
-    "fewer than 5" is decided here, not in the browser. No total goes out beside it, so
-    a small move cannot be worked back from one; the diagonal (people who kept their
-    response) is exact.
+    numbers. Otherwise ``counts`` is the exact table in the order agree, pass, disagree.
+    Showing a move of 1 to 4 people as "fewer than 5" is a display choice made in the
+    browser, to keep readers on the larger moves; it is not a privacy guarantee, so the
+    exact counts go out (owner, 2026-12-20).
     """
     if change_counts is None:
         return None
@@ -141,12 +140,5 @@ def build_answer_changes(
         if sum(sum(row) for row in matrix) < floor:
             flows.append({'featuredStatementId': fs_id, 'belowFloor': True, 'counts': None})
             continue
-        flows.append({
-            'featuredStatementId': fs_id, 'belowFloor': False,
-            'counts': [
-                [None if row != column and 0 < cell < reporting_rules.MIN_CELL else cell
-                 for column, cell in enumerate(cells)]
-                for row, cells in enumerate(matrix)
-            ],
-        })
+        flows.append({'featuredStatementId': fs_id, 'belowFloor': False, 'counts': matrix})
     return flows

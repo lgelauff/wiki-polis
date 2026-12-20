@@ -1360,7 +1360,7 @@
     "report-example-flow-body": "Two pills, one per round, split by response: agree at the top, disagree at the bottom, no opinion in between. Bands show only the people who changed their response, in the colour of the response they came from; people who kept their response are not drawn. Point at a band for its number; moves of fewer than $1 people show as “fewer than $1”. Grey pills with “Not enough information”: fewer than $2 people responded in both rounds.",
     "report-methodology-paired-heading": "Shift and changed responses",
     "report-methodology-paired-shift": "Shift: worked out only among the people who responded in both rounds (the same people the flows show), and shown only when at least $1 of them did and the change is significant: a paired test of agree against not agree, corrected for testing every statement (Holm, 5%).",
-    "report-methodology-paired-changed": "Changed: counts only people who responded to the statement in both rounds; moves of fewer than $1 people are not listed one by one.",
+    "report-methodology-paired-changed": "Changed: counts only people who responded to the statement in both rounds. Moves of fewer than $1 people are shown as “fewer than $1”.",
     "report-hl-heading": "Highlights",
     "report-hl-majority-both": "$1 {{PLURAL:$1|statement|statements}} had a clear majority agree, $2 a clear majority disagree.",
     "report-hl-majority-agree": "$1 {{PLURAL:$1|statement|statements}} had a clear majority agree.",

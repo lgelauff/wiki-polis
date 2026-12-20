@@ -922,13 +922,14 @@ def test_the_final_report_shows_who_kept_and_who_changed_with_the_own_cell(
     assert data['participation']['matchedRounds'] == 25
     # Rows: the Explore answer (agree, pass, disagree); columns: the informed answer.
     # T2: of 20 who agreed in Explore (the viewer among them), 11 still agree and 9 now
-    # disagree; of 5 who disagreed in Explore, 4 now agree (fewer than 5: no number
-    # leaves the server) and 1 still disagrees (kept: exact).
+    # disagree; of 5 who disagreed in Explore, 4 now agree and 1 still disagrees. Every
+    # cell is exact: "fewer than 5" for a small move is the page's display choice
+    # (owner, 2026-12-20), not a number the server holds back.
     assert _change(data, T2) == {
-        'belowFloor': False, 'counts': [[11, 0, 9], [0, 0, 0], [None, 0, 1]],
+        'belowFloor': False, 'counts': [[11, 0, 9], [0, 0, 0], [4, 0, 1]],
     }
     # T3: the viewer alone passed in Explore and kept it; one person moved to pass.
-    assert _change(data, T3)['counts'] == [[15, None, 8], [0, 1, 0], [0, 0, 0]]
+    assert _change(data, T3)['counts'] == [[15, 1, 8], [0, 1, 0], [0, 0, 0]]
     # Only people who answered the statement in both rounds: the viewer skipped T1.
     assert sum(map(sum, _change(data, T1)['counts'])) == 24
     # The viewer's own cell, from their own two answers; none where one is missing.
@@ -1012,7 +1013,7 @@ def test_every_reader_of_the_final_report_gets_the_flows_and_only_their_own_answ
     assert response.headers['Cache-Control'] == 'no-store'
     data = response.get_json()['data']
     assert data['answerChanges'] == mine['answerChanges']
-    assert _change(data, T2)['counts'] == [[11, 0, 9], [0, 0, 0], [None, 0, 1]]
+    assert _change(data, T2)['counts'] == [[11, 0, 9], [0, 0, 0], [4, 0, 1]]
     # Nobody else's answers: no own line, and no own read for a reader who did not join.
     assert all(row['personalDelta'] is None for row in data['statements'])
     assert polis.names().count('_ANSWER_CHANGE_COUNTS_SQL') == 1
@@ -1029,7 +1030,7 @@ def test_an_organizer_who_did_not_join_gets_the_change_table_without_an_own_cell
 
     data = auth_client.get(URL).get_json()['data']
 
-    assert _change(data, T2)['counts'] == [[11, 0, 9], [0, 0, 0], [None, 0, 1]]
+    assert _change(data, T2)['counts'] == [[11, 0, 9], [0, 0, 0], [4, 0, 1]]
     assert all(row['personalDelta'] is None for row in data['statements'])
     assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
 
