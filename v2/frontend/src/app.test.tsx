@@ -1086,7 +1086,7 @@ test('renders the legacy final report from the typed results contract', async ()
 
   expect(await screen.findByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getByText('Final')).toBeVisible();
-  expect(screen.getByText('Final · frozen at publication')).toBeVisible();
+  expect(screen.getByText('Final · published on 1 Jul 2026')).toBeVisible();
   // The server's tested shift sits on the statement's card, beside each round's bar.
   expect(screen.getAllByText('+10')[0]).toBeVisible();
   expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%').length).toBeGreaterThan(0);
