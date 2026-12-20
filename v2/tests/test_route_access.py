@@ -236,7 +236,7 @@ CONDITIONAL_ROUTES = {
 # A schema-valid body for every write, so the access check is what answers.
 BODIES = {
     ('POST', f'{_ADMIN}/conversations'): {
-        'slug': 'new-conv', 'title': 'New', 'introHtml': '', 'outroHtml': '',
+        'slug': 'new-conv', 'title': 'New', 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': 'public', 'phaseRoute': 'default_7', 'eligibilityEventId': '',
         'eligibilityLabel': '', 'polisId': None,
     },
@@ -258,7 +258,7 @@ BODIES = {
     ('POST', f'{_CONV}/access-code-withdrawals'): {'code': 'K7Q2M9X4TBCD'},
     ('PUT', f'{_CONV}/roles/<int:participant_id>'): {'roles': []},
     ('PUT', f'{_CONV}/settings'): {
-        'title': 'A', 'introHtml': '', 'outroHtml': '', 'accessPolicy': 'public',
+        'title': 'A', 'introMarkdown': '', 'outroMarkdown': '', 'accessPolicy': 'public',
         'gated': False, 'gatingType': None, 'announce': False, 'information': False,
         'resultsShared': False, 'showUsernames': False, 'accessRequestText': None,
         'eligibilityEventId': '', 'eligibilityLabel': '', 'recommendationTier': 'simple',

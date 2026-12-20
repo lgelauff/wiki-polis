@@ -1674,8 +1674,10 @@ export interface components {
         AdminConversationCreateRequest: {
             slug: string;
             title: string;
-            introHtml: string;
-            outroHtml: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
             /** @enum {string} */
             accessPolicy: "public" | "invite_only" | "demo";
             phaseRoute: string;
@@ -2236,8 +2238,10 @@ export interface components {
         };
         AdminSettingsRequest: {
             title: string;
-            introHtml: string;
-            outroHtml: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
             /** @description Optional (#688): at most 40 characters once trimmed; empty clears it. Left out, the stored short title stays. */
             shortTitle?: string;
             /** @enum {string} */
@@ -2331,8 +2335,12 @@ export interface components {
                 shortTitle?: string;
                 slug: string;
                 title: string;
+                /** @description Rendered from the Markdown and cleaned. */
                 introHtml: string;
+                /** @description Rendered from the Markdown and cleaned. */
                 outroHtml: string;
+                introMarkdown: string;
+                outroMarkdown: string;
                 /** @enum {string} */
                 accessPolicy: "public" | "invite_only" | "demo";
                 gated: boolean;

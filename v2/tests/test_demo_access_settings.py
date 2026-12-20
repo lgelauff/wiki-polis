@@ -35,7 +35,7 @@ def _stored(conversation):
 
 def _body(conversation, **overrides):
     body = {
-        'title': conversation.title, 'introHtml': '', 'outroHtml': '',
+        'title': conversation.title, 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': conversation.access_policy,
         'gated': False, 'gatingType': None,
         'announce': False, 'information': False, 'resultsShared': False,
@@ -318,7 +318,7 @@ def test_site_admin_sees_the_switch_demo_capability(admin_client, conversation):
 
 def test_new_demo_consultation_stores_the_fixed_answers(admin_client):
     response = admin_client.post('/api/v1/admin/conversations', json={
-        'slug': 'new-demo', 'title': 'New demo', 'introHtml': '', 'outroHtml': '',
+        'slug': 'new-demo', 'title': 'New demo', 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': 'demo', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': 'dem1234567',
     })

@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from db import GATING_TYPES
 from services.access import conversation_gating_type, is_gated_conversation
+from services.markdown_text import render_markdown
 from services.eligibility_policies import (
     EligibilityPolicyRefused, find_policy, resolve_policy_choice,
 )
@@ -85,8 +86,10 @@ def build_admin_settings(
             'title': conversation.title,
             # Optional (#688): mails and reminders use the full title when it is empty.
             'shortTitle': conversation.short_title or '',
-            'introHtml': conversation.intro_text or '',
-            'outroHtml': conversation.outro_text or '',
+            'introHtml': render_markdown(conversation.intro_text),
+            'outroHtml': render_markdown(conversation.outro_text),
+            'introMarkdown': conversation.intro_text or '',
+            'outroMarkdown': conversation.outro_text or '',
             'accessPolicy': conversation.access_policy,
             'gated': is_gated_conversation(conversation),
             'gatingType': conversation_gating_type(conversation),
@@ -189,9 +192,9 @@ def update_recommendation_tier(
 
 
 def update_conversation_settings(
-    *, conversation, title: str, intro_html: str, outro_html: str,
+    *, conversation, title: str, intro_markdown: str, outro_markdown: str,
     access_policy: str, eligibility_event_id: str, eligibility_label: str,
-    tier: str, sanitise, session, audit,
+    tier: str, session, audit,
     gated: bool | None = None, gating_type: str | None = None,
     announce: bool = False, information: bool = False,
     results_shared: bool = False, show_usernames: bool = False,
@@ -279,8 +282,8 @@ def update_conversation_settings(
         'title': title.strip(),
         # ``None`` from an older client that does not send it: left as it is (#688).
         **({'short_title': short_title.strip() or None} if short_title is not None else {}),
-        'intro_text': sanitise(intro_html),
-        'outro_text': sanitise(outro_html),
+        'intro_text': intro_markdown.strip(),
+        'outro_text': outro_markdown.strip(),
         'access_policy': legacy_policy,
         'gated': gated,
         'gating_type': gating_type,

@@ -27,8 +27,8 @@ def test_security_headers_on_every_response(client):
 # asserted templates/base.html built flash toasts with textContent, not innerHTML.
 # Both the template and the toast mechanism are gone. The equivalent surviving sink
 # is the SPA's dangerouslySetInnerHTML on descriptionHtml/outroHtml, which is fed
-# server-sanitised text (_sanitise_text -> nh3, app.py) and stays covered by
-# test_admin_settings_api.py's '<script' assertion on introHtml.
+# HTML rendered on the server from stored Markdown and cleaned by nh3
+# (services/markdown_text.py, #631), covered by tests/test_markdown_text.py.
 
 
 def test_safe_redirect_blocks_absolute_external(app):

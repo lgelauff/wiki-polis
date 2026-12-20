@@ -195,7 +195,7 @@ def register_admin_routes(
     def post_admin_conversation():
         body = request.get_json(silent=True)
         required = {
-            'slug', 'title', 'introHtml', 'outroHtml', 'accessPolicy',
+            'slug', 'title', 'introMarkdown', 'outroMarkdown', 'accessPolicy',
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
         if (not isinstance(body, dict) or set(body) != required
@@ -203,7 +203,7 @@ def register_admin_routes(
                 or not isinstance(body.get('title'), str)
                 or not body['title'].strip() or len(body['title'].strip()) > 255
                 or any(not isinstance(body.get(key), str) for key in (
-                    'introHtml', 'outroHtml', 'phaseRoute',
+                    'introMarkdown', 'outroMarkdown', 'phaseRoute',
                     'eligibilityEventId', 'eligibilityLabel',
                 ))
                 or len(body['eligibilityEventId']) > 80
@@ -661,7 +661,7 @@ def register_admin_routes(
     def put_admin_conversation_settings(conversation_id: int):
         body = request.get_json(silent=True)
         legacy_expected = {
-            'title', 'introHtml', 'outroHtml', 'accessPolicy',
+            'title', 'introMarkdown', 'outroMarkdown', 'accessPolicy',
             'eligibilityEventId', 'eligibilityLabel', 'recommendationTier',
         }
         access_expected = legacy_expected | {
@@ -685,7 +685,7 @@ def register_admin_routes(
         if 'shortTitle' in body and (not isinstance(body['shortTitle'], str)
                                      or len(body['shortTitle'].strip()) > SHORT_TITLE_MAX):
             fields['shortTitle'] = [f'Write at most {SHORT_TITLE_MAX} characters.']
-        for key in ('introHtml', 'outroHtml', 'eligibilityEventId', 'eligibilityLabel'):
+        for key in ('introMarkdown', 'outroMarkdown', 'eligibilityEventId', 'eligibilityLabel'):
             if not isinstance(body[key], str):
                 fields[key] = ['Use text.']
         if isinstance(body['eligibilityEventId'], str) and len(body['eligibilityEventId']) > 80:

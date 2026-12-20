@@ -61,7 +61,7 @@ def lost(request, app, participant):
         slug=SLUG, polis_id='lost123456', title='Lost access', active=True,
         access_policy='invite_only', gated=True, gating_type=gating,
         eligibility_event_id=POLICY if gating == 'wiki_based' else None,
-        intro_text='<p>What this consultation is about.</p>',
+        intro_text='What this consultation is about.',
         access_request_text=REQUEST_TEXT,
         phase_submission=True, phase_argument_mapping=True, phase_informed_voting=True,
         phase6_polis_conversation_id='lostphase6', argument_vote_data={'K': 2},
