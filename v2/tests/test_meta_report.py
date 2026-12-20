@@ -622,6 +622,29 @@ def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversat
     assert len(data['metaStatementsByGroup']['statements'][0]['groups']) == 3
 
 
+def test_publishing_early_saves_the_meta_statements(app, conversation):
+    """#738 with #715: the early path publishes through the same snapshot."""
+    _viewers(conversation)
+    conversation.phase_route = 'default_7'
+    conversation.phase_submission = False
+    conversation.phase_personal_results = True
+    db.session.commit()
+    admin = _as(app, 'site-admin')
+    with patch('app._polis_server_client', return_value=_server()):
+        response = admin.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication',
+            json={'confirmedPreconditionIds': [
+                'cleanup_reviewed_results', 'cleanup_moderated_flagged',
+                'cleanup_reviewed_exclusions', 'cleanup_report_intro',
+            ], 'phaseRoute': 'short_results'},
+        )
+    assert response.status_code == 201, response.get_json()
+    db.session.refresh(conversation)
+    assert conversation.phase_route == 'short_results'
+    assert conversation.closed_at is not None
+    assert 'explore_meta' in conversation.report_filter_snapshot
+
+
 def test_a_failed_read_at_publication_saves_nothing(app, conversation):
     server = _server()
     server.get_phase6_vote_counts.side_effect = None

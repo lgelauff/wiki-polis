@@ -596,6 +596,15 @@ test('a moderator has no Ending the consultation section', async () => {
   expect(screen.queryByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeNull();
 });
 
+test('without the publish capability the Publish report row offers no form, even with an early route', async () => {
+  // The server computes capabilities.publish (an unmet readiness row, say); the page follows it.
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false}});
+  const {container} = renderConsole();
+  const link = await screen.findByRole('link', {name: new RegExp(`^${testMessages['adminconv-preview-report']}`)}, {timeout: 10_000});
+  expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
+});
+
 test('without an early route the Publish report row stays unavailable before the Report phase', async () => {
   serve(lifecycle);
   renderConsole();

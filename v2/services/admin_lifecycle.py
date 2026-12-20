@@ -530,6 +530,9 @@ def publish_final_report(
     if not conversation.active:
         raise ConversationClosed()
     if requested_route is not None:
+        # The cleanup window is not checked here: ``early_route`` is offered only in
+        # Featured selection and Cleanup, never in the Report phase, so this is not a
+        # second way to publish at the end. Keep it so if the early routes change.
         if requested_route != early_route:
             raise PublicationRouteRefused()
     elif not in_cleanup_window:
@@ -557,10 +560,13 @@ def publish_final_report(
             'phase.advance', conv_id=conversation.id, target_type='phase',
             target_id='public_results', from_phase=from_phase, phase6_created=False,
         )
-        sync_visibility(conversation)
     invalidate_results(conversation)
     audit(
         'conversation.close', conv_id=conversation.id,
         excluded_tids=len(result_filter.excluded_tids),
         excluded_pids=len(result_filter.excluded_pids),
     )
+    # The Polis visibility sync comes after every audit row, so a slow or failing worker
+    # cannot leave a closed consultation without its close row.
+    if shortened:
+        sync_visibility(conversation)

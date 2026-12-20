@@ -6309,6 +6309,9 @@ def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) ->
     With ``route``, the shorter route that publishing early would set (#738), the preview
     is built as on that route. The route is swapped on the loaded object only, never
     marked as changed, so nothing can write it; it is put back before the audit row.
+    Only the route is swapped, not the phase flags: the preview's timeline shows the
+    Report phase as not started yet, while every figure is as publishing early would
+    show it.
     """
     # Refused before the 404, so only a site admin learns which ids exist.
     conv = Conversation.query.get(conv_id)

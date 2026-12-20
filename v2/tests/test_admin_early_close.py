@@ -181,6 +181,27 @@ def test_delete_and_archive_stay_with_site_admins(client, conversation, particip
     assert conversation.active is True
 
 
+def test_a_failed_publication_leaves_the_route_and_phase_as_they_were(
+    admin_client, conversation,
+):
+    """The shorter route and the Report phase are set in the same transaction as the
+    publication, so a failure while publishing (the report snapshot, say) undoes them."""
+    _in_phase(conversation, 'default_7', 'phase_personal_results')
+    with patch('app._publish_final_report', side_effect=RuntimeError('snapshot failed')):
+        try:
+            response = _publish(admin_client, conversation, 'short_results')
+        except RuntimeError:
+            response = None
+    assert response is None or response.status_code == 500
+    db.session.rollback()
+    db.session.refresh(conversation)
+    assert conversation.phase_route == 'default_7'
+    assert conversation.phase_personal_results is True
+    assert conversation.phase_public_results is not True
+    assert conversation.closed_at is None and conversation.active is True
+    assert AuditEvent.query.count() == 0
+
+
 @pytest.mark.parametrize('closed', [True, False])
 def test_publishing_early_is_refused_on_a_closed_or_archived_consultation(
     admin_client, conversation, closed,
