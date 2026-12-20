@@ -8,7 +8,7 @@ informed voting also uses the Explore round.
 
 import json
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -29,6 +29,7 @@ def _server(*, counts, hidden=(), participants=30):
     )
     server.get_phase6_participant_count.return_value = participants
     server.get_polis_stats.return_value = None
+    server.get_valid_vote_count.return_value = 120
     server.get_statements.return_value = (
         [], [], [{'tid': tid, 'txt': 'hidden'} for tid in hidden],
     )
@@ -222,6 +223,7 @@ _PUBLIC_STATEMENT = {
     'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
     'originalStatement',
     'clearMajority',                                 # #699: the server's clear-majority listing
+    'number',                                        # #728: the statement number
 }
 
 
@@ -266,10 +268,48 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     assert row['informed'] is None
     assert row['agreementShift'] is None
     assert 'Strong reason for' not in json.dumps(data)
-    server.get_statements.assert_called_once_with(conversation.polis_id)
-    server.get_phase6_vote_counts.assert_called_once_with(conversation.polis_id, [1], [])
+    # Once for the moderation filter, once for the timeline's statement counts (#728).
+    assert server.get_statements.call_args_list == [call(conversation.polis_id)] * 2
+    # The results read, then the timeline's responses over the published statements (#728).
+    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
+    assert server.get_phase6_vote_counts.call_count == 2
     db.session.refresh(conversation)
     assert conversation.report_filter_snapshot == snapshot
+
+
+def test_final_report_counts_the_timeline_and_numbers_its_statements(admin_client, conversation):
+    """#728: statements published (pending ones too) and hidden by moderation, meta
+    statements left out; visible arguments only; responses to published, non-meta
+    statements. "+N" counts what the moderation note counts. Each statement's number is
+    its Explore one."""
+    conversation.phase_route = 'no_informed_vote'
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+    one, *_ = _featured(conversation)
+    _with_arguments(one)
+    db.session.add(Argument(featured_statement_id=one.id, side='con', body='Hidden', hidden=True))
+    db.session.commit()
+    server = _server(counts={
+        1: _counts(12, 5, 3), 7: _counts(2, 1, 1), 5: _counts(9, 9, 9), 9: _counts(9, 9, 9),
+    })
+    server.get_statements.return_value = (
+        [{'tid': 7}],
+        [{'tid': 1}, {'tid': 2}, {'tid': 3}, {'tid': 9, 'is_meta': True}],
+        [{'tid': 5}],
+    )
+
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['contributions'] == {
+        'statements': {'published': 4, 'unpublished': 1},
+        'arguments': 1,
+        'responses': {'initial': 24, 'informed': None},
+    }
+    assert data['contributions']['statements']['unpublished'] == data['moderation']['excludedStatements']
+    assert [row['number'] for row in data['statements']] == [1, 2, 3]
 
 
 def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(

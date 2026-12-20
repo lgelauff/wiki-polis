@@ -3262,6 +3262,35 @@
           },
           "links": {"$ref": "#/components/schemas/ResultsLinks"},
           "answerPairs": {"$ref": "#/components/schemas/AnswerPairs"},
+          "contributions": {
+            "type": "object",
+            "description": "The timeline's counts (#728), final report only. A count that could not be read is null.",
+            "required": ["statements", "arguments", "responses"],
+            "additionalProperties": false,
+            "properties": {
+              "statements": {
+                "oneOf": [{
+                  "type": "object",
+                  "required": ["published", "unpublished"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "published": {"type": "integer", "minimum": 0, "description": "Explore statements published for responses, pending ones included (as everywhere else in the report); meta statements left out."},
+                    "unpublished": {"type": "integer", "minimum": 0, "description": "Explore statements hidden by moderation; meta statements left out. Pending statements count as published."}
+                  }
+                }, {"type": "null"}]
+              },
+              "arguments": {"type": ["integer", "null"], "minimum": 0, "description": "Visible arguments on the featured statements; arguments hidden by moderation are left out."},
+              "responses": {
+                "type": "object",
+                "required": ["initial", "informed"],
+                "additionalProperties": false,
+                "properties": {
+                  "initial": {"type": ["integer", "null"], "minimum": 0, "description": "Responses in Explore: each included participant's latest response to each published, non-meta Explore statement (hidden statements left out)."},
+                  "informed": {"type": ["integer", "null"], "minimum": 0, "description": "Responses in the informed opinion round, counted the same way over its published statements, leaving out the participants the report's moderation filter excludes; null when the route has none."}
+                }
+              }
+            }
+          },
           "answerChanges": {
             "type": "array",
             "description": "Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement.",
@@ -3355,11 +3384,12 @@
       },
       "ResultsStatement": {
         "type": "object",
-        "required": ["featuredStatementId", "statement", "originalStatement", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
+        "required": ["featuredStatementId", "statement", "originalStatement", "number", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
         "additionalProperties": false,
         "properties": {
           "featuredStatementId": {"type": "integer", "minimum": 1},
           "statement": {"type": "string"}, "originalStatement": {"type": ["string", "null"], "description": "The text before an organizer corrected a typo (#600); null if never corrected, and outside the report."},
+          "number": {"type": ["integer", "null"], "minimum": 0, "description": "The statement number organizers see: its number in the Explore round. Null for a statement that was not in Explore."},
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "informed": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},
           "agreementShift": {"type": ["integer", "null"], "description": "Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview)."},

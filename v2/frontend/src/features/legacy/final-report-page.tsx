@@ -9,7 +9,7 @@ import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
-import {CorrectedNote, informedRound, LegacyVoteBar, ReadingGuide, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
+import {CorrectedNote, informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -58,7 +58,7 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
-    {(statements > 0 || participants > 0) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
+    {moderationNoteShown(report) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
     {!report.dataAvailability.detailedCounts && <p className="muted" style={{fontSize: 13, marginTop: '.5rem'}}>{msg('report-participation-unavailable')}</p>}
   </>;
 }
@@ -81,7 +81,7 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
     return args.for.length > 0 || args.against.length > 0 ? [{statement, args}] : [];
   });
   return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-argmap-heading')}</h2>
+    <h2 className="report-section-heading" id="report-arguments">{msg('report-argmap-heading')}</h2>
     {argued.length === 0
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
       : argued.map(({statement, args}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
@@ -362,6 +362,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
       <ReportTimeline report={report} />
+      <ReportContents report={report} />
       <ResultsBody report={report} />
       <HowToRead report={report} />
       {report.viewer.revealState === 'open' && report.viewer.participating && <div className="reveal-callout" style={{marginTop: '2rem'}}>

@@ -41,7 +41,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
     originalStatement: null,
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
-    agreementShift: 10, clearMajority: null,
+    number: 14, agreementShift: 10, clearMajority: null,
     viewerChoice: null,
     viewerGroupChoice: null,
     viewerMatchesGroup: null,
@@ -169,7 +169,7 @@ test('the opinion-shift table scrolls inside its own box, so a phone page does n
 
 test('the clear-majority list holds what the server listed: agree then disagree, each marked (#699)', async () => {
   const first = reportFixture.statements[0]!;
-  const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text});
+  const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text, number: null});
   const listed = (side: 'for' | 'against') => ({round: 'informed' as const, side});
   const against = {counts: {agree: 1, pass: 1, disagree: 18, voters: 20}, percentages: {agree: 5, pass: 5, disagree: 90}, belowFloor: false};
   renderReport({...reportFixture, statements: [
@@ -270,7 +270,7 @@ const previewFixture: components['schemas']['ResultsReport'] = {
     ...reportFixture.statements[0]!,
     initial: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
     informed: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-    agreementShift: null, clearMajority: null,
+    number: null, agreementShift: null, clearMajority: null,
   }],
   opinionGroups: [{
     label: 'SERVER GROUP', memberCount: {lower: 10, upper: 14},
@@ -419,7 +419,7 @@ test('Highlights fill their sentences from the counts and link to Responses (#72
   const first = reportFixture.statements[0]!;
   const tally = (agree: number, pass: number, disagree: number) => ({counts: {agree, pass, disagree, voters: agree + pass + disagree}, percentages: {agree: agree * 5, pass: pass * 5, disagree: disagree * 5}, belowFloor: false});
   const statementAt = (offset: number, text: string, informed: ReturnType<typeof tally>, side: 'for' | 'against' | null) => ({
-    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text, informed,
+    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text, informed, number: null,
     clearMajority: side && {round: 'informed' as const, side},
   });
   renderReport({...reportFixture, statements: [
@@ -449,7 +449,7 @@ test('the split count, the Highlights list and Responses agree: three shown, the
   const split = ['Split one.', 'Split two.', 'Split three.', 'Split four.'];
   renderReport({...reportFixture, statements: split.map((text, offset) => ({
     ...first, featuredStatementId: first.featuredStatementId + offset, statement: text,
-    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null,
+    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null, number: null,
   }))});
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
@@ -517,7 +517,7 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     ...previewFixture.statements[0]!,
     informed: null,
-    agreementShift: null, clearMajority: null,
+    number: null, agreementShift: null, clearMajority: null,
     arguments: {for: ['Shared costs are lower.'], against: []},
   }],
   opinionGroups: [],
