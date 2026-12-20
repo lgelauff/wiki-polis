@@ -1526,13 +1526,16 @@ class PolisServerClient:
         self,
         zinvite: str,
         subjects: list[str | None],
+        *,
+        timeout_ms: int | None = None,
     ) -> dict[str, set[int]] | None:
         """Return the statement ids (tids) each participant has answered, in one query.
 
         Same input as get_statement_progress_for_participants. Returns
         dict[subject -> set of tids], or None if Postgres is unavailable ({} when no
         subject is left). Every requested subject appears, with an empty set when it has
-        no recorded votes.
+        no recorded votes. A caller inside a page load passes ``timeout_ms`` (see
+        _pg_query): the read then gives up early and is not retried.
         """
         if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):
             return None
@@ -1543,6 +1546,7 @@ class PolisServerClient:
             _VOTED_STATEMENTS_BY_SUBJECT_SQL,
             (zinvite, subjects, PARTICIAPI_ISSUER),
             'get_voted_statements_for_participants',
+            timeout_ms=timeout_ms,
         )
         if rows is None:
             return None
