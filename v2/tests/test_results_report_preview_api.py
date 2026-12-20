@@ -156,6 +156,8 @@ def test_preview_is_for_site_admins_and_this_consultations_organizers(
     """Owner, 2026-12-20: organizers may open the preview; moderators and the organizers
     of another consultation may not."""
     assert client.get(_url(conversation)).status_code == 401
+    # The fixture's app context outlives a request, so drop the participant it cached.
+    g.pop('participant', None)
     other = Conversation(
         slug='other-conv', polis_id='other12345', title='Other', active=True,
         access_policy='public',
@@ -173,6 +175,7 @@ def test_preview_is_for_site_admins_and_this_consultations_organizers(
 
     assert client.get(_url(conversation)).status_code == 403
     assert AuditEvent.query.filter_by(operation='report.preview').count() == 0
+    g.pop('participant', None)
 
     db.session.add(AdminRole(
         participant_id=participant.id, conversation_id=conversation.id, role='organizer',
