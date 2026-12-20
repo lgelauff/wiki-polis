@@ -203,6 +203,37 @@ def test_a_correction_row_shows_the_text_of_a_statement_that_is_shown(
     assert [(row['action'], row['statementId'], row['statementText'])
             for row in events] == [('StatementCorrected', 11, 'We shoud meet less.')]
 
+def test_after_two_corrections_the_report_has_the_original_and_the_latest_text(
+    admin_client, app, conversation, selection,
+):
+    # The report diffs the round-1 wording against the latest one, never against the
+    # previous correction (owner, 2026-12-20).
+    _correct(admin_client, conversation, selection)
+    _correct(admin_client, conversation, selection, text='We should meet less often.')
+    server = MagicMock()
+    server.get_phase6_vote_counts.return_value = None
+
+    from app import _build_explore_results
+    with app.test_request_context(), patch('app._polis_server_client', return_value=server):
+        rows = _build_explore_results(conversation)['statements']
+
+    assert [(row['original_text'], row['text']) for row in rows] == [
+        ('We shoud meet less.', 'We should meet less often.')]
+
+
+def test_the_moderation_log_lists_each_correction(client, conversation, selection):
+    organizer = _staff(conversation, 'organizer', name='OrganizerOla')
+    login(client, organizer.mw_username)
+    _correct(client, conversation, selection)
+    _correct(client, conversation, selection, text='We should meet less often.')
+
+    with patch('app._load_statement_buckets', return_value=None):
+        events = client.get('/api/v1/conversations/test-conv/moderation-log').get_json()['data']['events']
+
+    assert [(row['action'], row['statementId']) for row in events] == [
+        ('StatementCorrected', 11), ('StatementCorrected', 11)]
+
+
 def test_the_workspace_offers_correction_only_in_the_window(
     admin_client, client, conversation, selection,
 ):
