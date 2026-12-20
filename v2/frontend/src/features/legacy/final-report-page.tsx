@@ -4,10 +4,11 @@ import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
-import {formatCount, useParticipantCountFormat, usePercentFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
-import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
+import {ResultsAnswerPairs} from './results-answer-tables';
+import {SMALL_MOVE} from './report-flows';
 import {ResultsSupportLine} from './results-support-line';
 import {CorrectedNote, informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
 
@@ -99,48 +100,15 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
   </div>;
 }
 
-/** The two rounds side by side. In the final report each row has its shift and the rows are
- *  explained as sorted by it. A site admin's preview comes before the final report, where the
- *  shift is withheld: the shift column and the lines about it are left out, not shown empty. */
-function RoundComparison({statements, floor, preview}: {statements: Statement[]; floor: number; preview: boolean}) {
-  const msg = useMessage();
-  const percentage = usePercentFormat();
-  if (statements.length === 0) return null;
-  return <div className="report-section">
-    <h2 className="report-section-heading">{msg('report-shift-heading')} <span className="report-section-sub">{msg('report-shift-sub')}</span></h2>
-    {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}><span dangerouslySetInnerHTML={richHtml(msg('report-shift-intro', `<a href="#methodology" class="report-anchor">${escapeHtml(msg('report-methodology-link'))}</a>`))} /> {msg('report-shift-sorted')}</p>}
-    {/* Four columns do not fit a phone: the table scrolls in its own box, not the page. */}
-    <div className="report-table-scroll">
-    <table className="p6-results-table report-table" aria-label={msg('report-table-aria')}>
-      <thead><tr>
-        <th className="p6-col-stmt">{msg('report-col-statement')}</th>
-        <th className="p6-col-phase">{msg('report-col-initial')}</th>
-        <th className="p6-col-phase">{msg('report-col-informed')}</th>
-        {!preview && <th className="p6-col-shift">{msg('report-col-shift')} <span className="report-col-note">{msg('report-col-shift-note')}</span></th>}
-      </tr></thead>
-      <tbody>{statements.map((statement) => <tr className="p6-results-row" key={statement.featuredStatementId}>
-        <td className="p6-col-stmt">{statement.statement}</td>
-        <td className="p6-col-phase">{statement.initial ? <LegacyVoteBar tally={statement.initial} floor={floor} /> : <span className="muted">—</span>}</td>
-        <td className="p6-col-phase">{statement.informed && <LegacyVoteBar tally={statement.informed} floor={floor} />}</td>
-        {!preview && <td className="p6-col-shift">{statement.agreementShift === null
-          ? <span className="muted">—</span>
-          : <span className={`p6-shift${statement.agreementShift > 0 ? ' p6-shift--up' : statement.agreementShift < 0 ? ' p6-shift--down' : ''}`}>{percentage(statement.agreementShift, {signed: true, digits: 0})}</span>}
-        </td>}
-      </tr>)}</tbody>
-    </table>
-    </div>
-  </div>;
-}
-
-function OpinionGroups({groups, heading, sub, preview}: {
-  groups: Report['opinionGroups']; heading: string; sub: string; preview: boolean;
+function OpinionGroups({groups, heading, preview}: {
+  groups: Report['opinionGroups']; heading: string; preview: boolean;
 }) {
   const msg = useMessage();
   const percentage = useReportedPercentFormat();
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
   return <div className="report-section">
-    <h2 className="report-section-heading">{heading} <span className="report-section-sub">{sub}</span></h2>
+    <h2 className="report-section-heading">{heading}</h2>
     {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>}
     {groups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
       <p className="results-group-heading">
@@ -167,8 +135,8 @@ function ReportOpinionGroups({report}: {report: Report}) {
   if (!initial.length && !report.opinionGroups.length) return null;
   return <>
     {preview && (initial.length > 0 || report.opinionGroups.length > 0) && <p className="muted" role="note">{msg('report-preview-group-sharing')}</p>}
-    <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} sub={msg('report-initial-groups-sub', initial.length)} preview={preview} />
-    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} sub={msg('report-groups-sub', report.opinionGroups.length)} preview={preview} />
+    <OpinionGroups groups={initial} heading={msg('report-initial-groups-heading')} preview={preview} />
+    <OpinionGroups groups={report.opinionGroups} heading={msg('report-groups-heading')} preview={preview} />
   </>;
 }
 
@@ -243,7 +211,7 @@ function MetaStatementsByGroup({report}: {report: Report}) {
 
 /** A preview comes before the final report, so it states the rule for bands (the sentence
  *  the preliminary results use) and leaves out the shift column's explanation. */
-function Methodology({informed, preview}: {informed: InformedRound; preview: boolean}) {
+function Methodology({informed, preview, floor}: {informed: InformedRound; preview: boolean; floor: number}) {
   const msg = useMessage();
   return <div id="methodology">
     <h3 className="report-section-sub-heading">{msg('report-methodology-heading')}</h3>
@@ -253,8 +221,9 @@ function Methodology({informed, preview}: {informed: InformedRound; preview: boo
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-live-counts')}</p>
     {informed !== 'skipped' && <>
       {!preview && <>
-        <h4 className="report-section-sub-heading">{msg('report-methodology-shift-heading')}</h4>
-        <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}} dangerouslySetInnerHTML={richHtml(msg('report-methodology-shift-body'))} />
+        <h4 className="report-section-sub-heading">{msg('report-methodology-paired-heading')}</h4>
+        <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-paired-shift', floor)}</p>
+        <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-paired-changed', SMALL_MOVE)}</p>
       </>}
       <h4 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h4>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
@@ -283,11 +252,9 @@ function ResultsBody({report}: {report: Report}) {
   return <>
     <ReportHighlights report={report} />
     <ReportResponses report={report} />
-    {informed === 'included' && report.dataAvailability.detailedCounts && <RoundComparison statements={report.statements} floor={report.dataAvailability.responseFloor} preview={preview} />}
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
       personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
     {informed === 'included' && <ResultsAnswerPairs report={report} headingLevel={2} />}
-    {informed === 'included' && <ResultsAnswerChanges report={report} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ArgumentMap statements={report.statements} />
     <ReportOpinionGroups report={report} />
@@ -330,7 +297,7 @@ function HowToRead({report}: {report: Report}) {
           : outputMethod(msg, contextOutput, report.context.method)}</dd></div>
       </dl>
     </div>
-    {report.resultsAvailable && <Methodology informed={informed} preview={preview} />}
+    {report.resultsAvailable && <Methodology informed={informed} preview={preview} floor={report.dataAvailability.responseFloor} />}
     {(report.resultsAvailable || report.participation.matchedRounds != null) && <ParticipationSummary report={report} />}
   </section>;
 }
