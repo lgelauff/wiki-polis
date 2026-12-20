@@ -14,10 +14,18 @@
   --surface3:      #eeece6;
   --hairline:      #e5e5e6;
   --hairline-soft: #efefef;
-  --agree:         #15734a;  /* darkened for WCAG AA as text/badges (see --green for the brighter legacy tone) */
-  --pass:          #3d6dba;
-  --disagree:      #b23a3a;  /* darkened for WCAG AA as text/badges */
-  --spot:          #b45309;  /* deepened amber: was #f59e0b (2.15:1 as text); now AA as text and white-on-spot */
+  /* Opinion colours: blue/orange/grey, colour-blind safe (was green/red).
+     Agree 6.4:1 and disagree 5.4:1 on white; tinted backgrounds behind
+     opinion text stay at or below 12% so the text keeps AA. */
+  --agree:         #1f5fa8;
+  --disagree:      #a85206;
+  --opinion-pass:      #d5d9de;  /* pass fill: always with --opinion-pass-edge around it */
+  --opinion-pass-edge: #72777d;  /* 3:1+ against the page, for dots, outlines and segment edges */
+  /* Status colours (success / error), not opinions */
+  --success:       #15734a;
+  --danger:        #b23a3a;
+  --pass:          #3d6dba;  /* historical name: the interface accent blue (focus, links), not the pass vote */
+  --spot:          #34495e;  /* dark blue-grey accent (was amber #b45309, too close to disagree): 8.9:1 as text, 9.3:1 white-on-spot */
   --accent:        #2d2d31;
   /* Legacy aliases used by admin UI */
   --blue:          #3d6dba;
@@ -389,7 +397,7 @@ header {
 }
 
 .content-flag[open] .content-flag-trigger {
-  color: var(--disagree);
+  color: var(--danger);
   background: var(--hairline);
 }
 
@@ -524,7 +532,7 @@ header {
   flex-shrink: 0;
 }
 
-.conv-dot--active   { background: var(--agree); }
+.conv-dot--active   { background: var(--success); }
 .conv-dot--available { background: var(--pass); }
 .conv-dot--closed   { background: var(--muted); }
 
@@ -917,13 +925,13 @@ h3.conv-card-title-wrap {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  background: rgba(31,138,91,0.1);
+  background: color-mix(in srgb, var(--agree) 10%, transparent);
   color: var(--agree);
   text-transform: uppercase;
 }
 
-.voted-badge[data-type="neutral"]  { background: rgba(61,109,186,0.1); color: var(--pass); }
-.voted-badge[data-type="disagree"] { background: rgba(196,74,74,0.1);  color: var(--disagree); }
+.voted-badge[data-type="neutral"]  { background: var(--surface2); color: var(--muted); }
+.voted-badge[data-type="disagree"] { background: color-mix(in srgb, var(--disagree) 10%, transparent);  color: var(--disagree); }
 
 .voted-badge-check {
   width: 14px;
@@ -936,7 +944,7 @@ h3.conv-card-title-wrap {
   flex-shrink: 0;
 }
 
-.voted-badge[data-type="neutral"]  .voted-badge-check { background: var(--pass); }
+.voted-badge[data-type="neutral"]  .voted-badge-check { background: var(--opinion-pass-edge); }
 .voted-badge[data-type="disagree"] .voted-badge-check { background: var(--disagree); }
 
 .change-vote-btn {
@@ -996,7 +1004,7 @@ h3.conv-card-title-wrap {
   display: inline-block;
 }
 .vote-dot--agree    { background: var(--agree); }
-.vote-dot--pass     { background: var(--pass); }
+.vote-dot--pass     { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge); }
 .vote-dot--disagree { background: var(--disagree); }
 
 /* Phone: a flex item does not shrink below its min-content width, so with the desktop
@@ -1021,7 +1029,7 @@ h3.conv-card-title-wrap {
 
 .propose-below { margin-top: 14px; }
 
-/* State A: idle — dashed amber button, last child inside statement card */
+/* State A: idle — dashed spot-colour button, last child inside statement card */
 .propose-affordance {
   display: flex;
   align-items: center;
@@ -1029,8 +1037,8 @@ h3.conv-card-title-wrap {
   width: 100%;
   padding: 14px 18px;
   margin-top: 18px;
-  background: rgba(245, 158, 11, 0.05);
-  border: 1.5px dashed rgba(245, 158, 11, 0.55);
+  background: rgba(52,73,94,0.05);
+  border: 1.5px dashed rgba(52,73,94,0.55);
   border-radius: 10px;
   font-family: var(--sans);
   font-size: 14px;
@@ -1040,14 +1048,14 @@ h3.conv-card-title-wrap {
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
-.propose-affordance:hover { background: rgba(245, 158, 11, 0.10); }
+.propose-affordance:hover { background: rgba(52,73,94,0.10); }
 
 .propose-glyph {
   width: 22px;
   height: 22px;
   border-radius: 6px;
   flex-shrink: 0;
-  background: rgba(245, 158, 11, 0.20);
+  background: rgba(52,73,94,0.20);
   color: var(--spot);
   font-family: var(--mono);
   font-size: 15px;
@@ -1074,7 +1082,7 @@ h3.conv-card-title-wrap {
   border: 1.5px solid var(--spot);
   border-radius: 11px;
   padding: 16px 20px;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.08);
+  box-shadow: 0 0 0 3px rgba(52,73,94,0.08);
 }
 
 .propose-composer-header {
@@ -1154,7 +1162,7 @@ h3.conv-card-title-wrap {
 .propose-submit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .propose-submit-btn:disabled:hover { background: var(--surface2); }
 
-/* State C: submitted — spot/amber (not agree green) */
+/* State C: submitted — spot colour (not an opinion colour) */
 /* ── All done message ── */
 .all-done-msg {
   padding: 28px 0 12px;
@@ -1182,8 +1190,8 @@ h3.conv-card-title-wrap {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  background: rgba(245,158,11,0.055);
-  border: 1px solid rgba(245,158,11,0.33);
+  background: rgba(52,73,94,0.055);
+  border: 1px solid rgba(52,73,94,0.33);
   border-radius: 9px;
   margin-top: 14px;
 }
@@ -2092,8 +2100,8 @@ a { color: var(--pass); }
   border-radius: 4px;
 }
 
-.results-agree    { background: rgba(31,138,91,0.12); color: var(--agree); }
-.results-disagree { background: rgba(196,74,74,0.12); color: var(--disagree); }
+.results-agree    { background: color-mix(in srgb, var(--agree) 12%, transparent); color: var(--agree); }
+.results-disagree { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 
 .results-text { flex: 1; color: var(--body); }
 
@@ -2173,7 +2181,7 @@ a { color: var(--pass); }
 }
 
 .badge-active-inline {
-  color: var(--agree);
+  color: var(--success);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2287,17 +2295,17 @@ a { color: var(--pass); }
 
 .phase-step--done {
   color: var(--body);
-  border-color: var(--agree);
+  border-color: var(--success);
 }
 .phase-step--done .phase-step-num {
-  background: var(--agree);
+  background: var(--success);
   color: var(--white);
 }
 
 .phase-step--current {
   color: var(--ink);
   border-color: var(--spot);
-  background: rgba(245, 158, 11, 0.08);
+  background: rgba(52,73,94,0.08);
   font-weight: 600;
 }
 .phase-step--current .phase-step-num {
@@ -2348,7 +2356,7 @@ a { color: var(--pass); }
   flex-direction: column;
   gap: 3px;
 }
-.phase-move-warn { color: var(--disagree); }
+.phase-move-warn { color: var(--danger); }
 
 .phase-move-checklist {
   list-style: none;
@@ -2373,8 +2381,8 @@ a { color: var(--pass); }
 }
 .phase-move-checklist input { margin-top: 3px; flex-shrink: 0; }
 
-.phase-check-met   { color: var(--agree); font-weight: 600; }
-.phase-check-unmet { color: var(--disagree); font-weight: 600; font-size: 12px; }
+.phase-check-met   { color: var(--success); font-weight: 600; }
+.phase-check-unmet { color: var(--danger); font-weight: 600; font-size: 12px; }
 .phase-check-note  { color: var(--muted); font-size: 12px; }
 
 .phase-move-submit[disabled] { opacity: .5; cursor: not-allowed; }
@@ -2558,7 +2566,7 @@ a { color: var(--pass); }
   gap: 6px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(245,158,11,0.12);
+  background: rgba(52,73,94,0.12);
   color: var(--spot);
   font-family: var(--mono);
   font-size: 10px;
@@ -2585,8 +2593,8 @@ a { color: var(--pass); }
   padding: 10px 14px;
   border-radius: 8px;
   margin-bottom: .75rem;
-  background: rgba(245,158,11,0.06);
-  border: 1px solid rgba(245,158,11,0.25);
+  background: rgba(52,73,94,0.06);
+  border: 1px solid rgba(52,73,94,0.25);
 }
 
 .arg-status-strip--gated {
@@ -2628,8 +2636,8 @@ a { color: var(--pass); }
   background: var(--surface);
 }
 
-.arg-chip--pro.arg-chip--done  { color: var(--agree);    border-color: rgba(31,138,91,0.35); background: rgba(31,138,91,0.06); }
-.arg-chip--con.arg-chip--done  { color: var(--disagree); border-color: rgba(196,74,74,0.35); background: rgba(196,74,74,0.06); }
+.arg-chip--pro.arg-chip--done  { color: var(--agree);    border-color: color-mix(in srgb, var(--agree) 35%, transparent); background: color-mix(in srgb, var(--agree) 6%, transparent); }
+.arg-chip--con.arg-chip--done  { color: var(--disagree); border-color: color-mix(in srgb, var(--disagree) 35%, transparent); background: color-mix(in srgb, var(--disagree) 6%, transparent); }
 
 /* Column grid */
 .arg-columns {
@@ -2662,8 +2670,8 @@ a { color: var(--pass); }
   flex-shrink: 0;
 }
 
-.arg-col--pro .arg-col-sign { background: rgba(31,138,91,0.1); color: var(--agree); }
-.arg-col--con .arg-col-sign { background: rgba(196,74,74,0.1); color: var(--disagree); }
+.arg-col--pro .arg-col-sign { background: color-mix(in srgb, var(--agree) 10%, transparent); color: var(--agree); }
+.arg-col--con .arg-col-sign { background: color-mix(in srgb, var(--disagree) 10%, transparent); color: var(--disagree); }
 
 .arg-col-heading {
   font-size: 15px;
@@ -2704,8 +2712,8 @@ a { color: var(--pass); }
   justify-content: center;
 }
 
-.arg-col--pro .contribute-glyph { background: rgba(31,138,91,0.15); color: var(--agree); }
-.arg-col--con .contribute-glyph { background: rgba(196,74,74,0.15); color: var(--disagree); }
+.arg-col--pro .contribute-glyph { background: color-mix(in srgb, var(--agree) 12%, transparent); color: var(--agree); }
+.arg-col--con .contribute-glyph { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 .contribute-glyph.filled        { background: var(--agree); color: #fff; }
 .arg-col--con .contribute-glyph.filled { background: var(--disagree); }
 
@@ -2726,8 +2734,8 @@ a { color: var(--pass); }
   background: var(--surface);
 }
 
-.arg-col--pro .contribute-composer { border-color: var(--agree); box-shadow: 0 0 0 3px rgba(31,138,91,0.07); }
-.arg-col--con .contribute-composer { border-color: var(--disagree); box-shadow: 0 0 0 3px rgba(196,74,74,0.07); }
+.arg-col--pro .contribute-composer { border-color: var(--agree); box-shadow: 0 0 0 3px color-mix(in srgb, var(--agree) 7%, transparent); }
+.arg-col--con .contribute-composer { border-color: var(--disagree); box-shadow: 0 0 0 3px color-mix(in srgb, var(--disagree) 7%, transparent); }
 
 .contribute-composer-header {
   display: flex;
@@ -2831,8 +2839,8 @@ a { color: var(--pass); }
   margin-bottom: 8px;
 }
 
-.contribute-submitted--pro { background: rgba(31,138,91,0.08); color: var(--agree); }
-.contribute-submitted--con { background: rgba(196,74,74,0.08); color: var(--disagree); }
+.contribute-submitted--pro { background: color-mix(in srgb, var(--agree) 8%, transparent); color: var(--agree); }
+.contribute-submitted--con { background: color-mix(in srgb, var(--disagree) 8%, transparent); color: var(--disagree); }
 
 .contribute-skipped {
   align-items: center;
@@ -3025,7 +3033,7 @@ a { color: var(--pass); }
   gap: 8px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(245,158,11,0.12);
+  background: rgba(52,73,94,0.12);
   color: var(--spot);
   font-family: var(--mono);
   font-size: 11px;
@@ -3186,9 +3194,9 @@ a { color: var(--pass); }
   background: var(--surface2);
   color: var(--muted);
 }
-.p6-voted-badge--agree    { color: var(--agree);    background: rgba(31,138,91,0.08); }
-.p6-voted-badge--disagree { color: var(--disagree); background: rgba(196,74,74,0.08); }
-.p6-voted-badge--pass     { color: var(--pass);     background: rgba(61,109,186,0.08); }
+.p6-voted-badge--agree    { color: var(--agree);    background: color-mix(in srgb, var(--agree) 8%, transparent); }
+.p6-voted-badge--disagree { color: var(--disagree); background: color-mix(in srgb, var(--disagree) 8%, transparent); }
+.p6-voted-badge--pass     { color: var(--muted);    background: color-mix(in srgb, var(--opinion-pass) 40%, transparent); }  /* pass grey: --muted text 5.2:1+ on the tint */
 
 /* Voted state: dim statement text; voted button stays full opacity */
 .p6-card--voted .p6-statement-text { opacity: 0.6; }
@@ -3363,8 +3371,8 @@ a { color: var(--pass); }
 }
 .p6-results-badge--preliminary {
   color: var(--spot);
-  background: rgba(180,83,9,.08);
-  border: 1px solid rgba(180,83,9,.18);
+  background: rgba(52,73,94,.08);
+  border: 1px solid rgba(52,73,94,.18);
 }
 
 /* Results comparison table */
@@ -3422,7 +3430,7 @@ a { color: var(--pass); }
 }
 .p6-bar-agree    { background: var(--agree);    transition: width .2s; }
 .p6-bar-disagree { background: var(--disagree); transition: width .2s; }
-.p6-bar-pass     { background: var(--pass);     transition: width .2s; }
+.p6-bar-pass     { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge);     transition: width .2s; }
 
 .p6-bar-label {
   font-size: 11px;
@@ -3452,9 +3460,9 @@ a { color: var(--pass); }
   background: var(--surface2);
   color: var(--muted);
 }
-.p6-my-vote--agreed    { color: var(--agree);    background: rgba(31,138,91,.09); }
-.p6-my-vote--disagreed { color: var(--disagree); background: rgba(196,74,74,.09); }
-.p6-my-vote--passed    { color: #3563ad;         background: rgba(61,109,186,.09); }  /* --pass is 4.36:1 on --bg at this size */
+.p6-my-vote--agreed    { color: var(--agree);    background: color-mix(in srgb, var(--agree) 9%, transparent); }
+.p6-my-vote--disagreed { color: var(--disagree); background: color-mix(in srgb, var(--disagree) 9%, transparent); }
+.p6-my-vote--passed    { color: var(--muted);    background: color-mix(in srgb, var(--opinion-pass) 40%, transparent); }  /* pass grey: --muted text 5.2:1+ on the tint */
 
 /* Mobile: collapse phase columns */
 @media (max-width: 640px) {
@@ -3502,16 +3510,15 @@ a { color: var(--pass); }
   text-transform: uppercase;
   padding: 3px 10px;
   border-radius: 4px;
-  color: var(--agree);
+  color: var(--success);
   background: rgba(31,138,91,.09);
   border: 1px solid rgba(31,138,91,.2);
 }
 
-/* A site admin's preview of the report: amber, so it never reads as the green "Final".
-   Darker than --spot (#b45309), which lands ~4.3:1 on its own tint at 10px, under AA;
-   #7c2d12 clears 4.5:1 there, as in redesign.css (#165). */
+/* A site admin's preview of the report: the spot colour, so it never reads as the green
+   "Final". --spot is 7:1 or better on its own tint (#165). */
 .report-badge--preview {
-  color: #7c2d12;
+  color: var(--spot);
   background: color-mix(in srgb, var(--spot) 9%, transparent);
   border-color: color-mix(in srgb, var(--spot) 28%, transparent);
 }
@@ -3651,6 +3658,132 @@ a { color: var(--pass); }
   margin: 0 0 .35rem;
 }
 
+/* A clear-majority statement (#699): a check (agree) or a cross (disagree) after the
+   text, in the colour of the vote bar's segment for its side (.p6-bar-agree,
+   .p6-bar-disagree), through the same variables so the two cannot drift (owner, 2026-12-18). */
+.report-clear-majority-mark {
+  font-weight: 600;
+}
+.report-clear-majority-mark--for { color: var(--agree); }
+.report-clear-majority-mark--against { color: var(--disagree); }
+
+/* Final report structure (#724), after mock-up v3. */
+/* Phase symbols (#720) always sit in a circle; the name shows on hover, tap or focus. */
+.report-sym {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent);
+  flex: none;
+  vertical-align: middle;
+}
+.report-sym .phase-symbol { width: 64%; height: 64%; }
+.report-sym[data-name]:focus::after {
+  content: attr(data-name);
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.report-phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: 0 .55rem 0 .2rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.report-phase-chip .report-sym { width: 20px; height: 20px; border: 0; }
+
+/* Timeline: the phases that ran, as connected pills with their counts. */
+.report-steps { list-style: none; margin: 1.5rem 0; padding: 0; }
+.report-steps > li { position: relative; padding-bottom: 1.1rem; }
+.report-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 3.2rem;
+  bottom: 0;
+  left: 1.4rem;
+  border-left: 2px solid var(--border);
+}
+.report-step-pill {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 3.2rem;
+  padding: .3rem 1rem .3rem .5rem;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface2);
+}
+.report-step-name { display: flex; align-items: center; gap: .4rem; font-weight: 700; }
+.report-step-dates { font-size: 13px; color: var(--muted); padding-left: 2.1rem; }
+.report-step-counts { list-style: none; margin: .4rem 0 0 2.6rem; padding: 0; font-size: 14px; }
+
+/* Highlights: one light background, fixed sentences, small tables. */
+.report-highlights { background: var(--surface2); border-radius: 12px; padding: 14px 18px; }
+.report-hl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .4rem 1rem; }
+.report-hl-key { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; }
+.report-hl-list { list-style: none; margin: 0; padding: 0; }
+.report-hl-list > li { padding: .75rem 0; border-top: 1px solid var(--border); }
+.report-hl-line { margin: 0; }
+.report-hl-meta { display: flex; align-items: center; gap: .35rem; margin: .3rem 0; font-size: 14px; }
+.report-hl-phases { display: inline-flex; gap: .3rem; }
+.report-hl-details { margin-left: .4rem; font-weight: 600; text-decoration: none; }
+.report-hl-details:hover, .report-hl-details:focus { text-decoration: underline; }
+.report-hl-more { margin: .1rem 0; font-size: 14px; }
+.report-hl-foot { font-size: 13px; margin: .5rem 0 0; }
+.report-hl-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: .4rem 0 .2rem; }
+.report-hl-table caption { text-align: start; font-size: 13px; font-weight: 600; color: var(--muted); padding: .3rem 0 .1rem; }
+.report-hl-table th, .report-hl-table td { padding: .3rem .4rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.report-hl-table thead th { font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 0; vertical-align: bottom; }
+.report-hl-table th[scope=row] { font-weight: 400; text-align: start; padding-left: 0; }
+.report-hl-num { width: 4rem; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Responses: statement cards as hairlines, a pill bar per round. */
+.report-rule { font-size: 13px; margin-bottom: .75rem; }
+.report-card { border-top: 1px solid var(--border); padding: .8rem 0 .7rem; }
+.report-card-round { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .15rem .7rem; align-items: start; margin-top: .5rem; }
+.report-card-round:not(:has(.report-sym)) { grid-template-columns: minmax(0, 1fr); }
+.report-card-bar { min-width: 0; }
+.report-card .p6-vote-bar { height: 24px; border-radius: 12px; }
+.report-card .p6-vote-bar > div { display: flex; align-items: center; overflow: hidden; }
+.report-card .p6-bar-agree { color: #fff; padding-left: 10px; }
+.report-card .p6-bar-disagree { color: #fff; justify-content: flex-end; padding-right: 10px; }
+.report-card .p6-bar-pass, .report-card .p6-bar-disagree { border-left: 2px solid var(--surface); }
+.report-card .p6-vote-bar span { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.p6-vote-bar span { display: none; }
+.report-card .p6-vote-bar span { display: inline; }
+.report-card .p6-bar-label { font-size: 13px; white-space: normal; }
+.report-more summary { cursor: pointer; font-size: 14px; font-weight: 600; min-height: 24px; }
+
+/* How to read this report */
+.report-legend { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: 0 0 1rem; padding: 0; font-size: 14px; }
+.report-legend li { display: inline-flex; align-items: center; gap: .35rem; }
+.report-swatch { display: inline-block; width: 18px; height: 12px; border-radius: 6px; }
+.report-swatch--agree { background: var(--agree); }
+.report-swatch--pass { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge); }
+.report-swatch--disagree { background: var(--disagree); }
+.report-example { margin-bottom: 1rem; }
+.report-example .muted { font-size: 13px; }
+.report-example-box { border: 1px dashed var(--border); border-radius: 6px; padding: 0 .8rem; }
+
 /* ─────────────────────────────────────────────────────────────────────────────
    Arguments tab redesign — at-* components
    Additive; does not override existing arg-* rules.
@@ -3735,7 +3868,7 @@ a { color: var(--pass); }
   letter-spacing: .08em;
   text-transform: uppercase;
   color: var(--spot);
-  background: rgba(180,83,9,.1);
+  background: rgba(52,73,94,.1);
   padding: 3px 8px;
   border-radius: 999px;
   margin-bottom: 8px;
@@ -3814,8 +3947,8 @@ a { color: var(--pass); }
   font-weight: 700;
   flex-shrink: 0;
 }
-.at-col--for   .at-col-sign { background: rgba(21,115,74,.12);  color: var(--agree); }
-.at-col--against .at-col-sign { background: rgba(178,58,58,.12); color: var(--disagree); }
+.at-col--for   .at-col-sign { background: color-mix(in srgb, var(--agree) 12%, transparent);  color: var(--agree); }
+.at-col--against .at-col-sign { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 .at-col-label { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
 .at-col-count { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
 
@@ -3955,8 +4088,8 @@ a { color: var(--pass); }
   display: flex;
   gap: 9px;
   align-items: flex-start;
-  background: rgba(180,83,9,.06);
-  border: 1px solid rgba(180,83,9,.3);
+  background: rgba(52,73,94,.06);
+  border: 1px solid rgba(52,73,94,.3);
   border-radius: 8px;
   padding: 10px 13px;
   font-size: 12.5px;
@@ -4130,9 +4263,10 @@ a { color: var(--pass); }
    extra line in a translation, the drawings, lines and boxes below still line up. */
 
 .flow {
-  /* The pale blue of the learn and outcome boxes, mixed from --pass rather than fixed. */
-  --flow-tint: color-mix(in srgb, var(--pass) 9%, var(--surface));
-  --flow-tint-line: color-mix(in srgb, var(--pass) 28%, var(--surface));
+  /* The pale grey of the learn and outcome boxes, mixed from --ink. Neutral on purpose:
+     blue now means agree, so the "what we learn" layer must not be blue. */
+  --flow-tint: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  --flow-tint-line: color-mix(in srgb, var(--ink) 18%, var(--surface));
   max-width: 900px;
   margin: 0 auto 1.5rem;
   padding: 1.5rem 1.75rem 1.75rem;
@@ -4230,7 +4364,7 @@ a { color: var(--pass); }
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: var(--blue-dark);
+  color: var(--ink);
 }
 .flow-learn-row {
   display: flex;
@@ -4282,10 +4416,10 @@ a { color: var(--pass); }
 /* The drawings' colours, from the tokens. Stroke widths and shapes stay in the markup. */
 .flow-svg-surface { fill: var(--surface); stroke: var(--hairline); }
 .flow-svg-copy { fill: none; stroke: #cfcdc6; }
-.flow-svg-pass { fill: var(--pass); }
+.flow-svg-neutral { fill: var(--body); }
 .flow-svg-spot { fill: var(--spot); }
 .flow-svg-ink { fill: var(--ink); }
-.flow-svg-line { fill: none; stroke: var(--pass); }
+.flow-svg-line { fill: none; stroke: var(--body); }
 .flow-svg-agree { fill: none; stroke: var(--agree); }
 .flow-svg-disagree { fill: none; stroke: var(--disagree); }
 .flow-svg-con { fill: none; stroke: var(--muted); }
@@ -4486,8 +4620,8 @@ a { color: var(--pass); }
   min-height: 22px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(245,158,11,0.4);
-  background: rgba(245,158,11,0.12);
+  border: 1px solid rgba(52,73,94,0.4);
+  background: rgba(52,73,94,0.12);
   color: #8a5a00;
   font-size: 11px;
   font-weight: 700;
@@ -4567,8 +4701,8 @@ button.conv-output-symbol {
   color: var(--pass);
 }
 .conv-output-symbol--pending {
-  background: rgba(245,158,11,0.12);
-  border-color: rgba(245,158,11,0.42);
+  background: rgba(52,73,94,0.12);
+  border-color: rgba(52,73,94,0.42);
   color: #9a6500;
 }
 .conv-output-symbol:focus-visible {
@@ -4700,8 +4834,8 @@ button.conv-output-symbol {
 .prov-badge {
   display: inline-block;
   font-size: 11px;
-  color: var(--spot, #b45309);
-  background: rgba(245, 158, 11, 0.08);
+  color: var(--spot);
+  background: rgba(52,73,94,0.08);
   border: 1px solid var(--hairline);
   border-radius: 4px;
   padding: 0 5px;
@@ -4837,7 +4971,7 @@ body[data-demo] {
 .space-warn--real {
   border: 1px solid #e6c07a;
   border-inline-start: 3px solid var(--spot);
-  background: rgba(245, 158, 11, 0.08);
+  background: rgba(52,73,94,0.08);
   color: var(--ink);
 }
 .space-warn--demo {
@@ -4974,7 +5108,7 @@ body[data-demo] {
 /* The viewer's own answer: a colour and an outline style each, never colour alone. */
 .lens-mark--agree .lens-mark-dot, .lens-mark-dot--agree { border: 2px solid var(--agree); background: var(--agree); color: #fff; }
 .lens-mark--disagree .lens-mark-dot, .lens-mark-dot--disagree { border: 3px double var(--disagree); color: var(--disagree); }
-.lens-mark--pass .lens-mark-dot, .lens-mark-dot--pass { border: 2px dashed var(--pass); color: var(--pass); }
+.lens-mark--pass .lens-mark-dot, .lens-mark-dot--pass { border: 2px dashed var(--opinion-pass-edge); color: var(--muted); }
 .lens-mark--none .lens-mark-dot, .lens-mark-dot--none { border: 1px dotted var(--muted); }
 .lens-mark[aria-pressed="true"] .lens-mark-dot { outline: 2px solid var(--ink); outline-offset: 2px; }
 .lens-legend { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: center; }
