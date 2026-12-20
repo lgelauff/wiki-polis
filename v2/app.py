@@ -38,6 +38,7 @@ from sqlalchemy import text as _sa_text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm.attributes import set_committed_value
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
@@ -3475,8 +3476,12 @@ def _informed_vote_api_payload(
         _save_phase6_gateway(conv, gateway, key, states)
 
 
-def _report_phase_timeline(conv: Conversation) -> list[dict]:
-    """The report's Process timeline (#599): each route phase's dates, from the audit log."""
+def _report_phase_timeline(conv: Conversation, extra_events=()) -> list[dict]:
+    """The report's Process timeline (#599): each route phase's dates, from the audit log.
+
+    ``extra_events`` are ``(ts, operation, target_id, detail)`` rows replayed after the
+    logged ones: the final report preview passes the rows publishing would write.
+    """
     events = (
         db.session.query(
             AuditEvent.ts, AuditEvent.operation, AuditEvent.target_id, AuditEvent.detail,
@@ -3490,7 +3495,7 @@ def _report_phase_timeline(conv: Conversation) -> list[dict]:
         .all()
     )
     return build_phase_timeline(
-        conversation=conv, route=_phase_sequence_for(conv), events=events,
+        conversation=conv, route=_phase_sequence_for(conv), events=[*events, *extra_events],
     )
 
 
@@ -3971,8 +3976,28 @@ def _results_report_api_payload(slug: str) -> dict:
         participation = _require_results_participation(conv, participant)
         if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
+    reveal = _reveal_context(conv, participation)
+    return _build_results_report_payload(
+        conv, participant=participant, participation=participation,
+        can_organize=_can_organize(conv, participant), phases=phases,
+        self_link=url_for('api_v1.get_results_report', slug=slug),
+        conversation_link=_path_conversation(slug),
+        identity_reveal_link=_path_conversation(slug, page='reveal') if reveal else None,
+    )
+
+
+def _build_results_report_payload(
+    conv, *, participant, participation, can_organize: bool, phases: list[dict],
+    self_link: str, conversation_link: str, identity_reveal_link: str | None,
+) -> dict:
+    """The results report as ``_results_report_api_payload`` serves it, access checked.
+
+    The final report preview (#738) builds it too, on the conversation as publishing
+    would leave it, with no participation and as an organizer.
+    """
+    slug = conv.slug
     informed_in_route = _route_has_phase(conv, 'informed_voting')
-    full_view = participation is not None or _can_organize(conv, participant)
+    full_view = participation is not None or can_organize
     matched_rounds = None
     groups = []
     answer_pairs = None
@@ -4044,7 +4069,7 @@ def _results_report_api_payload(slug: str) -> dict:
         snapshot = conv.report_filter_snapshot
         explore_filter = _explore_report_filter(snapshot)
         excluded_pids = explore_filter.excluded_pids if explore_filter else frozenset()
-        by_group = _can_organize(conv, participant)
+        by_group = can_organize
         saved = snapshot.get('explore_meta') if isinstance(snapshot, dict) else None
         inputs = None
         if saved is not None:
@@ -4085,13 +4110,10 @@ def _results_report_api_payload(slug: str) -> dict:
         output_context=output_context,
         participation=participation,
         reveal_state=reveal['state'] if reveal else None,
-        self_link=url_for('api_v1.get_results_report', slug=slug),
-        conversation_link=_path_conversation(slug),
+        self_link=self_link,
+        conversation_link=conversation_link,
         about_link=_path_conversation(slug, page='about'),
-        identity_reveal_link=(
-            _path_conversation(slug, page='reveal')
-            if reveal else None
-        ),
+        identity_reveal_link=identity_reveal_link,
         full_view=full_view,
         opinion_groups=groups,
         matched_rounds=matched_rounds,
@@ -6594,7 +6616,9 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
     return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
 
 
-def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) -> dict:
+def _admin_report_preview_api_payload(
+    conv_id: int, route: str | None = None, mode: str | None = None,
+) -> dict:
     """The report preview for organizers and site admins: any phase, before publication.
 
     Read-only by design: it reads the live moderation filter
@@ -6616,7 +6640,13 @@ def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) ->
     Only the route is swapped, not the phase flags: the preview's timeline shows the
     Report phase as not started yet, while every figure is as publishing early would
     show it.
+
+    With ``mode='final'`` it is the final report preview (#738, owner Q60): the report
+    exactly as Publish would publish it now, built by ``_final_report_preview`` and
+    marked ``notPublished``. Without a ``route`` it is offered only where Publish is.
     """
+    if mode not in (None, 'final'):
+        abort(400, description='Unknown preview mode.')
     # Refused before the 404, so only a site admin learns which ids exist.
     conv = Conversation.query.get(conv_id)
     if not (_can_organize(conv) if conv is not None else _is_global_admin()):
@@ -6625,10 +6655,14 @@ def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) ->
         abort(404)
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
-    if route is None:
-        payload, results_available = _build_admin_report_preview(conv)
-    elif route != _early_close_route(conv):
+    if route is not None and route != _early_close_route(conv):
         abort(409, description='This route is not available for publishing early.')
+    if mode == 'final':
+        if route is None and not (conv.active and _in_cleanup_window(conv)):
+            abort(409, description='The report cannot be published now.')
+        payload, results_available = _final_report_preview(conv, route)
+    elif route is None:
+        payload, results_available = _build_admin_report_preview(conv)
     else:
         stored_route = conv.phase_route
         set_committed_value(conv, 'phase_route', route)
@@ -6642,8 +6676,54 @@ def _admin_report_preview_api_payload(conv_id: int, route: str | None = None) ->
         target_type='conversation', target_id=conv.id,
         phase=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
         results_available=results_available,
+        **({'mode': 'final'} if mode == 'final' else {}),
     )
     return payload
+
+
+def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:
+    """The report as Publish would publish it now, on ``route`` when publishing early.
+
+    The publish steps (``_shorten_route_to_report``, ``_publish_final_report``) run on the
+    loaded object only. Every attribute they change is then set as its committed value,
+    so no flush or commit can write it, and ``expire`` reloads the stored row afterwards:
+    nothing is published, closed or snapshotted. The audit rows publishing would write are
+    replayed into the timeline in memory. The report is then built as the published report
+    is served to an organizer who did not join, and marked ``notPublished``.
+    """
+    try:
+        with db.session.no_autoflush:
+            shortened = _shorten_route_to_report(conv, route) if route else None
+            _publish_final_report(conv)
+            state = sa_inspect(conv)
+            staged = {
+                attr.key: attr.value for attr in state.attrs if attr.history.has_changes()
+            }
+            for key, value in staged.items():
+                set_committed_value(conv, key, value)
+        events = []
+        if shortened:
+            events.append((conv.closed_at, 'phase.advance', 'public_results',
+                           {'from_phase': shortened[1]}))
+        events.append((conv.closed_at, 'conversation.close', None, {}))
+        reveal = _reveal_context(conv, None)
+        payload = _build_results_report_payload(
+            conv, participant=None, participation=None, can_organize=True,
+            phases=_report_phase_timeline(conv, extra_events=events),
+            self_link=url_for(
+                'api_v1.get_admin_conversation_report_preview',
+                conversation_id=conv.id, mode='final', **({'route': route} if route else {}),
+            ),
+            # The back link returns to the admin console, where it was opened.
+            conversation_link=_admin_client_link(conv.id),
+            identity_reveal_link=(
+                _path_conversation(conv.slug, page='reveal') if reveal else None
+            ),
+        )
+    finally:
+        db.session.expire(conv)
+    payload['notPublished'] = True
+    return payload, payload['resultsAvailable']
 
 
 def _build_admin_report_preview(conv) -> tuple[dict, bool]:

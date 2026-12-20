@@ -13,8 +13,11 @@ export function AdminReportPreviewPage({conversationId}: {conversationId: number
   // Not suspense: see adminReportPreviewQuery. Errors (401, 403) still reach the admin
   // access boundary; while loading, the page shows nothing, as a suspended page does.
   // `?route=` previews the shorter route that publishing early would set (#738).
-  const route = new URLSearchParams(useLocation().search).get('route') ?? undefined;
-  const {data} = useQuery({...adminReportPreviewQuery(conversationId, route), throwOnError: true});
+  // `?mode=final` is the final report preview: what Publish would publish now (#738).
+  const params = new URLSearchParams(useLocation().search);
+  const route = params.get('route') ?? undefined;
+  const mode = params.get('mode') === 'final' ? 'final' : undefined;
+  const {data} = useQuery({...adminReportPreviewQuery(conversationId, route, mode), throwOnError: true});
   if (!data) return null;
   if (data.state === 'published') return <Navigate replace to={data.reportPath} />;
   return <FinalReportLegacyPage report={data.report} />;

@@ -268,6 +268,16 @@ const previewFixture: components['schemas']['ResultsReport'] = {
   links: {...reportFixture.links, conversation: '/admin/conversations/7'},
 };
 
+test('the final report preview is the final report with the unpublished banner (#738)', async () => {
+  renderReport({...reportFixture, notPublished: true});
+
+  const notes = await screen.findAllByRole('note', {}, {timeout: 5000});
+  const banner = notes.find(note => note.classList.contains('report-preview-banner'));
+  expect(banner).toHaveTextContent(stripTags(testMessages['report-preview-banner']!));
+  expect(document.querySelector('.report-badge--preview')).toBeNull();
+  expect(screen.getByText(testMessages['report-status-final']!)).toBeVisible();
+});
+
 test('a site admin preview is marked as unpublished and never as final', async () => {
   renderReport(previewFixture);
 

@@ -181,7 +181,7 @@ def create_api_v1_blueprint(
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
     correct_admin_featured_text: Callable[[int, int, str], dict],
-    resolve_admin_report_preview: Callable[[int, str | None], dict],
+    resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
     submit_argument: Callable[[str, int, dict], tuple[dict, int]],
     skip_argument: Callable[[str, int, str], dict],
     set_argument_priority: Callable[[str, int, bool], dict],

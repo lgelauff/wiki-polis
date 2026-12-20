@@ -1129,6 +1129,8 @@ export interface paths {
             query?: {
                 /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
                 route?: string;
+                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
+                mode?: "final";
             };
             header?: never;
             path: {
@@ -1138,7 +1140,7 @@ export interface paths {
         };
         /**
          * Preview the results report in any phase, for site admins and the consultation's organizers
-         * @description Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview', the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.
+         * @description Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview' (with mode=final: 'final' and notPublished true), the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.
          */
         get: operations["getAdminConversationReportPreview"];
         put?: never;
@@ -3586,6 +3588,11 @@ export interface components {
             title: string;
             /** @enum {string} */
             publication: "preliminary" | "final" | "preview";
+            /**
+             * @description Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else.
+             * @constant
+             */
+            notPublished?: true;
             resultsAvailable: boolean;
             /** Format: date-time */
             openedAt: string;
@@ -8003,6 +8010,8 @@ export interface operations {
             query?: {
                 /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
                 route?: string;
+                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
+                mode?: "final";
             };
             header?: never;
             path: {
@@ -8019,6 +8028,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultsReportResponse"];
+                };
+            };
+            /** @description Unknown mode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sign-in required */
@@ -8048,7 +8066,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The report is already published (details.report is its path), or the route is not available for publishing early */
+            /** @description The report is already published (details.report is its path), the route is not available for publishing early, or (mode=final without route) the report cannot be published now */
             409: {
                 headers: {
                     [name: string]: unknown;
