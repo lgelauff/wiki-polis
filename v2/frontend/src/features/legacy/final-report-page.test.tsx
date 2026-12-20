@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, within} from '@testing-library/react';
+import {render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -600,11 +600,11 @@ test('the Highlights key shows a chip only for the rounds Highlights draws on', 
 test('under qqx, the open question on confidence intervals is in the preview only, not in the published report', async () => {
   renderAsQqx();
   const published = renderReport(reportFixture, 'qqx');
-  await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
+  await waitFor(() => expect(published.container.querySelector('#methodology')).not.toBeNull(), {timeout: 5000});
   expect(published.container.querySelector('#methodology')!.textContent).not.toContain('(report-methodology-delta-placeholder)');
   published.unmount();
 
   const preview = renderReport(previewFixture, 'qqx');
-  await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
+  await waitFor(() => expect(preview.container.querySelector('#methodology')).not.toBeNull(), {timeout: 5000});
   expect(preview.container.querySelector('#methodology')!.textContent).toContain('(report-methodology-delta-placeholder)');
 });
