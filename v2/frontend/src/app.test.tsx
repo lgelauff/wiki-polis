@@ -986,7 +986,7 @@ test('renders preliminary results from the message catalogue, not from source li
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
         'report-clear-majority': 'CATALOGUE CLEAR MAJORITY',
         'report-most-divisive': 'CATALOGUE CONTENTION',
-        'conv-bar-shares': '$1 in favour, $2 against and $3 abstaining',
+        'report-bar-shares-no-count': '$1 in favour, $2 against and $3 abstaining',
         'results-percent-band': '$1 UP TO $2',
         'conv-participant-count': '$1 {{PLURAL:$1|voter|voters}}',
       }),

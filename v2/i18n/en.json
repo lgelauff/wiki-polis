@@ -267,7 +267,7 @@
     "report-bar-title": "Agree $1 · No opinion $3 · Disagree $2",
     "report-bar-shares": "$1 agree · $3 no opinion · $2 disagree · $4 {{PLURAL:$4|response|responses}}",
     "report-bar-shares-range": "$1 agree · $3 no opinion · $2 disagree · $4 responses",
-    "report-bar-shares-public": "$1 agree · $3 no opinion · $2 disagree",
+    "report-bar-shares-no-count": "$1 agree · $3 no opinion · $2 disagree",
     "results-tally-few": "fewer than $1 {{PLURAL:$1|response|responses}}",
     "report-most-divisive": "Most divisive",
     "report-divisive-intro": "Statements where agree and disagree were most evenly split.",
