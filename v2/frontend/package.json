@@ -15,7 +15,17 @@
   "dependencies": {
     "@tanstack/react-query": "5.102.1",
     "banana-i18n": "2.4.0",
+    "markdown-it": "14.3.3",
     "openapi-fetch": "0.17.0",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.1",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-markdown": "1.13.9",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.6",
+    "prosemirror-view": "1.42.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-router-dom": "7.18.7"
@@ -32,5 +42,8 @@
     "typescript": "5.9.3",
     "vite": "8.2.4",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "linkify-it": "5.0.2"
   }
 }

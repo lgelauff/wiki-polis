@@ -14,6 +14,7 @@ import {
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
 import {AdminComing} from './admin-coming';
+import {MarkdownTextEditor} from './markdown-text-editor';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
@@ -747,8 +748,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 <label>{msg('admin-label-short-title')}<input value={shortTitle} maxLength={40} {...invalid('shortTitle')} aria-describedby={[`${ids}-short-title-help`, ...(fields.shortTitle ? [`${ids}-shortTitle-error`] : [])].join(' ')} onChange={(event) => edit({shortTitle: event.target.value})} /></label>
                 <p className="settings-hint" id={`${ids}-short-title-help`}>{msg('admin-short-title-help')}</p>
                 <FieldError field="shortTitle" />
-                <label>{msg('admin-label-intro-markdown')}<textarea value={introMarkdown} rows={7} onChange={(event) => edit({introMarkdown: event.target.value})} /></label>
-                <label>{msg('admin-label-outro-markdown')}<textarea value={outroMarkdown} rows={5} onChange={(event) => edit({outroMarkdown: event.target.value})} /></label>
+                <MarkdownTextEditor label={msg('admin-label-intro-markdown')} value={introMarkdown} rows={7} onChange={(markdown) => edit({introMarkdown: markdown})} />
+                <MarkdownTextEditor label={msg('admin-label-outro-markdown')} value={outroMarkdown} rows={5} onChange={(markdown) => edit({outroMarkdown: markdown})} />
               </> : <>
                 <SettingValue label={msg('admin-label-title')} value={data.conversation.title} />
                 {data.conversation.shortTitle && <SettingValue label={msg('admin-label-short-title')} value={data.conversation.shortTitle} />}
