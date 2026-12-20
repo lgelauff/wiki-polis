@@ -165,6 +165,49 @@ def test_live_participant_counts_use_five_person_ranges():
     assert rules.participant_count(12, exact=True) == 12
 
 
+# The clear-majority list (#699): at least two thirds of all responses agree (for) or
+# disagree (against). Observed shares only, no significance test (owner, 2026-12-18).
+
+def test_clear_majority_lists_exactly_two_thirds_and_not_just_under():
+    sides = rules.clear_majority({
+        'at': (20, 5, 30), 'under': (19, 5, 30), 'above': (21, 5, 30),
+    }, floor=10)
+    assert sides == {'at': 'for', 'above': 'for'}
+
+
+def test_clear_majority_lists_against_on_disagree():
+    sides = rules.clear_majority({
+        'no': (2, 25, 30), 'just-no': (5, 20, 30), 'not-quite': (5, 19, 30),
+    }, floor=10)
+    assert sides == {'no': 'against', 'just-no': 'against'}
+
+
+def test_clear_majority_base_includes_no_opinion():
+    # 7 agree, 0 disagree, 4 no opinion: 7 of 11 is under two thirds, though no one disagreed.
+    assert rules.clear_majority({'s': (7, 0, 11)}, floor=10) == {}
+    assert rules.clear_majority({'s': (0, 7, 11)}, floor=10) == {}
+
+
+def test_clear_majority_respects_the_floor():
+    assert rules.clear_majority({'s': (9, 0, 9)}, floor=10) == {}
+    assert rules.clear_majority({'s': (10, 0, 10)}, floor=10) == {'s': 'for'}
+
+
+def test_clear_majority_none_qualifies():
+    assert rules.clear_majority({'a': (5, 5, 10), 'b': (60, 30, 100)}, floor=10) == {}
+
+
+def test_clear_majority_in_the_banded_view_lists_at_the_70_percent_band_edge():
+    # 20 of 30 is two thirds, in the 60-70% band: the final report lists it, the banded
+    # live view does not, so the list cannot split that band (owner, 2026-12-18).
+    counts = {'two-thirds': (20, 5, 30), 'edge': (21, 5, 30), 'edge-against': (2, 21, 30),
+              'under-edge': (20, 0, 29)}
+    assert rules.clear_majority(counts, floor=10) == {
+        'two-thirds': 'for', 'edge': 'for', 'edge-against': 'against', 'under-edge': 'for'}
+    assert rules.clear_majority(counts, floor=10, banded=True) == {
+        'edge': 'for', 'edge-against': 'against'}
+
+
 def test_a_participants_own_minimum_for_the_answer_tables_is_the_base_minimum():
     # B3-P30: the same 10 as the reporting floor, not a separate number to keep in step.
     assert rules.MIN_OWN_RESPONSES == rules.MIN_TOTAL == 10

@@ -245,3 +245,6 @@ examples/arbcomreglement/
 veto-mindset-storyline.md
 output/playwright/actual/
 output/playwright/diff/
+
+# Private beamer theme (not redistributable); decks build locally only
+beamerthemeFlushing.sty
