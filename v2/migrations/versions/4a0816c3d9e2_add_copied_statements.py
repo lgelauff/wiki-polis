@@ -1,7 +1,7 @@
 """where a duplicated consultation's statements came from (#408)
 
 Revision ID: 4a0816c3d9e2
-Revises: d8e9f0a1b2c3
+Revises: 9461d309d17e
 Create Date: 2026-12-20 14:00:00.000000
 
 Adds ``copied_statements``: one row per statement a duplicate re-created in the copy's own
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision = '4a0816c3d9e2'
-down_revision = 'd8e9f0a1b2c3'
+down_revision = '9461d309d17e'
 branch_labels = None
 depends_on = None
 
