@@ -74,7 +74,7 @@
 .role-chip--organizer    .role-chip-dot { background: var(--pass); }
 .role-chip--moderator    { border-color: var(--hairline); }
 .role-chip--moderator    .role-chip-dot { background: var(--muted); }
-.role-chip--admin        { border-color: rgba(180,83,9,0.4);   background: rgba(180,83,9,0.07);  color: var(--spot); }
+.role-chip--admin        { border-color: rgba(52,73,94,0.4);   background: rgba(52,73,94,0.07);  color: var(--spot); }
 .role-chip--admin        .role-chip-dot { background: var(--spot); }
 
 .role-bar-context {
@@ -156,16 +156,16 @@
   margin: 0 0 12px;
   padding: 9px 13px;
   border-radius: 8px;
-  background: rgba(180,83,9,0.06);
-  border: 1px solid rgba(180,83,9,0.3);
+  background: rgba(52,73,94,0.06);
+  border: 1px solid rgba(52,73,94,0.3);
   font-size: 12.5px;
   color: var(--spot);
 }
 [data-mode="advanced"] .box-adv-note { display: flex; }
 
-/* advanced box gets a subtle amber inset rail so it reads as "off the rails"
+/* advanced box gets a subtle spot-colour inset rail so it reads as "off the rails"
    without colouring the whole page */
-[data-mode="advanced"] .phase-hero { box-shadow: inset 4px 0 0 rgba(180,83,9,0.35), 0 1px 2px rgba(0,0,0,0.02); }
+[data-mode="advanced"] .phase-hero { box-shadow: inset 4px 0 0 rgba(52,73,94,0.35), 0 1px 2px rgba(0,0,0,0.02); }
 
 /* ── 2. Console layout + section rhythm ─────────────────────────────────────*/
 
@@ -225,9 +225,9 @@
 }
 .status-pill-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 
-.status-pill--active    { background: rgba(31,138,91,0.12);  color: var(--agree); }
-.status-pill--active    .status-pill-dot { background: var(--agree); }
-.status-pill--paused    { background: rgba(180,83,9,0.12);   color: var(--spot); }
+.status-pill--active    { background: rgba(31,138,91,0.12);  color: var(--success); }
+.status-pill--active    .status-pill-dot { background: var(--success); }
+.status-pill--paused    { background: rgba(52,73,94,0.12);   color: var(--spot); }
 .status-pill--paused    .status-pill-dot { background: var(--spot); }
 .status-pill--closed    { background: var(--surface2);       color: var(--muted); }
 .status-pill--closed    .status-pill-dot { background: var(--muted); }
@@ -326,8 +326,8 @@
   margin-top: 3px;
 }
 .phase-stat-delta { font-size: 11px; font-weight: 600; font-family: var(--mono); }
-.phase-stat-delta--up   { color: var(--agree); }
-.phase-stat-delta--down { color: var(--disagree); }
+.phase-stat-delta--up   { color: var(--success); }
+.phase-stat-delta--down { color: var(--danger); }
 .phase-stat-note {
   font-family: var(--mono);
   font-size: 10px;
@@ -344,12 +344,11 @@
   margin-top: 18px;
   padding: 11px 14px;
   border-radius: 8px;
-  background: rgba(180,83,9,0.10);
-  border: 1px solid rgba(180,83,9,0.45);
+  background: rgba(52,73,94,0.10);
+  border: 1px solid rgba(52,73,94,0.45);
   font-size: 13px;
-  /* Darker than --spot (#b45309): at 13px on the tinted amber panel --spot lands
-     ~4.2:1, under AA. #7c2d12 clears 4.5:1 on this background (#165 a11y). */
-  color: #7c2d12;
+  /* --spot is 7:1 or better on this tinted panel (#165 a11y). */
+  color: var(--spot);
 }
 
 /* readiness + move-on launcher footer */
@@ -375,7 +374,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.phase-foot-ready--go   .phase-foot-ready-icon { background: var(--agree); color: #fff; }
+.phase-foot-ready--go   .phase-foot-ready-icon { background: var(--success); color: #fff; }
 .phase-foot-ready--wait .phase-foot-ready-icon { background: var(--spot);  color: #fff; }
 
 /* the primary "Move on" button — emphasis depends on rhythm direction.
@@ -517,9 +516,9 @@
   min-width: 58px;
   text-align: center;
 }
-.consequence-tag--opens   { background: rgba(31,138,91,0.12);  color: var(--agree); }
+.consequence-tag--opens   { background: rgba(31,138,91,0.12);  color: var(--success); }
 .consequence-tag--closes  { background: var(--surface2);       color: var(--muted); }
-.consequence-tag--final   { background: rgba(196,74,74,0.12);  color: var(--disagree); }
+.consequence-tag--final   { background: rgba(196,74,74,0.12);  color: var(--danger); }
 
 /* readiness checklist (machine-checked + manual) */
 .readiness {
@@ -546,8 +545,8 @@
   display: inline-flex; align-items: center; justify-content: center;
   margin-top: 1px;
 }
-.readiness-state--met    { background: var(--agree); color: #fff; }
-.readiness-state--unmet  { background: rgba(196,74,74,0.12); color: var(--disagree); border: 1px solid rgba(196,74,74,0.4); }
+.readiness-state--met    { background: var(--success); color: #fff; }
+.readiness-state--unmet  { background: rgba(196,74,74,0.12); color: var(--danger); border: 1px solid rgba(196,74,74,0.4); }
 .readiness-label { flex: 1; color: var(--body); }
 .readiness-note { color: var(--muted); font-size: 12px; }
 
@@ -683,8 +682,8 @@
 
 .btn-danger-solid {
   background: var(--surface);
-  border: 1px solid var(--disagree);
-  color: var(--disagree);
+  border: 1px solid var(--danger);
+  color: var(--danger);
   border-radius: 8px;
   padding: 8px 16px;
   font-family: var(--sans);
@@ -692,7 +691,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.btn-danger-solid:hover { background: var(--disagree); color: #fff; }
+.btn-danger-solid:hover { background: var(--danger); color: #fff; }
 .btn-danger-solid:disabled {
   opacity: 0.5; cursor: not-allowed; border-color: var(--hairline); color: var(--muted);
 }
