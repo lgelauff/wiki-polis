@@ -77,6 +77,40 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Participant reminders: queue, run, dry runs, test sends | no | no | yes | yes |
 | Download who agreed to updates | no | no | yes, when granted in the app (a site admin set only in the server configuration is refused) | yes |
 
+### Job descriptions
+
+What each role is for and what it does through a consultation, for agents and developers (not a help page). Every task here is a right in the table above; where it is only a goal, it says so. Phases are named as on the default route ([Phase control](#phase-control)); a phase that a route skips has no work.
+
+**Moderator**
+- **Purpose:** keep one consultation's content in order: statements, arguments, flags and participants.
+- **Preparation and Explore:** add and import seed statements.
+- **Any phase:** approve or hide statements, or send them back to the queue; tag seed statements as meta; mark community flags as handled; block and unblock participants (by pseudonym); read the full moderation log before close.
+- **Featured selection:** feature statements, or remove them.
+- **Arguments and Cleanup:** hide, unhide or delete arguments.
+- **Informed vote, Report and after close:** no tasks of its own. Sees the full report only if it joined as a participant, and never the meta statements per opinion group.
+- **Does not:** change settings, invitations or access codes, move phases, close new participant statements, see usernames on the Participants page or withdraw an access-code participant (organizer); grant roles (site admin; in the end state also organizer); preview or publish the report (organizer and site admin).
+- **Hand-offs:** works next to the consultation's organizers, who share all of its moderation rights; anything above needs one of them, or a site admin.
+
+**Organizer**
+- **Purpose:** run one consultation: everything a moderator does, plus its settings and access, and moving it through its phases.
+- **Preparation:** set Basics and Access (strict moderation, eligibility policy, reminder channels, recommendation tier and the rest); add and remove invitations; make, import and withdraw access codes; add and import seed statements.
+- **Any phase:** all moderator tasks; see usernames and eligibility labels on the Participants page; withdraw the access of a participant who joined with an access code; move on to the next phase through the readiness checklist, or schedule it; close or reopen new participant statements.
+- **Featured selection:** curate the featured statements from the system's suggestions, or add them by hand.
+- **Arguments and Cleanup:** moderate the arguments; in Cleanup this happens before the informed vote.
+- **Informed vote:** initialise Phase 6 once, before voting can start.
+- **Report and after close:** read the full report with the meta statements overall and per opinion group. *Decided 2026-12-20 ([#738](https://github.com/lgelauff/wiki-polis/issues/738)), not yet in the code:* preview the report, publish it (which closes the consultation), publish it early from Featured selection or Cleanup, and see the danger section.
+- **End state (goal, not built):** pause and resume; the advanced (non-linear) phase controls; grant and remove moderators and organizers.
+- **Does not:** move a consultation into or out of the Practice Environment, archive or reopen, delete, grant site admins, create consultations, run participant reminders or download who agreed to updates (site admin). Today also not: pause, advanced phase controls, granting roles, and (until #738 lands) publishing (site admin).
+- **Hand-offs:** shares moderation with the consultation's moderators; asks a site admin for roles, pause, the advanced controls, the Practice Environment, archive and delete, and for now publishing.
+
+**Site admin**
+- **Purpose:** run the site: create consultations, grant roles, and take the decisions that end or reset one.
+- **Site-wide:** the site admin dashboard; create consultations; grant and remove moderators, organizers and site admins; queue and run participant reminders (with dry runs and test sends); download who agreed to updates (only when granted in the app, not when set in the server configuration).
+- **Now (the code today):** passes every consultation's admin checks with or without a role there, so it can do every organizer task, plus pause and resume, the advanced phase controls, moving a consultation into or out of the Practice Environment until the round has started, publishing the report (early publishing is decided in #738, not yet built), archive and reopen, and delete a consultation that has no valid votes. On a consultation's participant pages (the full moderation log before close, an About page its access policy refuses) it is treated like anyone else, and can give itself a role.
+- **End state (goal, not built, no work planned):** inside a consultation it acts only as its organizer, after giving itself that role. It keeps without a role: preview and publish the report (also early), the danger section, archive and reopen, delete, the Practice Environment, granting roles, and the site-wide work above.
+- **Does not:** in the end state, moderate, change settings or move phases in a consultation where it is not an organizer.
+- **Hand-offs:** grants the organizers and moderators who run each consultation; organizers come to it for what their role lacks (see above).
+
 ---
 
 ## Conversations
