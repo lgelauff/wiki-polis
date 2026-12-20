@@ -584,7 +584,7 @@ def test_the_published_report_keeps_the_meta_statements_saved_at_publication(app
         assert data['metaStatements'] == expected['metaStatements'], name
         assert data.get('metaStatementsByGroup') == expected.get('metaStatementsByGroup'), name
     assert not server.get_round_opinion_math.called
-    assert not server.get_phase6_vote_counts.called
+    assert not _explore_count_calls(server)
 
 
 def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table(
@@ -601,7 +601,7 @@ def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table
     data = _get(_as(app, 'organizer'), server)
     assert data['metaStatementsByGroup'] == WITHHELD
     assert data['metaStatements'][0]['statement'] == META_TEXT
-    assert not server.get_phase6_vote_counts.called
+    assert not _explore_count_calls(server)
 
 
 def test_a_saved_copy_that_cannot_be_read_falls_back_to_polis(app, conversation):
