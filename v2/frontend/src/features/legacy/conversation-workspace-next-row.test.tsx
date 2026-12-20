@@ -156,3 +156,33 @@ test('with every statement answered, only Propose is left in the row', async () 
   const row = await screen.findByRole('group', {name: '(conv-triad-alldone-label)'}, {timeout: 10_000});
   expect([...row.children].map((child) => child.id)).toEqual(['triad-newstmt']);
 });
+
+test.each([
+  ['Propose', 3, 'triad-newstmt'],
+  ['its locked text', 0, 'triad-newstmt-locked'],
+])('after the last statement, the focus goes to %s, not to the page', async (_, remaining, id) => {
+  let answered = false;
+  server.use(
+    http.get(url('/workspace'), () => HttpResponse.json({data: workspace})),
+    http.get(url('/explore'), () => HttpResponse.json({data: {
+      slug: 'community-strategy', title: 'Community strategy', pseudonym: 'quiet-otter',
+      currentStatement: answered ? null : {id: 100, text: STATEMENTS[0]!, isMeta: false, isSeed: true},
+      progress: {completed: answered ? 1 : 0, total: 1, remaining: answered ? 0 : 1, allDone: answered},
+      newStatement: {unlocked: true, closed: false, unlockAfter: 0, quota: 3, used: 3 - remaining, remaining},
+      statementChecks: [],
+      capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
+      links: {self: url('/explore'), about: '/c/community-strategy/about', conversation: '/c/community-strategy'},
+    } as Explore})),
+    http.put(url('/statements/:statementId/vote'), ({params}) => {
+      answered = true;
+      return HttpResponse.json({data: {statementId: Number(params.statementId), choice: 'agree', passReason: null, links: {explore: url('/explore')}}});
+    }),
+  );
+  renderPage();
+  await respond(0);
+  fireEvent.click(nextButton());
+
+  // Catches the focus falling to the page when Next statement goes away with the last card.
+  await screen.findByRole('group', {name: '(conv-triad-alldone-label)'}, {timeout: 10_000});
+  await waitFor(() => expect(document.getElementById(id)).toHaveFocus());
+});

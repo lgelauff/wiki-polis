@@ -208,7 +208,7 @@ function SpaceWarning({space}: {space: 'real' | 'demo'}) {
  *  (#505). Exported so the guard's tests can wait exactly as long as the guard does. */
 export const VOTE_INPUT_GUARD_MS = 500;
 /** How long they ignore a keyboard activation (Enter/Space): the new card's Agree button has
- *  the focus, so a held or repeated Enter from the Move on button would land on it (#505). */
+ *  the focus, so a held or repeated Enter from the Next statement button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
 
 function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
@@ -418,7 +418,7 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
             <span>{msg('conv-triad-newstmt-title')}</span>
           </button>
-          : <p className="v2-next-locked" id="triad-newstmt-locked">
+          : <p className="v2-next-locked" id="triad-newstmt-locked" tabIndex={-1}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
             <span className="sr-only">{msg('conv-triad-newstmt-title')}</span> <span>{availability}</span>
           </p>}
@@ -438,13 +438,15 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   // The error behind a failed reload of the next card, or null; false while none failed.
   const [nextFailed, setNextFailed] = useState<unknown>(false);
   const nextPending = useRef(false);
+  // Set when Next statement went on, so the focus can follow when no card is left (#503).
+  const movedOn = useRef(false);
   const statementId = data.currentStatement?.id ?? null;
   // A receipt belongs to the card it was given for: the next card never shows it, even in the
-  // render before Move on has finished.
+  // render before Next statement has finished.
   const receipt = storedReceipt && storedReceipt.statementId === statementId ? storedReceipt : null;
-  // #505: a double click, or a held Enter, on Move on must not answer a card unread.
-  // - While the next card loads, the old card keeps its receipt (no vote buttons), and Move on
-  //   does nothing more. From the moment Move on is pressed until the next card is on screen,
+  // #505: a double click, or a held Enter, on Next statement must not answer a card unread.
+  // - While the next card loads, the old card keeps its receipt (no vote buttons), and Next
+  //   statement does nothing more. From the moment it is pressed until the next card is on screen,
   //   no vote counts either: "change" on the old card must not take a second vote.
   // - A card that replaced another one then ignores a pointer click for VOTE_INPUT_GUARD_MS
   //   and a keyboard activation for VOTE_KEY_GUARD_MS.
@@ -495,10 +497,11 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     nextPending.current = false;
     setLoadingNext(false);
     if (result.isError) {
-      // The old card keeps its receipt, so Move on is right there to try again.
+      // The old card keeps its receipt, so Next statement is right there to try again.
       setNextFailed(result.error ?? true);
       return;
     }
+    movedOn.current = true;
     setReceipt(null);
     setComposer(null);
     setSubmitted(false);
@@ -521,11 +524,18 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     0, data.newStatement.unlockAfter - completed,
   );
   const canSuggest = data.capabilities.suggestWording;
-  // Next statement takes the focus after a response, so Enter goes on (#503).
+  // Next statement takes the focus after a response, so Enter goes on (#503). Once no card is
+  // left, the focus goes to what is left in the row: Propose, or the text that says why it is
+  // locked, rather than falling to the page when Next statement goes away.
   useEffect(() => {
-    if (!receipt || composer || submitted) return;
-    document.getElementById('triad-next')?.focus();
-  }, [composer, receipt, submitted]);
+    if (composer || submitted) return;
+    if (receipt) {
+      document.getElementById('triad-next')?.focus();
+    } else if (allDone && movedOn.current) {
+      movedOn.current = false;
+      (document.getElementById('triad-newstmt') ?? document.getElementById('triad-newstmt-locked'))?.focus();
+    }
+  }, [allDone, composer, receipt, submitted]);
   const rowShown = !composer && !submitted && (receipt !== null || allDone);
   return (
     <div className="voting-col">

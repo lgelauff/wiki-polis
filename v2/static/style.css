@@ -847,11 +847,6 @@ h3.conv-card-title-wrap {
   box-shadow: 0 1px 2px rgba(0,0,0,0.02), 0 14px 36px -18px rgba(0,0,0,0.08);
 }
 
-/* Re-vote (#69): while changing a recorded vote, reveal the choice buttons over the
-   voted card (original statement text + badge stay visible for context). Declared after
-   the --voted hide, and !important, so it also beats the no-statement sibling rule. */
-.statement-card--revoting .vote-choice-row { display: flex !important; }
-
 .propose-stmt-display {
   margin: 0;
   font-size: 15px;
@@ -944,8 +939,10 @@ h3.conv-card-title-wrap {
   font-family: var(--sans);
   font-weight: 500;
   cursor: pointer;
-  padding: 0;
-  margin-left: 4px;
+  /* At least 24 px to hit (WCAG 2.5.8), without changing the line's look. */
+  min-height: 24px;
+  padding: 0 4px;
+  margin-left: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
   opacity: 0.7;
