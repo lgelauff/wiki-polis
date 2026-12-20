@@ -93,10 +93,11 @@ What each role is for, as a few principles for agents and developers (not a help
 - Can also do everything a moderator does.
 - *End state (goal, not built):* runs the consultation without a site admin, including pausing, the advanced phase controls, and granting moderators and organizers.
 
-**Site admin: looks after the platform, not the conversations**
-- Creates consultations and gives people their roles.
-- Takes the decisions that cannot be undone or that reach beyond one consultation: archive, delete, the Practice Environment, reminders.
-- *Now:* can do everything in every consultation, for support and as a stopgap.
+**Site admin: maintains the system as a whole**
+- Is responsible for the platform as a whole, not for any one consultation: creates consultations, gives people their roles, and takes the decisions that reach beyond one consultation or cannot be undone (archive, delete, the Practice Environment, reminders).
+- Helps organizers when they need it.
+- Deals with orphaned consultations and processes: one whose organizers are gone or no longer act, or a process left running or stuck.
+- *Now:* can do everything in every consultation.
 - *End state (goal, not built, no work planned):* steps into a consultation only by first becoming its organizer, except to publish the report and for the decisions above.
 
 ---
