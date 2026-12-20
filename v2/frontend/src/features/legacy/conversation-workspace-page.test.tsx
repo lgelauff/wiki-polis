@@ -244,7 +244,7 @@ async function submitFailingStatement(code: string, status: number) {
   )));
   renderWorkspace('qqx');
 
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'A new angle.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 }
@@ -283,7 +283,7 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
     statementChecks: [],
   });
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   const submit = screen.getByRole('button', {name: '(conv-composer-submit-first)'});
 
@@ -544,7 +544,7 @@ test('closed new statements leave a reason in the Propose place, and no button',
   // The reason is text in the button's place, not a button that does nothing (BB-2).
   const locked = await screen.findByText('(conv-newstmt-closed)', {}, {timeout: 10_000});
   expect(locked.closest('#triad-newstmt-locked')).not.toBeNull();
-  expect(screen.queryByRole('button', {name: '(conv-triad-newstmt-short)'})).toBeNull();
+  expect(screen.queryByRole('button', {name: '(conv-triad-newstmt-title)'})).toBeNull();
 });
 
 test('closed new statements still let a participant suggest a rewording', async () => {
@@ -556,8 +556,7 @@ test('closed new statements still let a participant suggest a rewording', async 
   renderWorkspace('qqx');
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
 
-  expect(await screen.findByRole('button', {name: '(conv-triad-suggest-short)'}))
-    .toHaveAccessibleDescription(/conv-triad-suggest-title/);
+  expect(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'})).toBeInTheDocument();
   expect(screen.getByText('(conv-newstmt-closed)').closest('#triad-newstmt-locked')).not.toBeNull();
 });
 
@@ -609,7 +608,7 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
     }),
   );
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: text}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
@@ -647,7 +646,7 @@ test('with nothing noticed, Submit sends the text as typed, without a step', asy
     }),
   );
   renderWorkspace('qqx');
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: 10_000}));
   fireEvent.change(document.querySelector('.v2-composer-textarea')!, {target: {value: 'Meetings should be shorter'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
 
@@ -697,7 +696,7 @@ async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   renderWorkspace('qqx');
   // The rewording option opens after a response, as on the page.
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: 10_000}));
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-short)'}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'Something else entirely.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));

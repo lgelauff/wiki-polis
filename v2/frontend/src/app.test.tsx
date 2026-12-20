@@ -817,7 +817,7 @@ test('records a pass and opens the legacy post-vote choices', async () => {
 
   expect(await screen.findByText('Your response: Pass', {selector: '#voted-label'})).toBeVisible();
   expect(screen.getByText('What now?')).toBeVisible();
-  expect(screen.getByRole('button', {name: 'Reword'})).toBeVisible();
+  expect(screen.getByRole('button', {name: /Suggest different wording/})).toBeVisible();
 });
 
 test('renders intermediate results through the typed workspace contract', async () => {
@@ -1103,7 +1103,7 @@ test('submits clearer wording through the idempotent statement contract', async 
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Pass'}));
-  fireEvent.click(await screen.findByRole('button', {name: 'Reword'}));
+  fireEvent.click(await screen.findByRole('button', {name: /Suggest different wording/}));
 
   const text = screen.getByRole('textbox', {name: 'Suggest different wording'});
   expect(text).toHaveValue('Our movement should invest more in shared technical infrastructure.');
@@ -1129,7 +1129,7 @@ test('a rewording identical to an existing statement says it is already in the c
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Pass'}));
-  fireEvent.click(await screen.findByRole('button', {name: 'Reword'}));
+  fireEvent.click(await screen.findByRole('button', {name: /Suggest different wording/}));
   // The server refuses it as a duplicate; only the server can know what is already there.
   fireEvent.change(screen.getByRole('textbox', {name: 'Suggest different wording'}), {
     target: {value: 'Invest together in shared technical infrastructure.'},
@@ -1156,7 +1156,7 @@ test('submits a new statement from the Explore loop', async () => {
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
-  fireEvent.click(await screen.findByRole('button', {name: 'Propose'}));
+  fireEvent.click(await screen.findByRole('button', {name: /Propose a new statement/}));
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'Regional communities should share maintenance funding.'},
   });
@@ -1188,7 +1188,7 @@ test('freezes a statement attempt when the upstream outcome is unknown', async (
   );
 
   fireEvent.click(await screen.findByRole('button', {name: 'Pass'}));
-  fireEvent.click(await screen.findByRole('button', {name: 'Propose'}));
+  fireEvent.click(await screen.findByRole('button', {name: /Propose a new statement/}));
   fireEvent.change(screen.getByRole('textbox', {name: 'Propose a new statement'}), {
     target: {value: 'A statement with an uncertain outcome.'},
   });

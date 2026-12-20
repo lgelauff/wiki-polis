@@ -1,5 +1,5 @@
 /** #503: after a response, one row Reword | Next statement | Propose, with Next statement
- *  focused, and a walkthrough of one tip bubble at a time.
+ *  focused. The walkthrough is not here: help becomes cards under #750.
  *
  *  Rendered under qqx, so every assertion is on message keys and structure, never on
  *  wording. */
@@ -70,7 +70,6 @@ function renderPage() {
 }
 
 const nextButton = () => screen.getByRole('button', {name: '(conv-triad-next-title)'});
-const bubble = () => document.getElementById('walk-tip');
 
 /** The #505 guard ignores a click on a card that just replaced another; a frozen clock that
  *  a response moves past the guard keeps that a fact about the test, not the machine. */
@@ -106,7 +105,8 @@ test('after a response the row is Reword, Next statement, Propose, and Next stat
   expect([...row.children].map((child) => child.id)).toEqual(['triad-suggest', 'triad-next', 'triad-newstmt-locked']);
   expect(within(row).getAllByRole('button')).toHaveLength(2);
   await waitFor(() => expect(nextButton()).toHaveFocus());
-  expect(screen.getByRole('button', {name: '(conv-triad-suggest-short)'})).toHaveAccessibleDescription(/conv-triad-suggest-title/);
+  expect(screen.getByRole('button', {name: '(conv-triad-suggest-title)'})).toBe(row.children[0]);
+  expect(screen.getByText('(conv-newstmt-unlocks-more: 1)').closest('#triad-newstmt-locked')).not.toBeNull();
 });
 
 test('the response takes the vote buttons\' place, and the row is never in it', async () => {
@@ -126,84 +126,33 @@ test('the response takes the vote buttons\' place, and the row is never in it', 
   expect(screen.queryByRole('button', {name: '(conv-vote-agree)'})).toBeNull();
 });
 
-test('the walkthrough shows one bubble per response: Next statement, then Propose when it unlocks, then Reword', async () => {
+test('the next card has no row until it gets its own response', async () => {
   serveDeck();
   renderPage();
-
-  // Catches two bubbles at once, the wrong order, a bubble that is not tied to its button,
-  // and a bubble repeated once seen.
   await respond(0);
-  expect(bubble()).toHaveAttribute('data-for', 'next');
-  expect(nextButton()).toHaveAccessibleDescription(/conv-triad-next-sub/);
-  expect(document.querySelectorAll('.walk-tip')).toHaveLength(1);
   await moveOn(0);
-  expect(bubble()).toBeNull();
 
-  await respond(1);                                    // the response that unlocks Propose
-  expect(bubble()).toHaveAttribute('data-for', 'propose');
-  expect(within(bubble()!).getByText('(conv-newstmt-remaining: 3, 3)')).toBeVisible();
-  await moveOn(1);
-
-  await respond(2);
-  expect(bubble()).toHaveAttribute('data-for', 'suggest');
-  await moveOn(2);
-
-  await respond(3);
-  expect(bubble()).toBeNull();
+  // Catches the row of the last card staying on the next one, before its response.
+  expect(document.getElementById('v2-triad')).toBeNull();
+  expect(screen.getByRole('button', {name: '(conv-vote-agree)'})).toBeVisible();
 });
 
-test('a bubble closes with its × and with Esc, and "change" keeps it', async () => {
-  serveDeck();
+test('with every statement answered, only Propose is left in the row', async () => {
+  server.use(
+    http.get(url('/workspace'), () => HttpResponse.json({data: workspace})),
+    http.get(url('/explore'), () => HttpResponse.json({data: {
+      slug: 'community-strategy', title: 'Community strategy', pseudonym: 'quiet-otter',
+      currentStatement: null,
+      progress: {completed: 5, total: 5, remaining: 0, allDone: true},
+      newStatement: {unlocked: true, closed: false, unlockAfter: 2, quota: 3, used: 0, remaining: 3},
+      statementChecks: [],
+      capabilities: {vote: true, suggestWording: true, submitNewStatement: true},
+      links: {self: url('/explore'), about: '/c/community-strategy/about', conversation: '/c/community-strategy'},
+    } as Explore})),
+  );
   renderPage();
-  await respond(0);
 
-  fireEvent.click(within(bubble()!).getByRole('button', {name: '(base-dismiss)'}));
-  expect(bubble()).toBeNull();
-
-  // The same bubble on request, then Esc.
-  fireEvent.click(screen.getByRole('button', {name: '(conv-triad-help)'}));
-  expect(bubble()).toHaveAttribute('data-for', 'next');
-  fireEvent.keyDown(document.body, {key: 'Escape'});
-  expect(bubble()).toBeNull();
-});
-
-test('"Don\'t show tips again" is remembered in this browser, and ? still replays them', async () => {
-  serveDeck();
-  const first = renderPage();
-  await respond(0);
-
-  fireEvent.click(screen.getByRole('button', {name: '(conv-walk-off)'}));
-  expect(bubble()).toBeNull();
-  expect(JSON.parse(globalThis.localStorage.getItem('wp-walk-v1')!)).toMatchObject({off: true});
-  first.unmount();
-
-  // Catches the setting living only in memory: a new page load shows no bubble by itself.
-  serveDeck();
-  renderPage();
-  await respond(0);
-  expect(bubble()).toBeNull();
-
-  // ? replays what can be used now, one at a time; the last has no "Next tip".
-  const help = screen.getByRole('button', {name: '(conv-triad-help)'});
-  fireEvent.click(help);
-  expect(help).toHaveAttribute('aria-expanded', 'true');
-  expect(bubble()).toHaveAttribute('data-for', 'next');
-  fireEvent.click(within(bubble()!).getByRole('button', {name: /conv-walk-next/}));
-  expect(bubble()).toHaveAttribute('data-for', 'suggest');
-  expect(within(bubble()!).queryByRole('button', {name: /conv-walk-next/})).toBeNull();
-});
-
-test('a bubble seen once does not come back by itself on a new page load', async () => {
-  serveDeck();
-  const first = renderPage();
-  await respond(0);
-  expect(bubble()).toHaveAttribute('data-for', 'next');
-  first.unmount();
-
-  serveDeck();
-  renderPage();
-  await respond(0);
-  // Catches "seen" kept only in memory: the first response of a new visit gets the next
-  // unseen bubble, not bubble 1 again.
-  expect(bubble()).toHaveAttribute('data-for', 'suggest');
+  // Catches Reword or Next statement left in the row when there is nothing left to answer.
+  const row = await screen.findByRole('group', {name: '(conv-triad-alldone-label)'}, {timeout: 10_000});
+  expect([...row.children].map((child) => child.id)).toEqual(['triad-newstmt']);
 });

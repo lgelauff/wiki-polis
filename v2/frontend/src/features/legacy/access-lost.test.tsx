@@ -134,7 +134,7 @@ test('a statement refused for lost access keeps the typed text and says why', as
 
   // Propose is in the row a response opens (#503).
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-short)'}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'A new angle I typed.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
