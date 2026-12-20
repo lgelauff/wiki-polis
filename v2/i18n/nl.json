@@ -209,7 +209,6 @@
 	"report-matched-placeholder": "Deze analyse is nog niet klaar. Die laat straks zien in hoeverre individuele deelnemers hun mening tussen de twee rondes hebben veranderd, en geeft een schatting voor iedereen die heeft meegedaan, met betrouwbaarheidsintervallen.",
 	"report-matched-note": "De verandering in de mening van één persoon kan alleen rechtstreeks worden gemeten bij deelnemers die zowel in de ronde Inventarisatie als in de ronde van de geïnformeerde mening hebben geantwoord. Om dat resultaat door te trekken naar iedereen die aan de Inventarisatie heeft meegedaan is een statistische correctie nodig, en de betrouwbaarheidsintervallen daarvoor zijn nog in ontwikkeling, in afwachting van een beoordeling van de methode.",
 	"report-groups-heading": "Opiniegroepen",
-	"report-groups-sub": "$1 {{PLURAL:$1|groep|groepen}} gevonden in de ronde van de geïnformeerde mening",
 	"report-groups-intro": "Elke groep is een cluster van deelnemers die in de ronde van de geïnformeerde mening op vergelijkbare manier hebben geantwoord. De clusters komen uit PCA en k-means clustering, toegepast op de resultaten van die ronde. De stellingen die hier staan, waren het meest typerend voor elke groep.",
 	"report-group-label": "Groep $1",
 	"report-group-members": "· $1 {{PLURAL:$1|deelnemer|deelnemers}}",

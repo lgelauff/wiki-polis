@@ -100,7 +100,6 @@ test('renders report text from the catalogue, not from source literals', async (
         ...testMessages,
         'report-methodology-heading': 'CATALOGUE METHOD SECTION',
         'report-timeline-featured': 'Featured count is $1',
-        'report-groups-sub': '$1 {{PLURAL:$1|cluster|clusters}} found',
         'report-bar-shares': '$1 in favour, $2 against, $3 abstaining, over $4 {{PLURAL:$4|ballot|ballots}}',
         'reveal-callout-open-text': 'Computed as <em>CATALOGUE FORMULA</em> for $1.',
         'report-badge-agree': 'in favour',
@@ -113,7 +112,6 @@ test('renders report text from the catalogue, not from source literals', async (
 
   expect(await screen.findByRole('heading', {name: 'CATALOGUE METHOD SECTION'}, {timeout: 5000})).toBeVisible();
   expect(screen.getAllByText('Featured count is 1')[0]).toBeVisible();
-  expect(screen.getByText('1 cluster found')).toBeVisible();
   expect(screen.getAllByText('60% in favour, 25% against, 15% abstaining, over 20 ballots')[0]).toBeVisible();
   expect(screen.getAllByText('in favour')[0]).toBeVisible();
   expect(screen.getByText('CATALOGUE STATUS')).toBeVisible();
@@ -570,4 +568,25 @@ test('under qqx, the final report states the two-thirds rule, not the preliminar
 
   expect(screen.getByText('(report-clear-majority-rule)')).toBeVisible();
   expect(screen.queryByText(/report-clear-majority-rule-banded/)).not.toBeInTheDocument();
+});
+
+test('the Highlights key shows a chip only for the rounds Highlights draws on', async () => {
+  // The process ran Explore and Arguments, but only the Explore round has figures.
+  const {container} = renderReport(exploreOnlyFixture);
+
+  await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
+  const chips = [...container.querySelectorAll('.report-hl-key .report-phase-chip')].map((chip) => chip.textContent);
+  expect(chips).toEqual([testMessages['phase-label-submission']]);
+});
+
+test('under qqx, the open question on confidence intervals is in the preview only, not in the published report', async () => {
+  renderAsQqx();
+  const published = renderReport(reportFixture, 'qqx');
+  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
+  expect(published.container.querySelector('#methodology')!.textContent).not.toContain('(report-methodology-delta-placeholder)');
+  published.unmount();
+
+  const preview = renderReport(previewFixture, 'qqx');
+  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
+  expect(preview.container.querySelector('#methodology')!.textContent).toContain('(report-methodology-delta-placeholder)');
 });

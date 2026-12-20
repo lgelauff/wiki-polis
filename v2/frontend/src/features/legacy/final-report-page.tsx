@@ -107,7 +107,7 @@ function OpinionGroups({groups, heading, preview}: {
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
   return <div className="report-section">
-    <h2 className="report-section-heading">{heading} <span className="report-section-sub">{msg('report-groups-sub', groups.length)}</span></h2>
+    <h2 className="report-section-heading">{heading}</h2>
     {!preview && <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-groups-intro')}</p>}
     {groups.map((group, groupIndex) => <div className="results-block" style={{marginBottom: '1rem'}} key={group.label}>
       <p className="results-group-heading">
@@ -226,7 +226,8 @@ function Methodology({informed, preview, floor}: {informed: InformedRound; previ
       </>}
       <h4 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h4>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
-      <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>
+      {/* An open question for the organizers, not for readers of the report. */}
+      {preview && <p className="report-placeholder" style={{fontSize: 13}}><em>{msg('report-methodology-delta-placeholder')}</em></p>}
     </>}
     <h4 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
