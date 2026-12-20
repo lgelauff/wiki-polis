@@ -11,6 +11,7 @@ Two projections, for two audiences. The caller decides who gets which:
 """
 
 from services import reporting_rules
+from services.polis_math import OpinionGroup, RoundOpinionMath
 
 _CHOICES = ('agree', 'disagree', 'pass')
 _NO_ANSWERS = {'n_agree': 0, 'n_disagree': 0, 'n_pass': 0, 'n_voters': 0}
@@ -120,3 +121,49 @@ def by_group(statements: list[dict], math, counts: dict, *, participants_exclude
         for item in statements
     ]
     return block
+
+
+# ── Saved at publication (B3-P20 a) ───────────────────────────────────────────
+# The published report builds both projections from these inputs, so later moderation or
+# regrouping in Polis does not change it. Lists, not dicts: JSON would turn the tids into
+# strings.
+
+def _saved_tally(tally: dict) -> dict:
+    return {key: int(tally[key]) for key in _NO_ANSWERS}
+
+
+def to_snapshot(statements: list[dict], counts: dict, math) -> dict:
+    """The inputs in a JSON-safe form. ``groups`` is None when the groups could not be read.
+
+    Per group, only the meta statements' answers are kept.
+    """
+    tids = [item['tid'] for item in statements]
+    return {
+        'statements': [{'tid': int(item['tid']), 'text': item['text']} for item in statements],
+        'counts': [{'tid': int(tid), **_saved_tally(counts[tid])}
+                   for tid in tids if tid in counts],
+        'groups': None if math is None else [{
+            'members': int(group.member_count),
+            'votes': [{'tid': int(tid), **_saved_tally(group.votes[tid])}
+                      for tid in tids if tid in group.votes],
+        } for group in math.groups],
+    }
+
+
+def from_snapshot(data: dict) -> dict:
+    """The inputs as ``to_snapshot`` saved them: {'statements', 'counts', 'math'}."""
+    def by_tid(rows):
+        return {int(row['tid']): _saved_tally(row) for row in rows}
+
+    groups = data.get('groups')
+    math = None if groups is None else RoundOpinionMath(
+        sum(group['members'] for group in groups),
+        tuple(OpinionGroup(group['members'], by_tid(group['votes']), ()) for group in groups),
+        (),
+    )
+    return {
+        'statements': [{'tid': int(item['tid']), 'text': item['text']}
+                       for item in data.get('statements', [])],
+        'counts': by_tid(data.get('counts', [])),
+        'math': math,
+    }
