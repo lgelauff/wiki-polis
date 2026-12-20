@@ -1,4 +1,4 @@
-import {useCallback, useId, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useId, useRef, useState, type FormEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -73,9 +73,11 @@ function CorrectText({selection, conversationId, csrfToken, onDone, onClosed, on
       if (failure instanceof ApiContractError && failure.code === 'correction_closed') onClosed();
     },
   });
+  const code = save.error instanceof ApiContractError ? save.error.code : null;
   const error = save.error
-    ? (save.error instanceof ApiContractError && save.error.code === 'correction_closed'
-      ? msg('featured-correct-closed') : msg('adminconv-command-failed'))
+    ? (code === 'correction_closed' ? msg('featured-correct-closed')
+      : code === 'duplicate_statement' ? msg('featured-correct-duplicate')
+      : msg('adminconv-command-failed'))
     : null;
   const describedBy = [`${ids}-hint`, `${ids}-count`, error ? `${ids}-error` : null]
     .filter(Boolean).join(' ');
@@ -119,6 +121,16 @@ function SelectedRow({
 }) {
   const msg = useMessage();
   const [correcting, setCorrecting] = useState(false);
+  // Save and Cancel close the form; focus goes back to the button that opened it.
+  const correctButton = useRef<HTMLButtonElement>(null);
+  const [returnFocus, setReturnFocus] = useState(false);
+  useEffect(() => {
+    if (returnFocus && !correcting) {
+      correctButton.current?.focus();
+      setReturnFocus(false);
+    }
+  }, [returnFocus, correcting]);
+  const closeCorrecting = () => { setCorrecting(false); setReturnFocus(true); };
   const remove = useMutation({
     mutationFn: () => deleteAdminFeaturedSelection(
       conversationId, selection.featuredId, csrfToken,
@@ -149,12 +161,12 @@ function SelectedRow({
       </div>
       {correcting && (
         <CorrectText selection={selection} conversationId={conversationId} csrfToken={csrfToken}
-          onDone={() => { setCorrecting(false); refresh(); }} onClosed={refresh}
-          onCancel={() => setCorrecting(false)} />
+          onDone={() => { closeCorrecting(); refresh(); }} onClosed={refresh}
+          onCancel={closeCorrecting} />
       )}
       <div className="admin-row__actions">
         {canCorrect && !correcting && (
-          <button type="button" className="admin-row__text-button" onClick={() => setCorrecting(true)}>
+          <button type="button" className="admin-row__text-button" ref={correctButton} onClick={() => setCorrecting(true)}>
             {msg('featured-correct-button')}<RowName>{`#${selection.statementId}`}</RowName>
           </button>
         )}

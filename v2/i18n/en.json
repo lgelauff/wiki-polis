@@ -883,6 +883,7 @@
     "featured-correct-label": "Text of statement #$1",
     "featured-correct-hint": "Spelling and grammar only; the meaning must not change. The report shows the original text and the correction.",
     "featured-correct-closed": "This statement can no longer be corrected: a voting round has started.",
+    "featured-correct-duplicate": "Another featured statement already has this text.",
     "featured-confirmed-heading": "Confirmed",
     "featured-th-number": "Number",
     "featured-th-statement": "Statement",

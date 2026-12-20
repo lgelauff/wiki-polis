@@ -141,6 +141,18 @@ test('an organizer corrects the text in a labelled field and the row reloads', a
 
   await waitFor(() => expect(sent).toEqual([{text: 'We should meet less.'}]));
   await waitFor(() => expect(screen.queryByRole('textbox', {name: /featured-correct-label/})).toBeNull());
+  await waitFor(() => expect(screen.getByRole('button', {name: /featured-correct-button/})).toHaveFocus());
+});
+
+test('cancelling a correction returns focus to its button', async () => {
+  serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
+  renderAsQqx();
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
+  fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
+
+  await waitFor(() => expect(screen.getByRole('button', {name: /featured-correct-button/})).toHaveFocus());
 });
 
 test('a correction refused because a round started says so at the field and keeps the text', async () => {

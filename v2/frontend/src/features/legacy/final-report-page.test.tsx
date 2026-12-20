@@ -621,3 +621,14 @@ test('an uncorrected statement is shown as plain text, without the correction li
   expect(screen.queryByText('(report-corrected-note)')).toBeNull();
   expect(screen.queryByText('(report-howto-corrected)')).toBeNull();
 });
+
+test('a statement whose original differs only in spacing is not shown as corrected', async () => {
+  renderReport({...reportFixture, statements: [{
+    ...reportFixture.statements[0]!,
+    originalStatement: 'Regional communities  should share infrastructure funding. ',
+    clearMajority: {round: 'informed', side: 'for'},
+  }]}, 'qqx');
+
+  await screen.findAllByText('Regional communities should share infrastructure funding.', {}, {timeout: 10_000});
+  expect(screen.queryByText('(report-corrected-note)')).toBeNull();
+});

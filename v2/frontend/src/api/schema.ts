@@ -1396,7 +1396,7 @@ export interface paths {
         get?: never;
         /**
          * Correct a typo in a featured statement between the voting rounds (#600)
-         * @description Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. The round-1 text in the voting service is never written. Each correction is kept with who and when.
+         * @description Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. A text equal (ignoring case and surrounding space) to another featured statement's is refused with 409 duplicate_statement. 503 verification_unavailable when the first correction cannot read the statement's round-1 text. The round-1 text in the voting service is never written. Each correction is kept with who and when.
          */
         put: operations["putAdminFeaturedText"];
         post?: never;
@@ -8817,8 +8817,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not between the voting rounds */
+            /** @description Not between the voting rounds (correction_closed), or the text duplicates another featured statement (duplicate_statement) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The round-1 text could not be read for the first correction (verification_unavailable) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

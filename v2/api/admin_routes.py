@@ -64,7 +64,8 @@ from services.reminder_staff_run import (
 from services.reminder_participant_run import DayNotAllowed, NotYet, QueuedReminderNotFound
 from services.reminders import PARTICIPANT_QUEUE_TYPES, REMINDER_CHANNEL_CHOICES, STAFF_RUN_TYPES
 from services.results_report import ReportPublished
-from services.featured_correction import CorrectionClosed
+from services.featured_correction import (CorrectionClosed, CorrectionDuplicate,
+                                          CorrectionNoOriginal)
 from services.text_rules import clean_text, fits
 from services.admin_participants import NotACodeAccount
 from services.vouchers import (
@@ -1040,6 +1041,16 @@ def register_admin_routes(
                 'correction_closed',
                 'A featured statement can be corrected only between the voting rounds, '
                 'before the informed vote starts.', 409, details={'reason': exc.reason},
+            )
+        except CorrectionDuplicate:
+            return error_response(
+                'duplicate_statement',
+                'Another featured statement already has this text.', 409,
+            )
+        except CorrectionNoOriginal:
+            return error_response(
+                'verification_unavailable',
+                'The original statement could not be read; nothing was corrected.', 503,
             )
         return _no_store(jsonify({'data': data}))
 

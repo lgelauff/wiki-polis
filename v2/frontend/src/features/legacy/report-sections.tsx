@@ -240,9 +240,11 @@ function SplitTable({report, statements}: {report: Report; statements: Statement
   </table>;
 }
 
-/** Whether organizers corrected the statement's text between the rounds (#600). */
-export function isCorrected(statement: Statement) {
-  return statement.originalStatement !== null && statement.originalStatement !== statement.statement;
+/** Whether the statement's text was corrected (#600): any statement, featured or not,
+ *  that carries its original wording. A difference in spacing alone is no correction. */
+export function isCorrected(statement: Pick<Statement, 'statement' | 'originalStatement'>) {
+  return statement.originalStatement !== null
+    && wordDiff(statement.originalStatement, statement.statement).some((part) => part.kind === 'removed' || part.kind === 'added');
 }
 
 /** A statement's text in a card of the report body. A corrected one shows the correction
@@ -254,7 +256,7 @@ export function StatementLine({statement}: {statement: Statement}) {
   if (!isCorrected(statement)) return <>{statement.statement}</>;
   return <>
     {wordDiff(statement.originalStatement!, statement.statement).map((part, index) => (
-      part.kind === 'same' ? <span key={index}>{part.text}</span>
+      part.kind === 'same' || part.kind === 'gap' ? <span key={index}>{part.text}</span>
         : part.kind === 'removed'
           ? <del key={index}><span className="sr-only">{msg('report-corrected-removed')} </span>{part.text}</del>
           : <ins key={index}><span className="sr-only">{msg('report-corrected-added')} </span>{part.text}</ins>
