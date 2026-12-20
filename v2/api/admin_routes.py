@@ -157,7 +157,7 @@ def register_admin_routes(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
-    resolve_admin_report_preview: Callable[[int, str | None], dict],
+    resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
 ) -> None:
     """Register admin-only HTTP adapters on the shared API blueprint."""
     _no_store = no_store
@@ -638,7 +638,9 @@ def register_admin_routes(
     @limiter.limit('60 per minute')
     def get_admin_conversation_report_preview(conversation_id: int):
         try:
-            data = resolve_admin_report_preview(conversation_id, request.args.get('route'))
+            data = resolve_admin_report_preview(
+                conversation_id, request.args.get('route'), request.args.get('mode'),
+            )
         except ReportPublished as exc:
             # The published report replaces the preview; the console page goes there.
             return error_response(

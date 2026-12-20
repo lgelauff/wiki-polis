@@ -441,7 +441,8 @@ TAGS:
     - adminconv-phase-personal
     - adminconv-phase-public
     - adminconv-phase-submission
-    - adminconv-preview-report
+    - adminconv-preview-report-final
+    - adminconv-preview-report-preliminary
     - adminconv-publish-early
     - adminconv-publish-irrev
     - adminconv-publish-report
