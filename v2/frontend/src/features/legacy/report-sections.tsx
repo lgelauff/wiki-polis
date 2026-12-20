@@ -325,7 +325,7 @@ function GroupsHighlight({report}: {report: Report}) {
     : typeof group.memberCount === 'number' ? formatCount(locale, group.memberCount) : formatRange(group.memberCount));
   const line = sizes.every((size) => size !== null)
     ? msg('report-hl-groups', groups.length, listOf(locale, sizes as string[]))
-    : msg('report-groups-sub', groups.length);
+    : msg('conv-groups-found', groups.length);
   const rows = groups.slice(0, HIGHLIGHT_ROWS).flatMap((group, index) => group.positions[0] ? [{position: group.positions[0], index}] : []);
   return <li>
     <p className="report-hl-line"><strong>{line}</strong> <span className="report-tag">{msg('report-groups-experimental')}</span></p>

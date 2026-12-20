@@ -490,7 +490,7 @@
 	"conv-consensus-label": "Label above the list of statements that most participants agreed or disagreed with, on the intermediate results tab. Rendered in capitals by CSS; write it in sentence case.",
 	"conv-badge-agree": "Lowercase badge before a statement in the intermediate results: overall or within one opinion group, most participants agreed with it.\n{{Identical|agree}}",
 	"conv-badge-disagree": "Lowercase badge before a statement in the intermediate results: overall or within one opinion group, most participants disagreed with it.\n{{Identical|disagree}}",
-	"conv-groups-found": "Label above the opinion groups on the intermediate results tab. $1 is the number of opinion groups found, e.g. 2 or 3; each group follows under its own {{msg-proto|report-group-label}}. Rendered in capitals by CSS; write it in sentence case.",
+	"conv-groups-found": "Label above the opinion groups on the intermediate results tab. $1 is the number of opinion groups found, e.g. 2 or 3; each group follows under its own {{msg-proto|report-group-label}}. Rendered in capitals by CSS; write it in sentence case. Also the opinion-groups line in the final report's Highlights when a group size is withheld, in place of {{msg-proto|report-hl-groups}}.",
 	"conv-results-computing": "Shown while results recompute.",
 	"conv-results-pending": "Shown before enough votes exist for results.",
 	"conv-results-unavailable": "Shown when there are no intermediate results available to display.",
