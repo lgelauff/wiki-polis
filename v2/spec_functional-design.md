@@ -28,46 +28,46 @@ What each role may do is in the table below.
 
 Any PR that changes who may do what updates this table. Per route: [`docs/route_authorization_matrix.md`](docs/route_authorization_matrix.md); per admin page: [`docs/admin_site_map.md`](docs/admin_site_map.md).
 
-Moderator and organizer rights hold for their own consultation only. Today a site admin passes every consultation's checks with or without a role there, except where a note says otherwise. "Site admin (now)" is what the code does today. "Site admin (end state)" is the goal for a mature system: not built, and no work on it is planned. In the end state a site admin takes part in nothing specific to a consultation unless they first become its organizer, so "as organizer" means the site admin first gives themselves the organizer role. Cells marked *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* are decided but not yet in the code: today they are no, or possible only indirectly.
+Moderator and organizer rights hold for their own consultation only. Today a site admin passes every consultation's checks with or without a role there, except where a note says otherwise. "Site admin (now)" is what the code does today. "Site admin (end state)" is the goal for a mature system: not built, and no work on it is planned. In the end state a site admin takes part in nothing specific to a consultation unless they first become its organizer, so a dash (—) in that column means: only as its organizer, after giving themselves that role. Cells marked *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* are decided but not yet in the code: today they are no, or possible only indirectly.
 
 | Action | Moderator | Organizer | Site admin (now) | Site admin (end state) |
 |---|---|---|---|---|
 | **Moderation** | | | | |
-| Approve or hide statements, or send them back to the queue | yes | yes | yes | as organizer |
-| Mark community flags as handled | yes | yes | yes | as organizer |
-| Feature statements; hide, unhide or delete arguments | yes | yes | yes | as organizer |
-| Block and unblock participants | yes | yes | yes | as organizer |
-| See usernames and eligibility labels on the Participants page | no (pseudonyms only; the roles and invitation lists do show usernames) | yes | yes | as organizer |
-| Withdraw the access of a participant who joined with an access code | no | yes | yes | as organizer |
-| Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it (they can give themselves one) | as organizer |
+| Approve or hide statements, or send them back to the queue | yes | yes | yes | — |
+| Mark community flags as handled | yes | yes | yes | — |
+| Feature statements; hide, unhide or delete arguments | yes | yes | yes | — |
+| Block and unblock participants | yes | yes | yes | — |
+| See usernames and eligibility labels on the Participants page | no (pseudonyms only; the roles and invitation lists do show usernames) | yes | yes | — |
+| Withdraw the access of a participant who joined with an access code | no | yes | yes | — |
+| Read the full moderation log before close without joining | yes | yes | no, unless they hold a role on it (they can give themselves one) | — |
 | **Content and seeds** | | | | |
-| Add and import seed statements, before any phase and during Explore | yes | yes | yes | as organizer |
-| Tag a seed statement as meta, in any phase (never a featured statement) | yes | yes | yes | as organizer |
-| Close or reopen new participant statements | no | yes | yes | as organizer |
+| Add and import seed statements, before any phase and during Explore | yes | yes | yes | — |
+| Tag a seed statement as meta, in any phase (never a featured statement) | yes | yes | yes | — |
+| Close or reopen new participant statements | no | yes | yes | — |
 | **Phases and schedule** | | | | |
-| Phase stepper and statistics | read-only | yes | yes | as organizer |
-| Move on to the next phase | no | yes | yes | as organizer |
-| Schedule the next phase | no | yes | yes | as organizer |
-| Initialise Phase 6 | no | yes | yes | as organizer |
-| Pause and resume | no | no (end state: yes) | yes | as organizer |
-| Advanced (non-linear) phase controls | no | no (end state: yes) | yes | as organizer |
+| Phase stepper and statistics | read-only | yes | yes | — |
+| Move on to the next phase | no | yes | yes | — |
+| Schedule the next phase | no | yes | yes | — |
+| Initialise Phase 6 | no | yes | yes | — |
+| Pause and resume | no | no (end state: yes) | yes | — |
+| Advanced (non-linear) phase controls | no | no (end state: yes) | yes | — |
 | **Settings** | | | | |
-| Basics and Access: strict moderation, eligibility policy, reminder channels, recommendation tier and the rest | read-only | yes | yes | as organizer |
+| Basics and Access: strict moderation, eligibility policy, reminder channels, recommendation tier and the rest | read-only | yes | yes | — |
 | Move a consultation into or out of the Practice Environment | no | no | yes, until the round has started | yes |
-| Invitations: add and remove | read-only | yes | yes | as organizer |
-| Access codes: make, import, withdraw | read-only (counts, never a code) | yes | yes | as organizer |
+| Invitations: add and remove | read-only | yes | yes | — |
+| Access codes: make, import, withdraw | read-only (counts, never a code) | yes | yes | — |
 | **Access and roles** | | | | |
 | See the roles list | yes | yes | yes | yes |
 | Grant or remove moderator and organizer roles | no | no | yes | yes |
 | Grant or remove site admins | no | no | yes | yes |
 | **Report and publishing** | | | | |
-| Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | as organizer |
-| Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | as organizer |
-| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | as organizer |
-| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | as organizer |
-| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | as organizer |
+| Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | — |
+| Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | — |
+| Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | — |
+| Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | — |
+| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | — |
 | **Danger section** | | | | |
-| See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | as organizer |
+| See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | — |
 | Archive and reopen | no | no | yes | yes |
 | Delete a consultation that has no valid votes | no | no | yes | yes |
 | **Site-wide** | | | | |
