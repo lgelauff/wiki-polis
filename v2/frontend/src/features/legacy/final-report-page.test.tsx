@@ -286,7 +286,8 @@ test('the final report preview is the final report with the unpublished banner (
   const banner = notes.find(note => note.classList.contains('report-preview-banner'));
   expect(banner).toHaveTextContent(stripTags(testMessages['report-preview-banner']!));
   expect(document.querySelector('.report-badge--preview')).toBeNull();
-  expect(screen.getByText(testMessages['report-status-final']!)).toBeVisible();
+  // Not published, so it claims no publication date.
+  expect(screen.getByText(testMessages['report-status-preview']!)).toBeVisible();
 });
 
 test('a site admin preview is marked as unpublished and never as final', async () => {

@@ -236,7 +236,7 @@
     "report-subtitle": "Final results report",
     "report-closed-suffix": "· closed",
     "report-badge-final": "Final",
-    "report-status-final": "Final · frozen at publication",
+    "report-status-final": "Final · published on $1",
     "report-badge-preview": "Preview",
     "report-status-preview": "Preview · live, not frozen",
     "report-subtitle-preview": "Results report preview",

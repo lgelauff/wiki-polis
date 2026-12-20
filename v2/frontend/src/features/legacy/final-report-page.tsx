@@ -304,6 +304,7 @@ function ResultsBody({report}: {report: Report}) {
 function HowToRead({report}: {report: Report}) {
   const msg = useMessage();
   const locale = useLocale();
+  const dates = useDateFormat();
   const preview = report.publication === 'preview';
   const informed = informedRound(report);
   const exploreOnly = report.publication === 'final' && informed === 'skipped';
@@ -322,7 +323,11 @@ function HowToRead({report}: {report: Report}) {
         {preview
           ? sources.length > 0 && <div><dt>{msg('output-produced-from')}</dt><dd>{listOf(locale, sources)}</dd></div>
           : <div><dt>{msg('output-produced-from')}</dt><dd>{outputPhase(msg, contextOutput, report.context.phase)}</dd></div>}
-        <div><dt>{msg('output-status-label')}</dt><dd>{msg(preview ? 'report-status-preview' : 'report-status-final')}</dd></div>
+        {/* The published report gives the day it was published (Q61); the final report preview
+            (#738) has not been published, so it keeps the preview's status. */}
+        <div><dt>{msg('output-status-label')}</dt><dd>{preview || report.notPublished || !report.closedAt
+          ? msg('report-status-preview')
+          : msg('report-status-final', dates.date(report.closedAt))}</dd></div>
         <div><dt>{msg('output-method-label')}</dt><dd>{preview
           ? previewMethod(msg, report)
           : exploreOnly ? msg('report-method-final-explore')

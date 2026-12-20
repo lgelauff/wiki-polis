@@ -1084,7 +1084,7 @@ test('renders the legacy final report from the typed results contract', async ()
 
   expect(await screen.findByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getByText('Final')).toBeVisible();
-  expect(screen.getByText('Final · frozen at publication')).toBeVisible();
+  expect(screen.getByText('Final · published on 1 Jul 2026')).toBeVisible();
   expect(screen.getByText('+10%')).toBeVisible();
   // Each round's bar shows on the statement's card and again in the round-comparison table.
   expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toHaveLength(2);
