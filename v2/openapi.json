@@ -3259,7 +3259,7 @@
       },
       "ResultsMetaStatementsByGroup": {
         "type": "object",
-        "description": "Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response.",
+        "description": "Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in their preview once Explore has ended, and only when there is a meta statement. Absent from every other response.",
         "required": ["status", "smallCountLimit", "statements"],
         "additionalProperties": false,
         "properties": {
@@ -3418,7 +3418,7 @@
           "belowFloor": {"type": "boolean", "description": "Fewer responses than the reporting floor (10): counts and percentages are null."},
           "counts": {
             "type": ["object", "null"],
-            "description": "Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back.",
+            "description": "Exact counts; null below the floor and in the public view. Before the final report (the preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back.",
             "required": ["agree", "pass", "disagree", "voters"],
             "additionalProperties": false,
             "properties": {

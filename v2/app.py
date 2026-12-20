@@ -6270,12 +6270,11 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
         initial_groups = _report_opinion_groups(
             conv.polis_id, preview=True, filt=initial_filter,
         )
-        # The per-group table of the meta statements is shown before close to site admins
-        # only (#322); organizers see it in the published report, after close.
-        site_admin = _is_global_admin()
+        # This route is for organizers and site admins only (checked above), so the
+        # per-group table of the meta statements is part of the preview (#322; owner,
+        # 2026-12-20).
         meta_statements, meta_by_group = _report_meta_statements(
-            conv, excluded_pids=initial_filter.excluded_pids, by_group=site_admin,
-            banded=True,
+            conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
         )
     informed_groups = []
     if _round_finished(conv, phases, 'informed_voting'):

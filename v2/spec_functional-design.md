@@ -165,7 +165,7 @@ Results surfaces follow the consultation lifecycle:
 - **Intermediate results tab** — after Explore voting ends and until the consultation closes, joined participants see Phase 2 results. Opinion groups require at least 25 participants and at least 10 people in every group.
 - **Preliminary results tab** — after informed voting ends and before close, joined participants see provisional consensus and contention from that round. Aggregate cross-round comparisons belong in the final Report.
 - **Final report** (`/c/<slug>/report`) — at close, the full report is available to joined participants, organizers and site admins. Everyone else can see eligible percentages and shifts. The server withholds figures that fall below the reporting floor.
-- **Report preview** (site admins and the consultation's organizers, `/admin/conversations/<id>/report-preview`; the per-group table of the meta statements is in a site admin's preview only) — before publication, a provisional view of finished phases using the live moderation filter. Opening the preview is audited as `report.preview`. After publication, the link opens the published report.
+- **Report preview** (site admins and the consultation's organizers, `/admin/conversations/<id>/report-preview`, the per-group table of the meta statements included) — before publication, a provisional view of finished phases using the live moderation filter. Opening the preview is audited as `report.preview`. After publication, the link opens the published report.
 
 These toggles default to off. The guided "Move on" flow follows the selected route in *Phase control* below. Advanced controls can set flags independently without changing the audience or timing rules for results.
 

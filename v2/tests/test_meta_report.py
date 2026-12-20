@@ -203,7 +203,7 @@ def _preview_url(conversation):
     return f'/api/v1/admin/conversations/{conversation.id}/report-preview'
 
 
-def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversation):
+def test_before_close_the_table_is_in_the_staff_preview_only(app, conversation):
     _viewers(conversation)
     conversation.phase_submission = False
     conversation.phase_argument_mapping = True
@@ -222,12 +222,11 @@ def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversat
     assert shown and all(cell['count'] is None and set(cell['percentage']) == {'lower', 'upper'}
                          for cell in shown)
 
-    # Organizers may open the preview (owner, 2026-12-20), with the overall answers but
-    # without the per-group table, which they read only after close.
+    # Organizers may open the preview with the per-group table too (owner, 2026-12-20).
     organizer = _as(app, 'organizer')
     data = _get(organizer, _server(), _preview_url(conversation))
     assert data['metaStatements'][0]['statement'] == META_TEXT
-    assert 'metaStatementsByGroup' not in data
+    assert data['metaStatementsByGroup']['status'] == 'shown'
     with patch('app._polis_server_client', return_value=_server()):
         assert organizer.get(RESULTS_URL).status_code == 403
 

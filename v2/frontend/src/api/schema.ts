@@ -3560,7 +3560,7 @@ export interface components {
             statement: string;
             tally: components["schemas"]["VoteTally"];
         };
-        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
+        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in their preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
         ResultsMetaStatementsByGroup: {
             /**
              * @description Withheld, with no statements, when any Explore opinion group has fewer than 10 members, when moderation excluded a participant, or when the groups cannot be read.
@@ -3691,7 +3691,7 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (the preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
             counts: {
                 agree: number | null;
                 pass: number | null;
