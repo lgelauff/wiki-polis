@@ -172,5 +172,5 @@ test('a pass is "no opinion" on the support line: the report keys, not the votin
   const detail = document.querySelector<HTMLElement>('.lens-detail')!;
   expect(within(detail).getByText(/^\(report-bar-title: /)).toBeInTheDocument();
   expect(within(detail).getByText('(conv-vote-you-voted: (report-col-no-opinion))')).toBeInTheDocument();
-  expect(screen.queryByText(/conv-p6-voted-pass|conv-vote-pass|conv-bar-title/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/conv-p6-voted-pass|conv-vote-pass/)).not.toBeInTheDocument();
 });

@@ -581,8 +581,6 @@
     "conv-p6-counts-unavailable": "Detailed counts are not available right now.",
     "conv-preliminary-results-intro": "These preliminary results show only the informed-vote round; they do not compare rounds.",
     "conv-preliminary-no-votes": "No informed-vote results are available yet.",
-    "conv-bar-title": "Agree $1 · Pass $3 · Disagree $2",
-    "conv-bar-shares": "$1 agree · $3 pass · $2 disagree",
     "conv-err-proposal-limit": "You have reached the proposal limit for this consultation.",
     "conv-err-new-statements-closed": "New statements have just been closed in this consultation, so this one was not added. You can still suggest a rewording of a statement.",
     "conv-err-submit-statement": "Could not submit statement. Please try again.",
