@@ -6,8 +6,8 @@ from unittest.mock import patch
 import pytest
 
 from db import (
-    AdminRole, AuditEvent, Conversation, ConversationInvite, FeaturedStatement, Participant,
-    Participation, db,
+    AdminRole, AuditEvent, Conversation, ConversationInvite, CopiedStatement, FeaturedStatement,
+    Participant, Participation, db,
 )
 from app import _PHASE_FLAGS
 from services.admin_catalog import (
@@ -60,7 +60,7 @@ def source(app):
     return conv
 
 
-def _body(source_id, *, seeds=False, roles=False, **overrides):
+def _body(source_id, *, seeds='none', roles=False, **overrides):
     body = {
         'slug': 'the-copy', 'title': 'The copy', 'introHtml': '<p>Intro</p>',
         'outroHtml': '<p>Outro</p>', 'accessPolicy': 'invite_only', 'phaseRoute': 'default_7',
@@ -79,7 +79,7 @@ def test_copy_takes_every_always_field_and_none_of_the_never_data(
     admin_client, admin_participant, source,
 ):
     with patch('app._load_statement_buckets') as read_seeds, \
-            patch('app.PolisServerClient.bulk_add_seeds') as add_seeds:
+            patch('app.PolisServerClient.add_seeds_each') as add_seeds:
         response = admin_client.post('/api/v1/admin/conversations', json=_body(source.id))
 
     assert response.status_code == 201, response.get_json()
@@ -96,12 +96,14 @@ def test_copy_takes_every_always_field_and_none_of_the_never_data(
     assert copy.scheduled_transition_at is None and copy.scheduled_transition_target is None
     assert not copy.paused and copy.active
     assert not copy.new_statements_closed
-    # Seeds and roles stay unticked: nothing read, nothing sent, only the duplicator's role.
+    # No statements chosen and Roles unticked: nothing read, nothing sent, only the
+    # duplicator's role, no provenance.
     read_seeds.assert_not_called()
     add_seeds.assert_not_called()
     assert [(row.participant_id, row.role) for row in
             AdminRole.query.filter_by(conversation_id=copy.id)] == [
         (admin_participant.id, 'organizer')]
+    assert CopiedStatement.query.count() == 0
     data = response.get_json()['data']['duplicate']
     assert data == {'sourceId': source.id, 'seedStatements': None}
     # The source is unchanged and the audit log names it.
@@ -111,29 +113,122 @@ def test_copy_takes_every_always_field_and_none_of_the_never_data(
     assert AuditEvent.query.filter_by(operation='conversation.duplicate').one().target_id == str(source.id)
 
 
-def test_seed_statements_are_copied_only_when_ticked(admin_client, source):
-    buckets = (
-        [{'tid': 1, 'txt': 'Pending seed', 'is_seed': True}],
-        [{'tid': 2, 'txt': 'Approved seed &amp; more', 'is_seed': True},
-         {'tid': 3, 'txt': 'A participant wrote this', 'is_seed': False}],
-        [{'tid': 4, 'txt': 'Hidden seed', 'is_seed': True}],
-    )
-    with patch('app._load_statement_buckets', return_value=buckets), \
-            patch('app.PolisServerClient.bulk_add_seeds', return_value=(2, [], 0)) as add_seeds:
+# The source's statements as Polis lists them: (pending, approved, hidden). Seeds are the
+# organizers'; the others participants wrote. 8 and 9 are meta statements.
+_BUCKETS = (
+    [{'tid': 1, 'txt': 'Pending seed', 'is_seed': True},
+     {'tid': 5, 'txt': 'Pending participant', 'is_seed': False},
+     {'tid': 8, 'txt': 'Pending meta', 'is_seed': True, 'is_meta': True}],
+    [{'tid': 2, 'txt': 'Approved seed &amp; more', 'is_seed': True},
+     {'tid': 3, 'txt': 'A participant wrote this', 'is_seed': False},
+     {'tid': 7, 'txt': 'Featured participant', 'is_seed': False},
+     {'tid': 9, 'txt': 'Approved meta', 'is_seed': True, 'is_meta': True}],
+    [{'tid': 4, 'txt': 'Hidden seed', 'is_seed': True},
+     {'tid': 6, 'txt': 'Hidden participant', 'is_seed': False}],
+)
+_TEXT = {row['tid']: row['txt'].replace('&amp;', '&') for bucket in _BUCKETS for row in bucket}
+_HIDDEN = {row['tid'] for row in _BUCKETS[2]}
+_BY_PARTICIPANT = {row['tid'] for bucket in _BUCKETS for row in bucket if not row['is_seed']}
+
+# What each choice copies, by source tid, in the order sent. Featured: the source has 7
+# (approved) and 4 and 6 (hidden) featured. Meta statements only when approved.
+_EXPECTED = {
+    'seeds': [2, 9, 1],
+    'approved': [2, 3, 7, 9],
+    'featured': [7],
+}
+
+
+def _created(_polis_id, texts):
+    return [(True, 100 + index, None, True) for index, _text in enumerate(texts)]
+
+
+@pytest.mark.parametrize('choice', sorted(_EXPECTED))
+def test_each_choice_copies_its_statements_with_their_provenance(
+    admin_client, source, choice, caplog,
+):
+    db.session.add_all([
+        FeaturedStatement(conversation_id=source.id, polis_statement_id=4),
+        FeaturedStatement(conversation_id=source.id, polis_statement_id=6),
+    ])
+    db.session.commit()
+    before = _source_state(source)
+    source_featured = sorted(row.polis_statement_id for row in
+                             FeaturedStatement.query.filter_by(conversation_id=source.id))
+    expected = _EXPECTED[choice]
+
+    caplog.set_level('DEBUG')
+    with patch('app._load_statement_buckets', return_value=_BUCKETS), \
+            patch('app.PolisServerClient.add_seeds_each', side_effect=_created) as add_seeds:
         response = admin_client.post(
-            '/api/v1/admin/conversations', json=_body(source.id, seeds=True),
+            '/api/v1/admin/conversations', json=_body(source.id, seeds=choice),
+        )
+
+    assert response.status_code == 201, response.get_json()
+    copy = _copy()
+    # What is copied: exactly the chosen statements, each once, posted on the copy.
+    add_seeds.assert_called_once_with('copy1234567', [_TEXT[tid] for tid in expected])
+    assert not _HIDDEN & set(expected)
+    assert response.get_json()['data']['duplicate']['seedStatements'] == {
+        'copied': len(expected), 'failed': 0}
+    # Provenance: one row per copied statement, ids only.
+    rows = CopiedStatement.query.filter_by(conversation_id=copy.id).order_by(
+        CopiedStatement.polis_statement_id).all()
+    assert [(row.source_conversation_id, row.source_statement_id, row.polis_statement_id,
+             row.by_participant) for row in rows] == [
+        (source.id, tid, 100 + index, tid in _BY_PARTICIPANT)
+        for index, tid in enumerate(expected)]
+    # The audit row counts per kind.
+    detail = AuditEvent.query.filter_by(operation='conversation.duplicate').one().detail
+    assert detail['statements'] == choice
+    assert detail['statements_copied'] == len(expected)
+    assert detail['statements_copied_participant'] == len(_BY_PARTICIPANT & set(expected))
+    assert detail['statements_copied_seed'] == len(set(expected) - _BY_PARTICIPANT)
+    assert detail['statements_copied_meta'] == len({8, 9} & set(expected))
+    assert detail['statements_failed'] == 0
+    # Statement text is in no log line and no audit row.
+    audit_details = repr([row.detail for row in AuditEvent.query.all()])
+    for text in _TEXT.values():
+        assert text not in caplog.text and text not in audit_details
+    # The source is unchanged and holds no provenance of its own.
+    assert _source_state(source) == before
+    assert sorted(row.polis_statement_id for row in FeaturedStatement.query.filter_by(
+        conversation_id=source.id)) == source_featured
+    assert FeaturedStatement.query.filter_by(conversation_id=copy.id).count() == 0
+    assert CopiedStatement.query.filter_by(conversation_id=source.id).count() == 0
+
+
+def test_a_statement_polis_refuses_is_counted_and_has_no_provenance(admin_client, source):
+    def first_refused(_polis_id, texts):
+        return [(False, None, None, False)] + [
+            (True, 200 + index, None, True) for index in range(len(texts) - 1)]
+
+    with patch('app._load_statement_buckets', return_value=_BUCKETS), \
+            patch('app.PolisServerClient.add_seeds_each', side_effect=first_refused):
+        response = admin_client.post(
+            '/api/v1/admin/conversations', json=_body(source.id, seeds='approved'),
         )
 
     assert response.status_code == 201
-    add_seeds.assert_called_once_with('copy1234567', ['Approved seed & more', 'Pending seed'])
     assert response.get_json()['data']['duplicate']['seedStatements'] == {
-        'copied': 2, 'failed': 0}
+        'copied': 3, 'failed': 1}
+    assert sorted(row.source_statement_id for row in CopiedStatement.query) == [3, 7, 9]
+
+
+@pytest.mark.parametrize('value', [True, False, 'all', None])
+def test_an_unknown_statement_choice_is_refused(admin_client, source, value):
+    response = admin_client.post(
+        '/api/v1/admin/conversations', json=_body(source.id, seeds=value),
+    )
+
+    assert response.status_code == 400
+    assert _copy() is None
 
 
 def test_unreadable_seed_statements_create_nothing(admin_client, source):
     with patch('app._load_statement_buckets', return_value=None):
         response = admin_client.post(
-            '/api/v1/admin/conversations', json=_body(source.id, seeds=True),
+            '/api/v1/admin/conversations', json=_body(source.id, seeds='seeds'),
         )
 
     assert response.status_code == 503

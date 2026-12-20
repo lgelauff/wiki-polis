@@ -604,6 +604,39 @@ class StatementSimilarityScore(db.Model):
     )
 
 
+class CopiedStatement(db.Model):
+    """Where a statement of a duplicated consultation came from (#408).
+
+    Duplicating a consultation can re-create some of the source's statements in the copy's
+    own Polis conversation. Every one of them is posted there as a seed statement by the
+    system account, so Polis alone no longer says who wrote the original. This row keeps
+    that provenance: one per copied statement, written when the copy is made, never shown.
+
+    Ids only, never statement text or the author's name: ``source_conversation_id`` and
+    ``source_statement_id`` (the original's tid) point at the original, and
+    ``by_participant`` says whether a participant wrote it (true) or the source's
+    organizers or system account did (a seed statement, false). ``source_conversation_id``
+    is a plain id, not a foreign key, so the record outlives a deleted source.
+    """
+    __tablename__ = 'copied_statements'
+
+    id                     = db.Column(db.Integer, primary_key=True)
+    conversation_id        = db.Column(db.Integer,
+                                       db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                       nullable=False)
+    polis_statement_id     = db.Column(db.Integer, nullable=True)   # the copy's tid; None if Polis gave none
+    source_conversation_id = db.Column(db.Integer, nullable=False)
+    source_statement_id    = db.Column(db.Integer, nullable=False)  # the original's tid
+    by_participant         = db.Column(db.Boolean, nullable=False)
+    created_at             = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        # Leading conversation_id also serves the foreign key's lookups.
+        db.UniqueConstraint('conversation_id', 'source_statement_id',
+                            name='uq_copied_statements_conv_source_tid'),
+    )
+
+
 # ── Vouchers (#368) ───────────────────────────────────────────────────────────
 
 # unused -> redeemed (claimed atomically, then resumes its account) -> revoked.

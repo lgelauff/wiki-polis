@@ -142,8 +142,12 @@ TAGS:
     - admin-duplicate-of
     - admin-duplicate-practice-locked
     - admin-duplicate-roles
-    - admin-duplicate-seed
     - admin-duplicate-seed-failed
+    - admin-duplicate-statements
+    - admin-duplicate-statements-approved
+    - admin-duplicate-statements-featured
+    - admin-duplicate-statements-none
+    - admin-duplicate-statements-seeds
     - admin-duplicate-title
     - admin-globals-empty
     - admin-globals-heading

@@ -26,6 +26,14 @@ type Duplicate = components['schemas']['AdminConversationDuplicate'];
 /** The duplicate being prepared (#408): what the request sends, plus the source's title,
  *  which only the form needs. */
 type DuplicateDraft = Duplicate & {sourceTitle: string};
+/** Which of the source's statements the copy re-creates (#408, owner 2026-12-20); the
+ *  first is the default. */
+const duplicateStatementChoices = [
+  ['none', 'admin-duplicate-statements-none'],
+  ['seeds', 'admin-duplicate-statements-seeds'],
+  ['approved', 'admin-duplicate-statements-approved'],
+  ['featured', 'admin-duplicate-statements-featured'],
+] as const satisfies readonly (readonly [Duplicate['seedStatements'], string])[];
 
 const emptyConversation: CreateRequest = {
   slug: '', title: '', introHtml: '', outroHtml: '', accessPolicy: 'public',
@@ -226,7 +234,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     });
     setDuplicate({
       sourceId: row.id, sourceTitle: source.title,
-      seedStatements: false, roles: false,
+      seedStatements: 'none', roles: false,
     });
     setCreateError(null);
     setCreatedLink(null);
@@ -331,7 +339,15 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
             <label className="admin-field">{msg('admin-label-intro')}<textarea rows={4} value={draft.introHtml} onChange={(event) => setDraft({...draft, introHtml: event.target.value})} /></label>
             <label className="admin-field">{msg('admin-label-outro')}<textarea rows={4} value={draft.outroHtml} onChange={(event) => setDraft({...draft, outroHtml: event.target.value})} /></label>
             {duplicate && <>
-              <label className="checkbox-label"><input type="checkbox" checked={duplicate.seedStatements} onChange={(event) => setDuplicate({...duplicate, seedStatements: event.target.checked})} />{msg('admin-duplicate-seed')}</label>
+              <fieldset className="access-choices">
+                <legend>{msg('admin-duplicate-statements')}</legend>
+                {duplicateStatementChoices.map(([choice, label]) => (
+                  <label className="access-choice" key={choice}>
+                    <input type="radio" name="duplicate_statements" value={choice} checked={duplicate.seedStatements === choice} onChange={() => setDuplicate({...duplicate, seedStatements: choice})} />
+                    <span>{msg(label)}</span>
+                  </label>
+                ))}
+              </fieldset>
               <label className="checkbox-label"><input type="checkbox" checked={duplicate.roles} onChange={(event) => setDuplicate({...duplicate, roles: event.target.checked})} />{msg('admin-duplicate-roles')}</label>
             </>}
             <div className="admin-form__actions">

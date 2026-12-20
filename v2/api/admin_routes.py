@@ -48,7 +48,8 @@ from services.admin_featured import (
 )
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
-    ConversationSlugConflict, DuplicateSeedStatementsUnavailable, GlobalAdminParticipantNotFound,
+    ConversationSlugConflict, DUPLICATE_STATEMENT_CHOICES, DuplicateSeedStatementsUnavailable,
+    GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
 from services.admin_settings import (
@@ -184,8 +185,8 @@ def register_admin_routes(
                 and set(value) == {'sourceId', 'seedStatements', 'roles'}
                 and isinstance(value['sourceId'], int) and not isinstance(value['sourceId'], bool)
                 and value['sourceId'] > 0
-                and all(isinstance(value[key], bool)
-                        for key in ('seedStatements', 'roles')))
+                and value['seedStatements'] in DUPLICATE_STATEMENT_CHOICES
+                and isinstance(value['roles'], bool))
 
     @bp.get('/admin')
     def get_admin_catalog():
@@ -229,7 +230,7 @@ def register_admin_routes(
         except DuplicateSeedStatementsUnavailable:
             return error_response(
                 'seed_statements_unavailable',
-                'The seed statements of the consultation could not be read. Nothing was created.',
+                'The statements of the consultation could not be read. Nothing was created.',
                 503,
             )
         except ConversationCreationUpstreamFailed:

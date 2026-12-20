@@ -174,7 +174,7 @@ class GlobalAdminAlreadyConfigured(RuntimeError):
 
 
 class DuplicateSeedStatementsUnavailable(RuntimeError):
-    """The source's seed statements could not be read, so nothing was created (#408)."""
+    """The source's statements could not be read, so nothing was created (#408)."""
 
 
 # What a duplicate always takes from its source (#408), besides the texts and the route the
@@ -206,26 +206,63 @@ def duplicate_fields(source, *, access_policy: str) -> dict:
     return fields
 
 
-def duplicate_seed_texts(buckets) -> list[str] | None:
-    """The source's organizer-written seed statements, to re-create on the copy (#408).
+# Which of the source's statements a duplicate re-creates (#408, owner 2026-12-20).
+DUPLICATE_STATEMENT_CHOICES = ('none', 'seeds', 'approved', 'featured')
 
-    Pending and approved seeds are taken, hidden ones are not (moderated out), and never a
-    statement a participant wrote. ``None`` when the source's statements could not be read.
-    Seeds sent before #616 sit in Polis HTML-escaped; they are unescaped once, as the seed
-    import's duplicate check reads them.
+
+@dataclass(frozen=True)
+class DuplicateStatement:
+    """One statement to re-create on the copy, with where it came from."""
+    source_tid: int
+    text: str
+    by_participant: bool
+    meta: bool
+
+
+def duplicate_statements(buckets, choice: str, *, featured_tids=frozenset()):
+    """The source's statements to re-create on the copy (#408), or ``None`` when the
+    source's statements could not be read.
+
+    ``choice``: ``seeds``, the organizers' seed statements, pending and approved;
+    ``approved``, every approved statement, seeds and participants' alike; ``featured``,
+    the featured statements, in their current Polis wording. Hidden statements (moderated
+    out) are never taken, and a meta statement only when it is approved. Repeated wording
+    is taken once. Seeds sent before #616 sit in Polis HTML-escaped; they are unescaped
+    once, as the seed import's duplicate check reads them.
     """
     if buckets is None:
         return None
     pending, approved, _hidden = buckets
-    texts, seen = [], set()
-    for row in [*approved, *pending]:
-        if not row.get('is_seed'):
+
+    def tid(row):
+        try:
+            return int(row.get('tid'))
+        except (TypeError, ValueError):
+            return None
+
+    if choice == 'seeds':
+        candidates = [(row, True) for row in approved if row.get('is_seed')]
+        candidates += [(row, False) for row in pending if row.get('is_seed')]
+    elif choice == 'approved':
+        candidates = [(row, True) for row in approved]
+    elif choice == 'featured':
+        candidates = [(row, True) for row in approved if tid(row) in featured_tids]
+        candidates += [(row, False) for row in pending if tid(row) in featured_tids]
+    else:
+        return []
+    statements, seen = [], set()
+    for row, is_approved in candidates:
+        if row.get('is_meta') and not is_approved:
             continue
         text = clean_text(html.unescape(str(row.get('txt') or '')))
-        if text and text.casefold() not in seen:
-            seen.add(text.casefold())
-            texts.append(text)
-    return texts
+        if not text or text.casefold() in seen or tid(row) is None:
+            continue
+        seen.add(text.casefold())
+        statements.append(DuplicateStatement(
+            source_tid=tid(row), text=text, by_participant=not row.get('is_seed'),
+            meta=bool(row.get('is_meta')),
+        ))
+    return statements
 
 
 @dataclass(frozen=True)

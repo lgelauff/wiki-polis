@@ -1658,11 +1658,14 @@ export interface components {
             polisId: string | null;
             duplicate?: components["schemas"]["AdminConversationDuplicate"];
         };
-        /** @description Create the consultation as a duplicate of another (#408): it takes the source's language, guidance tier, argument vote method, statement approval and, when accessPolicy keeps the source's kind of access, its access answers. Never participants, contributions, invitations, codes, featured statements, results or phase state. The person duplicating becomes organizer of the copy. */
+        /** @description Create the consultation as a duplicate of another (#408): it takes the source's language, guidance tier, argument vote method, statement approval and, when accessPolicy keeps the source's kind of access, its access answers. Never participants, votes, arguments, invitations, codes, featured-statement marks, results or phase state; statements only as seedStatements says. The person duplicating becomes organizer of the copy. */
         AdminConversationDuplicate: {
             sourceId: number;
-            /** @description Re-create the source's organizer seed statements (not hidden ones) in the new voting conversation */
-            seedStatements: boolean;
+            /**
+             * @description Which of the source's statements to re-create in the new voting conversation, each as a seed statement: none; seeds, the organizers' seed statements (pending and approved); approved, every approved statement, seeds and participants' alike; featured, the featured statements in their current wording. Hidden statements are never copied, a meta statement only when approved. Each copy's origin (source consultation and statement id) is stored, not shown.
+             * @enum {string}
+             */
+            seedStatements: "none" | "seeds" | "approved" | "featured";
             /** @description Give the source's organizers and moderators the same roles on the copy */
             roles: boolean;
         };
@@ -1680,7 +1683,7 @@ export interface components {
                 /** @description Present when the request asked for a duplicate */
                 duplicate?: {
                     sourceId: number;
-                    /** @description null when seed statements were not asked for */
+                    /** @description null when no statements were asked for (seedStatements none) */
                     seedStatements: {
                         copied: number;
                         failed: number;
@@ -4287,7 +4290,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Local save failed, or the seed statements to duplicate could not be read (seed_statements_unavailable; nothing was created) */
+            /** @description Local save failed, or the statements to duplicate could not be read (seed_statements_unavailable; nothing was created) */
             503: {
                 headers: {
                     [name: string]: unknown;

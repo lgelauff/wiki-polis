@@ -42,7 +42,7 @@ from sqlalchemy.orm import joinedload
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
-                ConversationBan, ConversationInvite, FeaturedStatement, Participant,
+                ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
                 Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
                 StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
@@ -150,7 +150,7 @@ from services.admin_featured import (
 from services.admin_catalog import (
     build_admin_catalog, build_admin_home, home_conversations_to_count,
     create_conversation as create_admin_conversation, set_global_admin,
-    DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_seed_texts,
+    DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_statements,
 )
 from services.admin_lifecycle import (
     ScheduleInPast,
@@ -4746,14 +4746,21 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
     # Duplicating (#408): the source and, when asked, its seed statements are read before
     # anything is created, so a source that cannot be read leaves nothing half-made.
     duplicate = body.get('duplicate')
-    source = seed_texts = None
+    source = statements = None
     if duplicate is not None:
         source = db.session.get(Conversation, duplicate['sourceId'])
         if source is None:
             abort(404)
-        if duplicate['seedStatements']:
-            seed_texts = duplicate_seed_texts(_load_statement_buckets(source))
-            if seed_texts is None:
+        if duplicate['seedStatements'] != 'none':
+            featured_tids = frozenset(
+                row.polis_statement_id
+                for row in FeaturedStatement.query.filter_by(conversation_id=source.id)
+            ) if duplicate['seedStatements'] == 'featured' else frozenset()
+            statements = duplicate_statements(
+                _load_statement_buckets(source), duplicate['seedStatements'],
+                featured_tids=featured_tids,
+            )
+            if statements is None:
                 raise DuplicateSeedStatementsUnavailable()
     copied = (duplicate_fields(source, access_policy=body['accessPolicy'])
               if source is not None else {})
@@ -4805,15 +4812,19 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
     }
     if source is not None:
         payload['duplicate'] = _finish_duplicate(
-            source=source, target=conversation, duplicate=duplicate, seed_texts=seed_texts,
+            source=source, target=conversation, duplicate=duplicate, statements=statements,
         )
     return payload
 
 
-def _finish_duplicate(*, source, target, duplicate: dict, seed_texts) -> dict:
-    """What a duplicate adds once the copy exists (#408): roles and seed statements. The
-    source is left exactly as it was (owner, 2026-12-20): the copy sits next to it. A seed
-    statement Polis refuses is counted in the receipt, never retried silently."""
+def _finish_duplicate(*, source, target, duplicate: dict, statements) -> dict:
+    """What a duplicate adds once the copy exists (#408): roles and statements. The source
+    is left exactly as it was (owner, 2026-12-20): the copy sits next to it.
+
+    Every copied statement is posted as a seed statement by the system account in the
+    copy's Polis conversation; a ``CopiedStatement`` row keeps where it came from (source
+    conversation, source tid, and whether a participant wrote it). A statement Polis refuses
+    is counted in the receipt, never retried silently. Statement text is never logged."""
     actor = _current_participant()
     actor_id = getattr(actor, 'id', None)
     # The person duplicating becomes organizer of the copy; the source's organizers and
@@ -4827,25 +4838,40 @@ def _finish_duplicate(*, source, target, duplicate: dict, seed_texts) -> dict:
             granted_by=actor_id,
         ))
     db.session.commit()
-    copied = failed = 0
-    if seed_texts:
+    copied = []
+    failed = 0
+    if statements:
         try:
-            copied, failures, _unapproved = _polis_server_client().bulk_add_seeds(
-                target.polis_id, seed_texts,
+            outcomes = _polis_server_client().add_seeds_each(
+                target.polis_id, [statement.text for statement in statements],
             )
-            failed = len(failures)
         except PolisServerError:
-            failed = len(seed_texts)
+            outcomes = [(False, None, None, False)] * len(statements)
+        for statement, (created, tid, _error, _approved) in zip(statements, outcomes):
+            if not created:
+                failed += 1
+                continue
+            copied.append(statement)
+            db.session.add(CopiedStatement(
+                conversation_id=target.id, polis_statement_id=tid,
+                source_conversation_id=source.id, source_statement_id=statement.source_tid,
+                by_participant=statement.by_participant,
+            ))
+        db.session.commit()
     record_audit(
         'conversation.duplicate', conv_id=target.id, target_type='conversation',
         target_id=source.id, roles=bool(duplicate['roles']),
-        roles_granted=len(wanted), seed_statements_copied=copied,
-        seed_statements_failed=failed,
+        roles_granted=len(wanted), statements=duplicate['seedStatements'],
+        statements_copied=len(copied),
+        statements_copied_seed=sum(not item.by_participant for item in copied),
+        statements_copied_participant=sum(item.by_participant for item in copied),
+        statements_copied_meta=sum(item.meta for item in copied),
+        statements_failed=failed,
     )
     return {
         'sourceId': source.id,
-        'seedStatements': ({'copied': copied, 'failed': failed}
-                           if duplicate['seedStatements'] else None),
+        'seedStatements': ({'copied': len(copied), 'failed': failed}
+                           if duplicate['seedStatements'] != 'none' else None),
     }
 
 

@@ -511,18 +511,23 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
   expect(copyTitle).not.toBe('Community strategy');
   await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(copyTitle));
   expect(screen.getByLabelText(/^Slug/)).toHaveValue('');
-  // Seeds and roles; nothing that would change the source.
-  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
-  fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+  // A choice of statements (None first, and chosen) and Roles; nothing that would change
+  // the source.
+  const choices = screen.getAllByRole('radio');
+  expect(choices.map((item) => (item as HTMLInputElement).value)).toEqual(
+    ['none', 'seeds', 'approved', 'featured']);
+  expect(choices[0]).toBeChecked();
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  fireEvent.click(choices[2]!);
   fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
   fireEvent.click(screen.getByRole('button', {name: 'Create consultation'}));
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({
     slug: 'community-strategy-2', title: copyTitle, accessPolicy: 'public',
-    duplicate: {sourceId: 7, seedStatements: true, roles: false},
+    duplicate: {sourceId: 7, seedStatements: 'approved', roles: false},
   });
-  // Seed statements that did not make it are said at the form, with the way to the copy.
+  // Statements that did not make it are said at the form, with the way to the copy.
   const alert = await screen.findByRole('alert');
   expect(within(alert).getByRole('link')).toHaveAttribute('href', '/admin/conversations/8');
 });
