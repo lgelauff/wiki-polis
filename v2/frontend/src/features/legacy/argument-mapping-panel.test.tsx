@@ -496,7 +496,7 @@ test('switching statements keeps keyboard focus in the statement now shown', asy
  *  no stylesheet and vite will not serve style.css as text to the tests, so they are copied;
  *  v2/tests/test_argument_controls_css.py checks the copy still matches style.css. */
 const TOKENS: Record<string, string> = {
-  '--ink': '#0c0c0e', '--surface': '#ffffff', '--pass': '#3d6dba', '--spot': '#b45309', '--blue-dark': '#2a4f8a',
+  '--ink': '#0c0c0e', '--surface': '#ffffff', '--pass': '#3d6dba', '--spot': '#34495e', '--blue-dark': '#2a4f8a',
 };
 
 function resolve(paint: string | null): string {

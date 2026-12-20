@@ -1,0 +1,609 @@
+\documentclass[10pt,t]{beamer}
+
+% Build:  latexmk -pdf proto-walkthrough.tex   (run in this folder)
+%
+% Layout: Flushing, research variant (crimson / silver / off-white).
+% beamerthemeFlushing.sty sits next to this file, copied unchanged.
+\usetheme{Flushing}
+
+%----------- Packages -------------
+
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url,hyperref}
+\usepackage{tabularx,array}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{xcolor}
+\usepackage{appendixnumberbeamer}
+\usepackage{qrcode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+% Figures come from the repo where they can; crops made for this deck are in img/.
+\graphicspath{{img/}{../../../guidance/assets/}}
+
+%----------- Layout -------------
+
+\colorlet{flcrimson}{Flushingprimary}
+\colorlet{flsilver}{Flushingsecondary}
+\colorlet{flbg}{Flushingbg}
+\colorlet{fltext}{Flushingtext}
+
+\title[Proto: walkthrough]{Proto, Polis the wiki way: walkthrough}
+\author{Lodewijk Gelauff}
+\institute{\mbox{}}
+\date{\today}
+
+\setbeamercolor{button}{bg=flcrimson, fg=white}
+
+\newcommand{\ui}[1]{\textcolor{flcrimson}{\textbf{#1}}}
+\newcommand{\nohyph}{\hyphenpenalty=10000\relax\exhyphenpenalty=10000\relax}
+\newcommand{\scope}[1]{\textcolor{flsilver}{\footnotesize #1}}
+
+% Placeholder for a screenshot that still has to be taken: \shot{height}{what to show}
+\newcommand{\shot}[2]{%
+    \begin{tikzpicture}
+        \node[draw=flsilver, dashed, rounded corners=2pt, fill=white,
+              minimum height=#1, text width=0.92\linewidth, align=center,
+              font=\footnotesize\nohyph, text=flsilver, inner sep=3pt]
+              {Screenshot to add\\[1mm] #2};
+    \end{tikzpicture}}
+% Same, for a mobile screenshot cropped to the part that matters: portrait box.
+% \mshot{width}{what to show}; height is fixed so pairs line up.
+\newcommand{\mshot}[2]{%
+    \begin{tikzpicture}
+        \node[draw=flsilver, dashed, rounded corners=4pt, fill=white,
+              minimum height=44mm, text width=#1, align=center,
+              font=\scriptsize\nohyph, text=flsilver, inner sep=3pt]
+              {Mobile screenshot to add\\[1mm] #2};
+    \end{tikzpicture}}
+
+% A real screenshot (staging, "Cats or dogs?"), framed: \screen{height}{file in img/screens}
+\newcommand{\screen}[2]{%
+    {\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.4pt}%
+     \textcolor{flsilver}{\fbox{\includegraphics[height=#1]{img/screens/#2}}}}}
+
+% QR code pinned to the same bottom-right corner on every slide that has one.
+% Drawn in the background template, so frame content and the default shrink cannot move it.
+% Use: {\cornerqr{url}{label} \begin{frame}...\end{frame}}  (braces keep it to one frame)
+\newcommand{\Cqrurl}{}\newcommand{\Cqrlabel}{}
+\newcommand{\cornerqr}[2]{\renewcommand{\Cqrurl}{#1}\renewcommand{\Cqrlabel}{#2}}
+% Navigation button pinned bottom left on every slide that has one (QR codes own bottom right).
+% Use: {\navlink{\hyperlink{target}{\beamergotobutton{Label}}} \begin{frame}...\end{frame}}
+\newcommand{\Cnav}{}
+\newcommand{\navlink}[1]{\renewcommand{\Cnav}{#1}}
+\addtobeamertemplate{background}{}{%
+    \ifx\Cnav\empty\else
+    \begin{tikzpicture}[remember picture, overlay]
+        \node[anchor=south west, inner sep=0pt]
+            at ([xshift=5mm, yshift=9mm]current page.south west) {\Cnav};
+    \end{tikzpicture}%
+    \fi}
+\addtobeamertemplate{background}{}{%
+    \ifx\Cqrurl\empty\else
+    \begin{tikzpicture}[remember picture, overlay]
+        \node[anchor=south east, align=center, inner sep=0pt, font=\scriptsize]
+            at ([xshift=-5mm, yshift=9mm]current page.south east)
+            {\href{\Cqrurl}{\qrcode[height=20mm]{\Cqrurl}}\\[1.5mm]\href{\Cqrurl}{\Cqrlabel}};
+    \end{tikzpicture}%
+    \fi}
+
+% Agree / pass / disagree bar from counts: \apd{agree}{pass}{disagree}; 30 mm wide.
+\newcommand{\apd}[3]{%
+    \begin{tikzpicture}[baseline=-0.8mm]
+        \pgfmathsetmacro{\Tot}{#1+#2+#3}
+        \pgfmathsetmacro{\Wa}{30*#1/\Tot}\pgfmathsetmacro{\Wap}{30*(#1+#2)/\Tot}
+        \fill[teal!70!black] (0,-1.6mm) rectangle (\Wa mm,1.6mm);
+        \fill[flsilver] (\Wa mm,-1.6mm) rectangle (\Wap mm,1.6mm);
+        \fill[flcrimson] (\Wap mm,-1.6mm) rectangle (30mm,1.6mm);
+        \pgfmathtruncatemacro{\Pa}{round(100*#1/\Tot)}\pgfmathtruncatemacro{\Pd}{round(100*#3/\Tot)}
+        \node[font=\tiny, text=white, anchor=west, inner sep=1pt] at (0,0) {\Pa\%};
+        \node[font=\tiny, text=white, anchor=east, inner sep=1pt] at (30mm,0) {\Pd\%};
+        \pgfmathtruncatemacro{\N}{\Tot}
+        \node[font=\tiny, text=flsilver, anchor=west] at (30.5mm,0) {n=\N};
+    \end{tikzpicture}}
+
+\begin{document}
+
+%%%%%%%%%%% Concept: five slides that stand on their own
+\section{Concept}
+
+{
+\setbeamertemplate{headline}[Flushing plain]
+\cornerqr{https://proto.wiki}{\ui{proto.wiki}}
+\begin{frame}
+    \titlepage
+\end{frame}
+}
+
+{
+\navlink{\hyperlink{polis}{\beamergotobutton{Differences with Polis}}}
+\begin{frame}{What Proto is}
+    \label{whatis}
+    A tool to collect community input on a complex question.
+    \begin{itemize}
+        \item Split the question up into \ui{atomic statements}
+        \item One claim each: to say two things, write two statements
+    \end{itemize}
+
+    \medskip
+    \centering
+    \includegraphics[width=0.80\linewidth]{statement-box.png}
+    \raggedright
+\end{frame}
+}
+
+{
+\cornerqr{https://diff.wikimedia.org/2026/09/06/a-different-way-to-find-common-ground/}%
+         {\color{flsilver}Diff, September 2026}
+\begin{frame}{Why we need something else}
+    \small
+    Hard decisions are ahead: outdated policies, AI, where the movement goes.
+    \medskip
+    \begin{itemize}
+        \item RfCs and similar proposals work well to settle content questions
+        \medskip
+        \item For a nuanced social discussion they work against us:
+        \begin{itemize}
+            \item they amplify the sharpest disagreement
+            \item one large proposal brings out the critic in us
+            \item names next to opinions invite herding and anchoring
+            \item walls of text discourage new contributors
+            \item it is hard to join unless you feel like an expert:\\
+                  having an opinion is not enough, you have to defend it
+        \end{itemize}
+    \end{itemize}
+    \par\vspace{1.2\baselineskip}
+    \parbox{0.72\linewidth}{Something else does not always have to be the same thing: we should feel free to experiment.}
+\end{frame}
+}
+
+\begin{frame}{Design principles}
+    \begin{itemize}
+        \item \ui{Atomic statements}: one statement, one claim, one response
+        \medskip
+        \item \ui{No herding}: nobody sees how others responded while a round is open
+        \medskip
+        \item \ui{No threads}: arguments are short, stand alone, and live in their own phase
+        \medskip
+        \item \ui{Low friction}: taking part is fast; day twelve is as easy as day one
+        \medskip
+        \item \ui{No social signalling}: no likes, no follower counts, no names on responses
+        \medskip
+        \item \ui{Wikimedia login only}: no separate account
+    \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Proto: 3 phases}
+    \centering
+    \vspace{2mm}
+    \begin{tikzpicture}[
+        pstep/.style={draw=flsilver!50, rounded corners=3pt, fill=white, inner sep=4pt,
+                      text width=28mm, minimum height=37mm, align=center, anchor=north,
+                      font=\footnotesize\nohyph},
+        learn/.style={font=\scriptsize\nohyph, text=flsilver, text width=28mm,
+                      minimum height=8mm, align=center},
+        arr/.style={-{Stealth[length=2.2mm]}, thick, flsilver}]
+        \node[pstep] (a) {\includegraphics[width=20mm]{icon-1-explore.png}\\[1mm]
+            \ui{1. Explore}\\[1mm] Respond to statements, reword them, add your own};
+        \node[pstep, anchor=north west] (b) at ([xshift=5mm]a.north east)
+            {\includegraphics[width=20mm]{icon-2-arguments.png}\\[1mm]
+            \ui{2. Arguments}\\[1mm] Write the reasons for and against};
+        \node[pstep, anchor=north west] (c) at ([xshift=5mm]b.north east)
+            {\includegraphics[width=20mm]{icon-3-informed-voting.png}\\[1mm]
+            \ui{3. Informed opinion}\\[1mm] Respond again, with the arguments shown};
+        \draw[arr] (a) -- (b);
+        \draw[arr] (b) -- (c);
+        \node[learn, below=4mm of a] (la) {Which statements unite and divide};
+        \node[learn, below=4mm of b] (lb) {A map of the arguments};
+        \node[learn, below=4mm of c] (lc) {What the arguments change};
+        \draw[arr] (a) -- (la);
+        \draw[arr] (b) -- (lb);
+        \draw[arr] (c) -- (lc);
+        \node[draw=flcrimson, rounded corners=3pt, fill=white, below=4mm of lb,
+              minimum width=98mm, inner sep=4pt, font=\small] (r)
+            {\ui{Report}: where the community stands, and why};
+        \draw[arr] (la.south) -- (la.south |- r.north);
+        \draw[arr] (lb.south) -- (lb.south |- r.north);
+        \draw[arr] (lc.south) -- (lc.south |- r.north);
+    \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{What Proto is not}
+    \begin{itemize}
+        \item Not a discussion forum: no threads, no replies, no quote chains
+        \medskip
+        \item Not a vote that decides anything: it maps where agreement and disagreement are
+        \medskip
+        \item Not a social network: no followers, no likes, no reputation
+        \medskip
+        \item Not a replacement for on-wiki processes: it informs them
+    \end{itemize}
+    \par\vspace{2\baselineskip}
+    Try it yourself: the demo space at \href{https://proto.wiki}{\ui{proto.wiki}} runs the full flow.
+\end{frame}
+
+%%%%%%%%%%% Process
+\section{Process}
+
+\begin{frame}{Not the full process}
+    Proto gives three things their own place that an on-wiki discussion does at once:
+    \begin{itemize}
+        \item finding out which questions matter \hfill \ui{Explore}
+        \item collecting the reasons on each side \hfill \ui{Arguments}
+        \item seeing where people stand \hfill \ui{Informed opinion}
+    \end{itemize}
+    \bigskip
+    Left out on purpose:
+    \begin{itemize}
+        \item no closure and no procedural debate
+        \item no negotiating while you respond
+        \item no usernames next to responses
+    \end{itemize}
+    \bigskip
+    Use it before a draft solidifies. The decision stays on wiki.
+\end{frame}
+
+\begin{frame}{The phases behind it}
+    The organizer moves the consultation forward one phase at a time.
+    \medskip
+
+    \small
+    \begin{tabularx}{\linewidth}{@{}clY@{}}
+        \toprule
+         & Phase & What participants can do \\
+        \midrule
+        1 & Preparation & Nothing yet: setup only \\
+        2 & \ui{Explore} & Respond to statements, propose new ones \\
+        3 & Featured selection & See personal results; organizer picks featured statements \\
+        4 & \ui{Arguments} & Add and rate arguments on featured statements \\
+        5 & Cleanup & Wait; organizer moderates the arguments \\
+        6 & \ui{Informed opinion} & Respond again to the featured statements \\
+        7 & \ui{Report} & Everyone sees the full aggregate results \\
+        \bottomrule
+    \end{tabularx}
+
+    \medskip
+    \normalsize
+    Shorter routes exist: without the informed opinion round, or straight from featured selection to the report. The route is chosen when the consultation is created.
+\end{frame}
+
+%%%%%%%%%%% Participant
+\section{Participant}
+
+\begin{frame}{Join}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.56\linewidth}
+            \begin{itemize}
+                \item Log in with your Wikimedia account
+                \medskip
+                \item Select the conversation you want to join
+                \medskip
+                \item Participation is pseudonymous
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.40\linewidth}
+            \centering
+            \screen{20mm}{m-list.png}\\[2mm]
+            \screen{28mm}{m-pseudonym.png}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Respond to one statement at a time}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.60\linewidth}
+            \begin{itemize}
+                \item Each statement is \ui{atomic}: one claim, short enough to agree or disagree with.\\
+                      \scope{``A cat is a better pet than a dog.''}
+                \medskip
+                \item \ui{Agree}, \ui{Pass} or \ui{Disagree}
+                \medskip
+                \item Statements come in random order
+                \medskip
+                \item You can improve statements, or fill the blind spots
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.36\linewidth}
+            \centering
+            \screen{24mm}{m-respond.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip} % fixed gap: with the default shrink a \vfill stretches to nothing
+    Passing is fine: a pass on a confusing or two-in-one statement is information too.
+\end{frame}
+
+\begin{frame}{Adding statements, two ways}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.42\linewidth}
+            \ui{1. Suggest different wording}
+            \begin{itemize}
+                \item Same idea, clearer phrasing
+                \item Offered after every response
+            \end{itemize}
+            \medskip
+            \ui{2. Propose a new statement}
+            \begin{itemize}
+                \item Unlocks after 10 responses
+                \item At most 3 per participant
+            \end{itemize}
+            \medskip
+            Either way a moderator approves it first.
+        \end{column}
+        \begin{column}{0.56\linewidth}
+            \screen{32mm}{m-reword.png}\hfill
+            \screen{32mm}{m-propose.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip} % fixed gap: with the default shrink a \vfill stretches to nothing
+    A good statement makes one claim, is specific, and is not a question.
+\end{frame}
+
+
+\begin{frame}{Next phase: the organizer picks featured statements}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.54\linewidth}
+            Too many statements to argue about all of them. So the organizer narrows them down to a few \ui{featured statements}.
+            \medskip
+            \begin{itemize}
+                \item The choice follows the purpose of the consultation
+                \item For example the statements most likely to find support, or the most divisive ones
+                \item Proto suggests candidates from the opinion groups; the organizer decides
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.42\linewidth}
+            \centering
+            \screen{40mm}{m-featured-admin.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    Meanwhile participants see their \ui{personal results}.
+\end{frame}
+
+\begin{frame}{Next phase: arguments}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.40\linewidth}
+            Per featured statement, two things at once:
+            \medskip
+            \begin{enumerate}
+                \item \ui{Add} the arguments for and against that are still missing
+                \medskip
+                \item \ui{Prioritise}: mark the arguments that matter most on each side
+            \end{enumerate}
+        \end{column}
+        \begin{column}{0.56\linewidth}
+            \centering \screen{32mm}{m-arg-add.png}\hfill \screen{32mm}{m-arg-mark.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    You contribute the missing pieces. Together we collect the full story on both sides.
+\end{frame}
+
+\begin{frame}{Next phase: informed opinion}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.40\linewidth}
+            \begin{itemize}
+                \item Respond again, with the arguments shown next to each statement
+                \item A clean slate: the first round does not carry over
+                \item A chance to involve even more people: open to those who missed the first round
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.56\linewidth}
+            \centering \screen{40mm}{m-informed.png}
+        \end{column}
+    \end{columns}
+    \par\vspace{1.2\baselineskip}
+    This is where it comes together: comparing the two rounds shows what the arguments changed.
+\end{frame}
+
+\begin{frame}{Results at every step}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.54\linewidth}
+            You get results more than once:
+            \medskip
+            \begin{enumerate}
+                \item \ui{After Explore}: preliminary results, the opinion groups
+                \medskip
+                \item \ui{After Arguments}: insight into the arguments, before you respond again
+                \medskip
+                \item \ui{At the end}, two reports:
+                \begin{itemize}
+                    \item the \ui{final report}: where the community stands, and why
+                    \item your \ui{personal report}: what happened with your input
+                \end{itemize}
+            \end{enumerate}
+        \end{column}
+        \begin{column}{0.42\linewidth}
+            \centering
+            \screen{26mm}{m-report-args.png}\\[1mm]
+            \scope{Report preview: the arguments}\\[2mm]
+            \shot{14mm}{Personal report: needs 5+ participants on staging}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%%%%%%%%%%% In practice: aggregate counts from the Proto export of 9 Nov 2026
+% Source: notes/wiki-polis/reports/proto-export-20261109 (Explore phase only).
+% Charts: make-stats-charts.py (needs matplotlib and the flushing_charts package).
+\section{In practice}
+
+\begin{frame}{Proto in practice: the first two consultations}
+    \small
+    \begin{tabularx}{\linewidth}{@{}Y r r@{}}
+        \toprule
+        & \textbf{Arbitration Committee} & \textbf{Blocking experienced users} \\
+        \midrule
+        Wiki & nl.wikipedia & nl.wikipedia \\
+        Explore phase & 6--17 Aug 2026 & 15 Oct--4 Nov 2026 \\
+        Participants who responded & 46 & 45 \\
+        Responses & 1,015 & 1,350 \\
+        Median responses per participant & 13.5 & 31 \\
+        Statements seeded by the organizer & 25 & 24 \\
+        Statements added by participants & 82 & 80 \\
+        Participants who added statements & 16 & 19 \\
+        Opinion groups (size) & 2 (4 and 29) & 2 (22 and 22) \\
+        \bottomrule
+    \end{tabularx}
+    \par\vspace{1.2\baselineskip}
+    \scope{Explore phase only. Aggregate counts from the export of 9 November 2026; opinion groups as computed by Polis at export.}
+\end{frame}
+
+\begin{frame}{Participation comes in waves}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.38\linewidth}
+            Each line counts the people who have joined, from the first response on.
+            \medskip
+            \begin{itemize}
+                \item People do not trickle in: they arrive on a few busy days
+                \medskip
+                \item Between those days, little happens
+            \end{itemize}
+            \medskip
+            \ui{For organizers}: plan announcements and reminders; they are part of the work.
+        \end{column}
+        \begin{column}{0.58\linewidth}
+            \includegraphics{stats-participants.pdf}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{How people responded}
+    \centering
+    \includegraphics{stats-responses.pdf}
+    \par\vspace{1.2\baselineskip}
+    \raggedright
+    \begin{itemize}
+        \item Most responses are \ui{Agree}: many statements are broadly shared
+        \item \ui{Pass} is used, about one response in eight
+        \item The question on blocking was more divided: 29\% disagree
+    \end{itemize}
+\end{frame}
+
+% Rewordings: Explore phase, export of 9 Nov 2026. Pairs found by text similarity
+% (difflib ratio >= 0.7); both versions had 10+ responses. Translated from Dutch.
+% Counts agree/pass/disagree: rvm 10->33 17/8/17 -> 20/5/10; rvm 11->36 23/4/16 -> 26/3/5;
+% arbcom 25->40 18/2/2 -> 7/1/5.
+\begin{frame}{How participants improve statements}
+    \footnotesize
+    \begin{tabularx}{\linewidth}{@{}Y r@{}}
+        & \textcolor{teal!70!black}{\textbf{agree}} \hfill \textcolor{flcrimson}{\textbf{disagree}}\hspace{8mm} \\[1mm]
+        A blocked user who says they will not do it again \textbf{must} get a shorter block. & \apd{17}{8}{17} \\
+        \ui{Reworded}: \dots\ \textbf{may} get a shorter block. & \apd{20}{5}{10} \\ \addlinespace[3mm]
+        An interaction ban \textbf{often works better than} a block. & \apd{23}{4}{16} \\
+        \ui{Reworded}: A \textbf{temporary} interaction ban \textbf{can be a good alternative to} a block. & \apd{26}{3}{5} \\ \addlinespace[3mm]
+        The Arbitration Committee only takes up a request to change a block of at least \textbf{one month}. & \apd{18}{2}{2} \\
+        \ui{Reworded}: \dots\ of at least \textbf{three months}. & \apd{7}{1}{5} \\
+    \end{tabularx}
+    \par\vspace{1.2\baselineskip}
+    \normalsize
+    Softer wording can find much wider agreement; a sharper number can show where the real line is.\\[1mm]
+    \scope{nl.wikipedia, Explore phase; translated from Dutch. Partly different people responded to each version.}
+\end{frame}
+
+%%%%%%%%%%% Organizer
+\section{Organizer}
+
+\begin{frame}{Running a consultation}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.52\linewidth}
+            \ui{1. Prepare}: the hard work
+            \begin{itemize}
+                \item Find good statements: atomic, neutral, specific
+                \item Choose the seed statements that cover the question from all sides
+                \item Translate them, if your community works in more than one language
+            \end{itemize}
+            \medskip
+            \ui{2. Featured statements}
+            \begin{itemize}
+                \item Select the statements that help you most in answering your question
+            \end{itemize}
+            \medskip
+            \ui{3. Report and interpret}
+            \begin{itemize}
+                \item Still an open question: we are learning how to do this
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.44\linewidth}
+            \centering
+            \screen{48mm}{m-content.png}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%%%%%%%%%%% Wrap-up
+\section{In short}
+
+{
+\cornerqr{https://proto.wiki}{\ui{proto.wiki}}
+\begin{frame}{In short}
+    \begin{itemize}
+        \item Atomic statements, private responses, no threads
+        \medskip
+        \item Explore $\rightarrow$ Arguments $\rightarrow$ Informed opinion $\rightarrow$ Report
+        \medskip
+        \item The organizer moves it forward; participants supply the content
+        \medskip
+        \item It shows where the community stands; the decision stays on wiki
+    \end{itemize}
+    \par\vspace{1.2\baselineskip}
+    Try the demo, or bring a real question: \href{https://proto.wiki}{\ui{proto.wiki}} \\
+    \medskip
+    Feedback: \href{https://meta.wikimedia.org/wiki/Proto}{meta.wikimedia.org/wiki/Proto}
+\end{frame}
+}
+
+%%%%%%%%%%% Optional slides, reached by button
+\appendix
+\section{Optional}
+
+{
+\navlink{\hyperlink{whatis}{\beamerreturnbutton{What Proto is}}}
+\begin{frame}{Differences with Polis}
+    \label{polis}
+    Polis is the engine underneath. Proto builds on it to fit a wiki.
+    \medskip
+
+    \small
+    \begin{tabularx}{\linewidth}{@{}lYY@{}}
+        \toprule
+         & Polis & Proto \\
+        \midrule
+        Login & Own accounts or none & Wikimedia account, pseudonym \\
+        Statements & Respond, add your own & Also: suggest different wording \\
+        Analysis & Opinion groups & The same, done by Polis \\
+        Arguments & None & For and against, per featured statement \\
+        Second round & None & Informed opinion round \\
+        Process & One open conversation & Phases, moved on by an organizer \\
+        \bottomrule
+    \end{tabularx}
+\end{frame}
+}
+
+\begin{frame}{Two systems, two stores}
+    \centering
+    \vspace{1mm}
+    \begin{tikzpicture}[
+        node distance=7mm,
+        box/.style={draw=flcrimson, rounded corners=2pt, fill=white, align=left, inner sep=5pt,
+                    text width=0.78\linewidth, font=\footnotesize},
+        arr/.style={-{Stealth[length=2mm]}, thick, flcrimson}]
+        \node[box] (app) {\textbf{Proto app} (Flask, on Toolforge)\\
+            Wikimedia login, consultations, roles, phases, arguments, all pages\\
+            \textcolor{flsilver}{MariaDB: who takes part, under which pseudonym}};
+        \node[box, below=of app] (polis) {\textbf{Polis + Particiapi} (separate server, Docker)\\
+            Statements, responses, opinion groups\\
+            \textcolor{flsilver}{PostgreSQL: responses stored under an opaque id only}};
+        \node[above=4mm of app, font=\footnotesize] (browser) {Browser};
+        \draw[arr] (browser) -- (app);
+        \draw[arr] (app) -- node[right, font=\scriptsize, text=flsilver] {opaque id only} (polis);
+    \end{tikzpicture}
+
+    \medskip
+    \raggedright
+    The browser only ever talks to the Proto app. Polis does the opinion-group math; Proto does not reimplement it.
+\end{frame}
+
+\end{document}
