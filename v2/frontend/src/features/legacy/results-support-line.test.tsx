@@ -17,7 +17,7 @@ function statement(id: number, agree: number, viewerChoice: Statement['viewerCho
       counts: voters === null ? null : {agree: 0, pass: 0, disagree: 0, voters},
       percentages: {agree, pass: 10, disagree: 90 - agree}, belowFloor: false,
     },
-    agreementShift: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 

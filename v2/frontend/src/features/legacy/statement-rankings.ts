@@ -43,10 +43,6 @@ export function rankOpinionStatements(statements: Statement[], round: OpinionRou
     const percentages = tallyFor(statement, round)?.percentages;
     return percentages ? [{statement, percentages}] : [];
   });
-  const consensus = [...available]
-    .sort((left, right) => rankValue(right.percentages.agree) - rankValue(left.percentages.agree))
-    .slice(0, 3)
-    .map(({statement}) => statement);
   // Divisive means many people on both sides: rank by the smaller of agree and disagree.
   // A statement nobody agreed or nobody disagreed with is not divisive, whatever its pass share.
   const split = ({percentages}: {percentages: Percentages}) =>
@@ -56,5 +52,23 @@ export function rankOpinionStatements(statements: Statement[], round: OpinionRou
     .sort((left, right) => split(right) - split(left))
     .slice(0, 3)
     .map(({statement}) => statement);
-  return {consensus, divisive};
+  return {divisive};
+}
+
+/** The clear-majority list (#699) is the server's: at least two thirds of the responses
+ *  agree (For) or disagree (Against) in the last round, at least 70% in the live
+ *  preliminary view, whose bands have an edge there. Observed shares, no significance
+ *  test. For first, then Against; within a side the larger share first, ties in statement
+ *  order. */
+export function rankClearMajority(statements: Statement[]): Statement[] {
+  const listed = statements.flatMap((statement, order) => {
+    const mark = statement.clearMajority;
+    const percentages = mark && tallyFor(statement, mark.round)?.percentages;
+    if (!mark || !percentages) return [];
+    const share = rankValue(mark.side === 'for' ? percentages.agree : percentages.disagree);
+    return [{statement, against: mark.side === 'against' ? 1 : 0, share, order}];
+  });
+  return listed
+    .sort((left, right) => left.against - right.against || right.share - left.share || left.order - right.order)
+    .map(({statement}) => statement);
 }
