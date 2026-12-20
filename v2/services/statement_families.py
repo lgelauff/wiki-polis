@@ -82,6 +82,7 @@ def build_families(
             rows.append({
                 'number': tid,
                 'statement': published[tid].get('txt') or '',
+                'originalStatement': None,
                 'depth': depth,
                 'seed': bool(published[tid].get('is_seed')),
                 'agree': _agree((counts or {}).get(tid), floor),
@@ -107,3 +108,19 @@ def build_families(
         'edits': [{'start': start, 'edits': made, 'more': more, 'less': less}
                   for start, (made, more, less) in edits.items()],
     }
+
+
+def with_corrections(block: dict | None, corrected: dict) -> dict | None:
+    """The families block with each corrected statement (#600) in its latest wording and
+    its round-1 wording as ``originalStatement``, as the report's statement cards show it.
+    ``corrected`` maps a tid to a featured_correction.Correction. The block is copied: the
+    cached one is left as the voting service has it."""
+    if not block or not corrected:
+        return block
+
+    def wording(row):
+        found = corrected.get(row['number'])
+        return {**row, 'statement': found.latest, 'originalStatement': found.original} if found else row
+
+    return {**block, 'list': [{**family, 'wordings': [wording(row) for row in family['wordings']]}
+                              for family in block['list']]}

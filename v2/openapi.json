@@ -3346,11 +3346,12 @@
                   "description": "The original first, then each edit under the wording it was based on (depth first, by statement number).",
                   "items": {
                     "type": "object",
-                    "required": ["number", "statement", "depth", "seed", "agree", "change"],
+                    "required": ["number", "statement", "originalStatement", "depth", "seed", "agree", "change"],
                     "additionalProperties": false,
                     "properties": {
                       "number": {"type": "integer", "minimum": 0, "description": "The Explore statement number."},
-                      "statement": {"type": "string"},
+                      "statement": {"type": "string", "description": "The latest wording: a statement the organizers corrected (#600) shows its correction."},
+                      "originalStatement": {"type": ["string", "null"], "description": "A corrected statement's round-1 wording (#600); null when not corrected."},
                       "depth": {"type": "integer", "minimum": 0, "description": "0 for the original, 1 for an edit of it, and so on."},
                       "seed": {"type": "boolean", "description": "Written by the organizers."},
                       "agree": {"type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Whole percent agree in Explore; null below the reporting floor or when the counts could not be read."},

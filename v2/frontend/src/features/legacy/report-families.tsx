@@ -1,7 +1,7 @@
 import type {components} from '../../api/schema';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {formatCount, useReportedPercentFormat} from '../../i18n/numbers';
-import {PhaseSymbol} from './report-sections';
+import {CorrectedNote, PhaseSymbol, StatementLine, StatementNumber} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Family = components['schemas']['ResultsStatementFamilies']['list'][number];
@@ -26,12 +26,14 @@ function Agree({wording}: {wording: Wording}) {
   </>;
 }
 
-/** One family, closed to its first line; opened, its wordings as an indented table. */
+/** One family, closed to its first line; opened, its wordings as an indented table. A
+ *  corrected statement (#600) shows its latest wording and "a" after its number; opened,
+ *  its correction and note as on its card (owner Q57). */
 function FamilyCard({family}: {family: Family}) {
   const msg = useMessage();
   const root = family.wordings[0]!;
   return <details className="report-fam">
-    <summary><span className="report-num">#{root.number}</span>{root.statement}{' '}
+    <summary><StatementNumber statement={root} />{root.statement}{' '}
       <span className="muted">{msg('report-families-wordings', family.wordings.length)}</span></summary>
     <table className="report-hl-table">
       <thead><tr>
@@ -41,8 +43,9 @@ function FamilyCard({family}: {family: Family}) {
       <tbody>{family.wordings.map((wording) => <tr key={wording.number}>
         <th scope="row" style={{paddingInlineStart: `${wording.depth * 1.2}rem`}}>
           {wording.depth > 0 && <span aria-hidden="true">↳ </span>}
-          <span className="report-num">#{wording.number}</span>{wording.statement}
+          <StatementNumber statement={wording} /><StatementLine statement={wording} />
           {wording.seed && <span className="muted"> · {msg('report-families-seed')}</span>}
+          <CorrectedNote statement={wording} />
         </th>
         <td className="report-hl-num"><Agree wording={wording} /></td>
       </tr>)}</tbody>

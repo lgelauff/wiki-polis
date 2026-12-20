@@ -19,7 +19,7 @@ type Wording = Families['list'][number]['wordings'][number];
 const tally = {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false};
 
 function wording(number: number, depth: number, agree: number | null, change: Wording['change'] = null, seed = false): Wording {
-  return {number, statement: `Wording ${number}.`, depth, seed, agree, change};
+  return {number, statement: `Wording ${number}.`, originalStatement: null, depth, seed, agree, change};
 }
 
 const families: Families = {
@@ -78,7 +78,7 @@ test('families: counts, five closed lines with the rest behind more, and a link 
 
   expect(within(part).getByText('(report-families-count: 14, 8, 6)')).toBeInTheDocument();
   const lines = [...part.querySelectorAll(':scope > details.report-fam > summary')];
-  expect(lines.map((line) => line.querySelector('.report-num')?.textContent)).toEqual(['#11', '#9', '#2', '#3', '#4']);
+  expect(lines.map((line) => line.querySelector('.report-num')?.textContent)).toEqual([11, 9, 2, 3, 4].map((number) => `(report-statement-number: ${number})`));
   expect(lines[0]).toHaveTextContent('(report-families-wordings: 4)');
   const more = part.querySelector(':scope > details.report-more')!;
   expect(more.querySelector('summary')).toHaveTextContent('(report-hl-more: 1)');
@@ -93,7 +93,7 @@ test('a family table indents edits, marks seeds, shows ? below the floor and lin
   const part = await section();
   const rows = [...part.querySelectorAll('details.report-fam')[0]!.querySelectorAll('tbody tr')];
 
-  expect(rows.map((row) => row.querySelector('.report-num')?.textContent)).toEqual(['#11', '#14', '#27', '#36']);
+  expect(rows.map((row) => row.querySelector('.report-num')?.textContent)).toEqual([11, 14, 27, 36].map((number) => `(report-statement-number: ${number})`));
   expect(rows[0]).toHaveTextContent('(report-families-seed)');
   expect(rows[1]).not.toHaveTextContent('(report-families-seed)');
   expect(rows[3]!.querySelector('.report-fam-unknown')).toHaveAttribute('title', '(report-families-too-few)');
@@ -102,6 +102,23 @@ test('a family table indents edits, marks seeds, shows ? below the floor and lin
   expect(mark).toHaveAttribute('aria-label', '(report-families-up)');
   expect(part.querySelectorAll('details.report-fam')[1]!.querySelector('.report-fam-mark'))
     .toHaveAttribute('aria-label', '(report-families-down)');
+});
+
+test('a corrected statement in a family carries the letter, its correction and the note, as on its card (Q57)', async () => {
+  const [first, ...rest] = families.list;
+  const corrected = {...first!.wordings[1]!, statement: 'Wording fourteen.', originalStatement: 'Wording 14.'};
+  renderReport({...base, statementFamilies: {...families, list: [
+    {wordings: [first!.wordings[0]!, corrected, ...first!.wordings.slice(2)]}, ...rest,
+  ]}});
+  const part = await section();
+  const rows = [...part.querySelectorAll('details.report-fam')[0]!.querySelectorAll('tbody tr')];
+
+  expect(rows[1]!.querySelector('.report-num')).toHaveTextContent('(report-statement-number: 14a)');
+  expect(rows[1]!.querySelector('del')).not.toBeNull();
+  expect(rows[1]!.querySelector('ins')).not.toBeNull();
+  expect(rows[1]!.querySelector('.report-corrected-note')).not.toBeNull();
+  expect(rows[0]!.querySelector('.report-num')).toHaveTextContent('(report-statement-number: 11)');
+  expect(rows[0]!.querySelector('.report-corrected-note')).toBeNull();
 });
 
 test('the edits table counts per kind of family', async () => {

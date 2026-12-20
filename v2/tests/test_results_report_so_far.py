@@ -15,7 +15,8 @@ import pytest
 from app import _current_phase6_results_filter
 from tests.test_results_report_api import _results
 from db import (
-    Argument, ArgumentVote, FeaturedStatement, Participant, Participation, StatementProvenance, db,
+    Argument, ArgumentVote, FeaturedStatement, Participant, Participation, StatementProvenance,
+    StatementRevision, db,
 )
 
 
@@ -354,6 +355,27 @@ def test_full_report_carries_statement_families(admin_client, conversation):
         {'start': 'participants', 'edits': 0, 'more': 0, 'less': 0},
     ]
     server.get_answer_pair_counts.assert_called_once_with(conversation.polis_id, [1, 2, 4], [])
+
+
+def test_statement_families_show_a_corrected_statement_in_its_latest_wording(admin_client, conversation):
+    """Owner Q57: a corrected statement (#600) in a family carries its latest wording and
+    its round-1 wording, as its card does; the others carry no original."""
+    server = _closed_with_families(conversation)
+    db.session.add_all([
+        StatementRevision(conversation_id=conversation.id, polis_statement_id=2,
+                          old_text='Statement 2', new_text='Statement two'),
+        StatementRevision(conversation_id=conversation.id, polis_statement_id=2,
+                          old_text='Statement two', new_text='Statement two, corrected'),
+    ])
+    db.session.commit()
+
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert [(w['number'], w['statement'], w['originalStatement'])
+            for w in data['statementFamilies']['list'][0]['wordings']] == [
+        (1, 'Statement 1', None), (2, 'Statement two, corrected', 'Statement 2'), (4, 'Statement 4', None),
+    ]
 
 
 def test_public_report_carries_no_statement_families(client, conversation):
