@@ -58,7 +58,8 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Access codes: make, import, withdraw | read-only (counts, never a code) | yes | yes | — |
 | **Access and roles** | | | | |
 | See the roles list | yes | yes | yes | yes |
-| Grant or remove moderator and organizer roles | no | no | yes | yes |
+| Grant or remove moderators | no | no | yes | yes |
+| Grant or remove organizers | no | no | yes | yes |
 | Grant or remove site admins | no | no | yes | yes |
 | **Report and publishing** | | | | |
 | Full report after close, with the meta statements overall | no, unless they joined as a participant | yes | yes | — |
