@@ -31,25 +31,29 @@ can then act on. It is **not**:
 
 ## How a consultation works (the phases)
 
-A consultation moves through a linear sequence of phases — each builds on the last. The default route has **seven** steps (the admin UI labels them Explore, Featured selection, Arguments, Cleanup, Informed vote, Report; shorter routes exist, chosen when you create the conversation):
+A consultation moves through a linear sequence of phases — each builds on the last. The default route has **seven** steps. The admin pages call them Preparation, Explore, Featured selection, Arguments, Cleanup, Informed opinion and Report. Two shorter routes exist (see [Choosing your path](#choosing-your-path)); the route is chosen when the consultation is created:
 
-1. **Preparation** — setup only; participants can't do anything yet. You write seed statements, intro text, access and moderation policy, and appoint moderators and organizers.
+1. **Preparation** — setup only; participants can't do anything yet. You write seed statements and the intro text, and set who can take part and how statements are moderated. A site admin gives people the moderator and organizer roles.
 2. **Submission** (UI: *Explore*) — participants submit statements and vote on them (the data-collection phase).
-3. **Featured selection** — participants can see their personal results while you curate the featured statements that the argument layer will use.
+3. **Featured selection** — joined participants can see the results of Explore while you curate the featured statements that the argument layer will use.
 4. **Argument mapping** (UI: *Arguments*) — opens a pro/con argument layer on the featured statements. Participants read, submit, and vote on short pro/con arguments.
 5. **Cleanup** — a quiet pause: participants are idle while you moderate the arguments before the informed vote. This **is** a real phase toggle (`phase_cleanup`) — don't confuse it with the flag-less preliminary-results window under step 6.
-6. **Informed voting** (UI: *Informed vote*) — a second, independent voting round on the featured statements only, with the Cleanup-reviewed arguments shown inline so participants deliberate before casting a clean Agree / Disagree / Pass vote. Participants who skipped earlier phases can join here; the statement set is fixed. Must be **initialised** from the admin panel before the tab appears (see [Enabling informed voting](#enabling-informed-voting)).
-   *After informed voting, once you turn on public results:* participants see **preliminary results** while you review and moderate before publishing. This flag-less **preliminary-results window** is just the active conversation in a review state — not a separate toggle (see [section 7](#7-review-results-and-publish-the-preliminary-results-window)).
-7. **Publish final report** (UI: *Report*) — the organizer explicitly closes the conversation once satisfied with the results. This publishes the final report at `/c/<slug>/report`, freezes the moderation filter (making report figures semi-immutable), and starts the identity-reveal window. Closing is **irreversible**.
+6. **Informed voting** (UI: *Informed opinion*) — a second, independent voting round on the featured statements only, with the Cleanup-reviewed arguments shown inline so participants deliberate before casting a clean Agree / Disagree / Pass vote. Participants who skipped earlier phases can join here; the statement set is fixed. Moving on to this phase sets up the second round for you (see [Starting informed voting](#starting-informed-voting)).
+   *After you move on from informed voting to Report:* joined participants see **preliminary results** while you review and moderate before publishing (see [section 7](#7-review-results-and-publish-the-preliminary-results-window)).
+7. **Publish final report** (UI: *Report*) — you publish the final report once you are satisfied with the results. This closes the consultation, publishes the report at `/c/<slug>/report`, stores it as published, and starts the 30-day wait before participants can reveal their username. Closing is **irreversible**.
 
 ### Moving between phases
 
-There are two ways to advance, both in the conversation's admin panel:
+There are two ways to advance, both on the consultation's **Overview** page in the admin console:
 
 - **Move on (guided, the normal path).** A "Move on to *<next phase>* →" box walks you one step forward. It spells out the consequences (what opens, what closes, what's irreversible) and shows a **readiness checklist** you must confirm before the button enables. Some items are machine-checked (e.g. "at least one featured statement selected" shows a met / not-met badge); the rest are judgement calls you tick off. The server re-checks everything on submit, so the checklist is a real gate, not just a reminder.
 - **Advanced phase controls (global admin only).** An "Advanced phase controls" panel exposes each phase as an independent on/off toggle, including moving **backward**. Use this only when you deliberately need a non-linear state; it opens automatically if the conversation is already in one. The guided **Move on** step can be taken by an organizer; the advanced toggles and any backward move are restricted to a global admin, and conversation moderators see phase controls read-only.
 
-**Pause / Resume** is separate from phases: it temporarily disables voting without starting the identity-reveal clock, and is fully reversible. Pausing before informed voting is a good way to buy time to re-invite participants.
+**Scheduling.** You can also set a date and time (UTC) for the next step on the Overview. You can cancel it until it runs.
+
+**Pause / Resume** is separate from phases: it temporarily disables voting without starting the identity-reveal clock, and is fully reversible. Pausing before informed voting is a good way to buy time to re-invite participants. Only a site admin can pause and resume, so ask one.
+
+**Publishing early.** In Featured selection and in Cleanup you can publish the report without going through the remaining phases (see [section 8](#8-publish-the-final-report-and-identity-reveal)).
 
 The guards that block or warn on these transitions (hard and soft) are catalogued in [`spec_functional-design.md`](../v2/spec_functional-design.md#phase-control-and-transition-guards).
 
@@ -70,11 +74,27 @@ consistent later. See [`research/06`](../docs/research/06-scope-and-topic.md).
 
 ## 2. Create the conversation
 
-Before writing any statements, create the conversation: give it a **title**, an
-**intro** (what the topic is and why you're asking), an optional **outro** (shown after
-a participant has voted on everything), and an **access policy** — public (any Wikimedia
-account) or invite-only (named usernames), with invites if needed. See
-[`spec_functional-design.md`](../v2/spec_functional-design.md).
+A **site admin** creates the consultation and makes you its organizer; ask one with the
+title, the slug (the short name in the address) and the route you want. The route can't be
+changed afterwards, except to a shorter one by publishing early. A site admin can also
+start from a copy of an earlier consultation, with or without its statements.
+
+Then fill in the settings yourself:
+
+- **Settings › Basics:** the **title**, an **intro** (what the topic is and why you're
+  asking), and an optional **outro** (shown after a participant has voted on everything).
+  The optional **short title** is a few neutral words used in mails. Here you also set
+  whether new statements wait for approval, and by which channels participants can be
+  reminded.
+- **Settings › Access:** who can take part. Either anyone with a Wikimedia account, only
+  people on the **invitation list**, anyone with an **access code**, or people who meet a
+  policy based on **wiki activity**. (A practice consultation, open to people who are not
+  logged in, is set by a site admin.)
+- **Settings › Invitations** or **Access codes:** the list of usernames, or the codes to
+  hand out. New codes are shown once, so download them when you make them.
+
+What each role may do is in the
+[rights table](../v2/spec_functional-design.md#rights-by-role).
 
 ## 3. Writing good statements
 
@@ -112,8 +132,8 @@ than the statement pool, and how to handle where the statements came from.
 **How many, and how balanced:**
 
 - Research suggests about **10–15 seed statements** [3]; wiki-polis's admin panel
-  recommends a smaller starting target you can exceed — **8** for the default *medium*
-  profile (5 for *small*, 12 for *large*). Fewer leaves the space ill-defined; many more
+  recommends a smaller starting target you can exceed — **8** for the default *Medium
+  topic* (5 for a *Simple topic*, 12 for a *Complex topic*). Fewer leaves the space ill-defined; many more
   means you're over-determining the landscape.
 - **Cover the range of views, not just your own framing** — include positions you
   disagree with. Mix *diagnostic* claims (what's the problem?) and *policy* claims (what
@@ -125,52 +145,49 @@ than the statement pool, and how to handle where the statements came from.
   research / literature review.* The sources don't give a target agreement level (the 56%
   figure above is a framing illustration, not a guideline).
 
-### Bulk-importing seed statements (CSV)
+### Importing several seed statements at once
 
-Instead of adding seed statements one at a time, you can upload them in bulk from the
-conversation admin panel.
+Instead of adding seed statements one at a time, you can paste them under **Content ›
+Statements › Import seed statements from text**. There is no file upload.
 
-- **Format:** a UTF-8 CSV with a header row containing a **`text`** column (other columns
-  are ignored). One statement per row.
-- **Limits:** up to **20 rows** and **100 KB** per file. A file over either limit is
-  **rejected whole** — nothing is imported — so fix and re-upload rather than getting a
-  partial import.
-- **Validation:** rows with an empty `text` are skipped and reported; the file must be
-  valid UTF-8 with no null bytes. Leading spreadsheet formula characters (`= + - @`) are
-  stripped to prevent CSV-injection.
-- **Result:** after upload you get a summary — how many statements were imported, how many
-  rows were skipped, and how many were duplicates. Duplicates are detected by wiki-polis
-  itself (case-insensitive, against the statements already in this conversation) and each
-  skipped statement is listed, so re-uploading the same file imports 0 and tells you exactly
-  which rows already existed.
+- **Format:** one statement per line. Empty lines are ignored.
+- **Limits:** up to **20 statements**, each at most **280 characters**. If a line is too
+  long or there are too many, **nothing** is imported; fix the text and import again.
+  The characters `= + - @ |` at the start of a line are removed.
+- **When:** before the first phase opens, and during Explore.
+- **Result:** you see how many statements were imported and how many were skipped because
+  the consultation already has them (capital letters are ignored in that comparison). If the
+  voting service did not accept a statement, the text stays in the box so you can try again.
 
 This seeds statements the same way the manual "add statement" form does; everything in
 [*Writing good statements*](#3-writing-good-statements) above still applies — the limits
 are deliberately low because a good seed set is ~10–15 statements, not hundreds.
 
-### Recording a correction (statement provenance)
+### Correcting a statement
 
-Moderators **cannot edit** an existing statement's text ([#142]); the workflow is to **hide**
-the original and **add a corrected version**. When you do, the "Add seed statement" form has an
-optional **"Corrects statement # (optional)"** field — enter the `#id` of the statement you're
-replacing. This records that the new statement is a *derivative* of the original (#143).
+You **cannot edit** a statement while people can vote on it. Hide the original and add a
+corrected version. The "Add seed statement" form has an optional **"Corrects statement #"**
+field: enter the number of the statement you're replacing. This records that the new
+statement comes from the original ([#143]) and shows as a small `↳ #id` note in the admin
+list. Leave the field blank for a new statement.
 
-Today this is just captured (and shown as a small `↳ #id` note next to the statement in the admin
-list, with a cheap text-similarity score, so you can verify it landed). Future work will use these
-links to cluster a statement with its derivatives and avoid over-representing the same idea in the
-presented set, and to estimate how *semantically similar* a "correction" is to the original ([#207]).
-Leave the field blank for a genuinely new statement.
+**Featured statements are the exception.** Between the voting rounds, in Featured selection
+and in Cleanup, an organizer can fix spelling and grammar with **Correct text** under
+**Moderation › Featured**. Don't change the meaning. It is possible only until the
+informed-voting round has been set up. The report shows both the original text and the
+correction. Moderators can't do this.
 
-Participants have a parallel, self-service path: right after voting on a statement they can
-choose **"Suggest different wording"**, which submits a reworded version linked to the
-original (`derived_from`). Unlike the admin `corrects` field, this path **enforces a
-similarity check** — a rewording that drifts too far from the original is rejected
-(`derivative_similarity_too_low`) rather than recorded, keeping it a genuine correction
-rather than a backdoor for new statements.
+Participants have a path of their own: right after voting on a statement they can choose
+**"Suggest different wording"**, which submits a reworded version linked to the original. If
+the site has the similarity check switched on (it is off by default) and the rewording is
+very different, the participant is asked to confirm it. It is never refused for that reason.
 
-[#142]: https://github.com/lgelauff/wiki-polis/issues/142
+**Marking a statement as meta.** A *meta statement* asks about the participant rather than
+the topic (for example "I have edited for more than five years"). Mark a seed statement as
+meta on the Statements page. It is asked in Explore only, can't be featured, and is listed
+separately in the report.
+
 [#143]: https://github.com/lgelauff/wiki-polis/issues/143
-[#207]: https://github.com/lgelauff/wiki-polis/issues/207
 
 ## 4. Open submission and moderate
 
@@ -189,6 +206,9 @@ off-topic or duplicate statements. **Consequences either way:** over-moderating 
 the opinion map toward your own framing and loses real perspectives; under-moderating
 lets abuse and noise degrade the data. When in doubt, leave a non-abusive statement in.
 
+When you have enough statements, you can close **new** statements under **Settings ›
+Basics** while voting goes on. Participants can then still vote and suggest a different wording.
+
 ## 5. Read the results
 
 The algorithm reduces the (mostly empty) vote matrix with PCA and clusters participants
@@ -199,9 +219,10 @@ with k-means into **opinion groups** [1]. Read two things:
 - **Division** — statements one group backs and another rejects (e.g. 95% vs 20%). Still
   useful, but not consensus.
 
-**Small samples:** the platform shows a warning below ~25 participants. *The 25 figure is
-unverified — requires our own verification / literature review; treat it as provisional.*
-Either way, don't over-read groupings from few participants.
+**Small samples:** opinion groups are shown to participants only when at least 25 people took
+part and every group has at least 10 members. Any figure based on fewer than 10 answers is
+left out. *The 25 figure is a provisional choice of ours; it requires literature review.*
+Don't over-read groupings from few participants.
 
 ## 6. Feature statements and the argument layer
 
@@ -214,56 +235,44 @@ Once you can see the groups, curate a small set of **featured statements** (grou
 representative or strongly dividing ones) from the system's suggestions, or add them
 manually. On featured statements participants read, submit, and vote on short pro/con
 arguments. Keep the set focused: the admin panel recommends a target for the conversation's
-size — **15** featured statements for the default *medium* profile (8 for *small*, 24 for
-*large*). Curation quality drives the argument layer.
+size — **15** featured statements for the default *Medium topic* (8 for a *Simple topic*, 24
+for a *Complex topic*). Curation quality drives the argument layer.
 
 ## 7. Review results and publish (the preliminary-results window)
 
-After you turn on public results (and before you close) there is a **preliminary-results
-window** before the final report is published. This is *not* a separate phase toggle — the
-conversation stays active while you review. (Don't confuse it with the **Cleanup phase** in
-step 5, which is a real toggle that pauses participants *before* the informed vote.)
-Participants see a **Preliminary results** banner during this time.
+When you move on from informed voting to **Report**, participants can no longer vote, and the
+final report is not public yet. This is the **preliminary-results window**. (Don't confuse it
+with the **Cleanup phase** in step 5, which comes *before* the informed vote.)
 
-**What to do in the preliminary-results window:**
-- Review the preliminary results (the Results tab shows the same data the final report will).
-- Moderate any remaining flagged statements from the informed voting round.
-- Exclude any participants who violated the terms by **banning** them from the conversation —
-  their votes are filtered from the final report counts, and a public ban log records it.
-- When you are satisfied: **publish the final report** by closing the conversation (see
-  section 8 below).
+**What to do in this window:**
+- Open the **report preview**, linked from the Overview. Organizers and site admins can see
+  it; moderators can't. Opening it is recorded.
+- Moderate any flagged statements from the informed voting round.
+- If someone broke the rules, **block** them under **Moderation › People**. Their votes are
+  then left out of the report, and the moderation log records the block. While anyone is left
+  out, the preview does not show opinion groups.
+- When you are satisfied, publish the final report (section 8).
 
-> **Don't rush this step.** Once you close, the moderation filter is frozen and the
-> aggregate counts in the report become semi-immutable. You can add a narrative and
-> context before publishing, but the vote tallies won't change after close.
+> **Don't rush this step.** The report is stored as it is when you publish. Moderation
+> afterwards does not change it.
 
-### What participants see during the preliminary-results window
-The Results tab shows a "Preliminary results" banner. Once you close, it transitions to a
-"Read the final report →" link. Participants are not notified automatically — consider
-sending a talk-page or email notification when the final report goes live.
+### Who sees which results, and when
 
-### Result surfaces
+| Results | When | Who |
+|---|---|---|
+| **Intermediate results** (from Explore) | after Explore ends, until close | joined participants |
+| **Preliminary results** (from the informed vote) | after the informed vote ends, until close | joined participants |
+| **Report preview** | before you publish | organizers and site admins |
+| **Final report** at `/c/<slug>/report` | after you publish | everyone; joined participants, organizers and site admins see more detail, such as counts and opinion groups |
 
-#### Preliminary results
-Available on the **Results tab** as soon as informed voting is open (and continues through
-the preliminary-results window). Shows agree/disagree bars side-by-side (Phase 2 initial vote vs Phase 6
-informed vote) and an aggregate shift indicator. Marked **Preliminary** — counts change while
-voting is open.
+Before you publish, percentages are shown as bands of ten points (for example 50–60%), and
+the shift between the two rounds is not shown. After you publish, they are whole percentages.
+Joined participants see their own answers marked. The exact rules are in
+[Results access and reporting](../v2/spec_results-access.md).
 
-#### Final report (after close)
-Published at `/c/<slug>/report` once `closed_at` is set. Shows:
-- Participation counts for each round
-- Full opinion-shift table, sorted by size of shift
-- Opinion groups (clusters) identified in the informed voting round
-- Moderation exclusions applied (statements and participants filtered from counts)
-- Process timeline and methodology notes
-
-The report is public when **Public results** is on; login-required when only
-**Personal results** is on.
-
-#### Self-comparison (coming soon)
-A future surface will let participants see where their own votes place them relative to the
-opinion groups.
+Participants are not notified automatically when the final report goes live. Consider posting
+an update yourself. A site admin can download the list of people who agreed to updates, and
+can send them a message.
 
 ### Two data sources — what the platform checks
 The platform queries **two sources** and compares them:
@@ -271,67 +280,89 @@ The platform queries **two sources** and compares them:
   moderation filters are applied here.
 - **Particiapi results API** — provides the cluster/group structure that Polis math computed.
 
-If participant counts diverge by more than 5% (e.g. a moderation sync lag), the app logs a
-warning. You'll see this in the server logs if it occurs.
+If participant counts diverge by more than 5% (e.g. a moderation sync lag), the app writes a
+warning to the server logs, which the people who run the site can read.
 
 ## 8. Publish the final report and identity reveal
 
-**Closing is irreversible.** It publishes the final report, freezes the moderation filter
-(so aggregate counts in the report are semi-immutable), and starts the retention clock.
+Use **Publish final report** on the Overview, under **Ending the consultation**. An organizer
+or a site admin can do this. You first confirm a short checklist.
 
-After a cooldown a participant may *voluntarily and permanently* attach their Wikimedia
-username to their pseudonym; that reveal is never undone. The internal link between an
-account and its pseudonym is removed within 180 days for participants who did **not** reveal.
-See the identity model in [`spec_functional-design.md`](../v2/spec_functional-design.md) and the
+**Publishing is irreversible.** It closes the consultation, stores the report as published,
+and starts the clock for revealing usernames.
+
+**If the published report has a mistake,** ask a site admin. Only a site admin can regenerate
+it from the current data. The new version replaces the published one and carries that day's
+date, and the moderation log shows publicly that it happened. Site admins can still read the
+earlier versions.
+
+**Publishing early.** You don't have to finish every phase:
+- From **Featured selection** you can publish a report on Explore alone. You need at least
+  one confirmed featured statement.
+- From **Cleanup** you can publish without the informed vote.
+
+The page names the phases that will not take place. They can't be added back later.
+
+**Reports without an informed vote** list every approved statement from Explore, not only the
+featured ones. Meta statements are listed separately.
+
+**Ending without a report.** A site admin can **archive** a consultation. That stops it
+without publishing anything.
+
+**Revealing a username.** From 30 days after close, and for 30 days, a participant may
+*voluntarily and permanently* attach their Wikimedia username to their pseudonym. That reveal
+is never undone. For participants who did **not** reveal, our commitment is to remove the
+internal link between account and pseudonym within 180 days *(pending — the automatic removal
+is not built yet)*. See the identity model in
+[`spec_functional-design.md`](../v2/spec_functional-design.md) and the
 [privacy statement](../v2/pub_privacy.md).
 
 ---
 
-## Choosing your path (later version)
+## Choosing your path
 
-*Placeholder — to be written.* Not every consultation needs every phase. A later version
-of this guide will lay out the composable paths — which phases you can skip and what
-skipping each *effectively means* (e.g. stop after submission = a pure opinion poll; stop
-after argument mapping = deliberation without a final vote). *(pending — later version.)*
+Not every consultation needs every phase. There are three routes:
+
+| Route | Phases | What you get |
+|---|---|---|
+| **Default 7-step path** | all of them | first opinions, arguments, and a second opinion after reading the arguments |
+| **Arguments, no informed opinion round** | Explore, Featured selection, Arguments, Cleanup, Report | opinions and arguments, but no measure of whether the arguments changed anyone's mind |
+| **Short path to report** | Explore, Featured selection, Report | an opinion poll with opinion groups |
+
+If you're unsure, take the longer route: you can still switch to a shorter one by publishing
+early, but never to a longer one.
 
 ## Good-practice checklist
 
 - Scope written down before you open.
 - ~10–15 atomic, neutral, concrete seed statements that span the real range of views.
-- Phases turned on in order; don't open public results before there's enough data.
+- Move through the phases in order; don't end a voting round before there's enough data.
 - Moderate for abuse; be cautious removing non-abusive statements.
 - Don't over-read small samples.
 - Be clear with participants: closing is permanent, revealing your name is optional and permanent.
 
-## Enabling informed voting
+## Starting informed voting
 
-Informed voting is a two-step admin action after argument mapping is complete.
+On the Overview, use **Move on** from Cleanup to *Informed opinion*. This opens the phase and
+sets up the second round: it creates a separate Polis conversation for it and copies each
+confirmed featured statement into it. It takes a few seconds. Do it once; if the page says the
+outcome is unknown, don't try again but ask a site admin to check.
 
-**Step 1 — Turn on the toggle**
+After that the **Informed voting** tab is visible to everyone who has joined. People who did
+not take part in Explore can also join and vote.
 
-In the conversation admin panel → **Phases**, check **Informed voting** and save. The tab does not yet appear for participants.
-
-> ⚠️ If statement submission or argument mapping is still on, a warning appears. You don't have to disable them, but informed voting is most meaningful once argument mapping is substantively complete.
-
-**Step 2 — Initialise**
-
-A new **Informed voting — setup** section appears. Click **Initialise Phase 6**. The app will:
-1. Create a dedicated Polis conversation for the second vote round.
-2. Seed each confirmed featured statement into it.
-
-This takes a few seconds. On success you'll see the Polis conversation ID and how many statements were seeded. **Run this once.** Re-initialisation is blocked once it completes.
-
-After initialisation the **Informed voting** tab becomes visible to all participants who have joined the conversation. Participants who never took part in Phase 1 can also join and vote.
+> A site admin who switches phases with the advanced controls has to do the setup as a
+> separate step, with **Initialise Phase 6** on the same page.
 
 **What participants see**
 
 Each featured statement is shown as a card with:
 - The statement text.
-- Up to 3 pro arguments visible; a "Show more" fold-out reveals up to 10 per side.
+- Up to 3 arguments for and 3 against; the rest are behind a fold-out.
 - A placeholder if no arguments were submitted for a side.
 - Three vote buttons: **Agree**, **Disagree**, **Pass**.
 
-Participants vote independently of Phase 1 — the Phase 1 vote history is not shown, and the second-round votes go into a separate Polis conversation for clean analysis.
+Participants vote independently of Explore — their earlier votes are not shown, and the second-round votes go into a separate Polis conversation for clean analysis.
 
 ## References
 

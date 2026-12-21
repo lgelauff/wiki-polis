@@ -35,8 +35,8 @@ just voted on, move on to the next one, or propose a new statement of your own.
 ## Suggesting different wording
 
 If a statement's idea is right but its phrasing isn't, you can suggest a clearer or fairer
-rewording right after voting on it. It has to stay close to the original idea — a rewording
-that drifts too far is rejected as too dissimilar.
+rewording right after voting on it. Keep it close to the original idea. If it looks very
+different, you may be asked to confirm it.
 
 ## Submitting a statement
 
