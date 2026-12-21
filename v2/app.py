@@ -2013,8 +2013,10 @@ def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
     def polis_basic():
         if not polis_stats:
             return []
+        # n_participants counts people with at least one response (Pass included) in
+        # the Explore round, not everyone who joined: the page header counts those.
         return [
-            {'value': polis_stats['n_participants'], 'label': 'participants'},
+            {'value': polis_stats['n_participants'], 'label': 'people who responded'},
             {'value': polis_stats['n_votes'],        'label': 'votes cast'},
             {'value': polis_stats['n_statements'],
              'label': 'statements ({} seed)'.format(polis_stats['n_seed'])},
@@ -2035,7 +2037,7 @@ def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
                           _recommended_quantity(conv, 'featured_statements'))})
         if polis_stats:
             tiles.append({'value': polis_stats['n_statements'],   'label': 'candidate statements'})
-            tiles.append({'value': polis_stats['n_participants'], 'label': 'participants'})
+            tiles.append({'value': polis_stats['n_participants'], 'label': 'responded in Explore'})
 
     elif key in ('argument_mapping', 'cleanup'):
         confirmed, _ = get_featured_counts()
@@ -2059,7 +2061,7 @@ def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
             tiles.append({'value': phase6_stats['n_participants'], 'label': 'voted this round'})
             tiles.append({'value': phase6_stats['n_votes'],        'label': 'informed votes'})
         if polis_stats:
-            tiles.append({'value': polis_stats['n_participants'], 'label': 'round 1 participants'})
+            tiles.append({'value': polis_stats['n_participants'], 'label': 'responded in Explore'})
 
     else:  # preparation, public_results — show the headline totals
         tiles = polis_basic()

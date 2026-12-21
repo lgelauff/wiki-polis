@@ -106,7 +106,7 @@ def test_lifecycle_contract_exposes_phase_statistics(
         'key': 'submission',
         'label': 'Explore',
         'tiles': [
-            {'value': 9, 'label': 'participants', 'unit': None, 'note': None},
+            {'value': 9, 'label': 'people who responded', 'unit': None, 'note': None},
             {'value': 27, 'label': 'votes cast', 'unit': None, 'note': None},
             {'value': 4, 'label': 'statements (1 seed)', 'unit': None, 'note': None},
             {'value': 3, 'label': 'avg votes / person', 'unit': None, 'note': None},
