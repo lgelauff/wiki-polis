@@ -2596,10 +2596,16 @@ export interface components {
                     key: string;
                     label: string;
                     tiles: {
+                        /** @description Names the tile; the SPA translates it by this (#454). label and note are English fallbacks. */
+                        key: string;
                         value: number | string;
+                        /** @description The numbers the tile's message takes, in order */
+                        params: number[];
                         label: string;
                         unit: string | null;
                         note: string | null;
+                        /** @description The numbers the note's message takes; null when there is no note */
+                        noteParams: null | number[];
                     }[];
                 }[];
                 informedVoting: null | {

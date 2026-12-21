@@ -1996,7 +1996,13 @@ def _argument_stats(conv):
 
 def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
                  get_featured_counts=None, get_argument_stats=None):
-    """Stat tiles for a single phase `key` (#165). Each tile is {value, label, unit?, note?}.
+    """Stat tiles for a single phase `key` (#165). Each tile is
+    {key, value, params, label, note?, noteParams?}.
+
+    `key` names the tile and `params` are the numbers its message needs (#454): the SPA
+    translates the tile from those (server-labels.ts, TILE_LABEL_MESSAGES). `label` and
+    `note` are the same text in English, kept only as the fallback for an identifier the
+    SPA does not know.
 
     Polis-derived tiles (vote/participant counts) are omitted when polis_stats is
     None; the payload signals that separately as `statistics.upstreamUnavailable`,
@@ -2010,16 +2016,22 @@ def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
     get_featured_counts = get_featured_counts or (lambda: _featured_counts(conv))
     get_argument_stats  = get_argument_stats  or (lambda: _argument_stats(conv))
 
+    def tile(tile_key, value, label, params=None, note=None, note_params=None):
+        return {'key': tile_key, 'value': value, 'label': label,
+                'params': [value] if params is None else params,
+                'note': note, 'noteParams': note_params}
+
     def polis_basic():
         if not polis_stats:
             return []
         # n_participants counts people with at least one response (Pass included) in
         # the Explore round, not everyone who joined: the page header counts those.
         return [
-            {'value': polis_stats['n_participants'], 'label': 'people who responded'},
-            {'value': polis_stats['n_votes'],        'label': 'votes cast'},
-            {'value': polis_stats['n_statements'],
-             'label': 'statements ({} seed)'.format(polis_stats['n_seed'])},
+            tile('responded',  polis_stats['n_participants'], 'people who responded'),
+            tile('votes_cast', polis_stats['n_votes'],        'votes cast'),
+            tile('statements', polis_stats['n_statements'],
+                 'statements ({} seed)'.format(polis_stats['n_seed']),
+                 params=[polis_stats['n_statements'], polis_stats['n_seed']]),
         ]
 
     tiles = []
@@ -2027,27 +2039,27 @@ def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
     if key == 'submission':
         tiles = polis_basic()
         if polis_stats:
-            tiles.append({'value': polis_stats['avg_votes'],    'label': 'avg votes / person'})
-            tiles.append({'value': polis_stats['median_votes'], 'label': 'median votes / person'})
+            tiles.append(tile('avg_votes',    polis_stats['avg_votes'],    'avg votes / person'))
+            tiles.append(tile('median_votes', polis_stats['median_votes'], 'median votes / person'))
 
     elif key == 'featured_selection':
         confirmed, _ = get_featured_counts()
-        tiles.append({'value': confirmed, 'label': 'featured selected',
-                      'note': '{} recommended'.format(
-                          _recommended_quantity(conv, 'featured_statements'))})
+        recommended = _recommended_quantity(conv, 'featured_statements')
+        tiles.append(tile('featured_selected', confirmed, 'featured selected',
+                          note='{} recommended'.format(recommended), note_params=[recommended]))
         if polis_stats:
-            tiles.append({'value': polis_stats['n_statements'],   'label': 'candidate statements'})
-            tiles.append({'value': polis_stats['n_participants'], 'label': 'responded in Explore'})
+            tiles.append(tile('candidate_statements', polis_stats['n_statements'],   'candidate statements'))
+            tiles.append(tile('responded_explore',    polis_stats['n_participants'], 'responded in Explore'))
 
     elif key in ('argument_mapping', 'cleanup'):
         confirmed, _ = get_featured_counts()
         a = get_argument_stats()
-        tiles.append({'value': confirmed,          'label': 'featured statements'})
-        tiles.append({'value': a['n_pro'],         'label': 'pro arguments'})
-        tiles.append({'value': a['n_con'],         'label': 'con arguments'})
-        tiles.append({'value': a['n_contributors'], 'label': 'contributors'})
+        tiles.append(tile('featured_statements', confirmed,           'featured statements'))
+        tiles.append(tile('pro_arguments',       a['n_pro'],          'pro arguments'))
+        tiles.append(tile('con_arguments',       a['n_con'],          'con arguments'))
+        tiles.append(tile('contributors',        a['n_contributors'], 'contributors'))
         if key == 'argument_mapping':
-            tiles.append({'value': a['n_raters'],  'label': 'rating arguments'})
+            tiles.append(tile('rating_arguments', a['n_raters'],      'rating arguments'))
 
     elif key == 'informed_voting':
         confirmed, _ = get_featured_counts()
@@ -2056,12 +2068,13 @@ def _phase_tiles(conv, key, polis_stats, phase6_stats=None,
                           FeaturedStatement.confirmed_by_admin.is_(True),
                           FeaturedStatement.phase6_polis_statement_id.isnot(None))
                   .count())
-        tiles.append({'value': '{}/{}'.format(seeded, confirmed), 'label': 'statements seeded'})
+        tiles.append(tile('statements_seeded', '{}/{}'.format(seeded, confirmed), 'statements seeded',
+                          params=[seeded, confirmed]))
         if phase6_stats:
-            tiles.append({'value': phase6_stats['n_participants'], 'label': 'voted this round'})
-            tiles.append({'value': phase6_stats['n_votes'],        'label': 'informed votes'})
+            tiles.append(tile('voted_this_round', phase6_stats['n_participants'], 'voted this round'))
+            tiles.append(tile('informed_votes',   phase6_stats['n_votes'],        'informed votes'))
         if polis_stats:
-            tiles.append({'value': polis_stats['n_participants'], 'label': 'responded in Explore'})
+            tiles.append(tile('responded_explore', polis_stats['n_participants'], 'responded in Explore'))
 
     else:  # preparation, public_results — show the headline totals
         tiles = polis_basic()
@@ -6004,10 +6017,13 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
                 'key': group['key'],
                 'label': group['label'],
                 'tiles': [{
+                    'key': tile['key'],
                     'value': tile['value'],
+                    'params': tile['params'],
                     'label': tile['label'],
                     'unit': tile.get('unit'),
                     'note': tile.get('note'),
+                    'noteParams': tile.get('noteParams'),
                 } for tile in group['tiles']],
             } for group in phase_groups],
             'informedVoting': informed_summary,

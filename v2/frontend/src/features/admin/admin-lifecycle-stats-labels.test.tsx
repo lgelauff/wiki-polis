@@ -65,3 +65,37 @@ test('under qqx the phase group names are message keys, not the server English',
   expect(names).toHaveLength(2);
   for (const name of names) expect(name).toMatch(/^\(.+\)$/);
 });
+
+/** One tile per identifier the server sends (app._phase_tiles), each with its English label. */
+const TILES: [string, string, number[], number[] | null][] = [
+  ['responded', 'people who responded', [12], null],
+  ['votes_cast', 'votes cast', [80], null],
+  ['statements', 'statements (2 seed)', [9, 2], null],
+  ['avg_votes', 'avg votes / person', [6.5], null],
+  ['median_votes', 'median votes / person', [6], null],
+  ['featured_selected', 'featured selected', [3], [5]],
+  ['candidate_statements', 'candidate statements', [9], null],
+  ['responded_explore', 'responded in Explore', [12], null],
+  ['featured_statements', 'featured statements', [3], null],
+  ['pro_arguments', 'pro arguments', [4], null],
+  ['con_arguments', 'con arguments', [2], null],
+  ['contributors', 'contributors', [3], null],
+  ['rating_arguments', 'rating arguments', [5], null],
+  ['statements_seeded', 'statements seeded', [2, 3], null],
+  ['voted_this_round', 'voted this round', [4], null],
+  ['informed_votes', 'informed votes', [30], null],
+];
+
+test('under qqx every tile label and note is a message key, not the server English', async () => {
+  const tiles = TILES.map(([key, label, params, noteParams], index) => ({
+    key, value: index + 1, label, unit: null, params, noteParams,
+    note: noteParams ? `${noteParams[0]} recommended` : null,
+  })) as unknown as Group['tiles'];
+  const container = await renderQqx(lifecycle([{key: 'submission', label: 'Explore', tiles}]));
+  const labels = [...container.querySelectorAll('.phase-stat-label')];
+  expect(labels).toHaveLength(TILES.length);
+  for (const label of labels) expect(label.firstChild?.textContent).toMatch(/^\(.+\)$/);
+  const notes = [...container.querySelectorAll('.phase-stat-note')].map((node) => node.textContent);
+  expect(notes).toHaveLength(1);
+  for (const note of notes) expect(note).toMatch(/^\(.+\)$/);
+});

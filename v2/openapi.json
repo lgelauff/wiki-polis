@@ -1769,8 +1769,12 @@
             "upstreamUnavailable": {"type": "boolean"},
             "groups": {"type": "array", "items": {"type": "object", "required": ["key", "label", "tiles"], "additionalProperties": false, "properties": {
               "key": {"type": "string"}, "label": {"type": "string"},
-              "tiles": {"type": "array", "items": {"type": "object", "required": ["value", "label", "unit", "note"], "additionalProperties": false, "properties": {
-                "value": {"oneOf": [{"type": "integer"}, {"type": "number"}, {"type": "string"}]}, "label": {"type": "string"}, "unit": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}
+              "tiles": {"type": "array", "items": {"type": "object", "required": ["key", "value", "params", "label", "unit", "note", "noteParams"], "additionalProperties": false, "properties": {
+                "key": {"type": "string", "description": "Names the tile; the SPA translates it by this (#454). label and note are English fallbacks."},
+                "value": {"oneOf": [{"type": "integer"}, {"type": "number"}, {"type": "string"}]},
+                "params": {"type": "array", "items": {"type": "number"}, "description": "The numbers the tile's message takes, in order"},
+                "label": {"type": "string"}, "unit": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]},
+                "noteParams": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"type": "number"}}], "description": "The numbers the note's message takes; null when there is no note"}
               }}}
             }}},
             "informedVoting": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["participants", "statementCount", "largestShift", "excludedStatementCount", "excludedParticipantCount"], "additionalProperties": false, "properties": {

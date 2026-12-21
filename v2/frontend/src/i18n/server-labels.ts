@@ -237,6 +237,52 @@ const PUBLICATION_READINESS_MESSAGES: Record<string, string> = {
 export const publicationReadinessLabel = (msg: Message, id: string | null | undefined, serverLabel?: string | null) =>
   resolve(PUBLICATION_READINESS_MESSAGES, msg, id, serverLabel);
 
+/** The Overview's phase statistic tiles, by the `key` the lifecycle read sends for each
+ *  (`app._phase_tiles`). The tile's `params` fill the label's message, `noteParams` the
+ *  note's; the English `label` and `note` beside them are only the fallback for a tile
+ *  this table does not know. `tests/test_phase_stats.py` reads the identifiers below and
+ *  fails for a tile the server sends without an entry here. */
+const TILE_LABEL_MESSAGES: Record<string, string> = {
+  responded: 'adminconv-tile-responded',
+  votes_cast: 'adminconv-tile-votes-cast',
+  statements: 'adminconv-tile-statements',
+  avg_votes: 'adminconv-tile-avg-votes',
+  median_votes: 'adminconv-tile-median-votes',
+  featured_selected: 'adminconv-tile-featured-selected',
+  candidate_statements: 'adminconv-tile-candidate-statements',
+  responded_explore: 'adminconv-tile-responded-explore',
+  featured_statements: 'adminconv-tile-featured-statements',
+  pro_arguments: 'adminconv-tile-pro-arguments',
+  con_arguments: 'adminconv-tile-con-arguments',
+  contributors: 'adminconv-tile-contributors',
+  rating_arguments: 'adminconv-tile-rating-arguments',
+  statements_seeded: 'adminconv-tile-statements-seeded',
+  voted_this_round: 'adminconv-tile-voted-this-round',
+  informed_votes: 'adminconv-tile-informed-votes',
+};
+
+const TILE_NOTE_MESSAGES: Record<string, string> = {
+  featured_selected: 'adminconv-tile-featured-recommended',
+};
+
+type StatTile = components['schemas']['AdminLifecycle']['statistics']['groups'][number]['tiles'][number];
+
+function resolveWith(table: Record<string, string>, msg: Message, id: string, params: number[], fallback: string): string {
+  const key = Object.hasOwn(table, id) ? table[id] : undefined;
+  if (key) {
+    const text = msg(key, ...params);
+    if (text !== key) return text;
+  }
+  return fallback;
+}
+
+export const tileLabel = (msg: Message, tile: StatTile) =>
+  resolveWith(TILE_LABEL_MESSAGES, msg, tile.key, tile.params, tile.label);
+
+/** null when the tile has no note. */
+export const tileNote = (msg: Message, tile: StatTile) =>
+  tile.note === null ? null : resolveWith(TILE_NOTE_MESSAGES, msg, tile.key, tile.noteParams ?? [], tile.note);
+
 /** Rule 4 of `plan_i18n.md`: an API error's `message` is for developers, never for the page.
  *
  *  Each form that can fail maps the error's `code` to its own copy, and anything it does not
