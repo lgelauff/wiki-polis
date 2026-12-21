@@ -88,7 +88,8 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
   const columnsId = useId();
   const view = report.answerPairs ?? null;
   const offered = new Set(view?.pairs.flatMap((pair) => pair.quadrants.belowFloor ? [] : [`${pair.a}:${pair.b}`, `${pair.b}:${pair.a}`]));
-  const divisive = landscape ? mostDivisive(report).map((statement) => statement.featuredStatementId) : [];
+  // The pairs are of featured statements, by their featured id (#760: a row may have none).
+  const divisive = landscape ? mostDivisive(report).flatMap((statement) => statement.featuredStatementId ?? []) : [];
   const split = divisive.length > 1 && offered.has(`${divisive[0]}:${divisive[1]}`) ? {a: divisive[0]!, b: divisive[1]!} : null;
   const first = split ?? view?.default ?? view?.pairs[0] ?? null;
   const [rows, setRows] = useState<number | null>(first?.a ?? null);
@@ -96,7 +97,8 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
   const [withPass, setWithPass] = useState(false);
   if (!view || rows === null || columns === null) return null;
   const ids = new Set(view.pairs.flatMap((pair) => [pair.a, pair.b]));
-  const statements = report.statements.filter((statement) => ids.has(statement.featuredStatementId));
+  const statements = report.statements.flatMap((statement) =>
+    statement.featuredStatementId !== null && ids.has(statement.featuredStatementId) ? [{...statement, featuredStatementId: statement.featuredStatementId}] : []);
   const byId = new Map(statements.map((statement) => [statement.featuredStatementId, statement]));
   const stored = view.pairs.find((pair) => (pair.a === rows && pair.b === columns) || (pair.a === columns && pair.b === rows));
   if (!stored) return null;

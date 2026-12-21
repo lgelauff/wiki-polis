@@ -15,6 +15,7 @@ def _results(*, pg_available=True):
     return {
         'statements': [{
             'fs_id': 8,
+            'statement_id': 108,
             'text': 'Communities should share infrastructure.',
             'p2': {
                 'n_agree': 12, 'n_pass': 3, 'n_disagree': 5, 'n_voters': 20,
@@ -668,6 +669,9 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
     assert [row['featuredStatementId'] for row in data['statements']] == [
         row.id for row in featured
     ]
+    # With an informed vote every row is a featured statement; its identity is still the
+    # Explore statement id (#760).
+    assert [row['statementId'] for row in data['statements']] == [11, 12, 13, 14]
     assert all(row['initial'] is None and row['agreementShift'] is None
                for row in data['statements'])
 

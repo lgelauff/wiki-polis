@@ -615,6 +615,7 @@ export const handlers = [
         dataAvailability: {detailedCounts: true, opinionGroups: true, personalLens: false, responseFloor: 10},
         moderation: {excludedStatements: 1, excludedParticipants: 0},
         statements: [{
+          statementId: 131,
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           originalStatement: null,

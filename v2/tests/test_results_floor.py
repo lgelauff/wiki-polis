@@ -21,7 +21,7 @@ def _row(fs_id, p2, p6, shift=None):
         return {'n_agree': agree, 'n_pass': pass_, 'n_disagree': disagree,
                 'n_voters': agree + pass_ + disagree}
     return {
-        'fs_id': fs_id, 'text': f'Statement {fs_id}',
+        'fs_id': fs_id, 'statement_id': 100 + fs_id, 'text': f'Statement {fs_id}',
         'p2': counts(*p2) if p2 else None, 'p6': counts(*p6),
         'shift': shift, 'my_p6_vote': None,
     }

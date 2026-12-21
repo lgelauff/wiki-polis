@@ -1011,6 +1011,8 @@ def _build_phase6_results(
             # A corrected statement's round-1 text (#600), for the report's diff.
             'original_text': corrected.original if corrected else None,
             'fs_id':       fs.id,
+            # The row's identity in the report (#760): the Explore round's statement id.
+            'statement_id': p2_tid,
             'number':      p2_tid,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
@@ -1041,14 +1043,22 @@ def _build_phase6_results(
     }
 
 
-def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = None) -> dict | None:
-    """The report's results before the informed opinion round (#598).
+def _build_explore_results(
+    conv, results_filter: 'Phase6ResultsFilter | None' = None,
+    listed_tids: 'list[int] | None' = None,
+) -> dict | None:
+    """The report's results from the Explore round alone (#598).
 
-    Same shape as ``_build_phase6_results``, from the Explore round alone: the confirmed
-    featured statements with their Explore counts ('p2', exact and unfloored, like the
-    Phase 6 builder's; services.results_report applies the reporting rules), no 'p6'.
-    ``results_filter`` holds the Explore round's exclusions. Returns None without
-    confirmed featured statements.
+    Same shape as ``_build_phase6_results``, with Explore counts ('p2', exact and
+    unfloored, like the Phase 6 builder's; services.results_report applies the reporting
+    rules) and no 'p6'. ``results_filter`` holds the Explore round's exclusions.
+
+    Which statements: on a route with an informed vote, the confirmed featured statements
+    (a preview before that round). On a route without one, every approved Explore
+    statement except the meta statements (#760, owner decision), or ``listed_tids``, the
+    list saved when the report was published. A row that is also a confirmed featured
+    statement keeps its ``fs_id``, so its arguments go with it; the others have ``fs_id``
+    None. Returns None without statements, or when the Explore statements cannot be read.
     """
     filt = results_filter or Phase6ResultsFilter.empty()
     confirmed = [
@@ -1059,12 +1069,28 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         and fs.polis_statement_id not in filt.excluded_tids
         and fs.statement_text
     ]
-    if not confirmed:
-        return None
     zinvite = conv.polis_id
-    tids = [fs.polis_statement_id for fs in confirmed]
     excluded_pids = list(filt.excluded_pids)
     client = _polis_server_client()
+    if not _route_has_phase(conv, 'informed_voting'):
+        if not zinvite:
+            return None
+        texts = _explore_statement_texts(conv)
+        if texts is None:
+            return None
+        if listed_tids is None:
+            listed = sorted(_listed_explore_tids(texts, filt))
+        else:
+            # Published: the saved list, with the texts the voting service has for them.
+            listed = sorted(tid for tid in listed_tids if texts['all'].get(tid))
+        featured_by_tid = {fs.polis_statement_id: fs for fs in confirmed}
+        # Explore order: the statement number.
+        rows = [(tid, featured_by_tid.get(tid), texts['all'][tid]) for tid in listed]
+    else:
+        rows = [(fs.polis_statement_id, fs, fs.statement_text) for fs in confirmed]
+    if not rows:
+        return None
+    tids = [tid for tid, _fs, _text in rows]
 
     def _fetch_explore_aggregate():
         counts = client.get_phase6_vote_counts(zinvite, tids, excluded_pids)
@@ -1082,19 +1108,18 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     corrected_by_tid = corrections(db.session, conv.id)
     return {
         'statements': [{
-            'text': (corrected_by_tid[fs.polis_statement_id].latest
-                     if fs.polis_statement_id in corrected_by_tid else fs.statement_text),
-            'original_text': (corrected_by_tid[fs.polis_statement_id].original
-                              if fs.polis_statement_id in corrected_by_tid else None),
-            'fs_id': fs.id,
-            'number': fs.polis_statement_id,
-            'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
+            'text': corrected_by_tid[tid].latest if tid in corrected_by_tid else text,
+            'original_text': corrected_by_tid[tid].original if tid in corrected_by_tid else None,
+            'fs_id': fs.id if fs is not None else None,
+            'statement_id': tid,
+            'number': tid,
+            'p2': dict(counts.get(tid, empty)) if counts is not None else None,
             'p6': None,
             'shift': None,
             'my_p2_vote': None,
             'my_p6_vote': None,
             'my_group_votes': None,
-        } for fs in confirmed],
+        } for tid, fs, text in rows],
         'p6_participants': None,
         'p2_participants': agg['total'],
         'personal_lens_available': False,
@@ -1105,6 +1130,54 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         'pg_available': counts is not None,
         'informed_round': False,
     }
+
+
+def _explore_statement_texts(conv, *, cached: bool = True) -> dict | None:
+    """The Explore round's non-meta statements, for a report without an informed vote
+    (#760): {'approved': set of tids, 'all': tid to the voting service's text, every
+    moderation state}. None when the statements cannot be read.
+
+    Read through the aggregate cache, as the report's other Polis reads are, unless
+    ``cached`` is False (publication reads it fresh). The cache holds the voting service's
+    text only; the caller applies corrections.
+    """
+    def _read():
+        try:
+            rows = _polis_server_client().get_statements(conv.polis_id)
+        except Exception as exc:
+            # The class name only: an exception text is not ours to vouch for.
+            current_app.logger.warning(
+                'explore statements unavailable: conversation_id=%s error=%s',
+                conv.id, type(exc).__name__,
+            )
+            return None
+        if not (isinstance(rows, tuple) and len(rows) == 3):
+            return None
+        pending, approved, hidden = rows
+        texts = {
+            int(row['tid']): row.get('txt') or ''
+            for row in [*pending, *approved, *hidden]
+            if row.get('tid') is not None and not row.get('is_meta')
+        }
+        return {
+            'approved': {int(row['tid']) for row in approved
+                         if row.get('tid') is not None and not row.get('is_meta')},
+            'all': texts,
+        }
+
+    if not cached:
+        return _read()
+    return _phase6_agg_cached(
+        ('explore-statements', conv.id, conv.polis_id), _read,
+        cacheable=lambda value: value is not None,
+    )
+
+
+def _listed_explore_tids(texts: dict, filt: 'Phase6ResultsFilter') -> set[int]:
+    """The statements a report without an informed vote lists (#760): approved, not meta,
+    not excluded by the filter, with a text."""
+    return {tid for tid in texts['approved']
+            if tid not in filt.excluded_tids and texts['all'].get(tid)}
 
 
 _REPORT_ARGUMENTS_PER_SIDE = 3
@@ -1119,7 +1192,8 @@ def _attach_report_arguments(results: dict | None, *, per_side: int | None = _RE
     """
     if not results or not results.get('statements'):
         return
-    fs_ids = [row['fs_id'] for row in results['statements']]
+    # A row without a featured statement (#760) has no arguments.
+    fs_ids = [row['fs_id'] for row in results['statements'] if row.get('fs_id') is not None]
     arguments = (
         Argument.query
         .filter(Argument.featured_statement_id.in_(fs_ids), Argument.hidden.is_(False))
@@ -1189,9 +1263,15 @@ def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
     if not _route_has_phase(conv, 'informed_voting'):
         filt = _read_hidden_statements_filter(conv, conv.polis_id)
-        if filt is None:
+        texts = _explore_statement_texts(conv, cached=False) if filt is not None else None
+        if filt is None or texts is None:
             abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
-        conv.report_filter_snapshot = {'round': 'submission', **filt.to_snapshot()}
+        # The statements the report lists, saved with it (#760): moderation in Polis after
+        # publication leaves the published list as it was.
+        conv.report_filter_snapshot = {
+            'round': 'submission', **filt.to_snapshot(),
+            'listed_tids': sorted(_listed_explore_tids(texts, filt)),
+        }
         return filt
     filt = _current_phase6_results_filter(conv)
     conv.report_filter_snapshot = filt.to_snapshot()
@@ -1206,7 +1286,13 @@ def _published_explore_results(conv) -> dict | None:
         # Older publications saved only a Phase 6 filter. Recover with the current
         # Explore moderation decisions and keep the published record read-only.
         filt = _read_hidden_statements_filter(conv, conv.polis_id)
-    return _build_explore_results(conv, filt) if filt is not None else None
+    if filt is None:
+        return None
+    # Published before the list was saved (#760): the approved statements as they are now.
+    listed = snapshot.get('listed_tids') if isinstance(snapshot, dict) else None
+    return _build_explore_results(
+        conv, filt, [int(tid) for tid in listed] if isinstance(listed, list) else None,
+    )
 
 
 def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:

@@ -448,7 +448,7 @@ def test_the_report_itself_drops_own_answers_for_a_reader_without_a_participatio
     _closed(conversation)
     marked = {
         'statements': [{
-            'fs_id': 8, 'text': 'A statement',
+            'fs_id': 8, 'statement_id': 108, 'text': 'A statement',
             'p2': None, 'p6': {'n_agree': 14, 'n_pass': 4, 'n_disagree': 2, 'n_voters': 20},
             'shift': None, 'my_p2_vote': DISAGREE, 'my_p6_vote': AGREE,
         }],
@@ -1157,7 +1157,7 @@ def test_the_report_drops_the_tables_its_reader_may_not_have(
         db.session.commit()
     marked = {
         'statements': [{
-            'fs_id': 8, 'text': 'A statement', 'p2': None,
+            'fs_id': 8, 'statement_id': 108, 'text': 'A statement', 'p2': None,
             'p6': {'n_agree': 14, 'n_pass': 4, 'n_disagree': 2, 'n_voters': 20},
             'my_p2_vote': DISAGREE, 'my_p6_vote': AGREE,
         }],

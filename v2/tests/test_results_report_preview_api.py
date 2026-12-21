@@ -112,10 +112,10 @@ def test_preview_rows_are_sorted_by_shift_like_the_report(admin_client, conversa
     base = _results()
     row = base['statements'][0]
     base['statements'] = [
-        {**row, 'fs_id': 1, 'shift': 2.0},
-        {**row, 'fs_id': 2, 'shift': -15.0},
-        {**row, 'fs_id': 3, 'shift': None},
-        {**row, 'fs_id': 4, 'shift': 8.0},
+        {**row, 'fs_id': 1, 'statement_id': 101, 'shift': 2.0},
+        {**row, 'fs_id': 2, 'statement_id': 102, 'shift': -15.0},
+        {**row, 'fs_id': 3, 'statement_id': 103, 'shift': None},
+        {**row, 'fs_id': 4, 'statement_id': 104, 'shift': 8.0},
     ]
 
     with patch('app._build_phase6_results', return_value=base):
