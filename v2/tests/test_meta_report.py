@@ -12,7 +12,9 @@ import pytest
 from flask import g
 
 import app as app_module
-from db import ACCOUNT_KIND_VOUCHER, AdminRole, Participant, Participation, db
+from db import (
+    ACCOUNT_KIND_VOUCHER, AdminRole, FeaturedStatement, Participant, Participation, db,
+)
 from services import meta_report, opinion_results
 from services.polis_math import OpinionGroup, RoundOpinionMath, parse_round_opinion_math
 from tests.conftest import login
@@ -628,6 +630,10 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
     conversation.phase_route = 'default_7'
     conversation.phase_submission = False
     conversation.phase_personal_results = True
+    # Publishing early from Featured selection needs a confirmed featured statement.
+    db.session.add(FeaturedStatement(
+        conversation_id=conversation.id, polis_statement_id=1, confirmed_by_admin=True,
+    ))
     db.session.commit()
     admin = _as(app, 'site-admin')
     # The answer's lifecycle would read the mocked Polis stats; it is not what is tested.
