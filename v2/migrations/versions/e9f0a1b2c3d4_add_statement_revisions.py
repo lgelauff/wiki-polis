@@ -1,7 +1,7 @@
 """statements can be corrected; corrections are kept per statement (#600)
 
 Revision ID: e9f0a1b2c3d4
-Revises: d8e9f0a1b2c3
+Revises: ec8d7db6715c
 Create Date: 2026-12-14 03:00:00.000000
 
 Adds the ``statement_revisions`` table: one row per correction of a statement's text,
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 
 revision = 'e9f0a1b2c3d4'
-down_revision = 'd8e9f0a1b2c3'
+down_revision = 'ec8d7db6715c'
 branch_labels = None
 depends_on = None
 
