@@ -24,8 +24,9 @@ def _url(conversation):
     return f'/api/v1/admin/conversations/{conversation.id}/report-preview'
 
 
-def _server(*, counts, hidden=(), participants=30):
-    """A Polis stats client: Explore counts per tid, and the hidden Explore statements."""
+def _server(*, counts, hidden=(), approved=(), participants=30):
+    """A Polis stats client: Explore counts per tid, and the approved and hidden Explore
+    statements."""
     server = MagicMock()
     server.get_phase6_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: counts[tid] for tid in tids if tid in counts}
@@ -34,7 +35,8 @@ def _server(*, counts, hidden=(), participants=30):
     server.get_polis_stats.return_value = None
     server.get_valid_vote_count.return_value = 120
     server.get_statements.return_value = (
-        [], [], [{'tid': tid, 'txt': 'hidden'} for tid in hidden],
+        [], [{'tid': tid, 'txt': f'Statement {tid}'} for tid in approved],
+        [{'tid': tid, 'txt': f'Statement {tid}'} for tid in hidden],
     )
     return server
 
@@ -208,21 +210,34 @@ def test_explore_results_degrade_without_the_results_database(admin_client, conv
 def test_a_route_without_the_informed_round_skips_it(admin_client, conversation):
     conversation.phase_route = 'no_informed_vote'
     _after_arguments(conversation)
-    _featured(conversation)
+    one = _featured(conversation)[0]
+    _with_arguments(one)
+    server = _server(counts={1: _counts(12, 5, 3), 5: _counts(9, 1, 0)}, approved=(1, 5, 6))
+    # Tid 6 is a meta statement: never a row (#760).
+    server.get_statements.return_value[1][2]['is_meta'] = True
 
-    with patch('app._polis_server_client',
-               return_value=_server(counts={1: _counts(12, 5, 3)})):
+    with patch('app._polis_server_client', return_value=server):
         data = admin_client.get(_url(conversation)).get_json()['data']
 
     assert data['dataAvailability']['informedRound'] == 'skipped'
-    assert data['context']['sources'] == ['submission']
+    assert data['context']['sources'] == ['submission', 'argument_mapping']
+    # Every approved Explore statement, featured or not, in Explore order (#760).
+    assert [(row['statementId'], row['featuredStatementId']) for row in data['statements']] == [
+        (1, one.id), (5, None),
+    ]
+    by_tid = {row['statementId']: row for row in data['statements']}
+    assert by_tid[5]['statement'] == 'Statement 5'
+    assert by_tid[5]['number'] == 5
+    assert by_tid[5]['initial']['percentages']['agree'] == {'lower': 90, 'upper': 100}
+    assert by_tid[1]['arguments']['for'] == ['Strong reason for']
+    assert by_tid[5]['arguments'] == {'for': [], 'against': []}
 
 
 # The public results payload's keys before #598; the preview adds to them, nothing else does.
 _PUBLIC_CONTEXT = {'phase', 'status', 'method'}
 _PUBLIC_AVAILABILITY = {'detailedCounts', 'opinionGroups', 'personalLens', 'responseFloor'}
 _PUBLIC_STATEMENT = {
-    'featuredStatementId', 'statement', 'initial', 'informed', 'agreementShift',
+    'statementId', 'featuredStatementId', 'statement', 'initial', 'informed', 'agreementShift',
     'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
     'originalStatement',
     'clearMajority',                                 # #699: the server's clear-majority listing
@@ -248,7 +263,7 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     db.session.commit()
     one, *_ = _featured(conversation)
     _with_arguments(one)
-    server = _server(counts={1: _counts(12, 5, 3)}, hidden={2, 3})
+    server = _server(counts={1: _counts(12, 5, 3)}, hidden={2, 3}, approved=(1,))
 
     with patch('app._polis_server_client', return_value=server):
         data = client.get('/api/v1/conversations/test-conv/results').get_json()['data']
@@ -271,8 +286,9 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     assert row['informed'] is None
     assert row['agreementShift'] is None
     assert 'Strong reason for' not in json.dumps(data)
-    # Once for the moderation filter, once for the timeline's statement counts (#728).
-    assert server.get_statements.call_args_list == [call(conversation.polis_id)] * 2
+    # For the moderation filter, the listed statements (#760: no list was saved at
+    # publication) and the timeline's statement counts (#728).
+    assert server.get_statements.call_args_list == [call(conversation.polis_id)] * 3
     # The results read, then the timeline's responses over the published statements (#728).
     assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
     assert server.get_phase6_vote_counts.call_count == 2
@@ -299,7 +315,8 @@ def test_final_report_counts_the_timeline_and_numbers_its_statements(admin_clien
     })
     server.get_statements.return_value = (
         [{'tid': 7}],
-        [{'tid': 1}, {'tid': 2}, {'tid': 3}, {'tid': 9, 'is_meta': True}],
+        [{'tid': tid, 'txt': f'Statement {tid}'} for tid in (1, 2, 3)]
+        + [{'tid': 9, 'txt': 'Meta', 'is_meta': True}],
         [{'tid': 5}],
     )
 
@@ -378,6 +395,58 @@ def test_statement_families_show_a_corrected_statement_in_its_latest_wording(adm
     ]
 
 
+def test_a_report_without_an_informed_vote_lists_every_approved_statement(admin_client, conversation):
+    """#760: on the short route with nothing featured, the published report lists the
+    approved Explore statements in Explore order: not the meta statements, not pending or
+    hidden ones, and only those saved at publication. A corrected statement shows its
+    latest wording, as a featured one does; the row's number is its Explore one."""
+    conversation.phase_route = 'short_results'
+    conversation.active = False
+    conversation.phase_public_results = True
+    conversation.closed_at = datetime.now(timezone.utc)
+    conversation.report_filter_snapshot = {
+        'round': 'submission', 'excluded_tids': [3], 'excluded_pids': [], 'listed_tids': [2, 5, 1],
+    }
+    db.session.add(StatementRevision(conversation_id=conversation.id, polis_statement_id=5,
+                                     old_text='Statement 5', new_text='Statement five'))
+    db.session.commit()
+    server = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1), 5: _counts(10, 0, 0)},
+                     hidden={3}, approved=(1, 2, 5, 6))
+    server.get_statements.return_value[0].append({'tid': 7, 'txt': 'Pending'})
+
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
+
+    assert data['resultsAvailable'] is True
+    assert data['dataAvailability']['informedRound'] == 'skipped'
+    assert [(row['statementId'], row['featuredStatementId'], row['number'], row['statement'])
+            for row in data['statements']] == [
+        (1, None, 1, 'Statement 1'), (2, None, 2, 'Statement 2'), (5, None, 5, 'Statement five'),
+    ]
+    assert data['statements'][2]['originalStatement'] == 'Statement 5'
+    assert data['statements'][0]['initial']['counts']['voters'] == 20
+    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1, 2, 5], [])
+
+
+def test_the_published_list_leaves_out_meta_and_unapproved_statements(admin_client, conversation):
+    """#760: what publication saves is the approved, non-meta statements the filter keeps."""
+    conversation.phase_route = 'short_results'
+    conversation.phase_public_results = True
+    db.session.commit()
+    server = _server(counts={}, hidden={3}, approved=(1, 2, 6))
+    server.get_statements.return_value[1][2]['is_meta'] = True
+    server.get_statements.return_value[0].append({'tid': 7, 'txt': 'Pending'})
+
+    with patch('app._polis_server_client', return_value=server):
+        response = admin_client.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication',
+            json=_PUBLICATION_CHECKS,
+        )
+    assert response.status_code == 201
+    db.session.refresh(conversation)
+    assert conversation.report_filter_snapshot['listed_tids'] == [1, 2]
+
+
 def test_public_report_carries_no_statement_families(client, conversation):
     server = _closed_with_families(conversation)
 
@@ -424,7 +493,8 @@ def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
     conversation.phase_public_results = True
     db.session.commit()
     one, two, _, _ = _featured(conversation)
-    server = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={3})
+    server = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={3},
+                     approved=(1, 2))
 
     with patch('app._polis_server_client', return_value=server):
         response = admin_client.post(
@@ -436,6 +506,7 @@ def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
     # No meta statement in this process: an empty list of them is saved with the filter.
     assert conversation.report_filter_snapshot == {
         'round': 'submission', 'excluded_tids': [3], 'excluded_pids': [],
+        'listed_tids': [1, 2],
         'explore_meta': {'statements': [], 'counts': [], 'groups': None},
     }
     assert conversation.closed_at is not None
@@ -443,8 +514,10 @@ def test_explore_report_uses_the_moderation_filter_frozen_at_publication(
 
     with patch('app._polis_server_client', return_value=server):
         published = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
-    # Moderation changes after publication: tid 1 is hidden now, tid 3 is not.
-    changed = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={1})
+    # Moderation changes after publication: tid 1 is hidden now, tid 3 is not, and tid 8
+    # is newly approved (#760: the saved list holds).
+    changed = _server(counts={1: _counts(12, 5, 3), 2: _counts(4, 2, 1)}, hidden={1},
+                      approved=(2, 3, 8))
     with patch('app._polis_server_client', return_value=changed):
         data = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 

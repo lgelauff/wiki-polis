@@ -12,7 +12,7 @@ type Statement = components['schemas']['ResultsStatement'];
 
 function statement(id: number, agree: number, viewerChoice: Statement['viewerChoice'] = null, voters: number | null = 20): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: null,
+    statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: null,
     informed: {
       counts: voters === null ? null : {agree: 0, pass: 0, disagree: 0, voters},
       percentages: {agree, pass: 10, disagree: 90 - agree}, belowFloor: false,

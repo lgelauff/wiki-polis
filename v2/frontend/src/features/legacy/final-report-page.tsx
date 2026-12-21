@@ -89,7 +89,7 @@ function ArgumentMap({report}: {report: Report}) {
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
       : <>
         <p className="muted report-rule">{msg('report-arguments-intro')}</p>
-        {rows.map(({statement}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
+        {rows.map(({statement}) => <div className="report-stmt-row" key={statement.statementId}>
           <p className="report-stmt-text"><StatementNumber statement={statement} /><StatementLine statement={statement} /></p>
           <CorrectedNote statement={statement} />
           <div className="p6-args-panel">

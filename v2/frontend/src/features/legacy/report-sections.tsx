@@ -242,7 +242,7 @@ function HighlightTable({report, statements, caption, side}: {
       </tr>
       {rounds.length > 1 && <tr>{rounds.map((round) => <th scope="col" className="report-hl-num" key={round}><PhaseSymbol phase={ROUND_PHASE[round]} /></th>)}</tr>}
     </thead>
-    <tbody>{statements.map((statement) => <tr key={statement.featuredStatementId}>
+    <tbody>{statements.map((statement) => <tr key={statement.statementId}>
       <th scope="row"><StatementNumber statement={statement} />{statement.statement}</th>
       {rounds.map((round) => {
         const shares = tallyOf(statement, round)?.percentages;
@@ -356,7 +356,7 @@ function SplitTable({report, statements}: {report: Report; statements: Statement
     </tr></thead>
     <tbody>{statements.map((statement) => {
       const shares = lastTally(report, statement)!.percentages!;
-      return <tr key={statement.featuredStatementId}>
+      return <tr key={statement.statementId}>
         <th scope="row"><StatementNumber statement={statement} />{statement.statement}</th>
         <td className="report-hl-num">{percentage(shares.agree)}</td>
         <td className="report-hl-num">{percentage(shares.disagree)}</td>
@@ -414,7 +414,7 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
 
 function CardList({report, statements, marked}: {report: Report; statements: Statement[]; marked?: boolean}) {
   const msg = useMessage();
-  const card = (statement: Statement) => <ResponseCard report={report} statement={statement} marked={marked ?? false} key={statement.featuredStatementId} />;
+  const card = (statement: Statement) => <ResponseCard report={report} statement={statement} marked={marked ?? false} key={statement.statementId} />;
   return <>
     {statements.slice(0, SECTION_ROWS).map(card)}
     {statements.length > SECTION_ROWS && <details className="report-more">
@@ -465,7 +465,7 @@ function ChangedResponses({report}: {report: Report}) {
   }).sort((left, right) => Number(left.few) - Number(right.few)
     || Math.abs(right.statement.agreementShift ?? 0) - Math.abs(left.statement.agreementShift ?? 0)
     || byNumber(left, right));
-  const card = ({statement, change}: typeof rows[number]) => <FlowCard key={statement.featuredStatementId} change={change}
+  const card = ({statement, change}: typeof rows[number]) => <FlowCard key={statement.statementId} change={change}
     statement={statement} floor={report.dataAvailability.responseFloor} personal={report.dataAvailability.personalLens}
     number={<StatementNumber statement={statement} />} shift={<ShiftNumber statement={statement} />} />;
   return <>

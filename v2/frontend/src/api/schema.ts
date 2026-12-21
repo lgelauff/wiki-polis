@@ -3781,7 +3781,10 @@ export interface components {
             side: "for" | "against";
         };
         ResultsStatement: {
-            featuredStatementId: number;
+            /** @description The row's identity: the statement's id in the Explore round (#760). */
+            statementId: number;
+            /** @description The featured statement this row is, or null. On a route without an informed vote the report lists every approved Explore statement except the meta statements, and only the featured ones among them have an id (#760). */
+            featuredStatementId: number | null;
             statement: string;
             /** @description The text before an organizer corrected a typo (#600); null if never corrected, and outside the report. */
             originalStatement: string | null;

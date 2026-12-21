@@ -3457,10 +3457,11 @@
       },
       "ResultsStatement": {
         "type": "object",
-        "required": ["featuredStatementId", "statement", "originalStatement", "number", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
+        "required": ["statementId", "featuredStatementId", "statement", "originalStatement", "number", "initial", "informed", "agreementShift", "clearMajority", "viewerChoice", "viewerGroupChoice", "viewerMatchesGroup", "personalDelta"],
         "additionalProperties": false,
         "properties": {
-          "featuredStatementId": {"type": "integer", "minimum": 1},
+          "statementId": {"type": "integer", "minimum": 0, "description": "The row's identity: the statement's id in the Explore round (#760)."},
+          "featuredStatementId": {"type": ["integer", "null"], "minimum": 1, "description": "The featured statement this row is, or null. On a route without an informed vote the report lists every approved Explore statement except the meta statements, and only the featured ones among them have an id (#760)."},
           "statement": {"type": "string"}, "originalStatement": {"type": ["string", "null"], "description": "The text before an organizer corrected a typo (#600); null if never corrected, and outside the report."},
           "number": {"type": ["integer", "null"], "minimum": 0, "description": "The statement number organizers see: its number in the Explore round. Null for a statement that was not in Explore."},
           "initial": {"oneOf": [{"$ref": "#/components/schemas/VoteTally"}, {"type": "null"}]},

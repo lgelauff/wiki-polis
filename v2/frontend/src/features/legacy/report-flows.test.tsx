@@ -21,7 +21,7 @@ const tally = {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentage
 
 function statement(id: number, number: number | null, shift: number | null = null): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally, informed: tally,
+    statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally, informed: tally,
     agreementShift: shift, clearMajority: {round: 'informed', side: 'for'},
     viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };

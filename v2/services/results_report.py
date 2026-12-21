@@ -132,7 +132,11 @@ def build_results_report(
     for row in results.get('statements', []):
         viewer_choice = _choice(row.get('my_p6_vote')) if personal_lens else None
         statements.append({
-            'featuredStatementId': row['fs_id'],
+            # The row's identity (#760): its Explore statement id. The featured statement
+            # id only where the row is a featured statement; on a route without an
+            # informed vote most rows are not.
+            'statementId': row['statement_id'],
+            'featuredStatementId': row.get('fs_id'),
             'statement': row['text'],
             # A corrected statement's text before the correction (#600): shown in the report
             # only, as a change in the statement line (owner B10-6, Q155).

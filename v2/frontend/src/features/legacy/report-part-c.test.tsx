@@ -23,7 +23,7 @@ function tally(agree: number, pass: number, disagree: number) {
 
 function statement(id: number, number: number, informed: ReturnType<typeof tally>, shift: number | null = null, args?: Statement['arguments']): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally(10, 5, 5), informed,
+    statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally(10, 5, 5), informed,
     agreementShift: shift, clearMajority: null, ...(args ? {arguments: args} : {}),
     viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };

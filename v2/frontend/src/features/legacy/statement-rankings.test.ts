@@ -20,7 +20,7 @@ function row(id: number, agree: number, pass: number, disagree: number): Stateme
   const side = voters < 10 ? null : 3 * agree >= 2 * voters ? 'for' as const : 3 * disagree >= 2 * voters ? 'against' as const : null;
   const mark = side && {round: 'informed' as const, side};
   return {
-    featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: tally, informed: tally,
+    statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: tally, informed: tally,
     number: null, agreementShift: null, clearMajority: mark, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null,
     personalDelta: null,
   };
