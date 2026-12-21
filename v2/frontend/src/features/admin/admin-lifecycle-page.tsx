@@ -130,7 +130,7 @@ function PhaseStatistics({data}: {data: Lifecycle}) {
       <span dangerouslySetInnerHTML={richHtml(msg('adminconv-stats-warning'))} />
     </div>}
     {shown.map((group, groupIndex) => <Fragment key={group.key}>
-      {!data.phase.linear && <div id={`psg-${groupIndex + 1}`} className="phase-stats-group-label">{group.label}</div>}
+      {!data.phase.linear && <div id={`psg-${groupIndex + 1}`} className="phase-stats-group-label">{phaseLabel(msg, group.key, group.label)}</div>}
       <dl className={`phase-stats${data.phase.linear ? '' : ' phase-stats--grouped'}`} aria-labelledby={data.phase.linear ? undefined : `psg-${groupIndex + 1}`}>
         {group.tiles.map((tile) => <div key={`${tile.label}-${String(tile.value)}`}>
           <dt className="phase-stat-value">{tile.value}{tile.unit && <span className="unit">{tile.unit}</span>}</dt>
