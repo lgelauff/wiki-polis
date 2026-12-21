@@ -248,9 +248,10 @@ with the **Cleanup phase** in step 5, which comes *before* the informed vote.)
 - Open the **report preview**, linked from the Overview. Organizers and site admins can see
   it; moderators can't. Opening it is recorded.
 - Moderate any flagged statements from the informed voting round.
-- If someone broke the rules, **block** them under **Moderation › People**. Their votes are
-  then left out of the report, and the moderation log records the block. While anyone is left
-  out, the preview does not show opinion groups.
+- If someone broke the rules, you can **block** them under **Moderation › People**. The
+  moderation log records it. Blocking stops them from taking part, but **does not remove the
+  votes they already cast**: those still count in the report. Hiding a statement does leave
+  that statement out.
 - When you are satisfied, publish the final report (section 8).
 
 > **Don't rush this step.** The report is stored as it is when you publish. Moderation
