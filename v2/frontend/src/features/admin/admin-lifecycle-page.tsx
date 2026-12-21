@@ -266,6 +266,7 @@ function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, o
     cleanup_reviewed_results: `${base}/report-preview${early ? `?route=${early.route}` : ''}`,
     cleanup_moderated_flagged: `${base}/moderation/flags`,
     cleanup_reviewed_exclusions: `${base}/moderation/people`,
+    all_featured: `${base}/moderation/featured`,
   };
   const readinessLabel = (id: string, serverLabel: string, done: boolean) => {
     const label = publicationReadinessLabel(msg, id, serverLabel);

@@ -21,7 +21,7 @@ from services.admin_lifecycle import (
     PhasePreparationFailed, PhaseReadinessBlocked,
     PhaseReadinessUnconfirmed, PhaseTransitionConflict,
     PhaseTransitionSaveFailed, PhaseTransitionUnavailable,
-    ConversationClosed, PublicationPhase6Missing,
+    ConversationClosed, PublicationFeaturedUnconfirmed, PublicationPhase6Missing,
     InvalidAdvancedPhaseSet,
     PublicationReadinessUnconfirmed, PublicationRouteRefused, PublicationUnavailable,
     ScheduleInPast, ScheduleUnavailable,
@@ -1234,6 +1234,8 @@ def register_admin_routes(
             return error_response('readiness_unconfirmed', 'Confirm every publication readiness check.', 409, details={'preconditionIds': exc.ids})
         except PublicationPhase6Missing:
             return error_response('phase6_missing', 'Initialize informed voting before publishing.', 409)
+        except PublicationFeaturedUnconfirmed:
+            return error_response('featured_unconfirmed', 'Confirm at least one featured statement before publishing.', 409)
         return _no_store(jsonify({'data': data})), 201
 
     @bp.put('/admin/conversations/<int:conversation_id>/roles/<int:participant_id>')

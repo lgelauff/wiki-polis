@@ -1108,7 +1108,7 @@
 	"precond-no_agree": "Readiness-checklist item 'no_agree' shown before moving on to a phase.",
 	"precond-spectrum": "Readiness-checklist item 'spectrum' shown before moving on to a phase.",
 	"precond-ready_curate": "Readiness-checklist item 'ready_curate' shown before moving on to a phase.",
-	"precond-all_featured": "Readiness-checklist item 'all_featured' shown before moving on to a phase.",
+	"precond-all_featured": "Readiness-checklist item 'all_featured' shown before moving on to a phase. Also a point of the readiness checklist above the \"Publish final report\" button ({{msg-proto|adminconv-publish-report}}) when publishing early from Featured selection; there it is checked by the system, not ticked, and shown with \"met\" or \"not met\" after it.",
 	"precond-no_more_feat": "Readiness-checklist item 'no_more_feat' shown before moving on to a phase.",
 	"precond-no_more_stmt": "Readiness-checklist item 'no_more_stmt' shown before moving on to a phase.",
 	"precond-args_visible": "Readiness-checklist item 'args_visible' shown before moving on to a phase.",

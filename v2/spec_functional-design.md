@@ -401,6 +401,7 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 | Publishing early — route | Publish with a `phaseRoute` other than the shorter route offered now: outside Featured selection and Cleanup, a route that is not shorter, or a non-linear state | 409 `route_not_shorter` |
 | Publishing early — status | Publish early on a closed or archived conversation | 409 `conversation_closed` |
 | Publishing early — readiness | Publish early with an unconfirmed readiness check | 409 `readiness_unconfirmed` |
+| Publishing early — featured | Publish early from Featured selection with no confirmed featured statement (owner, 2026-12-21); the Publish checklist shows the point as not met, linked to Featured statements | 409 `featured_unconfirmed` |
 | Publishing — role | Publish, early or at the end, as a moderator or as an organizer of another consultation | HTTP 403 (the consultation's organizers and site admins only) |
 | Report preview — role | Open the report preview as a moderator or as an organizer of another consultation | HTTP 403 (the consultation's organizers and site admins only; an unknown id is 404 for site admins only) |
 | Phase 6 init — status | Initialise on a closed or paused conversation | "Cannot initialise Phase 6 on a closed or paused conversation." |

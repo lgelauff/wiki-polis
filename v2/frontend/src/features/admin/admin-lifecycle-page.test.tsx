@@ -592,6 +592,7 @@ test('a readiness point not yet done links to where it is done; a done point is 
     {id: 'cleanup_moderated_flagged', label: 'POINT FLAGS', met: null, note: null},
     {id: 'cleanup_reviewed_exclusions', label: 'POINT PEOPLE', met: null, note: null},
     {id: 'cleanup_report_intro', label: 'POINT INTRO', met: null, note: null},
+    {id: 'all_featured', label: 'POINT FEATURED', met: false, note: null},
     {id: 'phase6_initialized', label: 'POINT INIT', met: true, note: null},
   ]}});
   renderConsole();
@@ -602,6 +603,8 @@ test('a readiness point not yet done links to where it is done; a done point is 
   expect(screen.getByText(point('adminconv-cleanup-li4'))).toBeVisible();
   expect(screen.queryByRole('link', {name: point('adminconv-cleanup-li4')})).toBeNull();
   expect(screen.getByText(point('adminconv-cleanup-p6'))).toBeVisible();
+  // Publishing early from Featured selection: an unconfirmed featured set links to Featured.
+  expect(screen.getByRole('link', {name: point('precond-all_featured')})).toHaveAttribute('href', '/admin/conversations/7/moderation/featured');
   expect(screen.queryByText(/POINT /)).toBeNull();
   // Ticking a point marks it done: its link goes.
   fireEvent.click(screen.getByRole('checkbox', {name: point('adminconv-cleanup-li2')}));
