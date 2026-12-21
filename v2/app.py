@@ -3999,6 +3999,9 @@ def _results_report_api_payload(slug: str) -> dict:
     if conv.closed_at:
         # Computed live: published before reports were stored, or the copy failed (#759).
         payload['frozen'] = False
+        # Organizers and site admins are told so on the page (owner, #759).
+        if _can_organize(conv, participant):
+            payload['organizes'] = True
         if _is_global_admin():
             payload['links']['regenerate'] = url_for(
                 'api_v1.create_results_report_regeneration', slug=slug)

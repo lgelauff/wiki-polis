@@ -354,7 +354,6 @@ function RegenerateReport({report}: {report: Report}) {
       {msg('report-regenerate')}
     </button>
     {regenerate.isError && <p className="error" role="alert">{msg('report-regenerate-failed')}</p>}
-    {report.frozen === false && <p className="muted" style={{fontSize: 13}}>{msg('report-live-note')}</p>}
   </>;
 }
 
@@ -372,6 +371,11 @@ function ReportActions({report, reportRef}: {report: Report; reportRef: RefObjec
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
     <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
+    {/* A report still computed live (#759): site admins can regenerate it; organizers are
+        told a site admin can (owner, B4). */}
+    {report.frozen === false && (report.links.regenerate || report.organizes) && <p className="muted" style={{fontSize: 13}}>
+      {msg(report.links.regenerate ? 'report-live-note' : 'report-live-note-organizer')}
+    </p>}
     {(report.earlierVersions ?? []).length > 0 && <EarlierVersions report={report} />}
   </div>;
 }

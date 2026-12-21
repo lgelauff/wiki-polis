@@ -3631,6 +3631,11 @@ export interface components {
             /** @description Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews. */
             frozen?: boolean;
             /**
+             * @description Only on a published report still computed live (frozen false, #759), and only when the reader is an organizer of the consultation or a site admin: the page then says the report still changes. Absent everywhere else.
+             * @constant
+             */
+            organizes?: true;
+            /**
              * Format: date-time
              * @description Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated.
              */

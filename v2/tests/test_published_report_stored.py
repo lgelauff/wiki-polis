@@ -124,6 +124,7 @@ def test_without_a_stored_copy_the_report_is_live_until_regenerated(admin_client
     db.session.commit()
     live = _report(admin_client)
     assert live['frozen'] is False and 'regenerate' in live['links']
+    assert live['organizes'] is True
     assert _tallies(_report(admin_client, LATER)) != _tallies(live)
     with _polis(LATER):
         assert admin_client.post(REGENERATE).status_code == 200
@@ -164,6 +165,8 @@ def test_each_reader_gets_their_own_view_of_the_copy(app, admin_client, conversa
     assert 'metaStatementsByGroup' not in public_view
     assert public_view['moderation']['excludedStatements'] is None
     assert public_view['frozen'] is True and public_view['viewer']['participating'] is False
+    # Stored: no "still live" note for anyone.
+    assert 'organizes' not in organizer_view
 
 
 def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
@@ -206,3 +209,16 @@ def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
     assert organizer.get(f'{RESULTS}/versions/{versions[0].id}').status_code == 403
     g.pop('participant', None)
     assert app.test_client().get(f'{RESULTS}/versions/{versions[0].id}').status_code == 401
+
+
+def test_a_live_report_tells_its_organizers_only(app, admin_client, conversation, participant):
+    _publish(admin_client, conversation)
+    PublishedReport.query.delete()
+    from db import AdminRole
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                             role='organizer'))
+    db.session.commit()
+    organizer = app.test_client()
+    login(organizer, 'testuser')
+    assert _report(organizer)['organizes'] is True
+    assert 'organizes' not in _report(app.test_client())

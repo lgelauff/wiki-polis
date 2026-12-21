@@ -140,3 +140,16 @@ test('an earlier version is marked as such and offers no Regenerate', async () =
   expect(screen.getByRole('button', {name: message('report-download-html')})).toBeVisible();
   expect(screen.queryByRole('button', {name: message('report-regenerate')})).toBeNull();
 });
+
+test('on a live report an organizer is told a site admin can regenerate; a reader is told nothing', async () => {
+  const {unmount} = renderReport({...report, frozen: false, organizes: true});
+  expect(await screen.findByText(message('report-live-note-organizer'), {}, {timeout: 5000})).toBeVisible();
+  expect(screen.queryByText(message('report-live-note'))).toBeNull();
+  expect(screen.queryByRole('button', {name: message('report-regenerate')})).toBeNull();
+  unmount();
+
+  renderReport({...report, frozen: false});
+  await screen.findByRole('button', {name: message('report-download-html')}, {timeout: 5000});
+  expect(screen.queryByText(message('report-live-note-organizer'))).toBeNull();
+  expect(screen.queryByText(message('report-live-note'))).toBeNull();
+});
