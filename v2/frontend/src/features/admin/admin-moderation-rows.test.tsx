@@ -294,8 +294,10 @@ test('Featured\'s row buttons are named for their row', async () => {
   renderPage(<AdminFeaturedPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/moderation/featured');
 
   await screen.findByText('First featured.', {exact: false}, {timeout: 10_000});
+  // The name is an attribute, not hidden text in the button, so a row read as text does not
+  // repeat its argument (#758).
   const names = (word: string) => main().getAllByRole('button', {name: new RegExp(`^${word}`)})
-    .map((button) => button.textContent);
+    .map((button) => button.getAttribute('aria-label'));
   expect(names(m('admin-btn-remove'))).toEqual([`${m('admin-btn-remove')} — #13`, `${m('admin-btn-remove')} — #14`]);
   expect(names(m('featured-btn-confirm'))).toEqual([`${m('featured-btn-confirm')} — #15`, `${m('featured-btn-confirm')} — #16`]);
   expect(names(m('featured-arg-hide'))).toEqual([
