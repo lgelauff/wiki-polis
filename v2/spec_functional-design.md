@@ -419,7 +419,7 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 
 | Guard | Trigger | Message / effect |
 |---|---|---|
-| Featured required for argument mapping | "Move on" to Arguments with no confirmed featured statement (the Advanced toggles do not check this) | 409 `readiness_blocked` |
+| Featured required for argument mapping | "Move on" to Arguments with no confirmed featured statement (the Advanced toggles do not check this yet; *decided 2026-12-21: they should refuse too, pending*) | 409 `readiness_blocked` |
 | Readiness checklist | "Move on" POST with any unchecked / unmet precondition | 409 `readiness_unconfirmed` / `readiness_blocked` |
 | Non-linear state in simple mode | Simple advance while multiple flags are on | 409 `nonlinear_phase_state` |
 | Already final | Simple advance at public results | 409 `final_phase` |
