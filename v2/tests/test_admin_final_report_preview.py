@@ -70,8 +70,10 @@ def _comparable(payload):
 @pytest.mark.parametrize('route, flag, early, featured', [
     ('default_7', 'phase_personal_results', 'short_results', True),
     ('no_informed_vote', 'phase_public_results', None, True),
-    # Nothing featured yet: the report still lists the approved statements (#760).
-    ('default_7', 'phase_personal_results', 'short_results', False),
+    # Nothing featured: the report still lists the approved statements (#760). Published
+    # early from Cleanup: from Featured selection that needs a confirmed featured statement
+    # (owner, 2026-12-21, #738).
+    ('default_7', 'phase_cleanup', 'no_informed_vote', False),
 ])
 def test_the_final_preview_is_the_report_publish_then_publishes(
     admin_client, conversation, route, flag, early, featured,
