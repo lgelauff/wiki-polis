@@ -21,6 +21,11 @@ export function ForkPage() {
           <h1 style={{fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.15, marginBottom: 12}}>{msg('home-hero-heading')}</h1>
           <p style={{fontSize: 15, lineHeight: 1.6, color: 'var(--body)', maxWidth: 520}}>{msg('home-hero-body')}</p>
           <p style={{fontSize: 15, lineHeight: 1.6, color: 'var(--body)', maxWidth: 520}}>{msg('home-hero-detail')}</p>
+          {/* For anyone who wants to read up before writing, organizers preparing seed
+              statements included (#678); before, only the statement box linked here. */}
+          <p style={{fontSize: 15, lineHeight: 1.6, maxWidth: 520}}>
+            <InternalLink href="/help/statements">{msg('guidance-statement-heading')}</InternalLink>
+          </p>
         </div>
 
         <div className="fork-grid">
