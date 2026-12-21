@@ -109,7 +109,7 @@ on those routes — send a schema-valid body when sweeping.
 | `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check, which on a wiki-based consultation reuses the access check's verdict and on any other checks no policy (#406 part b). Rate-limited 10/min | `_join_conversation_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/practice-consent` | POST | logged-in caller + conversation access policy, and 409 until the caller has a participation (opened a practice consultation, or joined). Records the consent tick once on a participation without a consent record (#518, Q73). Rate-limited 10/min | `_practice_consent_api_payload` |
-| `/api/v1/conversations/<slug>/results` | GET | conversation access policy and participation before close; 409 until informed voting ends. Public report after close, with full view for participants, organizers and site admins. The reader's own answers are marked only for someone who joined (the participation of the session's account), never for a role alone, and for nobody while the report excludes any participant. The table of two statements (`answerPairs`) is in the full view only, and only when at least 25 people took part in the informed opinion round. The table of answers kept or changed (`answerChanges`) is in the full report after close only, and only when at least 25 people responded in both rounds. After close the payload carries the meta statements per opinion group for organizers and site admins only (`_can_organize`); every other response leaves that key out | `_results_report_api_payload` |
+| `/api/v1/conversations/<slug>/results` | GET | conversation access policy and participation before close; 409 until informed voting ends. Public report after close, with full view for participants, organizers and site admins. The reader's own answers are marked only for someone who joined (the participation of the session's account), never for a role alone, and for nobody while the report excludes any participant. The table of two statements (`answerPairs`) is in the full view only, and only when at least 25 people took part in the informed opinion round. The flows of who changed their response (`answerChanges`) are in every final report after close, for every reader, signed in or not: aggregate counts, each statement withheld below 10 people in both rounds, otherwise exact (the page shows a move of 1 to 4 people as "fewer than 5", a display choice); never in the preliminary results or the preview. The reader's own two answers (`personalDelta`) only in a joined reader's own response. After close the payload carries the meta statements per opinion group for organizers and site admins only (`_can_organize`); every other response leaves that key out | `_results_report_api_payload` |
 | `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy and participation after Explore ends and before close | `_intermediate_results_api_payload` |
 | `/api/v1/conversations/<slug>/flags` | POST | logged-in participant + access policy + joined, flags open, not banned. Category must be in the allowlist; the note is HTML-stripped and cut to 1000 characters | `_submit_content_flag_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/identity-reveal` | GET | conversation access policy + logged-in participant who joined; 409 until the conversation is closed | `_identity_reveal_api_payload` (app.py) |
@@ -164,16 +164,15 @@ pseudonym.
 58 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
 global-admin-only, except two reads: the admin home (any role in at least one consultation)
 and the eligibility policies (organizer of at least one). Conversation-scoped acts are
-moderator-or-better, and 15 routes are organizer-or-better: moving the phase on and
+moderator-or-better, and 17 routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
 settings, statement-moderation policy, Phase 6 initialization, adding or removing
-invitations, and the five access-code writes. Scheduling a transition is a phase control
+invitations, the five access-code writes, publishing the final report (early or at the end)
+and the report preview (owner, 2026-12-20). Scheduling a transition is a phase control
 like moving on, so an organizer may do it (`_set_admin_schedule_api_payload`; the
-lifecycle's `canSchedule` is true only for a caller who can organize). Publishing the final
-report, which closes the consultation, pausing, archiving and setting the phase set are
-deliberately *not* available to a conversation organizer — a conversation-scoped organizer
-cannot end a consultation. The report preview, the termination read, deleting an empty
-consultation, the staff reminder runs and the participant reminders are global-admin-only
+lifecycle's `canSchedule` is true only for a caller who can organize). Pausing, archiving
+and setting the phase set are deliberately *not* available to a conversation organizer. The
+termination read, deleting an empty consultation, the staff reminder runs and the participant reminders are global-admin-only
 as well, and the updates download needs the database site-admin flag (`ADMIN_USERS` alone
 is refused).
 
@@ -201,8 +200,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/archive` | PUT | **global admin only** | `_set_admin_archive_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/schedule` | PUT | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phases` | PUT | **global admin only** | `_set_admin_phases_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/publication` | POST | **global admin only** | `_publish_admin_report_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/report-preview` | GET | **global admin only**. The conversation access check is skipped on purpose (it has no site-admin exception); the site-admin check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/publication` | POST | conversation **organizer** or global admin, early (`phaseRoute`) or at the end (owner, 2026-12-20) | `_publish_admin_report_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/report-preview` | GET | conversation **organizer** or global admin (owner, 2026-12-20); refused before the 404, so an unknown id is 404 for a global admin only. The conversation access check is skipped on purpose (it has no site-admin exception); the organizer check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py) |
 | `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/recommendation-tier` | PUT | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py) |

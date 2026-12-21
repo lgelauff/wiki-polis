@@ -300,9 +300,11 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
       (panel?.querySelector<HTMLElement>(selector) ?? panel)?.focus();
     });
   }
+  // Each side's status in words, "done" or "to do" (#255), rather than a ✓ whose absence
+  // had to be read as "not yet".
   const stepOneSub = sideDone('pro')
-    ? (sideDone('con') ? msg('conv-arg-step1-sub-both') : msg('conv-arg-step1-sub-for'))
-    : (sideDone('con') ? msg('conv-arg-step1-sub-against') : msg('conv-arg-step1-sub-none'));
+    ? (sideDone('con') ? msg('conv-arg-step1-status-both') : msg('conv-arg-step1-status-for'))
+    : (sideDone('con') ? msg('conv-arg-step1-status-against') : msg('conv-arg-step1-status-none'));
   return (
     <div className={`at-panel arg-block${index !== currentIndex ? ' arg-block--hidden' : ''}${complete ? ' at-panel--done' : ''}${expanded ? ' at-panel--expanded' : ''}`} id={`fs-${card.id}`} tabIndex={-1} data-index={index} aria-hidden={index !== currentIndex || undefined}>
       <div className="at-head" {...(complete ? {role: 'button', tabIndex: 0, 'aria-expanded': expanded, 'aria-label': expanded ? msg('conv-arg-panel-collapse-aria') : msg('conv-arg-panel-expand-aria'), onClick: () => setExpanded(!expanded)} : {})}>
@@ -312,8 +314,8 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
           <p className="at-stmt">{card.statement.text}</p>
         </div>
         <div className="at-steps" id={`steps-${card.id}`}>
-          <div className={`at-step ${card.contributionsComplete ? 'at-step--done' : 'at-step--active'}`} id={`step1-${card.id}`}><span className="at-step-num">{card.contributionsComplete ? '✓' : '1'}</span><div><div className="at-step-name">{msg('conv-arg-step1-name')}</div><div className="at-step-sub" id={`step1-sub-${card.id}`}>{stepOneSub}</div></div></div>
-          <div className={`at-step ${card.contributionsComplete ? 'at-step--active' : 'at-step--locked'}`} id={`step2-${card.id}`}><span className="at-step-num">{card.contributionsComplete ? '2' : '🔒'}</span><div><div className="at-step-name">{msg('conv-arg-step2-name')}</div><div className="at-step-sub" id={`step2-sub-${card.id}`}>{card.contributionsComplete ? msg('conv-arg-step2-sub', pro.selectedCount, pro.selectionBudget, con.selectedCount, con.selectionBudget) : msg('conv-arg-step2-locked')}</div></div></div>
+          <div className={`at-step ${card.contributionsComplete ? 'at-step--done' : 'at-step--active'}`} id={`step1-${card.id}`}><span className="at-step-num">1</span><div><div className="at-step-name">{msg('conv-arg-step1-name')}</div><div className="at-step-sub" id={`step1-sub-${card.id}`}>{stepOneSub}</div></div></div>
+          <div className={`at-step ${card.contributionsComplete ? 'at-step--active' : 'at-step--locked'}`} id={`step2-${card.id}`}><span className="at-step-num">2</span><div><div className="at-step-name">{msg('conv-arg-step2-name')}</div><div className="at-step-sub" id={`step2-sub-${card.id}`}>{card.contributionsComplete ? msg('conv-arg-step2-sub', pro.selectedCount, pro.selectionBudget, con.selectedCount, con.selectionBudget) : msg('conv-arg-step2-locked')}</div></div></div>
         </div>
         <span className="at-collapse-chevron" aria-hidden="true" hidden={!complete}>{expanded ? '▲' : '▼'}</span>
       </div>

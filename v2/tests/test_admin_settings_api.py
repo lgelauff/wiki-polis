@@ -58,8 +58,8 @@ def test_organizer_replaces_settings_idempotently(
     endpoint = f'/api/v1/admin/conversations/{conversation.id}/settings'
     body = {
         'title': '  Updated consultation  ',
-        'introHtml': '<p>Hello<script>alert(1)</script></p>',
-        'outroHtml': '<strong>Thank you</strong>',
+        'introMarkdown': 'Hello **there**<script>alert(1)</script>',
+        'outroMarkdown': '*Thank you*',
         'accessPolicy': 'invite_only',
         'eligibilityEventId': 'extended-confirmed',
         'eligibilityLabel': 'Extended-confirmed editors',
@@ -74,7 +74,9 @@ def test_organizer_replaces_settings_idempotently(
     assert replay.get_json()['data']['changed'] is False
     settings = replay.get_json()['data']['settings']
     assert settings['conversation']['title'] == 'Updated consultation'
-    assert '<script' not in settings['conversation']['introHtml']
+    assert settings['conversation']['introMarkdown'] == 'Hello **there**<script>alert(1)</script>'
+    assert settings['conversation']['introHtml'] == '<p>Hello <strong>there</strong>alert(1)</p>'
+    assert settings['conversation']['outroHtml'] == '<p><em>Thank you</em></p>'
     assert settings['conversation']['accessPolicy'] == 'invite_only'
     assert settings['eligibility']['eventId'] == ''
     assert settings['eligibility']['label'] is None
@@ -89,7 +91,7 @@ def test_settings_update_returns_field_errors(admin_client, conversation):
     response = admin_client.put(
         f'/api/v1/admin/conversations/{conversation.id}/settings',
         json={
-            'title': '', 'introHtml': '', 'outroHtml': '',
+            'title': '', 'introMarkdown': '', 'outroMarkdown': '',
             'accessPolicy': 'secret', 'eligibilityEventId': 'x' * 81,
             'eligibilityLabel': 'y' * 256, 'recommendationTier': 'enormous',
         },
@@ -116,7 +118,7 @@ def test_moderator_can_read_but_not_change_settings(
 
     readable = client.get(endpoint)
     denied = client.put(endpoint, json={
-        'title': conversation.title, 'introHtml': '', 'outroHtml': '',
+        'title': conversation.title, 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': 'public', 'eligibilityEventId': '',
         'eligibilityLabel': '', 'recommendationTier': 'medium',
     })
@@ -152,8 +154,8 @@ def test_organizer_updates_explicit_gated_settings(
     endpoint = f'/api/v1/admin/conversations/{conversation.id}/settings'
     response = admin_client.put(endpoint, json={
         'title': conversation.title,
-        'introHtml': '',
-        'outroHtml': '',
+        'introMarkdown': '',
+        'outroMarkdown': '',
         'accessPolicy': 'invite_only',
         'gated': True,
         'gatingType': 'invite_only',
@@ -183,8 +185,8 @@ def test_organizer_updates_explicit_gated_settings(
 def _settings_body(conversation, **overrides):
     body = {
         'title': conversation.title,
-        'introHtml': '',
-        'outroHtml': '',
+        'introMarkdown': '',
+        'outroMarkdown': '',
         'accessPolicy': 'invite_only' if conversation.gated else 'public',
         'gated': bool(conversation.gated),
         'gatingType': conversation.gating_type,
@@ -387,8 +389,8 @@ def test_migrated_unconfigured_gate_can_choose_provider_after_explore(
         f'/api/v1/admin/conversations/{conversation.id}/settings',
         json={
             'title': conversation.title,
-            'introHtml': '',
-            'outroHtml': '',
+            'introMarkdown': '',
+            'outroMarkdown': '',
             'accessPolicy': 'public',
             'gated': True,
             'gatingType': 'wiki_based',
@@ -418,8 +420,8 @@ def test_a_new_gate_is_refused_without_a_type(admin_client, conversation):
         f'/api/v1/admin/conversations/{conversation.id}/settings',
         json={
             'title': conversation.title,
-            'introHtml': '',
-            'outroHtml': '',
+            'introMarkdown': '',
+            'outroMarkdown': '',
             'accessPolicy': 'public',
             'gated': True,
             'gatingType': None,
@@ -457,8 +459,8 @@ def test_a_legacy_gate_without_a_type_may_be_saved_unchanged(
         f'/api/v1/admin/conversations/{conversation.id}/settings',
         json={
             'title': conversation.title,
-            'introHtml': '',
-            'outroHtml': '',
+            'introMarkdown': '',
+            'outroMarkdown': '',
             'accessPolicy': 'public',
             'gated': True,
             'gatingType': None,

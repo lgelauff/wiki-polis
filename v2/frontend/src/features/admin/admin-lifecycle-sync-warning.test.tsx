@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -97,4 +97,30 @@ test('phaseTransitionToast keeps the worst severity and the server ordering', ()
     message: 'Phase moved, but updating results visibility in Polis failed. '
       + 'Two statements failed — check manually. Moved to: Explore.',
   });
+});
+
+test('Move on sends the phase the page shows, and a moved phase is said and re-read (#346)', async () => {
+  const sent: unknown[] = [];
+  let lifecycleReads = 0;
+  server.use(
+    http.put(PHASE_URL, async ({request}) => {
+      sent.push(await request.json() as unknown);
+      return HttpResponse.json({error: {
+        code: 'transition_conflict',
+        message: 'The conversation changed concurrently. Reload before retrying.',
+      }}, {status: 409});
+    }),
+  );
+  server.events.on('request:start', ({request}) => {
+    if (request.method === 'GET' && new URL(request.url).pathname === '/api/v1/admin/conversations/7') lifecycleReads += 1;
+  });
+  renderLifecycle();
+
+  await advance();
+
+  expect(await screen.findByText(/has already moved to another phase/)).toBeVisible();
+  expect(sent).toEqual([{confirmedPreconditionIds: expect.any(Array), sourcePhase: 'preparation'}]);
+  // Read again, so the page shows where the consultation stands now.
+  await waitFor(() => expect(lifecycleReads).toBeGreaterThan(1));
+  server.events.removeAllListeners();
 });

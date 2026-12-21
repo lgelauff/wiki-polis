@@ -20,7 +20,7 @@ function lifecycleFixture(schedule = {canSchedule: true, scheduledAt: null as st
       {key: 'public_results', label: 'Report', effect: 'Prepare final results.', active: false, requiresInitialization: false, initialized: true},
     ]},
     schedule,
-    publicationReadiness: {windowOpen: false, preconditions: [{id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: 'Initialize informed voting before publishing.'}]},
+    publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: [{id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: 'Initialize informed voting before publishing.'}]},
     statistics: {upstreamUnavailable: false, groups: [{key: 'preparation', label: 'Preparation', tiles: []}], informedVoting: null},
     counts: {participants: 12, openFlags: 1, featuredStatements: 4}, capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
     links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
@@ -76,7 +76,7 @@ export function phaseAdvanceFixture(
         operator: {roleLabel: 'Global admin'},
         phase: {linear: true, currentIndex: 1, activeKeys: ['submission'], steps: [{key: 'preparation', label: 'Preparation', effect: 'Configure and seed the conversation.', state: 'completed'}, {key: 'submission', label: 'Explore', effect: 'Participants submit and vote on statements.', state: 'current'}, {key: 'public_results', label: 'Report', effect: 'Prepare and publish final results.', state: 'upcoming'}], transition: null, phase6Setup: null, advancedControls: [{key: 'submission', label: 'Explore', effect: 'Participants submit and vote on statements.', active: true, requiresInitialization: false, initialized: true}]},
         schedule: {canSchedule: true, scheduledAt: null, targetKey: null, targetLabel: null, frozen: false},
-        publicationReadiness: {windowOpen: false, preconditions: [{id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: 'Initialize informed voting before publishing.'}]},
+        publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: [{id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: 'Initialize informed voting before publishing.'}]},
         statistics: {upstreamUnavailable: false, groups: [{key: 'submission', label: 'Explore', tiles: []}], informedVoting: null},
         counts: {participants: 12, openFlags: 1, featuredStatements: 4},
         capabilities: {advancePhase: false, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
@@ -178,7 +178,7 @@ export const handlers = [
     conversationId: 7, deleted: true, links: {admin: '/site-admin'},
   }})),
   http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'public', gated: false, gatingType: null, announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
     recommendations: {tier: 'medium', tiers: [
       {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
       {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
@@ -188,9 +188,9 @@ export const handlers = [
     capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
   }})),
   http.put(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), async ({request}) => {
-    const body = await request.json() as {title: string; introHtml: string; outroHtml: string; accessPolicy: 'public' | 'invite_only' | 'demo'; gated: boolean; gatingType: 'invite_only' | 'voucher' | 'wiki_based' | null; announce: boolean; information: boolean; resultsShared: boolean; showUsernames: boolean; accessRequestText: string | null; eligibilityEventId: string; eligibilityLabel: string; recommendationTier: 'simple' | 'medium' | 'complex'};
+    const body = await request.json() as {title: string; introMarkdown: string; outroMarkdown: string; accessPolicy: 'public' | 'invite_only' | 'demo'; gated: boolean; gatingType: 'invite_only' | 'voucher' | 'wiki_based' | null; announce: boolean; information: boolean; resultsShared: boolean; showUsernames: boolean; accessRequestText: string | null; eligibilityEventId: string; eligibilityLabel: string; recommendationTier: 'simple' | 'medium' | 'complex'};
     return HttpResponse.json({data: {changed: true, changedFields: ['title'], settings: {
-      conversation: {id: 7, slug: 'community-strategy', title: body.title.trim(), introHtml: body.introHtml, outroHtml: body.outroHtml, accessPolicy: body.accessPolicy, gated: body.gated, gatingType: body.gatingType, announce: body.announce, information: body.information, resultsShared: body.resultsShared, showUsernames: body.showUsernames, accessRequestText: body.accessRequestText, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
+      conversation: {id: 7, slug: 'community-strategy', title: body.title.trim(), introHtml: body.introMarkdown ? `<p>${body.introMarkdown}</p>` : '', outroHtml: body.outroMarkdown ? `<p>${body.outroMarkdown}</p>` : '', introMarkdown: body.introMarkdown, outroMarkdown: body.outroMarkdown, accessPolicy: body.accessPolicy, gated: body.gated, gatingType: body.gatingType, announce: body.announce, information: body.information, resultsShared: body.resultsShared, showUsernames: body.showUsernames, accessRequestText: body.accessRequestText, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
       recommendations: {tier: body.recommendationTier, tiers: [{key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5}}, {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8}}, {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12}}]},
       eligibility: {configured: Boolean(body.eligibilityEventId), eventId: body.eligibilityEventId, label: body.eligibilityLabel || null, policy: null}, capabilities: {edit: true, switchDemo: true}, accessChange: {roundStarted: false, peopleAffected: false}, links: {self: '/api/v1/admin/conversations/7/settings', lifecycle: '/admin/conversations/7'},
     }}});
@@ -626,7 +626,7 @@ export const handlers = [
             counts: {agree: 14, pass: 4, disagree: 2, voters: 20},
             percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false,
           },
-          agreementShift: 10, clearMajority: null,
+          number: null, agreementShift: 10, clearMajority: null,
           viewerChoice: null,
           viewerGroupChoice: null,
           viewerMatchesGroup: null,

@@ -14,6 +14,8 @@ import {
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
 import {AdminComing} from './admin-coming';
+import {InternalLink} from '../../internal-link';
+import {MarkdownTextEditor} from './markdown-text-editor';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
@@ -117,8 +119,8 @@ function admissionLabel(msg: Message, admission: Admission): string {
 type Draft = {
   title?: string;
   shortTitle?: string;
-  introHtml?: string;
-  outroHtml?: string;
+  introMarkdown?: string;
+  outroMarkdown?: string;
   accessPolicy?: Policy;
   tier?: Tier;
   strictModeration?: boolean;
@@ -133,7 +135,7 @@ type Draft = {
 /** The fields each tab shows and saves. A Save sends the server's current value for every
  *  other field, never this page's copy of it. */
 const TAB_FIELDS = {
-  basics: ['title', 'shortTitle', 'introHtml', 'outroHtml', 'accessPolicy', 'tier'],
+  basics: ['title', 'shortTitle', 'introMarkdown', 'outroMarkdown', 'accessPolicy', 'tier'],
   access: ['admission', 'announce', 'eligibilityEventId', 'eligibilityLabel'],
 } as const satisfies Record<'basics' | 'access', readonly (keyof Draft)[]>;
 
@@ -159,8 +161,8 @@ function storedBody(settings: Settings) {
   return {
     title: conversation.title,
     shortTitle: conversation.shortTitle ?? '',
-    introHtml: conversation.introHtml,
-    outroHtml: conversation.outroHtml,
+    introMarkdown: conversation.introMarkdown,
+    outroMarkdown: conversation.outroMarkdown,
     accessPolicy: conversation.accessPolicy,
     eligibilityEventId: settings.eligibility.eventId,
     eligibilityLabel: settings.eligibility.label ?? '',
@@ -402,8 +404,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   const [draft, setDraft] = useSettingsDraft(conversationId);
   const title = draft.title ?? data.conversation.title;
   const shortTitle = draft.shortTitle ?? data.conversation.shortTitle ?? '';
-  const introHtml = draft.introHtml ?? data.conversation.introHtml;
-  const outroHtml = draft.outroHtml ?? data.conversation.outroHtml;
+  const introMarkdown = draft.introMarkdown ?? data.conversation.introMarkdown;
+  const outroMarkdown = draft.outroMarkdown ?? data.conversation.outroMarkdown;
   const accessPolicy = draft.accessPolicy ?? data.conversation.accessPolicy;
   const admission = draft.admission ?? admissionOf(data.conversation);
   const eligibilityEventId = draft.eligibilityEventId ?? data.eligibility.eventId;
@@ -459,8 +461,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
     } else {
       if (draft.title !== undefined) edits.title = draft.title;
       if (draft.shortTitle !== undefined) edits.shortTitle = draft.shortTitle;
-      if (draft.introHtml !== undefined) edits.introHtml = draft.introHtml;
-      if (draft.outroHtml !== undefined) edits.outroHtml = draft.outroHtml;
+      if (draft.introMarkdown !== undefined) edits.introMarkdown = draft.introMarkdown;
+      if (draft.outroMarkdown !== undefined) edits.outroMarkdown = draft.outroMarkdown;
       if (draft.accessPolicy !== undefined) edits.accessPolicy = draft.accessPolicy;
       if (draft.tier !== undefined) edits.recommendationTier = draft.tier;
     }
@@ -747,13 +749,13 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 <label>{msg('admin-label-short-title')}<input value={shortTitle} maxLength={40} {...invalid('shortTitle')} aria-describedby={[`${ids}-short-title-help`, ...(fields.shortTitle ? [`${ids}-shortTitle-error`] : [])].join(' ')} onChange={(event) => edit({shortTitle: event.target.value})} /></label>
                 <p className="settings-hint" id={`${ids}-short-title-help`}>{msg('admin-short-title-help')}</p>
                 <FieldError field="shortTitle" />
-                <label>{msg('admin-label-intro')}<textarea value={introHtml} rows={7} onChange={(event) => edit({introHtml: event.target.value})} /></label>
-                <label>{msg('admin-label-outro')}<textarea value={outroHtml} rows={5} onChange={(event) => edit({outroHtml: event.target.value})} /></label>
+                <MarkdownTextEditor label={msg('admin-label-intro-markdown')} value={introMarkdown} rows={7} onChange={(markdown) => edit({introMarkdown: markdown})} />
+                <MarkdownTextEditor label={msg('admin-label-outro-markdown')} value={outroMarkdown} rows={5} onChange={(markdown) => edit({outroMarkdown: markdown})} />
               </> : <>
                 <SettingValue label={msg('admin-label-title')} value={data.conversation.title} />
                 {data.conversation.shortTitle && <SettingValue label={msg('admin-label-short-title')} value={data.conversation.shortTitle} />}
-                <SettingHtml label={msg('admin-label-intro')} html={data.conversation.introHtml} className="intro-text" />
-                <SettingHtml label={msg('admin-label-outro')} html={data.conversation.outroHtml} className="outro-text" />
+                <SettingHtml label={msg('admin-label-intro-markdown')} html={data.conversation.introHtml} className="intro-text" />
+                <SettingHtml label={msg('admin-label-outro-markdown')} html={data.conversation.outroHtml} className="outro-text" />
               </>}
               {/* Admin-written texts meant for publication are CC0, like participants'
                   contributions; the deed link is built as on the join screen. */}
@@ -784,6 +786,12 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               {canSwitchPractice && <label>{msg('admin-label-access')}<select value={accessPolicy} onChange={(event) => edit({accessPolicy: event.target.value as Policy})}>
                 <option value="public">{msg('admin-common-policy-open')}</option><option value="demo">{msg('admin-common-policy-practice')}</option>
               </select></label>}
+              {/* Once the round has started a practice item cannot become real (Q117); a site
+                  admin is offered a real duplicate instead (#408, owner 2026-12-09). */}
+              {practice && data.accessChange.roundStarted && data.capabilities.duplicate && <p className="settings-hint">
+                {msg('admin-duplicate-practice-locked')}{' '}
+                <InternalLink href={`/site-admin?duplicate=${conversationId}&real=1`}>{msg('admin-duplicate-as-real')}</InternalLink>
+              </p>}
             </section>}
             <ApprovalSection conversationId={conversationId} canEdit={canEdit}
               strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})}

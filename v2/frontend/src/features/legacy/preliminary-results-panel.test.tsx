@@ -33,7 +33,7 @@ function statement(id: number, viewerChoice: Statement['viewerChoice']): Stateme
     featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null,
     // The preliminary view is one round: no initial tally and no shift.
     initial: null, informed: banded(40, 30, 30),
-    agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    number: null, agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
@@ -112,13 +112,16 @@ test('under qqx, each percentage is a band in the label and the tooltip, and the
   const agree = '(results-percent-band: 60%, 70%)';
   const pass = '(results-percent-band: 10%, 20%)';
   const disagree = '(results-percent-band: 20%, 30%)';
-  expect(screen.getAllByText(`(conv-bar-shares: ${agree}, ${disagree}, ${pass})`)).toHaveLength(1);
-  expect(screen.getAllByTitle(`(conv-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(1);
+  expect(screen.getAllByText(`(report-bar-shares-no-count: ${agree}, ${disagree}, ${pass})`)).toHaveLength(1);
+  expect(screen.getAllByTitle(`(report-bar-title: ${agree}, ${disagree}, ${pass})`)).toHaveLength(1);
   // Middles 65, 25 and 15 add up to 105 and are scaled to fill the bar.
   const widths = (name: string) => Number.parseFloat(document.querySelector<HTMLElement>(`.p6-bar-${name}`)!.style.width);
   expect(widths('agree')).toBeCloseTo(6500 / 105, 3);
   expect(widths('disagree')).toBeCloseTo(2500 / 105, 3);
   expect(widths('pass')).toBeCloseTo(1500 / 105, 3);
+  // Segments left to right: agree, pass, disagree.
+  expect([...document.querySelector('.p6-vote-bar')!.children].map((node) => node.className))
+    .toEqual(['p6-bar-agree', 'p6-bar-pass', 'p6-bar-disagree']);
   // No whole percent anywhere in the panel.
   expect(document.querySelector('.results-section')?.textContent).not.toMatch(/63|13%|25%/);
 });

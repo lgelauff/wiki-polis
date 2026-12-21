@@ -123,8 +123,8 @@ def test_about_before_close_is_open_to_own_staff_the_gate_refuses(app, conversat
     (Q140) with the description and closing text. A site admin without a role there (Q110)
     and a plain account the gate refuses stay refused."""
     app.config['ACCOUNT_ELIGIBILITY_URL'] = ''
-    conversation.intro_text = '<p>Gated description</p>'
-    conversation.outro_text = '<p>Gated closing text</p>'
+    conversation.intro_text = 'Gated description'
+    conversation.outro_text = 'Gated closing text'
     conversation.gated = True
     conversation.gating_type = gate
     if gate == 'invite_only':
@@ -165,8 +165,8 @@ def test_about_after_close_description_for_own_staff_only(app, conversation, par
     conversation.access_policy = 'invite_only'
     conversation.gated = True
     conversation.gating_type = 'invite_only'
-    conversation.intro_text = '<p>Gated description</p>'
-    conversation.outro_text = '<p>Gated closing text</p>'
+    conversation.intro_text = 'Gated description'
+    conversation.outro_text = 'Gated closing text'
     conversation.closed_at = datetime.now(timezone.utc)
     conversation.active = False
     account = admin_participant if viewer == 'site_admin' else participant
@@ -191,7 +191,7 @@ def test_closed_gated_conversation_only_shares_public_projection(client, convers
     conversation.access_policy = 'invite_only'
     conversation.active = False
     conversation.closed_at = datetime.now(timezone.utc)
-    conversation.intro_text = '<p>Private description</p>'
+    conversation.intro_text = 'Private description'
     db.session.add_all([
         Participation(conversation_id=conversation.id, participant_id=participant.id,
                       pseudonym='steady-otter'),

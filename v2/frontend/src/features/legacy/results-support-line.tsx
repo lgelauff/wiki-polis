@@ -29,10 +29,12 @@ export function stackMarks(marks: {id: number; support: number}[]): Map<number, 
   return placed;
 }
 
+/** The results (preliminary and final) call a pass "no opinion"; the voting pages call it
+ *  "pass" (owner, 2026-12-20). */
 export function ownAnswerLabel(msg: Message, choice: Choice | null): string {
   return choice === 'agree' ? msg('conv-p6-voted-agree')
     : choice === 'disagree' ? msg('conv-p6-voted-disagree')
-    : choice === 'pass' ? msg('conv-p6-voted-pass')
+    : choice === 'pass' ? msg('report-col-no-opinion')
     : msg('results-lens-not-answered');
 }
 
@@ -48,7 +50,8 @@ export function answerLabel(msg: Message, choice: Choice): string {
  *  and the number of responses where the report shows counts. `personal` says the server
  *  sent the viewer's own answers; only then does a mark say how the viewer answered.
  *  Before the final report the agree share is a band: the mark sits at the band's middle,
- *  as a vote bar draws it, and the lowest band (under 10%) at 0. */
+ *  as a vote bar draws it, and the lowest band (under 10%) at 0. Like the rest of the
+ *  results it calls a pass "no opinion". */
 export function ResultsSupportLine({statements, personal, floor, headingLevel}: {
   statements: Statement[]; personal: boolean; floor: number; headingLevel: 2 | 3;
 }) {
@@ -67,8 +70,8 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
   const height = (Math.max(...levels.values()) + 1) * LEVEL_HEIGHT;
   const percentage = (value: number) => format(value, {digits: 0});
   const split = (percentages: Percentages) =>
-    msg('conv-bar-title', reported(percentages.agree), reported(percentages.disagree), reported(percentages.pass));
-  // Before close a site admin's preview carries the number of responses as a range.
+    msg('report-bar-title', reported(percentages.agree), reported(percentages.disagree), reported(percentages.pass));
+  // Before close the report preview carries the number of responses as a range.
   const responsesText = (responses: Responses) => typeof responses === 'number'
     ? msg('results-lens-responses', responses)
     : msg('results-lens-responses-range', formatCount(responses));
@@ -114,7 +117,8 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
         <p className="lens-note">{split(current.percentages)}</p>
         {current.responses !== null && <p className="lens-note">{responsesText(current.responses)}</p>}
         {personal && <p className="lens-note">{current.statement.viewerChoice
-          ? msg('conv-vote-you-voted', answerLabel(msg, current.statement.viewerChoice))
+          ? msg('conv-vote-you-voted', current.statement.viewerChoice === 'pass'
+            ? msg('report-col-no-opinion') : answerLabel(msg, current.statement.viewerChoice))
           : msg('results-lens-not-answered')}</p>}
       </>}
     </div>

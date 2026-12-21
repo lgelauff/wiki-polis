@@ -1,10 +1,14 @@
+import type {ReactNode} from 'react';
+
 import type {components} from '../../api/schema';
-import {useMessage} from '../../i18n/messages';
+import {useLocale, useMessage} from '../../i18n/messages';
 import {useDateFormat} from '../../i18n/dates';
-import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {formatCount, formatSignedCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
 import {richHtml} from '../../i18n/rich-html';
+import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
+import {FlowCard, SMALL_MOVE} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 import {wordDiff} from './text-diff';
 
@@ -73,12 +77,71 @@ function rankSplit(report: Report) {
     if (!shares) return [];
     const [agree, disagree] = [percentMidpoint(shares.agree), percentMidpoint(shares.disagree)];
     return agree >= SPLIT_SHARE && disagree >= SPLIT_SHARE ? [{statement, gap: Math.abs(agree - disagree), order}] : [];
-  }).sort((left, right) => left.gap - right.gap || left.order - right.order).map(({statement}) => statement);
+  }).sort((left, right) => left.gap - right.gap || byNumber(left, right)).map(({statement}) => statement);
+}
+
+/** Where people split, for the two statements the opinion landscape opens on (#729). */
+export const mostDivisive = rankSplit;
+
+/** Statements that gained support between the rounds: a positive tested shift (#728),
+ *  the largest first, ties by statement number. */
+function rankGained(report: Report) {
+  if (shownRounds(report).length < 2) return [];
+  return report.statements.flatMap((statement, order) => (statement.agreementShift ?? 0) > 0 ? [{statement, order}] : [])
+    .sort((left, right) => right.statement.agreementShift! - left.statement.agreementShift! || byNumber(left, right))
+    .map(({statement}) => statement);
+}
+
+/** The featured statements the server sent arguments for (#729). */
+export function argued(report: Report) {
+  return report.statements.filter((statement) => (statement.arguments?.for.length ?? 0) + (statement.arguments?.against.length ?? 0) > 0);
+}
+
+/** Whether the page has an opinion landscape: two statements together, opinion groups, or
+ *  the note that the informed round is still to come (#729). */
+export function hasLandscape(report: Report) {
+  const informed = informedRound(report);
+  return Boolean((report.resultsAvailable && informed === 'included' && report.answerPairs?.pairs.length)
+    || report.opinionGroups.length || report.initialOpinionGroups?.length || informed === 'pending');
+}
+
+/** Ties go by statement number; a statement without one keeps the server's order. */
+export function byNumber(left: {statement: Statement; order: number}, right: {statement: Statement; order: number}) {
+  return (left.statement.number ?? Infinity) - (right.statement.number ?? Infinity) || left.order - right.order;
+}
+
+/** The statement's number, as organizers see it (#N). */
+export function StatementNumber({statement}: {statement: Pick<Statement, 'number' | 'statement' | 'originalStatement'>}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  // A corrected statement (#600) carries a letter, as in "#14a": derived, nothing stored.
+  return statement.number === null ? null
+    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statement.number) + (isCorrected(statement) ? 'a' : ''))}</span>;
+}
+
+/** Whether the page shows the moderation note (#report-moderation): it sits in the
+ *  participation summary, which needs results or a matched-rounds count. */
+export function moderationNoteShown(report: Report) {
+  return (report.resultsAvailable || report.participation.matchedRounds != null)
+    && ((report.moderation.excludedStatements ?? 0) > 0 || (report.moderation.excludedParticipants ?? 0) > 0);
+}
+
+/** The tested change in agree between the rounds (#728): only where the server sends one. */
+function ShiftNumber({statement}: {statement: Statement}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const shift = statement.agreementShift;
+  if (shift === null || shift === 0) return null;
+  const label = msg(shift > 0 ? 'report-card-shift-up' : 'report-card-shift-down', Math.abs(shift));
+  return <span className="report-card-shift" title={label}>
+    <span aria-hidden="true">{formatSignedCount(locale, shift)}</span>
+    <span className="sr-only">{label}</span>
+  </span>;
 }
 
 /** A tally as the server sends it: withheld below `floor` responses, and without counts in
  *  the public view (#233). Percentages are whole numbers, rounded by the server; in a
- *  site admin's preview they are bands, and the bar is drawn from their middles. Inside the
+ *  report preview they are bands, and the bar is drawn from their middles. Inside the
  *  bar only the larger of agree and disagree is labelled; the line under it gives all three. */
 export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
   const {percentages, counts} = tally;
@@ -89,7 +152,7 @@ export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
   const widths = voteBarWidths(percentages);
   const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
   // Before the final report a preview carries the number of responses as a range.
-  const label = !counts ? msg('conv-bar-shares', agree, disagree, pass)
+  const label = !counts ? msg('report-bar-shares-no-count', agree, disagree, pass)
     : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
     : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
   const title = msg('report-bar-title', agree, disagree, pass);
@@ -110,33 +173,54 @@ export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
 export function ReportTimeline({report}: {report: Report}) {
   const msg = useMessage();
   const dates = useDateFormat();
-  const formatCount = useParticipantCountFormat();
+  const formatRange = useParticipantCountFormat();
   const participants = (value: Report['participation']['initialRound']) => value === null ? null
     : typeof value === 'number' ? msg('conv-participant-count', value)
-    : msg('results-participant-range', formatCount(value));
+    : msg('results-participant-range', formatRange(value));
   const featured = report.resultsAvailable && informedRound(report) === 'included'
     ? msg('report-timeline-featured', report.statements.length) : null;
-  const counts: Record<string, (string | null)[]> = {
-    submission: [participants(report.participation.initialRound)],
-    argument_mapping: [featured],
-    informed_voting: [participants(report.participation.informedRound), featured],
+  const made = report.contributions;
+  const count = (key: string, value: number | null | undefined) => value == null ? null : msg(key, value);
+  const unpublished = made?.statements?.unpublished ?? 0;
+  const explained = msg('report-timeline-unpublished-title', unpublished);
+  // Screen readers read the sentence in place of "+N".
+  const more = <>
+    <span aria-hidden="true">{msg('report-timeline-unpublished', unpublished)}</span>
+    <span className="sr-only">{explained}</span>
+  </>;
+  // "+N" leads to the moderation note when the page shows it with the same number;
+  // otherwise it opens to the sentence, for keyboard and touch alike.
+  const toNote = moderationNoteShown(report) && report.moderation.excludedStatements === unpublished;
+  const statements = made?.statements ? <>
+    {count('report-timeline-statements', made.statements.published)}
+    {unpublished > 0 && <> {toNote
+      ? <a className="report-step-more" href="#report-moderation">{more}</a>
+      : <details className="report-step-more"><summary>{more}</summary><span aria-hidden="true">{explained}</span></details>}</>}
+  </> : null;
+  const counts: Record<string, ReactNode[]> = {
+    submission: [participants(report.participation.initialRound), statements, count('report-timeline-responses', made?.responses.initial)],
+    argument_mapping: [count('report-timeline-arguments', made?.arguments), featured],
+    informed_voting: [participants(report.participation.informedRound), count('report-timeline-responses', made?.responses.informed), featured],
   };
   const phases = (report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.state !== 'not_started');
   if (phases.length === 0) return null;
   return <ol className="report-steps" aria-label={msg('report-timeline-aria')}>
-    {phases.map((phase) => {
+    {phases.map((phase, index) => {
       // A phase reached before phase changes were recorded has no dates (#599).
       const when = phase.state === 'running'
         ? (phase.startedAt ? msg('report-process-running-since', dates.date(phase.startedAt)) : msg('report-process-running'))
         : phase.startedAt && phase.endedAt ? msg('report-process-dates', dates.date(phase.startedAt), dates.date(phase.endedAt))
         : msg('report-process-dates-tbd');
-      const lines = (counts[phase.key] ?? []).filter((line): line is string => line !== null);
-      return <li key={phase.key}>
+      const lines = (counts[phase.key] ?? []).filter((line) => line !== null);
+      // A pause: time passed between this phase's end and the next one's start.
+      const next = phases[index + 1];
+      const pause = Boolean(next && phase.endedAt && next.startedAt && Date.parse(phase.endedAt) < Date.parse(next.startedAt));
+      return <li key={phase.key} className={pause ? 'report-step--pause' : undefined}>
         <div className="report-step-pill">
           <span className="report-step-name"><span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase.key]}`} /></span>{phaseLabel(msg, phase.key)}</span>
           <span className="report-step-dates">{when}</span>
         </div>
-        {lines.length > 0 && <ul className="report-step-counts">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
+        {lines.length > 0 && <ul className="report-step-counts">{lines.map((line, at) => <li key={at}>{line}</li>)}</ul>}
       </li>;
     })}
   </ol>;
@@ -159,7 +243,7 @@ function HighlightTable({report, statements, caption, side}: {
       {rounds.length > 1 && <tr>{rounds.map((round) => <th scope="col" className="report-hl-num" key={round}><PhaseSymbol phase={ROUND_PHASE[round]} /></th>)}</tr>}
     </thead>
     <tbody>{statements.map((statement) => <tr key={statement.featuredStatementId}>
-      <th scope="row">{statement.statement}</th>
+      <th scope="row"><StatementNumber statement={statement} />{statement.statement}</th>
       {rounds.map((round) => {
         const shares = tallyOf(statement, round)?.percentages;
         return <td className="report-hl-num" key={round}>{shares ? percentage(shares[side]) : <span className="muted">—</span>}</td>;
@@ -185,6 +269,7 @@ export function ReportHighlights({report}: {report: Report}) {
   const agree = majority.filter((statement) => statement.clearMajority!.side === 'for');
   const disagree = majority.filter((statement) => statement.clearMajority!.side === 'against');
   const split = rankSplit(report);
+  const gained = rankGained(report);
   const majorityLine = agree.length && disagree.length ? msg('report-hl-majority-both', agree.length, disagree.length)
     : agree.length ? msg('report-hl-majority-agree', agree.length)
     : disagree.length ? msg('report-hl-majority-disagree', disagree.length)
@@ -215,9 +300,49 @@ export function ReportHighlights({report}: {report: Report}) {
           {more(split, 'report-split')}
         </>}
       </li>
+      {shownRounds(report).length > 1 && <li>
+        <p className="report-hl-line"><strong>{gained.length ? msg('report-hl-gained', gained.length) : msg('report-hl-gained-none')}</strong></p>
+        {gained.length > 0 && <>
+          <p className="report-hl-meta"><HighlightPhases report={report} /><Details target={report.answerChanges ? 'report-changed' : 'report-responses'} /></p>
+          <HighlightTable report={report} statements={gained.slice(0, HIGHLIGHT_ROWS)} side="agree" />
+          {more(gained, report.answerChanges ? 'report-changed' : 'report-responses')}
+        </>}
+      </li>}
+      {report.opinionGroups.length > 0 && <GroupsHighlight report={report} />}
     </ul>
     <p className="report-hl-foot muted">{msg('report-hl-foot')} <a href="#report-how-to-read">{msg('report-howto-heading')}</a></p>
   </section>;
+}
+
+/** Opinion groups (#729): how many, their sizes, and per group (at most three) the
+ *  statement that sets it apart most, as the server ranks them. Marked experimental. */
+function GroupsHighlight({report}: {report: Report}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percentage = useReportedPercentFormat();
+  const formatRange = useParticipantCountFormat();
+  const groups = report.opinionGroups;
+  const sizes = groups.map((group) => group.memberCount === null ? null
+    : typeof group.memberCount === 'number' ? formatCount(locale, group.memberCount) : formatRange(group.memberCount));
+  const line = sizes.every((size) => size !== null)
+    ? msg('report-hl-groups', groups.length, listOf(locale, sizes as string[]))
+    : msg('conv-groups-found', groups.length);
+  const rows = groups.slice(0, HIGHLIGHT_ROWS).flatMap((group, index) => group.positions[0] ? [{position: group.positions[0], index}] : []);
+  return <li>
+    <p className="report-hl-line"><strong>{line}</strong> <span className="report-tag">{msg('report-groups-experimental')}</span></p>
+    <p className="report-hl-meta"><PhaseSymbol phase={ROUND_PHASE[shownRounds(report).at(-1)!]} /><Details target="report-groups" /></p>
+    {rows.length > 0 && <table className="report-hl-table">
+      <thead><tr>
+        <th scope="col"><span className="sr-only">{msg('report-col-statement')}</span></th>
+        <th scope="col" className="report-hl-num">{msg('report-hl-col-group')}</th>
+      </tr></thead>
+      <tbody>{rows.map(({position, index}) => <tr key={index}>
+        <th scope="row">{position.statement} <span className="muted">({msg('report-group-label', index + 1)})</span></th>
+        <td className="report-hl-num">{position.percentage !== null && percentage(position.percentage)}{' '}
+          {msg(position.choice === 'agree' ? 'report-badge-agree' : 'report-badge-disagree')}</td>
+      </tr>)}</tbody>
+    </table>}
+  </li>;
 }
 
 function SplitTable({report, statements}: {report: Report; statements: Statement[]}) {
@@ -232,7 +357,7 @@ function SplitTable({report, statements}: {report: Report; statements: Statement
     <tbody>{statements.map((statement) => {
       const shares = lastTally(report, statement)!.percentages!;
       return <tr key={statement.featuredStatementId}>
-        <th scope="row">{statement.statement}</th>
+        <th scope="row"><StatementNumber statement={statement} />{statement.statement}</th>
         <td className="report-hl-num">{percentage(shares.agree)}</td>
         <td className="report-hl-num">{percentage(shares.disagree)}</td>
       </tr>;
@@ -247,11 +372,12 @@ export function isCorrected(statement: Pick<Statement, 'statement' | 'originalSt
     && wordDiff(statement.originalStatement, statement.statement).some((part) => part.kind === 'removed' || part.kind === 'added');
 }
 
-/** A statement's text in a card of the report body. A corrected one shows the correction
- *  inline, the removed words struck and the added ones underlined (#600, owner Q155);
- *  screen readers hear which is which, not only the styling. Everywhere else (table
- *  headings, captions, options) the report shows the corrected text only (owner, 2026-12-20). */
-export function StatementLine({statement}: {statement: Statement}) {
+/** A statement's text in a card of the report body, and in an opened statement family
+ *  (owner Q57). A corrected one shows the correction inline, the removed words struck and
+ *  the added ones underlined (#600, owner Q155); screen readers hear which is which, not
+ *  only the styling. Everywhere else (table headings, captions, options) the report shows
+ *  the corrected text only (owner, 2026-12-20). */
+export function StatementLine({statement}: {statement: Pick<Statement, 'statement' | 'originalStatement'>}) {
   const msg = useMessage();
   if (!isCorrected(statement)) return <>{statement.statement}</>;
   return <>
@@ -265,7 +391,7 @@ export function StatementLine({statement}: {statement: Statement}) {
 }
 
 /** The line under a corrected statement's card: what was corrected and which responses count. */
-export function CorrectedNote({statement}: {statement: Statement}) {
+export function CorrectedNote({statement}: {statement: Pick<Statement, 'statement' | 'originalStatement'>}) {
   const msg = useMessage();
   return isCorrected(statement) ? <p className="muted report-corrected-note" dangerouslySetInnerHTML={richHtml(msg('report-corrected-note'))} /> : null;
 }
@@ -276,7 +402,8 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
   const floor = report.dataAvailability.responseFloor;
   const rounds = shownRounds(report).filter((round) => tallyOf(statement, round));
   return <div className="report-card">
-    <p className="report-stmt-text"><StatementLine statement={statement} />{marked && <ClearMajorityMark statement={statement} />}</p>
+    <p className="report-stmt-text"><StatementNumber statement={statement} /><StatementLine statement={statement} />{marked && <ClearMajorityMark statement={statement} />}
+      {shownRounds(report).length > 1 && <ShiftNumber statement={statement} />}</p>
     <CorrectedNote statement={statement} />
     {rounds.map((round) => <div className="report-card-round" key={round}>
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
@@ -320,7 +447,54 @@ export function ReportResponses({report}: {report: Report}) {
     <h3 className="report-section-sub-heading" id="report-split">{msg('report-split-heading')} <HighlightPhases report={report} /></h3>
     <p className="muted report-rule">{msg('report-split-rule')}</p>
     {split.length === 0 ? <p>{msg('report-hl-split-none')}</p> : <CardList report={report} statements={split} />}
+    <ChangedResponses report={report} />
   </section>;
+}
+
+/** Who changed their response (#728): a flow per featured statement, for every reader of
+ *  the final report (the server sends the counts nowhere else). Largest tested shift first, ties
+ *  by statement number; statements with too few people in both rounds last. */
+function ChangedResponses({report}: {report: Report}) {
+  const msg = useMessage();
+  const changes = report.answerChanges;
+  if (!changes || informedRound(report) !== 'included') return null;
+  const byId = new Map(report.statements.map((statement, order) => [statement.featuredStatementId, {statement, order}]));
+  const rows = changes.flatMap((change) => {
+    const row = byId.get(change.featuredStatementId);
+    return row ? [{...row, change, few: change.belowFloor || !change.counts}] : [];
+  }).sort((left, right) => Number(left.few) - Number(right.few)
+    || Math.abs(right.statement.agreementShift ?? 0) - Math.abs(left.statement.agreementShift ?? 0)
+    || byNumber(left, right));
+  const card = ({statement, change}: typeof rows[number]) => <FlowCard key={statement.featuredStatementId} change={change}
+    statement={statement} floor={report.dataAvailability.responseFloor} personal={report.dataAvailability.personalLens}
+    number={<StatementNumber statement={statement} />} shift={<ShiftNumber statement={statement} />} />;
+  return <>
+    <h3 className="report-section-sub-heading" id="report-changed">{msg('report-changed-heading')} <span className="report-hl-phases">
+      <PhaseSymbol phase="submission" /><span aria-hidden="true">→</span><PhaseSymbol phase="informed_voting" /></span></h3>
+    <p className="muted report-rule">{msg('report-changed-intro')}</p>
+    {rows.slice(0, SECTION_ROWS).map(card)}
+    {rows.length > SECTION_ROWS && <details className="report-more">
+      <summary>{msg('report-hl-more', rows.length - SECTION_ROWS)}</summary>
+      {rows.slice(SECTION_ROWS).map(card)}
+    </details>}
+  </>;
+}
+
+/** "In this report": a link to each part the page has, in page order. */
+export function ReportContents({report}: {report: Report}) {
+  const msg = useMessage();
+  const parts: [string, string][] = report.resultsAvailable ? [
+    ['report-highlights', msg('report-hl-heading')],
+    ['report-responses', msg('report-responses-heading')],
+    ...(report.statementFamilies ? [['report-families', msg('report-families-heading')] as [string, string]] : []),
+    ...(argued(report).length > 0 || report.publication === 'preview' ? [['report-arguments', msg('report-argmap-heading')] as [string, string]] : []),
+  ] : [];
+  if (hasLandscape(report)) parts.push(['report-landscape', msg('report-landscape-heading')]);
+  parts.push(['report-how-to-read', msg('report-howto-heading')]);
+  return <nav className="report-contents" aria-labelledby="report-contents">
+    <h2 className="report-contents-heading" id="report-contents">{msg('report-contents-heading')}</h2>
+    <ul>{parts.map(([id, label]) => <li key={id}><a href={`#${id}`}>{label}</a></li>)}</ul>
+  </nav>;
 }
 
 /** The legend and one example per kind of box. The examples are pictures: the text beside
@@ -343,8 +517,14 @@ export function ReadingGuide({report}: {report: Report}) {
     <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
       <p className="muted">{msg('report-example-card-body')}</p>
+      {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
+      {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor)}</p>}
       {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
     </div>
+    {report.answerChanges && <div className="report-example">
+      <h4 className="report-section-sub-heading">{msg('report-changed-heading')}</h4>
+      <p className="muted">{msg('report-example-flow-body', SMALL_MOVE, report.dataAvailability.responseFloor)}</p>
+    </div>}
     <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-example-table-heading')}</h4>
       <p className="muted">{msg('report-example-table-body')}</p>

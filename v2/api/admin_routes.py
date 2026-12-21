@@ -23,7 +23,7 @@ from services.admin_lifecycle import (
     PhaseTransitionSaveFailed, PhaseTransitionUnavailable,
     ConversationClosed, PublicationPhase6Missing,
     InvalidAdvancedPhaseSet,
-    PublicationReadinessUnconfirmed, PublicationUnavailable,
+    PublicationReadinessUnconfirmed, PublicationRouteRefused, PublicationUnavailable,
     ScheduleInPast, ScheduleUnavailable,
 )
 from services.admin_termination import (
@@ -48,7 +48,8 @@ from services.admin_featured import (
 )
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
-    ConversationSlugConflict, GlobalAdminParticipantNotFound,
+    ConversationSlugConflict, DUPLICATE_STATEMENT_CHOICES, DuplicateSeedStatementsUnavailable,
+    GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
 from services.admin_settings import (
@@ -161,7 +162,7 @@ def register_admin_routes(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
-    resolve_admin_report_preview: Callable[[int], dict],
+    resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
 ) -> None:
     """Register admin-only HTTP adapters on the shared API blueprint."""
     _no_store = no_store
@@ -183,6 +184,14 @@ def register_admin_routes(
             'This person is already a site admin through the server configuration.', 409,
         )
 
+    def _valid_duplicate(value) -> bool:
+        return (isinstance(value, dict)
+                and set(value) == {'sourceId', 'seedStatements', 'roles'}
+                and isinstance(value['sourceId'], int) and not isinstance(value['sourceId'], bool)
+                and value['sourceId'] > 0
+                and value['seedStatements'] in DUPLICATE_STATEMENT_CHOICES
+                and isinstance(value['roles'], bool))
+
     @bp.get('/admin')
     def get_admin_catalog():
         return _no_store(jsonify({'data': resolve_admin_catalog()}))
@@ -195,15 +204,17 @@ def register_admin_routes(
     def post_admin_conversation():
         body = request.get_json(silent=True)
         required = {
-            'slug', 'title', 'introHtml', 'outroHtml', 'accessPolicy',
+            'slug', 'title', 'introMarkdown', 'outroMarkdown', 'accessPolicy',
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
-        if (not isinstance(body, dict) or set(body) != required
+        # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
+        if (not isinstance(body, dict) or set(body) - {'duplicate'} != required
+                or ('duplicate' in body and not _valid_duplicate(body['duplicate']))
                 or not isinstance(body.get('slug'), str)
                 or not isinstance(body.get('title'), str)
                 or not body['title'].strip() or len(body['title'].strip()) > 255
                 or any(not isinstance(body.get(key), str) for key in (
-                    'introHtml', 'outroHtml', 'phaseRoute',
+                    'introMarkdown', 'outroMarkdown', 'phaseRoute',
                     'eligibilityEventId', 'eligibilityLabel',
                 ))
                 or len(body['eligibilityEventId']) > 80
@@ -219,6 +230,12 @@ def register_admin_routes(
         except ConversationSlugConflict:
             return error_response(
                 'slug_conflict', 'That conversation slug is already in use.', 409,
+            )
+        except DuplicateSeedStatementsUnavailable:
+            return error_response(
+                'seed_statements_unavailable',
+                'The statements of the consultation could not be read. Nothing was created.',
+                503,
             )
         except ConversationCreationUpstreamFailed:
             return error_response(
@@ -642,7 +659,9 @@ def register_admin_routes(
     @limiter.limit('60 per minute')
     def get_admin_conversation_report_preview(conversation_id: int):
         try:
-            data = resolve_admin_report_preview(conversation_id)
+            data = resolve_admin_report_preview(
+                conversation_id, request.args.get('route'), request.args.get('mode'),
+            )
         except ReportPublished as exc:
             # The published report replaces the preview; the console page goes there.
             return error_response(
@@ -661,7 +680,7 @@ def register_admin_routes(
     def put_admin_conversation_settings(conversation_id: int):
         body = request.get_json(silent=True)
         legacy_expected = {
-            'title', 'introHtml', 'outroHtml', 'accessPolicy',
+            'title', 'introMarkdown', 'outroMarkdown', 'accessPolicy',
             'eligibilityEventId', 'eligibilityLabel', 'recommendationTier',
         }
         access_expected = legacy_expected | {
@@ -685,7 +704,7 @@ def register_admin_routes(
         if 'shortTitle' in body and (not isinstance(body['shortTitle'], str)
                                      or len(body['shortTitle'].strip()) > SHORT_TITLE_MAX):
             fields['shortTitle'] = [f'Write at most {SHORT_TITLE_MAX} characters.']
-        for key in ('introHtml', 'outroHtml', 'eligibilityEventId', 'eligibilityLabel'):
+        for key in ('introMarkdown', 'outroMarkdown', 'eligibilityEventId', 'eligibilityLabel'):
             if not isinstance(body[key], str):
                 fields[key] = ['Use text.']
         if isinstance(body['eligibilityEventId'], str) and len(body['eligibilityEventId']) > 80:
@@ -1095,8 +1114,12 @@ def register_admin_routes(
     def put_admin_conversation_phase(conversation_id: int):
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
+        # ``sourcePhase`` (#346): the phase the page showed. Optional, so a tab opened
+        # before the deploy keeps working as before (BC-1).
         if (not isinstance(body, dict)
-                or set(body) != {'confirmedPreconditionIds'}
+                or set(body) - {'sourcePhase'} != {'confirmedPreconditionIds'}
+                or ('sourcePhase' in body
+                    and (not isinstance(body['sourcePhase'], str) or not body['sourcePhase']))
                 or not isinstance(confirmed, list)
                 or any(not isinstance(value, str) or not value for value in confirmed)
                 or len(set(confirmed)) != len(confirmed)):
@@ -1251,7 +1274,10 @@ def register_admin_routes(
     def create_admin_conversation_publication(conversation_id: int):
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
-        if (not isinstance(body, dict) or set(body) != {'confirmedPreconditionIds'}
+        route = body.get('phaseRoute') if isinstance(body, dict) else None
+        if (not isinstance(body, dict)
+                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'phaseRoute'}
+                or ('phaseRoute' in body and (not isinstance(route, str) or not route))
                 or not isinstance(confirmed, list)
                 or any(not isinstance(value, str) or not value for value in confirmed)
                 or len(set(confirmed)) != len(confirmed)):
@@ -1262,6 +1288,8 @@ def register_admin_routes(
             return error_response('conversation_closed', 'The report is already published.', 409)
         except PublicationUnavailable:
             return error_response('publication_unavailable', 'Enter the report cleanup window before publishing.', 409)
+        except PublicationRouteRefused:
+            return error_response('route_not_shorter', 'Publishing early is possible only from Featured selection or Cleanup, towards a shorter route.', 409)
         except PublicationReadinessUnconfirmed as exc:
             return error_response('readiness_unconfirmed', 'Confirm every publication readiness check.', 409, details={'preconditionIds': exc.ids})
         except PublicationPhase6Missing:

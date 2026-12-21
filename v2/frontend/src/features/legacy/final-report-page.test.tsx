@@ -41,7 +41,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
     originalStatement: null,
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
-    agreementShift: 10, clearMajority: null,
+    number: 14, agreementShift: 10, clearMajority: null,
     viewerChoice: null,
     viewerGroupChoice: null,
     viewerMatchesGroup: null,
@@ -78,10 +78,7 @@ test('renders the final report from the catalogue English', async () => {
   renderReport();
 
   expect(await screen.findByRole('heading', {name: 'Methodology'}, {timeout: 5000})).toBeVisible();
-  expect(screen.getByRole('table', {name: 'Aggregate opinion shift per statement'})).toBeVisible();
-  expect(screen.getByRole('columnheader', {name: /Shift/})).toHaveTextContent('(aggregate)');
   expect(screen.getByText('1 featured statement', {selector: '.report-step-counts li'})).toBeVisible();
-  expect(screen.getByText('1 group found in the informed opinion round')).toBeVisible();
   expect(screen.getByText('· 11 participants')).toBeVisible();
   expect(screen.getByText('Moderation applied: 1 statement excluded')).toBeVisible();
   expect(screen.getAllByText('60% agree · 15% no opinion · 25% disagree · 20 responses')[0]).toBeVisible();
@@ -102,11 +99,9 @@ test('renders report text from the catalogue, not from source literals', async (
       () => HttpResponse.json({
         ...testMessages,
         'report-methodology-heading': 'CATALOGUE METHOD SECTION',
-        'report-table-aria': 'CATALOGUE TABLE LABEL',
         'report-timeline-featured': 'Featured count is $1',
-        'report-groups-sub': '$1 {{PLURAL:$1|cluster|clusters}} found',
         'report-bar-shares': '$1 in favour, $2 against, $3 abstaining, over $4 {{PLURAL:$4|ballot|ballots}}',
-        'report-methodology-shift-body': 'Computed as <em>CATALOGUE FORMULA</em>.',
+        'reveal-callout-open-text': 'Computed as <em>CATALOGUE FORMULA</em> for $1.',
         'report-badge-agree': 'in favour',
         'report-status-final': 'CATALOGUE STATUS',
       }),
@@ -116,9 +111,7 @@ test('renders report text from the catalogue, not from source literals', async (
   renderReport();
 
   expect(await screen.findByRole('heading', {name: 'CATALOGUE METHOD SECTION'}, {timeout: 5000})).toBeVisible();
-  expect(screen.getByRole('table', {name: 'CATALOGUE TABLE LABEL'})).toBeVisible();
   expect(screen.getAllByText('Featured count is 1')[0]).toBeVisible();
-  expect(screen.getByText('1 cluster found')).toBeVisible();
   expect(screen.getAllByText('60% in favour, 25% against, 15% abstaining, over 20 ballots')[0]).toBeVisible();
   expect(screen.getAllByText('in favour')[0]).toBeVisible();
   expect(screen.getByText('CATALOGUE STATUS')).toBeVisible();
@@ -155,21 +148,12 @@ test('under nl, the whole percentages from the server are written the Dutch way'
 
   // The label under the bar is a new message with no Dutch translation yet; the tooltip has one.
   expect((await screen.findAllByTitle('Eens 63% · Oneens 22% · Overgeslagen 15%', {}, {timeout: 5000}))[0]).toBeInTheDocument();
-  expect(screen.getByText('+8%')).toBeVisible();
   expect(screen.getByText('82%')).toBeVisible();
-});
-
-test('the opinion-shift table scrolls inside its own box, so a phone page does not scroll sideways', async () => {
-  renderReport(reportFixture);
-
-  await screen.findAllByRole('table', {}, {timeout: 5000});
-  const table = document.querySelector('table.p6-results-table');
-  expect(table?.parentElement).toHaveClass('report-table-scroll');
 });
 
 test('the clear-majority list holds what the server listed: agree then disagree, each marked (#699)', async () => {
   const first = reportFixture.statements[0]!;
-  const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text});
+  const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text, number: null});
   const listed = (side: 'for' | 'against') => ({round: 'informed' as const, side});
   const against = {counts: {agree: 1, pass: 1, disagree: 18, voters: 20}, percentages: {agree: 5, pass: 5, disagree: 90}, belowFloor: false};
   renderReport({...reportFixture, statements: [
@@ -224,12 +208,16 @@ test('with no informed round, the Explore round sets the list and each row has o
 test('a tally the server withheld shows "fewer than" and no bar or number', async () => {
   const first = reportFixture.statements[0]!;
   const withheld = {counts: null, percentages: null, belowFloor: true};
-  renderReport({...reportFixture, statements: [{...first, initial: withheld, informed: withheld, agreementShift: null}]});
+  // The informed round lists it; its Explore tally was withheld.
+  renderReport({...reportFixture, statements: [{...first, initial: withheld, agreementShift: null, clearMajority: {round: 'informed', side: 'for'}}]});
 
-  const table = await screen.findByRole('table', {name: 'Aggregate opinion shift per statement'}, {timeout: 5000});
-  expect(within(table).getAllByText('fewer than 10 responses')).toHaveLength(2);
-  expect(table.querySelector('.p6-vote-bar')).toBeNull();
-  expect(table).not.toHaveTextContent('%');
+  const heading = await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-clear-majority']}`)}, {timeout: 5000});
+  const card = heading.closest<HTMLElement>('.report-section')!.querySelector<HTMLElement>('.report-card')!;
+  const [explore, informed] = [...card.querySelectorAll<HTMLElement>('.report-card-bar')];
+  expect(within(explore!).getByText('fewer than 10 responses')).toBeVisible();
+  expect(explore!.querySelector('.p6-vote-bar')).toBeNull();
+  expect(explore).not.toHaveTextContent('%');
+  expect(informed!.querySelector('.p6-vote-bar')).not.toBeNull();
 });
 
 test('the public view shows percentages without the number of responses', async () => {
@@ -270,7 +258,7 @@ const previewFixture: components['schemas']['ResultsReport'] = {
     ...reportFixture.statements[0]!,
     initial: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 60, upper: 70}, pass: {lower: 10, upper: 20}, disagree: {lower: 20, upper: 30}}, belowFloor: false},
     informed: {counts: {agree: null, pass: null, disagree: null, voters: {lower: 20, upper: 24}}, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-    agreementShift: null, clearMajority: null,
+    number: null, agreementShift: null, clearMajority: null,
   }],
   opinionGroups: [{
     label: 'SERVER GROUP', memberCount: {lower: 10, upper: 14},
@@ -279,6 +267,17 @@ const previewFixture: components['schemas']['ResultsReport'] = {
   viewer: {participating: false, pseudonym: null, revealState: null},
   links: {...reportFixture.links, conversation: '/admin/conversations/7'},
 };
+
+test('the final report preview is the final report with the unpublished banner (#738)', async () => {
+  renderReport({...reportFixture, notPublished: true});
+
+  const notes = await screen.findAllByRole('note', {}, {timeout: 5000});
+  const banner = notes.find(note => note.classList.contains('report-preview-banner'));
+  expect(banner).toHaveTextContent(stripTags(testMessages['report-preview-banner']!));
+  expect(document.querySelector('.report-badge--preview')).toBeNull();
+  // Not published, so it claims no publication date.
+  expect(screen.getByText(testMessages['report-status-preview']!)).toBeVisible();
+});
 
 test('a site admin preview is marked as unpublished and never as final', async () => {
   renderReport(previewFixture);
@@ -299,26 +298,20 @@ test('a site admin preview is marked as unpublished and never as final', async (
 
 test('under qqx, a preview shows bands, draws each bar from the band middles and gives no shift', async () => {
   renderAsQqx();
-  const {container} = renderReport(previewFixture, 'qqx');
+  const majority = {...previewFixture, statements: [{...previewFixture.statements[0]!, clearMajority: {round: 'informed' as const, side: 'for' as const}}]};
+  const {container} = renderReport(majority, 'qqx');
 
-  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
   const band = (lower: number) => `(results-percent-band: ${lower}%, ${lower + 10}%)`;
-  // The Explore tally (most divisive and in the table; below the 2/3 line, so not in the clear-majority list)
-  // and the informed one (in the table).
   // The number of responses is a range before close, and the disagree share is in the label.
   const responses = '(results-count-range: 20, 24)';
-  expect(screen.getAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`)).toHaveLength(2);
-  expect(within(table).getByText(`(report-bar-shares-range: ${band(70)}, ${band(10)}, ${band(20)}, ${responses})`)).toBeVisible();
-  expect(within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`)).toBeInTheDocument();
+  expect((await screen.findAllByText(`(report-bar-shares-range: ${band(60)}, ${band(20)}, ${band(10)}, ${responses})`, {}, {timeout: 5000})).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(`(report-bar-shares-range: ${band(70)}, ${band(10)}, ${band(20)}, ${responses})`).length).toBeGreaterThan(0);
   // Middles 75, 15 and 25 add up to 115 and are scaled to fill the bar.
-  const informedBar = within(table).getByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`);
+  const informedBar = screen.getAllByTitle(`(report-bar-title: ${band(70)}, ${band(10)}, ${band(20)})`)[0]!;
   expect(Number.parseFloat(informedBar.querySelector<HTMLElement>('.p6-bar-agree')!.style.width)).toBeCloseTo(7500 / 115, 3);
-  // The shift between rounds is withheld before the final report: no shift column, and
-  // no line saying the rows are sorted by it or how it is worked out.
-  expect(table.querySelector('.p6-shift')).toBeNull();
-  expect(table.querySelectorAll('thead th')).toHaveLength(3);
-  expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(3);
-  for (const key of ['report-col-shift', 'report-shift-sorted', 'report-shift-intro', 'report-methodology-shift-heading', 'report-methodology-shift-body']) {
+  // The shift between rounds is withheld before the final report, and nothing explains it.
+  expect(container.querySelector('.report-card-shift')).toBeNull();
+  for (const key of ['report-methodology-paired-heading', 'report-methodology-paired-shift', 'report-changed-heading']) {
     expect(container.textContent).not.toContain(`(${key}`);
   }
   // The methodology states the rule for bands, not for whole percentages.
@@ -329,19 +322,15 @@ test('under qqx, a preview shows bands, draws each bar from the band middles and
   expect([...container.querySelectorAll('.results-pct')].map((node) => node.textContent)).toEqual([band(80)]);
 });
 
-test('under qqx, the published report keeps its shift column, its lines about the shift and the whole-percent rule', async () => {
+test('under qqx, the published report explains the shift and the flows, and keeps the whole-percent rule', async () => {
   renderAsQqx();
   const {container} = renderReport(reportFixture, 'qqx');
 
-  const table = await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
-  expect(table.querySelectorAll('thead th')).toHaveLength(4);
-  expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
-  expect(table.querySelector('.p6-shift')).not.toBeNull();
-  for (const key of ['report-col-shift', 'report-shift-sorted', 'report-shift-intro', 'report-methodology-shift-heading', 'report-methodology-shift-body']) {
-    expect(container.textContent).toContain(`(${key}`);
-  }
+  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
   const methodology = container.querySelector('#methodology')!;
-  expect(methodology.textContent).toContain('(report-methodology-disclosure)');
+  for (const key of ['report-methodology-paired-heading', 'report-methodology-paired-shift: 10', 'report-methodology-paired-changed: 5', 'report-methodology-disclosure']) {
+    expect(methodology.textContent).toContain(`(${key}`);
+  }
   expect(methodology.textContent).not.toContain('(conv-preliminary-methodology)');
 });
 
@@ -407,7 +396,7 @@ test('the sections come in their fixed order, without part numbers (#724)', asyn
 
   await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
   const order = [...document.querySelectorAll('h2')].map((heading) => heading.textContent);
-  const fixed = [testMessages['report-hl-heading'], testMessages['report-responses-heading'], testMessages['report-groups-heading'], testMessages['report-howto-heading']];
+  const fixed = [testMessages['report-hl-heading'], testMessages['report-responses-heading'], testMessages['report-landscape-heading'], testMessages['report-howto-heading']];
   const found = fixed.map((name) => order.findIndex((heading) => heading!.startsWith(name!)));
   expect(found.every((index) => index >= 0)).toBe(true);
   expect([...found].sort((left, right) => left - right)).toEqual(found);
@@ -415,11 +404,17 @@ test('the sections come in their fixed order, without part numbers (#724)', asyn
   expect(order.join(' ')).not.toMatch(/Part [IVX]/);
 });
 
+/** The table of the Highlights line on where people split. */
+function splitTable(section: HTMLElement) {
+  return [...section.querySelectorAll('.report-hl-list > li')]
+    .find((item) => item.textContent!.includes('People split most'))!.querySelector('table')!;
+}
+
 test('Highlights fill their sentences from the counts and link to Responses (#724)', async () => {
   const first = reportFixture.statements[0]!;
   const tally = (agree: number, pass: number, disagree: number) => ({counts: {agree, pass, disagree, voters: agree + pass + disagree}, percentages: {agree: agree * 5, pass: pass * 5, disagree: disagree * 5}, belowFloor: false});
   const statementAt = (offset: number, text: string, informed: ReturnType<typeof tally>, side: 'for' | 'against' | null) => ({
-    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text, informed,
+    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text, informed, number: null,
     clearMajority: side && {round: 'informed' as const, side},
   });
   renderReport({...reportFixture, statements: [
@@ -435,7 +430,7 @@ test('Highlights fill their sentences from the counts and link to Responses (#72
   expect(section).toHaveTextContent('2 statements had a clear majority agree.');
   expect(section).toHaveTextContent('People split most on 2 statements.');
   // Smallest gap between agree and disagree first.
-  const split = [...section.querySelectorAll('table')].at(-1)!;
+  const split = splitTable(section);
   expect([...split.querySelectorAll('tbody th')].map((cell) => cell.textContent)).toEqual(['Split narrow.', 'Split wide.']);
   // Each highlight points to its section in Responses.
   for (const link of within(section).getAllByRole('link', {name: /details/})) {
@@ -449,13 +444,13 @@ test('the split count, the Highlights list and Responses agree: three shown, the
   const split = ['Split one.', 'Split two.', 'Split three.', 'Split four.'];
   renderReport({...reportFixture, statements: split.map((text, offset) => ({
     ...first, featuredStatementId: first.featuredStatementId + offset, statement: text,
-    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null,
+    informed: tally(8 - offset, 4, 8 + offset), clearMajority: null, number: null, agreementShift: null,
   }))});
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-hl-heading']!}, {timeout: 5000});
   const section = heading.closest<HTMLElement>('section')!;
   expect(section).toHaveTextContent('People split most on 4 statements.');
-  const table = [...section.querySelectorAll('table')].at(-1)!;
+  const table = splitTable(section);
   expect([...table.querySelectorAll('tbody th')].map((cell) => cell.textContent)).toEqual(split.slice(0, 3));
   // The fourth is behind a link to the full list in Responses, which holds all four.
   const more = within(section).getByRole('link', {name: '1 more'});
@@ -504,8 +499,8 @@ test('a published Explore-only report omits the informed-round sections', async 
   expect(await screen.findByText(testMessages['report-method-final-explore']!)).toBeVisible();
   expect(screen.getAllByText(reportFixture.statements[0]!.statement).length).toBeGreaterThan(0);
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
-  expect(screen.queryByText(testMessages['report-methodology-shift-heading']!)).toBeNull();
-  expect(screen.queryByRole('table', {name: testMessages['report-table-aria']!})).toBeNull();
+  expect(screen.queryByText(testMessages['report-methodology-paired-heading']!)).toBeNull();
+  expect(document.querySelector('.report-card-shift')).toBeNull();
 });
 
 /** A preview before the informed opinion round (#598): Explore tallies and arguments only. */
@@ -517,7 +512,7 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
   statements: [{
     ...previewFixture.statements[0]!,
     informed: null,
-    agreementShift: null, clearMajority: null,
+    number: null, agreementShift: null, clearMajority: null,
     arguments: {for: ['Shared costs are lower.'], against: []},
   }],
   opinionGroups: [],
@@ -526,15 +521,15 @@ const exploreOnlyFixture: components['schemas']['ResultsReport'] = {
 test('a preview before the informed round shows the Explore round and the arguments', async () => {
   renderReport(exploreOnlyFixture);
 
-  expect(await screen.findByRole('heading', {name: testMessages['report-argmap-heading']!}, {timeout: 5000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-argmap-heading']}`)}, {timeout: 5000})).toBeVisible();
   // The Explore tallies and the participant-written argument reach the page.
   expect(document.querySelector('.report-card .p6-vote-bar')).not.toBeNull();
   expect(screen.getByText('Shared costs are lower.')).toBeVisible();
   expect(document.querySelector('.p6-args-side--pro')).not.toBeNull();
   expect(document.querySelector('.p6-args-side--con')).toBeNull();
   expect(screen.queryByText(testMessages['report-argmap-placeholder']!)).toBeNull();
-  // No informed-round table; its sections say the round has not happened.
-  expect(screen.queryByRole('table', {name: testMessages['report-table-aria']!})).toBeNull();
+  // No flows; the sections that need the informed round say it has not happened.
+  expect(document.querySelector('.report-flow-card')).toBeNull();
   expect(screen.getAllByText(testMessages['report-informed-pending']!)).toHaveLength(2);
   // The reading guide names the rounds used, not Publish, and the Explore-round method.
   const guide = screen.getByRole('heading', {name: testMessages['report-counting-heading']!}).closest('.output-context')!;
@@ -575,7 +570,7 @@ for (const [name, sources, informed, key] of [
 test('a report whose process has no informed round leaves its sections out', async () => {
   renderReport({...exploreOnlyFixture, dataAvailability: {...exploreOnlyFixture.dataAvailability, informedRound: 'skipped'}});
 
-  expect(await screen.findByRole('heading', {name: testMessages['report-argmap-heading']!}, {timeout: 5000})).toBeVisible();
+  expect(await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-argmap-heading']}`)}, {timeout: 5000})).toBeVisible();
   expect(screen.queryByText(testMessages['report-informed-pending']!)).toBeNull();
   expect(screen.queryByRole('heading', {name: testMessages['report-matched-heading']!})).toBeNull();
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
@@ -613,6 +608,23 @@ test('a corrected statement shows the correction in its card only, named for scr
   expect(screen.getByText('(report-howto-corrected)')).toBeInTheDocument();
 });
 
+test('a corrected statement\'s number carries the letter a; an uncorrected one does not (#600)', async () => {
+  const first = reportFixture.statements[0]!;
+  renderReport({...reportFixture, statements: [
+    {...first, statement: 'Regional communities should share infrastructure funding.',
+      originalStatement: 'Regional comunities should share infrastructure funding.', clearMajority: {round: 'informed', side: 'for'}},
+    {...first, featuredStatementId: first.featuredStatementId + 1, number: 15, statement: 'Another statement.', originalStatement: null,
+      clearMajority: {round: 'informed', side: 'for'}},
+  ]}, 'qqx');
+
+  await screen.findAllByText('(report-statement-number: 14a)', {}, {timeout: 10_000});
+  const numbers = new Set([...document.querySelectorAll('.report-num')].map((pill) => pill.textContent));
+  expect(numbers).toContain('(report-statement-number: 14a)');
+  expect(numbers).toContain('(report-statement-number: 15)');
+  expect(numbers).not.toContain('(report-statement-number: 15a)');
+  expect(numbers).not.toContain('(report-statement-number: 14)');
+});
+
 test('an uncorrected statement is shown as plain text, without the correction lines', async () => {
   renderReport({...reportFixture, statements: [{...reportFixture.statements[0]!, clearMajority: {round: 'informed', side: 'for'}}]}, 'qqx');
 
@@ -633,16 +645,6 @@ test('a statement whose original differs only in spacing is not shown as correct
   expect(screen.queryByText('(report-corrected-note)')).toBeNull();
 });
 
-test('under qqx, each opinion-group section names the round its groups come from', async () => {
-  renderAsQqx();
-  renderReport({...previewFixture, initialOpinionGroups: previewFixture.opinionGroups}, 'qqx');
-
-  const explore = await screen.findByRole('heading', {name: /\(report-initial-groups-heading\)/}, {timeout: 5000});
-  expect(explore.querySelector('.report-section-sub')).toHaveTextContent('(report-initial-groups-sub: 1)');
-  const informed = screen.getByRole('heading', {name: /^\(report-groups-heading\)/});
-  expect(informed.querySelector('.report-section-sub')).toHaveTextContent('(report-groups-sub: 1)');
-});
-
 test('the Highlights key shows a chip only for the rounds Highlights draws on', async () => {
   // The process ran Explore and Arguments, but only the Explore round has figures.
   const {container} = renderReport(exploreOnlyFixture);
@@ -655,11 +657,11 @@ test('the Highlights key shows a chip only for the rounds Highlights draws on', 
 test('under qqx, the open question on confidence intervals is in the preview only, not in the published report', async () => {
   renderAsQqx();
   const published = renderReport(reportFixture, 'qqx');
-  await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
+  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
   expect(published.container.querySelector('#methodology')!.textContent).not.toContain('(report-methodology-delta-placeholder)');
   published.unmount();
 
   const preview = renderReport(previewFixture, 'qqx');
-  await screen.findByRole('table', {name: '(report-table-aria)'}, {timeout: 5000});
+  await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
   expect(preview.container.querySelector('#methodology')!.textContent).toContain('(report-methodology-delta-placeholder)');
 });

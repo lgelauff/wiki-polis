@@ -41,7 +41,7 @@
 
 ### `conversations`
 `id` PK · `slug` unique · `polis_id` unique (Polis zinvite) · `title` · `language`
-str(10)='en' (BCP-47) · `intro_text` / `outro_text` (sanitised HTML, nullable) ·
+str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; rendered and cleaned when read, #631) ·
 `active` bool=T · `paused` bool=F · `access_policy` str(20)='public' · `created_at` ·
 `closed_at` (nullable).
 - Phase toggles, all bool=F: `phase_submission`, `phase_personal_results`,
@@ -343,6 +343,22 @@ name/version, e.g. `char`, `semantic-v1`) · `value` float (similarity in `[0, 1
   row (unique on `(provenance_id, model)`).
 - Consumers prefer `semantic` when present and fall back to `char`.
 
+### `copied_statements` — where a duplicated consultation's statements came from (#408)
+`id` PK · `conversation_id` FK→conversations (CASCADE; the copy) · `polis_statement_id`
+int nullable (the copy's tid; NULL when Polis returned none) · `source_conversation_id` int
+(**no FK**) · `source_statement_id` int (the original's tid) · `by_participant` bool ·
+`created_at`. Unique `(conversation_id, source_statement_id)`.
+- Written when a site admin duplicates a consultation and chooses statements to copy: one
+  row per statement created in the copy's Polis conversation, also when its approval
+  failed. Every copy is posted there as a seed statement by the system account, so this row
+  is the only record of who wrote the original: `by_participant` is true when it was not a
+  seed statement in the source (a participant wrote it), false for the organizers' seeds.
+- Ids only: no statement text, no usernames. Nothing in the UI reads it.
+- `source_conversation_id` has no foreign key on purpose: the provenance outlives a
+  deleted source consultation.
+- The composite unique constraint also serves the `conversation_id` foreign key's lookups
+  (leading column).
+
 ### `reminders` — one row per send action (#577)
 `id` PK · `conversation_id` FK→conversations (CASCADE) · `reminder_type` str(32)
 (`phase_opened`|`phase_closing`|`results`|`unanswered`; a string so a new type needs no migration) ·
@@ -437,6 +453,7 @@ a new type needs no migration). Unique `(participation_id, channel, reminder_typ
 - `voucher_codes.participant_id` → **SET NULL** (the code row outlives a deleted account,
   and stays unusable).
 - `arguments.proposer_pseudonym` has **no FK** (see `arguments` above).
+- `copied_statements.source_conversation_id` has **no FK** (see `copied_statements` above).
 - Everything else → **CASCADE**.
 
 ## Indexes

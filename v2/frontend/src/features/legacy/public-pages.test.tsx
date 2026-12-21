@@ -6,6 +6,7 @@ import {expect, test} from 'vitest';
 
 import {App} from '../../app';
 import {createQueryClient} from '../../query-client';
+import {renderAsQqx} from '../../test/i18n';
 import {server} from '../../test/server';
 
 function renderRoute(route: string) {
@@ -76,6 +77,18 @@ test('renders the complete argument-writing guide', async () => {
   expect(screen.getByText('argument guide').closest('.header-crumb')).toHaveClass('header-crumb');
   expect(screen.getByText('State the direction.')).toBeVisible();
   expect(screen.getByRole('heading', {name: 'Moderation baseline'})).toBeVisible();
+});
+
+test('the argument guide explains the phase in catalogue messages', async () => {
+  renderAsQqx();
+  renderRoute('/app/parity/help/arguments');
+
+  // Catches the explanation of how the phase works (#262 part a) going missing, or being
+  // written into the page as English the catalogue cannot translate.
+  expect(await screen.findByRole('heading', {name: '(guidance-argument-how-heading)'})).toBeVisible();
+  for (const key of ['featured', 'one-each', 'prioritise']) {
+    expect(screen.getByText(`(guidance-argument-how-${key})`)).toBeVisible();
+  }
 });
 
 test('the language switcher offers the enabled languages by their own names', async () => {

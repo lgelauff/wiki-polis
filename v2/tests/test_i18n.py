@@ -842,10 +842,25 @@ def test_the_check_takes_linear_time_on_hostile_input(hostile, scans):
     # Caps on the probe and on each size make a slow scan fail in seconds instead of the
     # hours the old regex would spend on 400,000 characters (2 s at 5,000, 16x more for each
     # 4x).
-    import re
-    import time
+    #
+    # The garbage collector is off while timing: a full collection that happens to start in
+    # the scan is charged to this thread, and late in a long test run the heap is large
+    # enough for one to take about 0.45 s on its own (5 million objects, Python 3.11), which
+    # is what the 0.25 s probe measured when it failed in two gates (0.47 s, 2026-12-20).
+    import gc
     if _thread_clock_tick() > 1e-4:
         pytest.skip('the thread CPU clock is too coarse to time milliseconds')
+    gc.collect()
+    gc.disable()
+    try:
+        _check_linear_time(hostile, scans)
+    finally:
+        gc.enable()
+
+
+def _check_linear_time(hostile, scans):
+    import re
+    import time
 
     def cpu_seconds(text):
         started = time.thread_time()

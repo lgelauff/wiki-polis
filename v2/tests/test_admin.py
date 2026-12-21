@@ -50,8 +50,8 @@ def _precondition_ids(client, conv):
 
 def _creation_body(**overrides):
     body = {
-        'slug': 'new-conv', 'title': 'New Conversation', 'introHtml': '',
-        'outroHtml': '', 'accessPolicy': 'public', 'phaseRoute': 'default_7',
+        'slug': 'new-conv', 'title': 'New Conversation', 'introMarkdown': '',
+        'outroMarkdown': '', 'accessPolicy': 'public', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': None,
     }
     body.update(overrides)
@@ -60,7 +60,7 @@ def _creation_body(**overrides):
 
 def _settings_body(conv, **overrides):
     body = {
-        'title': conv.title, 'introHtml': '', 'outroHtml': '',
+        'title': conv.title, 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': conv.access_policy, 'eligibilityEventId': '',
         'eligibilityLabel': '', 'recommendationTier': 'medium',
     }

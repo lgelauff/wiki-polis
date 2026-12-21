@@ -26,7 +26,7 @@ a { color: inherit; }
 h1[tabindex="-1"]:focus { outline: none; }
 .legacy-main button { font-family: Arial; line-height: normal; }
 .legacy-main .vote-choice,
-.legacy-main .v2-option-card,
+.legacy-main .v2-next-btn,
 .legacy-main .change-vote-btn,
 .legacy-main .btn-small,
 .legacy-main .btn-ghost,

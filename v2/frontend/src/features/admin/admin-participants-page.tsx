@@ -52,6 +52,11 @@ export function AdminParticipantsPage({
   const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
+  /** A count's label, with its phase named once the informed opinion phase has opened. */
+  const inPhase = (label: string, phase: 'explore' | 'informed') => (data.informedStarted
+    ? msg('participants-th-in-phase', label,
+      msg(phase === 'explore' ? 'phase-label-submission' : 'phase-label-informed_voting'))
+    : label);
 
   return (
     <AdminShell
@@ -67,7 +72,8 @@ export function AdminParticipantsPage({
         <AdminTabStrip label={msg('admin-content-tabs-aria')}
           tabs={contentTabs(conversationId, msg)} current="participants" />
 
-        {!data.dataAvailability.statementProgress && (
+        {(!data.dataAvailability.statementProgress
+          || data.dataAvailability.informedProgress === false) && (
           <p className="admin-note">{msg('participants-progress-unavailable')}</p>
         )}
 
@@ -75,6 +81,7 @@ export function AdminParticipantsPage({
           <ul className="admin-rows">
             {data.participants.map((participant) => {
               const progress = participant.statementProgress;
+              const informed = participant.informedProgress ?? null;
               // Only on a wiki-based consultation, and only for an organizer or a site
               // admin: the roster sends a moderator no eligibility at all.
               const eligibility = participant.eligibility;
@@ -103,14 +110,26 @@ export function AdminParticipantsPage({
                   {/* Today's columns, as facts about the person: progress and the argument
                       counts are what the roster returns, in the words the page already used. */}
                   <dl className="admin-row__facts">
+                    {/* Once the informed opinion phase has opened, each count says its phase
+                        (#690): Explore's stays, the informed one comes beside it. */}
                     <div>
-                      <dt>{msg('participants-th-voted')}</dt>
+                      <dt>{inPhase(msg('participants-th-voted'), 'explore')}</dt>
                       <dd>{progress ? `${progress.voted} / ${progress.total}` : '—'}</dd>
                     </div>
                     <div>
-                      <dt>{msg('participants-th-remaining')}</dt>
+                      <dt>{inPhase(msg('participants-th-remaining'), 'explore')}</dt>
                       <dd>{progress ? progress.remaining : '—'}</dd>
                     </div>
+                    {data.informedStarted && <>
+                      <div data-phase="informed">
+                        <dt>{inPhase(msg('participants-th-voted'), 'informed')}</dt>
+                        <dd>{informed ? `${informed.voted} / ${informed.total}` : '—'}</dd>
+                      </div>
+                      <div data-phase="informed">
+                        <dt>{inPhase(msg('participants-th-remaining'), 'informed')}</dt>
+                        <dd>{informed ? informed.remaining : '—'}</dd>
+                      </div>
+                    </>}
                     <div>
                       <dt>{msg('participants-th-args-submitted')}</dt>
                       <dd>{participant.arguments.submitted}</dd>

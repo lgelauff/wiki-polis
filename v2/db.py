@@ -90,8 +90,8 @@ class Conversation(db.Model):
     # (``services.reminders.mail_title``).
     short_title  = db.Column(db.String(SHORT_TITLE_MAX), nullable=True)
     language     = db.Column(db.String(10), nullable=False, default='en')  # BCP 47 tag
-    intro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
-    outro_text   = db.Column(db.Text, nullable=True)   # sanitised HTML
+    intro_text   = db.Column(db.Text, nullable=True)   # Markdown (#631)
+    outro_text   = db.Column(db.Text, nullable=True)   # Markdown (#631)
     active       = db.Column(db.Boolean, default=True, nullable=False)
     paused       = db.Column(db.Boolean, default=False, nullable=False)  # reversible; does NOT start reveal clock
     # ``access_policy`` is retained as a compatibility alias while the access
@@ -629,6 +629,39 @@ class StatementSimilarityScore(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint('provenance_id', 'model', name='uq_similarity_score_prov_model'),
+    )
+
+
+class CopiedStatement(db.Model):
+    """Where a statement of a duplicated consultation came from (#408).
+
+    Duplicating a consultation can re-create some of the source's statements in the copy's
+    own Polis conversation. Every one of them is posted there as a seed statement by the
+    system account, so Polis alone no longer says who wrote the original. This row keeps
+    that provenance: one per copied statement, written when the copy is made, never shown.
+
+    Ids only, never statement text or the author's name: ``source_conversation_id`` and
+    ``source_statement_id`` (the original's tid) point at the original, and
+    ``by_participant`` says whether a participant wrote it (true) or the source's
+    organizers or system account did (a seed statement, false). ``source_conversation_id``
+    is a plain id, not a foreign key, so the record outlives a deleted source.
+    """
+    __tablename__ = 'copied_statements'
+
+    id                     = db.Column(db.Integer, primary_key=True)
+    conversation_id        = db.Column(db.Integer,
+                                       db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                       nullable=False)
+    polis_statement_id     = db.Column(db.Integer, nullable=True)   # the copy's tid; None if Polis gave none
+    source_conversation_id = db.Column(db.Integer, nullable=False)
+    source_statement_id    = db.Column(db.Integer, nullable=False)  # the original's tid
+    by_participant         = db.Column(db.Boolean, nullable=False)
+    created_at             = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        # Leading conversation_id also serves the foreign key's lookups.
+        db.UniqueConstraint('conversation_id', 'source_statement_id',
+                            name='uq_copied_statements_conv_source_tid'),
     )
 
 

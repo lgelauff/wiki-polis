@@ -17,7 +17,7 @@ function statement(id: number, agree: number, viewerChoice: Statement['viewerCho
       counts: voters === null ? null : {agree: 0, pass: 0, disagree: 0, voters},
       percentages: {agree, pass: 10, disagree: 90 - agree}, belowFloor: false,
     },
-    agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    number: null, agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
 }
 
@@ -95,7 +95,7 @@ test('selecting a mark with the keyboard shows the statement, its three shares a
   const detail = document.querySelector<HTMLElement>('.lens-detail')!;
   expect(detail).toHaveAttribute('aria-live', 'polite');
   expect(within(detail).getByText(/conv-results-quoted: Statement 1/)).toBeInTheDocument();
-  expect(within(detail).getByText(/conv-bar-title: 70%, 20%, 10%/)).toBeInTheDocument();
+  expect(within(detail).getByText(/report-bar-title: 70%, 20%, 10%/)).toBeInTheDocument();
   expect(within(detail).getByText(/results-lens-responses: 37/)).toBeInTheDocument();
   expect(within(detail).queryByText(/conv-vote-you-voted/)).not.toBeInTheDocument();
 });
@@ -109,7 +109,7 @@ test('for a participant each mark says their own answer in text as well as by cl
   expect(byId.get('Statement 2')).toHaveClass('lens-mark--disagree');
   expect(within(byId.get('Statement 2')!).getByText('(conv-p6-voted-disagree)')).toBeInTheDocument();
   expect(byId.get('Statement 3')).toHaveClass('lens-mark--pass');
-  expect(within(byId.get('Statement 3')!).getByText('(conv-p6-voted-pass)')).toBeInTheDocument();
+  expect(within(byId.get('Statement 3')!).getByText('(report-col-no-opinion)')).toBeInTheDocument();
   expect(byId.get('Statement 4')).toHaveClass('lens-mark--none');
   expect(within(byId.get('Statement 4')!).getByText('(results-lens-not-answered)')).toBeInTheDocument();
   expect(screen.getByText(/results-lens-own-legend/)).toBeInTheDocument();
@@ -159,7 +159,18 @@ test('before the final report a mark sits at its band middle, the lowest band at
   for (const button of buttons) expect(button.querySelector('.lens-mark-dot')).toBeEmptyDOMElement();
   fireEvent.click(buttons.find((button) => button.style.insetInlineStart === '65%')!);
   const detail = document.querySelector<HTMLElement>('.lens-detail')!;
-  expect(within(detail).getByText(/conv-bar-title: \(results-percent-band: 60%, 70%\)/)).toBeInTheDocument();
+  expect(within(detail).getByText(/report-bar-title: \(results-percent-band: 60%, 70%\)/)).toBeInTheDocument();
   expect(within(detail).getByText(/results-lens-responses-range: \(results-count-range: 20, 24\)/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/65%/);
+});
+
+test('a pass is "no opinion" on the support line: the report keys, not the voting ones', async () => {
+  renderLine([statement(1, 70, 'agree'), statement(3, 30, 'pass')], true);
+  const mark = (await marks()).find((button) => button.style.insetInlineStart === '30%')!;
+  expect(within(mark).getByText('(report-col-no-opinion)')).toBeInTheDocument();
+  fireEvent.click(mark);
+  const detail = document.querySelector<HTMLElement>('.lens-detail')!;
+  expect(within(detail).getByText(/^\(report-bar-title: /)).toBeInTheDocument();
+  expect(within(detail).getByText('(conv-vote-you-voted: (report-col-no-opinion))')).toBeInTheDocument();
+  expect(screen.queryByText(/conv-p6-voted-pass|conv-vote-pass/)).not.toBeInTheDocument();
 });

@@ -10,8 +10,8 @@ def _creation_body(**overrides):
     body = {
         'slug': 'new-catalog-conversation',
         'title': 'New catalog conversation',
-        'introHtml': '<p>Introduction</p>',
-        'outroHtml': '',
+        'introMarkdown': 'Introduction',
+        'outroMarkdown': '',
         'accessPolicy': 'public',
         'phaseRoute': 'default_7',
         'eligibilityEventId': '',

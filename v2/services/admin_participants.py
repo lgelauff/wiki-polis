@@ -11,6 +11,7 @@ from db import (ACCOUNT_KIND_VOUCHER, Argument, ArgumentVote, Conversation, Conv
                 Participation, db)
 from services.access import conversation_gating_type, is_gated_conversation
 from services.eligibility import kept_decision, recheck_failed_since, stored_verdicts
+from services.informed_voting import votable_statement_ids
 from services.text_rules import clean_note
 from services.vouchers import withdraw_participant_code
 
@@ -112,6 +113,24 @@ def _utc_day(value) -> str | None:
     return aware.astimezone(timezone.utc).date().isoformat()
 
 
+def _progress_api(progress: dict | None) -> dict | None:
+    if progress is None:
+        return None
+    return {
+        'total': int(progress['total']),
+        'voted': int(progress['voted']),
+        'remaining': int(progress['remaining']),
+    }
+
+
+def informed_phase_started(conversation: Conversation) -> bool:
+    """Whether the informed opinion phase has opened (#690): its Polis conversation exists
+    and the phase is on, or the round went on past it to the results or the close."""
+    return bool(conversation.phase6_polis_conversation_id) and bool(
+        conversation.phase_informed_voting or conversation.phase_public_results
+        or conversation.closed_at is not None)
+
+
 @dataclass(frozen=True)
 class AdminParticipantRow:
     participation: Participation
@@ -126,6 +145,9 @@ class AdminParticipantRow:
     # The policy's rules at ``eligibility.rule_refs``; None when there are none to name or
     # they cannot be paired with the policy (``eligibility_policies.rules_at``).
     rules_not_met: list[dict] | None = None
+    # Progress on the featured statements in the informed opinion phase (#690), counted as
+    # the person's own screen counts it; None before that phase or when it cannot be read.
+    informed_progress: dict | None = None
 
     def to_api(self, *, include_username: bool = True,
                can_withdraw_access: bool = False) -> dict:
@@ -153,11 +175,8 @@ class AdminParticipantRow:
             # 2026-10-08). Organizers and site admins keep the username.
             'username': self.participant.mw_username if include_username else None,
             'pseudonym': self.participation.pseudonym,
-            'statementProgress': ({
-                'total': int(progress['total']),
-                'voted': int(progress['voted']),
-                'remaining': int(progress['remaining']),
-            } if progress is not None else None),
+            'statementProgress': _progress_api(progress),
+            'informedProgress': _progress_api(self.informed_progress),
             'arguments': {
                 'submitted': self.arguments_submitted,
                 'prioritized': self.arguments_voted,
@@ -185,6 +204,8 @@ class AdminParticipantRoster:
     conversation: Conversation
     rows: list[AdminParticipantRow]
     statement_progress_unavailable: bool
+    informed_started: bool = False
+    informed_progress_unavailable: bool = False
 
     def to_api(
         self, *, self_link: str, conversation_link: str, include_usernames: bool = True,
@@ -207,7 +228,11 @@ class AdminParticipantRoster:
             ],
             'dataAvailability': {
                 'statementProgress': not self.statement_progress_unavailable,
+                'informedProgress': not self.informed_progress_unavailable,
             },
+            # Once the informed opinion phase has opened, each row has two counts, and the
+            # list says which phase each belongs to (#690, BC-3).
+            'informedStarted': self.informed_started,
             'capabilities': {'setParticipantAccess': True},
             'links': {
                 'self': self_link,
@@ -270,6 +295,20 @@ def build_admin_participant_roster(
     statement_progress_unavailable = (
         polis_pg_configured and progress_by_subject is None
     )
+    # The informed opinion phase (#690): one read for everyone, of the statements each
+    # person answered in that phase's own Polis conversation (the subject is the same in
+    # both rounds), counted over the featured statements their screen shows.
+    informed_started = informed_phase_started(conversation)
+    answered_by_subject = None
+    votable: set[int] = set()
+    if informed_started and polis_pg_configured:
+        votable = votable_statement_ids(conversation.id)
+        answered_by_subject = polis_client.get_voted_statements_for_participants(
+            conversation.phase6_polis_conversation_id, list(progress_subjects.values()),
+        )
+    informed_progress_unavailable = (
+        informed_started and polis_pg_configured and answered_by_subject is None
+    )
     active_bans = {
         ban.participant_id: ban
         for ban in ConversationBan.query.filter_by(
@@ -311,6 +350,12 @@ def build_admin_participant_roster(
             )
             if eligibility.rule_refs:
                 rules_not_met = rules_at(list(eligibility.rule_refs))
+        subject = progress_subjects[participation.participant_id]
+        informed = None
+        if answered_by_subject is not None and subject in answered_by_subject:
+            voted = len(votable & answered_by_subject[subject])
+            informed = {'total': len(votable), 'voted': voted,
+                        'remaining': len(votable) - voted}
         rows.append(AdminParticipantRow(
             participation=participation,
             participant=participation.participant,
@@ -320,11 +365,14 @@ def build_admin_participant_roster(
             active_ban=active_bans.get(participation.participant_id),
             eligibility=eligibility,
             rules_not_met=rules_not_met,
+            informed_progress=informed,
         ))
     return AdminParticipantRoster(
         conversation=conversation,
         rows=rows,
         statement_progress_unavailable=statement_progress_unavailable,
+        informed_started=informed_started,
+        informed_progress_unavailable=informed_progress_unavailable,
     )
 
 

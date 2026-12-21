@@ -1,6 +1,17 @@
 """Privacy-safe participant read model for the argument-mapping phase."""
 
-from db import Conversation, Participation
+from sqlalchemy.orm import joinedload
+
+from db import (ARGUMENT_SIDES, Argument, ArgumentSideState, ArgumentVote, Conversation,
+                FeaturedStatement, Participation)
+
+
+def _prioritization_complete(*, both_contributions_done: bool, argument_count: int,
+                             selected_count: int, budget: int) -> bool:
+    """One side's prioritising is done, or there is none to do: it opens only once both
+    sides have a contribution or skip and the side has more arguments than the budget."""
+    available = both_contributions_done and argument_count > budget
+    return not available or selected_count == budget
 
 
 def _side_projection(item: dict, side: str, pseudonym: str,
@@ -31,7 +42,11 @@ def _side_projection(item: dict, side: str, pseudonym: str,
             'argumentCount': len(arguments),
             'selectionBudget': budget,
             'selectedCount': selected_count,
-            'complete': not prioritization_available or selected_count == budget,
+            'complete': _prioritization_complete(
+                both_contributions_done=both_contributions_done,
+                argument_count=len(arguments), selected_count=selected_count,
+                budget=budget,
+            ),
         },
         'arguments': [
             {
@@ -108,3 +123,58 @@ def build_argument_mapping_state(
         },
         'links': links,
     }
+
+
+def arguments_all_done(conversation: Conversation, participation: Participation) -> bool:
+    """Whether the argument tab would tell this participant ``allDone`` (#519, BB-6):
+    every confirmed featured statement has a contribution or skip on both sides, and the
+    prioritising that this opens is finished. For the home page's "caught up" pile.
+
+    Read-only and without Particiapi, unlike the tab itself: it creates no side state and
+    fetches no statement text, neither of which the answer depends on. It counts the
+    arguments a participant sees (hidden ones left out), as the tab does for them. A new
+    featured statement, or new arguments that open prioritising, make it False again.
+    """
+    featured = (
+        FeaturedStatement.query
+        .filter_by(conversation_id=conversation.id, confirmed_by_admin=True)
+        .options(joinedload(FeaturedStatement.arguments))
+        .all()
+    )
+    if not featured:
+        return False
+    featured_ids = [item.id for item in featured]
+    participant_id = participation.participant_id
+    done_sides = {
+        (state.featured_statement_id, state.side)
+        for state in ArgumentSideState.query.filter(
+            ArgumentSideState.participant_id == participant_id,
+            ArgumentSideState.featured_statement_id.in_(featured_ids),
+            ArgumentSideState.skipped.is_(True),
+        )
+    }
+    done_sides |= {
+        (argument.featured_statement_id, argument.side)
+        for argument in Argument.query.filter(
+            Argument.featured_statement_id.in_(featured_ids),
+            Argument.proposer_pseudonym == participation.pseudonym,
+        )
+    }
+    selected_ids = {
+        vote.argument_id
+        for vote in ArgumentVote.query.filter_by(participant_id=participant_id)
+    }
+    budget = int((conversation.argument_vote_data or {}).get('K', 2))
+    for item in featured:
+        if not all((item.id, side) in done_sides for side in ARGUMENT_SIDES):
+            return False
+        for side in ARGUMENT_SIDES:
+            visible = [argument for argument in item.arguments
+                       if argument.side == side and not argument.hidden]
+            if not _prioritization_complete(
+                both_contributions_done=True, argument_count=len(visible),
+                selected_count=sum(argument.id in selected_ids for argument in visible),
+                budget=budget,
+            ):
+                return False
+    return True

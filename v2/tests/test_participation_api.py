@@ -8,7 +8,7 @@ from db import ConversationInvite, Participant, Participation, db
 def test_participation_entry_describes_the_legacy_join_form(
     auth_client, participant, conversation,
 ):
-    conversation.intro_text = '<p>Join this discussion.</p>'
+    conversation.intro_text = 'Join this discussion.'
     conversation.eligibility_label = 'Extended-confirmed editors'
     db.session.commit()
 

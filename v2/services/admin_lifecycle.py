@@ -125,10 +125,14 @@ def build_admin_lifecycle(
                 and transition is not None
             ),
             'pause': can_administer and bool(conversation.active),
+            # Publishing, early or at the end, is the organizers' and site admins' (owner,
+            # 2026-12-20); can_organize already includes site admins.
             'publish': (
-                can_administer
-                and publication == 'pending'
-                and publication_readiness['windowOpen']
+                can_organize
+                and (
+                    (publication == 'pending' and publication_readiness['windowOpen'])
+                    or publication_readiness['earlyClose'] is not None
+                )
                 and all(
                     row['met'] is not False
                     for row in publication_readiness['preconditions']
@@ -145,9 +149,9 @@ def build_admin_lifecycle(
                 and counts['featuredStatements'] > 0
             ),
             'archive': can_administer and conversation.closed_at is None,
-            # Site admins can preview the report in any phase until it is published;
-            # after that the published report itself is the thing to open.
-            'previewReport': can_administer and conversation.closed_at is None,
+            # Organizers and site admins can preview the report in any phase until it is
+            # published; after that the published report itself is the thing to open.
+            'previewReport': can_organize and conversation.closed_at is None,
         },
         'links': links,
     }
@@ -212,6 +216,10 @@ class PublicationReadinessUnconfirmed(ValueError):
 
 
 class PublicationPhase6Missing(RuntimeError):
+    pass
+
+
+class PublicationRouteRefused(RuntimeError):
     pass
 
 
@@ -377,9 +385,19 @@ def advance_conversation_phase(
     *, conversation, transition: dict | None, linear: bool,
     confirmed_preconditions: set[str], session, init_phase6,
     sync_phase6, apply_transition, sync_visibility, invalidate_results,
-    audit, logger,
+    audit, logger, expected_source: str | None = None,
 ) -> PhaseTransitionResult:
-    """Execute the guided transition without holding a lock over upstream I/O."""
+    """Execute the guided transition without holding a lock over upstream I/O.
+
+    ``expected_source`` is the phase the client's page showed when Move on was pressed
+    (#346). When the conversation has moved since (a scheduled transition fired, or
+    someone else moved it), that is a conflict, not a readiness problem: the page is out
+    of date, and its ticks belong to a transition that no longer exists. ``None`` (a
+    client from before the field) skips the check, as before (BC-1).
+    """
+    if expected_source is not None and (
+            transition is None or transition['source']['key'] != expected_source):
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
     if transition is None:
         raise PhaseTransitionUnavailable(nonlinear=not linear)
     required = [row['id'] for row in transition['preconditions']]
@@ -510,21 +528,55 @@ def publish_final_report(
     *, conversation, in_cleanup_window: bool,
     required_precondition_ids: set[str], confirmed_precondition_ids: set[str],
     phase6_required: bool, publish, session, invalidate_results, audit,
+    requested_route: str | None = None, early_route: str | None = None,
+    shorten_route=None, sync_visibility=None,
 ) -> None:
+    """Publish the final report; with ``requested_route``, publish early (#738).
+
+    Publishing early is allowed only towards ``early_route``, the shorter route the
+    caller computed for the current phase. It sets that route and moves to the Report
+    phase as the guided move would, then publishes as at the end.
+    """
     if not conversation.active:
         raise ConversationClosed()
-    if not in_cleanup_window:
+    if requested_route is not None:
+        # The cleanup window is not checked here: ``early_route`` is offered only in
+        # Featured selection and Cleanup, never in the Report phase, so this is not a
+        # second way to publish at the end. Keep it so if the early routes change.
+        if requested_route != early_route:
+            raise PublicationRouteRefused()
+    elif not in_cleanup_window:
         raise PublicationUnavailable()
     missing = sorted(required_precondition_ids - confirmed_precondition_ids)
     if missing:
         raise PublicationReadinessUnconfirmed(missing)
-    if phase6_required and not conversation.phase6_polis_conversation_id:
+    if (requested_route is None and phase6_required
+            and not conversation.phase6_polis_conversation_id):
         raise PublicationPhase6Missing()
-    result_filter = publish(conversation)
+    shortened = shorten_route(conversation, requested_route) if requested_route else None
+    try:
+        result_filter = publish(conversation)
+    except Exception:
+        session.rollback()
+        raise
     session.commit()
+    if shortened:
+        from_route, from_phase = shortened
+        audit(
+            'phase.route.shorten', conv_id=conversation.id, target_type='route',
+            target_id=requested_route, from_route=from_route, from_phase=from_phase,
+        )
+        audit(
+            'phase.advance', conv_id=conversation.id, target_type='phase',
+            target_id='public_results', from_phase=from_phase, phase6_created=False,
+        )
     invalidate_results(conversation)
     audit(
         'conversation.close', conv_id=conversation.id,
         excluded_tids=len(result_filter.excluded_tids),
         excluded_pids=len(result_filter.excluded_pids),
     )
+    # The Polis visibility sync comes after every audit row, so a slow or failing worker
+    # cannot leave a closed consultation without its close row.
+    if shortened:
+        sync_visibility(conversation)

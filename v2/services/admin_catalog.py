@@ -1,10 +1,13 @@
 """Site-wide administration projection and local membership commands."""
 
+import copy
+import html
 from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from services.access import conversation_gating_type, is_gated_conversation
+from services.text_rules import clean_text
 
 
 def conversation_status(conversation) -> str:
@@ -168,6 +171,100 @@ class GlobalAdminConfiguredProtected(RuntimeError):
 class GlobalAdminAlreadyConfigured(RuntimeError):
     """A username set in the server configuration is already a site admin; granting it in
     the app as well would leave a grant the dashboard does not show (owner, 2026-10-11)."""
+
+
+class DuplicateSeedStatementsUnavailable(RuntimeError):
+    """The source's statements could not be read, so nothing was created (#408)."""
+
+
+# What a duplicate always takes from its source (#408), besides the texts and the route the
+# form sends. The access answers are copied only when the copy keeps the source's kind of
+# access: a practice item made real, or an open one made invite-only, starts from that kind's
+# own defaults, as New consultation does.
+DUPLICATE_ALWAYS_FIELDS = (
+    'language', 'recommended_quantities', 'argument_vote_method', 'argument_vote_data',
+    'statement_moderation_policy',
+)
+DUPLICATE_ACCESS_FIELDS = (
+    'gated', 'gating_type', 'eligibility_event_id', 'eligibility_label', 'announce',
+    'information', 'results_shared', 'show_usernames', 'access_request_text',
+)
+
+
+def duplicate_fields(source, *, access_policy: str) -> dict:
+    """The column values a duplicate of ``source`` takes over (#408).
+
+    Never participants, contributions, invitations, codes, featured statements, results,
+    report filters, the Phase 6 conversation, phase state or schedule: none of those is
+    named here, so the copy gets a new consultation's defaults for them.
+    """
+    fields = {name: copy.deepcopy(getattr(source, name)) for name in DUPLICATE_ALWAYS_FIELDS}
+    # A legacy row has no stored policy yet; a new consultation starts moderated.
+    fields['statement_moderation_policy'] = fields['statement_moderation_policy'] or 'moderate'
+    if access_policy == source.access_policy:
+        fields.update({name: getattr(source, name) for name in DUPLICATE_ACCESS_FIELDS})
+    return fields
+
+
+# Which of the source's statements a duplicate re-creates (#408, owner 2026-12-20).
+DUPLICATE_STATEMENT_CHOICES = ('none', 'seeds', 'approved', 'featured')
+
+
+@dataclass(frozen=True)
+class DuplicateStatement:
+    """One statement to re-create on the copy, with where it came from."""
+    source_tid: int
+    text: str
+    by_participant: bool
+    meta: bool
+
+
+def duplicate_statements(buckets, choice: str, *, featured_tids=frozenset()):
+    """The source's statements to re-create on the copy (#408), or ``None`` when the
+    source's statements could not be read.
+
+    ``choice``: ``seeds``, the organizers' seed statements, pending and approved;
+    ``approved``, every approved statement, seeds and participants' alike; ``featured``,
+    the approved featured statements, in their current Polis wording (the copy gets the
+    text, not the featured mark). Hidden statements (moderated out) are never taken, and a
+    meta statement only when it is approved; it stays meta in the copy. Repeated wording
+    is taken once. Seeds sent before #616 sit in Polis HTML-escaped; they are unescaped
+    once, as the seed import's duplicate check reads them.
+    """
+    if buckets is None:
+        return None
+    pending, approved, _hidden = buckets
+
+    def tid(row):
+        try:
+            return int(row.get('tid'))
+        except (TypeError, ValueError):
+            return None
+
+    if choice == 'seeds':
+        candidates = [(row, True) for row in approved if row.get('is_seed')]
+        candidates += [(row, False) for row in pending if row.get('is_seed')]
+    elif choice == 'approved':
+        candidates = [(row, True) for row in approved]
+    elif choice == 'featured':
+        # Approved only: a pending statement nobody has moderated is not copied, as the
+        # copy would approve it.
+        candidates = [(row, True) for row in approved if tid(row) in featured_tids]
+    else:
+        return []
+    statements, seen = [], set()
+    for row, is_approved in candidates:
+        if row.get('is_meta') and not is_approved:
+            continue
+        text = clean_text(html.unescape(str(row.get('txt') or '')))
+        if not text or text.casefold() in seen or tid(row) is None:
+            continue
+        seen.add(text.casefold())
+        statements.append(DuplicateStatement(
+            source_tid=tid(row), text=text, by_participant=not row.get('is_seed'),
+            meta=bool(row.get('is_meta')),
+        ))
+    return statements
 
 
 @dataclass(frozen=True)

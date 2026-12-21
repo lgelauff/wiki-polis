@@ -27,7 +27,7 @@ const SETTINGS_URL = new URL(
 const settings: Settings = {
   conversation: {
     id: 7, slug: 'community-strategy', title: 'Community strategy',
-    introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'public',
+    introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'public',
     gated: false, gatingType: null, announce: false, information: false,
     resultsShared: false, showUsernames: false, accessRequestText: null,
     phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', reminderChannels: 'email', newStatementsClosed: false,
@@ -1245,8 +1245,8 @@ test('saving Access sends the Basics fields back as they were loaded', async () 
     // The organizer's own label stays when another policy is chosen.
     eligibilityLabel: 'Active editors',
     title: 'Community strategy',
-    introHtml: '<p>Shape the future.</p>',
-    outroHtml: '',
+    introMarkdown: 'Shape the future.',
+    outroMarkdown: '',
     accessPolicy: 'invite_only',
     recommendationTier: 'medium',
   });
@@ -1518,4 +1518,29 @@ test('the short title is saved with Basics (#688)', async () => {
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({shortTitle: 'blocking users', title: 'Community strategy'});
+});
+
+test('a started practice item offers a site admin a real duplicate instead (#408)', async () => {
+  serve({
+    ...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
+    capabilities: {edit: true, switchDemo: false, duplicate: true},
+    accessChange: {roundStarted: true, peopleAffected: true},
+  });
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.getByRole('link', {name: testMessages['admin-duplicate-as-real']!}))
+    .toHaveAttribute('href', '/site-admin?duplicate=7&real=1');
+});
+
+test('the duplicate offer is not shown before the round starts or to an organizer', async () => {
+  serve({
+    ...settings, conversation: {...settings.conversation, accessPolicy: 'demo'},
+    capabilities: {edit: true, switchDemo: false},
+    accessChange: {roundStarted: true, peopleAffected: true},
+  });
+  renderPage('basics');
+
+  await screen.findByRole('heading', {name: 'Settings', level: 1}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: testMessages['admin-duplicate-as-real']!})).toBeNull();
 });
