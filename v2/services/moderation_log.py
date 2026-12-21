@@ -4,7 +4,8 @@ One rule for the log page and for the count on About, so the two never disagree.
 
 Listed: bans and unbans; a moderator's decision on one statement; as one line, an
 organizer's change of the moderation setting that approved waiting statements at once; and
-an organizer's correction of a featured statement's text (#600; who, which, when).
+an organizer's correction of a featured statement's text (#600; who, which, when); a site
+admin's regeneration of the published report (#759; who and when).
 Never listed: the decision taken when a statement is created. Its audit row names the
 statement's author as the acting account, so listing it would say who wrote what.
 """
@@ -15,12 +16,15 @@ BAN_OPERATIONS = ('participant.ban', 'participant.unban')
 STATEMENT_DECISION = 'statement.moderate'
 POLICY_CHANGE = 'statement.moderation_policy.set'
 CORRECTION = 'featured.correct'
-QUERIED_OPERATIONS = (*BAN_OPERATIONS, STATEMENT_DECISION, POLICY_CHANGE, CORRECTION)
+REPORT_REGENERATION = 'report.regenerate'
+QUERIED_OPERATIONS = (*BAN_OPERATIONS, STATEMENT_DECISION, POLICY_CHANGE, CORRECTION,
+                      REPORT_REGENERATION)
 
 # The API's action names; `decision` is the moderation value written with the event.
 STATEMENT_ACTIONS = {1: 'StatementApproved', -1: 'StatementRejected', 0: 'StatementWaiting'}
 POLICY_ACTION = 'StatementsApprovedBySetting'
 CORRECTION_ACTION = 'StatementCorrected'
+REPORT_REGENERATION_ACTION = 'ReportRegenerated'
 
 
 def listed(event: AuditEvent) -> bool:
@@ -36,6 +40,8 @@ def listed(event: AuditEvent) -> bool:
         return detail.get('decision') in STATEMENT_ACTIONS
     if event.operation == CORRECTION:
         return corrected_statement(event) is not None
+    if event.operation == REPORT_REGENERATION:
+        return True
     return False
 
 

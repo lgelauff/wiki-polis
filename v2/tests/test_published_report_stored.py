@@ -1,0 +1,224 @@
+"""The published report is stored at publication and served from that copy (#759).
+
+Structural only: later moderation does not move the published report; only a site admin
+can regenerate it, which replaces the copy, dates it and is logged; a report without a
+copy is computed live as before; and what belongs to one reader is added per request.
+"""
+
+from contextlib import ExitStack
+from unittest.mock import patch
+
+from flask import g
+
+from db import AuditEvent, Participation, PublishedReport, db
+from tests.conftest import login
+
+CONFIRMED = [
+    'cleanup_reviewed_results', 'cleanup_moderated_flagged',
+    'cleanup_reviewed_exclusions', 'cleanup_report_intro',
+]
+COUNTS = {1: {'n_agree': 9, 'n_disagree': 2, 'n_pass': 1, 'n_voters': 12},
+          2: {'n_agree': 3, 'n_disagree': 8, 'n_pass': 1, 'n_voters': 12}}
+# The same statements after more moderation and votes: what a live report would now show.
+LATER = {1: {'n_agree': 2, 'n_disagree': 9, 'n_pass': 1, 'n_voters': 12},
+         2: {'n_agree': 3, 'n_disagree': 8, 'n_pass': 1, 'n_voters': 12}}
+RESULTS = '/api/v1/conversations/test-conv/results'
+REGENERATE = '/api/v1/conversations/test-conv/results/regeneration'
+
+
+def _polis(counts=COUNTS):
+    stack = ExitStack()
+    for name, value in {
+        'get_statements': ([], [{'tid': 1, 'txt': 'One'}, {'tid': 2, 'txt': 'Two'}], []),
+        'get_phase6_vote_counts': counts,
+        'get_phase6_participant_count': 12,
+        'get_round_opinion_math': None,
+        'set_vis_type': True,
+    }.items():
+        stack.enter_context(patch(f'app.PolisServerClient.{name}', return_value=value))
+    return stack
+
+
+def _publish(admin_client, conversation):
+    """An Explore-only route in its Report phase, published by a site admin."""
+    from db import FeaturedStatement
+    conversation.phase_route = 'no_informed_vote'
+    conversation.phase_public_results = True
+    db.session.add_all([
+        FeaturedStatement(conversation_id=conversation.id, polis_statement_id=tid,
+                          statement_text=text, confirmed_by_admin=True)
+        for tid, text in ((1, 'One'), (2, 'Two'))
+    ])
+    db.session.commit()
+    with _polis():
+        response = admin_client.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication',
+            json={'confirmedPreconditionIds': CONFIRMED},
+        )
+    assert response.status_code == 201, response.get_json()
+
+
+def _tallies(report):
+    return [statement['initial'] for statement in report['statements']]
+
+
+def _report(client, counts=COUNTS):
+    g.pop('participant', None)   # the test's app context outlives one request
+    with _polis(counts):
+        response = client.get(RESULTS)
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()['data']
+
+
+def test_publication_stores_the_report_and_later_moderation_leaves_it(admin_client, conversation):
+    _publish(admin_client, conversation)
+    assert PublishedReport.query.filter_by(conversation_id=conversation.id).count() == 1
+    published = _report(admin_client)
+    assert published['frozen'] is True and 'regeneratedAt' not in published
+    assert _report(admin_client, LATER) == published
+
+
+def test_a_site_admin_regenerates_from_current_data_and_it_is_logged(admin_client, conversation):
+    _publish(admin_client, conversation)
+    published = _report(admin_client)
+    assert published['links']['regenerate'] == REGENERATE
+    with _polis(LATER):
+        response = admin_client.post(REGENERATE)
+    assert response.status_code == 200, response.get_json()
+    regenerated = response.get_json()['data']
+    assert regenerated['regeneratedAt'] and regenerated['closedAt'] == published['closedAt']
+    assert _tallies(regenerated) != _tallies(published)
+    assert _report(admin_client, COUNTS) == regenerated
+    events = AuditEvent.query.filter_by(operation='report.regenerate').all()
+    assert [(event.conversation_id, event.outcome) for event in events] == [(conversation.id, 'ok')]
+    with _polis():
+        log = admin_client.get('/api/v1/conversations/test-conv/moderation-log').get_json()['data']
+    assert [event['action'] for event in log['events']] == ['ReportRegenerated']
+
+
+def test_only_site_admins_regenerate(app, admin_client, conversation, participant):
+    _publish(admin_client, conversation)
+    from db import AdminRole
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                             role='organizer'))
+    db.session.commit()
+    organizer = app.test_client()
+    login(organizer, 'testuser')
+    assert 'regenerate' not in _report(organizer)['links']
+    with _polis(LATER):
+        g.pop('participant', None)
+        assert organizer.post(REGENERATE).status_code == 403
+        g.pop('participant', None)
+        assert app.test_client().post(REGENERATE).status_code == 401
+    assert AuditEvent.query.filter_by(operation='report.regenerate').count() == 0
+
+
+def test_regeneration_needs_a_published_report(admin_client, conversation):
+    with _polis():
+        assert admin_client.post(REGENERATE).status_code == 409
+
+
+def test_without_a_stored_copy_the_report_is_live_until_regenerated(admin_client, conversation):
+    _publish(admin_client, conversation)
+    PublishedReport.query.delete()
+    db.session.commit()
+    live = _report(admin_client)
+    assert live['frozen'] is False and 'regenerate' in live['links']
+    assert live['organizes'] is True
+    assert _tallies(_report(admin_client, LATER)) != _tallies(live)
+    with _polis(LATER):
+        assert admin_client.post(REGENERATE).status_code == 200
+    assert _report(admin_client, COUNTS)['frozen'] is True
+
+
+def test_a_failed_copy_leaves_the_publication_and_a_live_report(admin_client, conversation):
+    with patch('app._build_published_report_copies', side_effect=RuntimeError('down')):
+        _publish(admin_client, conversation)
+    assert conversation.closed_at is not None
+    assert PublishedReport.query.count() == 0
+    assert _report(admin_client)['frozen'] is False
+
+
+def test_each_reader_gets_their_own_view_of_the_copy(app, admin_client, conversation, participant):
+    _publish(admin_client, conversation)
+    stored = PublishedReport.query.one()
+    # A stand-in for the organizers' per-group table, which these statements do not have.
+    stored.full_payload = {**stored.full_payload, 'metaStatementsByGroup': {'status': 'withheld'}}
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='blue heron'))
+    db.session.commit()
+
+    organizer_view = _report(admin_client)
+    assert 'metaStatementsByGroup' in organizer_view
+    assert organizer_view['viewer']['participating'] is False
+
+    joined = app.test_client()
+    login(joined, 'testuser')
+    participant_view = _report(joined)
+    assert 'metaStatementsByGroup' not in participant_view
+    assert participant_view['viewer'] == {**participant_view['viewer'],
+                                          'participating': True, 'pseudonym': 'blue heron'}
+    assert 'regenerate' not in participant_view['links']
+    assert participant_view['moderation']['excludedStatements'] is not None
+
+    public_view = _report(app.test_client())
+    assert 'metaStatementsByGroup' not in public_view
+    assert public_view['moderation']['excludedStatements'] is None
+    assert public_view['frozen'] is True and public_view['viewer']['participating'] is False
+    # Stored: no "still live" note for anyone.
+    assert 'organizes' not in organizer_view
+
+
+def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
+    app, admin_client, conversation, participant,
+):
+    _publish(admin_client, conversation)
+    first = _report(admin_client)
+    assert first['earlierVersions'] == []
+    with _polis(LATER):
+        g.pop('participant', None)
+        assert admin_client.post(REGENERATE).status_code == 200
+    versions = PublishedReport.query.order_by(PublishedReport.id).all()
+    assert len(versions) == 2
+    current = _report(admin_client)
+    assert _tallies(current) != _tallies(first)
+    [earlier] = current['earlierVersions']
+    assert earlier['id'] == versions[0].id
+    assert earlier['link'] == f'/c/test-conv/report?version={versions[0].id}'
+
+    g.pop('participant', None)
+    archived = admin_client.get(f'{RESULTS}/versions/{versions[0].id}').get_json()['data']
+    assert archived['version'] == {'builtAt': earlier['builtAt'], 'current': False}
+    assert _tallies(archived) == _tallies(first)
+    g.pop('participant', None)
+    assert admin_client.get(f'{RESULTS}/versions/{versions[1].id}').get_json()['data'][
+        'version']['current'] is True
+    g.pop('participant', None)
+    assert admin_client.get(f'{RESULTS}/versions/999').status_code == 404
+
+    # Nobody else sees the archive or reads a version.
+    from db import AdminRole
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                             role='organizer'))
+    db.session.commit()
+    organizer = app.test_client()
+    login(organizer, 'testuser')
+    assert 'earlierVersions' not in _report(organizer)
+    assert 'earlierVersions' not in _report(app.test_client())
+    g.pop('participant', None)
+    assert organizer.get(f'{RESULTS}/versions/{versions[0].id}').status_code == 403
+    g.pop('participant', None)
+    assert app.test_client().get(f'{RESULTS}/versions/{versions[0].id}').status_code == 401
+
+
+def test_a_live_report_tells_its_organizers_only(app, admin_client, conversation, participant):
+    _publish(admin_client, conversation)
+    PublishedReport.query.delete()
+    from db import AdminRole
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                             role='organizer'))
+    db.session.commit()
+    organizer = app.test_client()
+    login(organizer, 'testuser')
+    assert _report(organizer)['organizes'] is True
+    assert 'organizes' not in _report(app.test_client())

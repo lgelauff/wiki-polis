@@ -61,7 +61,7 @@ def _row(conversation):
 def _comparable(payload):
     """Leave out what differs by the second or by the page that serves it, nothing else."""
     payload = {key: value for key, value in payload.items()
-               if key not in ('notPublished', 'links', 'closedAt')}
+               if key not in ('notPublished', 'links', 'closedAt', 'frozen', 'earlierVersions')}
     payload['phases'] = [{'key': phase['key'], 'state': phase['state']}
                          for phase in payload['phases']]
     return payload
@@ -91,6 +91,8 @@ def test_the_final_preview_is_the_report_publish_then_publishes(
     assert data['notPublished'] is True
     assert data['publication'] == 'final' and report['publication'] == 'final'
     assert 'notPublished' not in report
+    # Published: served from the copy stored at publication (#759).
+    assert report['frozen'] is True
     assert data['closedAt'] is not None
     assert data['statements'], 'the comparison needs rows to compare'
     assert [row['statementId'] for row in data['statements']] == [1, 2]

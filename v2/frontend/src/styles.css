@@ -1017,3 +1017,32 @@ h1[tabindex="-1"]:focus { outline: none; }
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* The published report's actions (#759): the HTML file, the print view, Regenerate. */
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin: 0 0 1.25rem;
+}
+.report-actions p { flex-basis: 100%; margin: 0; }
+.report-snapshot-note { margin-top: 2rem; font-size: 12px; }
+
+/* The report printed, or saved as PDF from the print dialog (#759): the report only,
+   without the site's header, footer, notices or the report's own actions. */
+@media print {
+  body:has(.report-page) .site-header,
+  body:has(.report-page) .maintenance-banner,
+  body:has(.report-page) .legacy-main ~ footer,
+  body:has(.report-page) #toast-container,
+  body:has(.report-page) .toast-container-top,
+  .report-page [data-snapshot-omit] { display: none !important; }
+  .report-page { max-width: none !important; }
+  .report-page .report-stmt-row,
+  .report-page table { break-inside: avoid-page; }
+  .report-page h2, .report-page h3 { break-after: avoid-page; }
+}
+.report-versions { flex-basis: 100%; font-size: 13px; }
+.report-versions p { margin: .5rem 0 .25rem; }
+.report-versions ul { margin: 0; padding-inline-start: 1.25rem; }

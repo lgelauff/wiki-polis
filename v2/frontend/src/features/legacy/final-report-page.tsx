@@ -1,4 +1,8 @@
+import {useRef, type RefObject} from 'react';
+import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
+
 import type {components} from '../../api/schema';
+import {regenerateResultsReport, resultsReportQuery, sessionQuery} from '../../api/queries';
 import {LegacyShell} from './legacy-shell';
 import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
@@ -11,6 +15,7 @@ import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
+import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
@@ -321,7 +326,7 @@ function HowToRead({report}: {report: Report}) {
             (#738) has not been published, so it keeps the preview's status. */}
         <div><dt>{msg('output-status-label')}</dt><dd>{preview || report.notPublished || !report.closedAt
           ? msg('report-status-preview')
-          : msg('report-status-final', dates.date(report.closedAt))}</dd></div>
+          : msg('report-status-final', dates.date(report.regeneratedAt ?? report.closedAt))}</dd></div>
         <div><dt>{msg('output-method-label')}</dt><dd>{preview
           ? previewMethod(msg, report)
           : exploreOnly ? msg('report-method-final-explore')
@@ -333,12 +338,70 @@ function HowToRead({report}: {report: Report}) {
   </section>;
 }
 
+/** A site admin's "Regenerate report" (#759): rebuilds the stored report from today's
+ *  data, after a confirmation. The server records it in the moderation log. */
+function RegenerateReport({report}: {report: Report}) {
+  const msg = useMessage();
+  const queryClient = useQueryClient();
+  const {data: session} = useSuspenseQuery(sessionQuery());
+  const regenerate = useMutation({
+    mutationFn: () => regenerateResultsReport(report.slug, session.csrfToken),
+    onSuccess: (data) => queryClient.setQueryData(resultsReportQuery(report.slug).queryKey, data),
+  });
+  return <>
+    <button type="button" className="btn-small" disabled={regenerate.isPending}
+      onClick={() => { if (globalThis.confirm(msg('report-regenerate-confirm'))) regenerate.mutate(); }}>
+      {msg('report-regenerate')}
+    </button>
+    {regenerate.isError && <p className="error" role="alert">{msg('report-regenerate-failed')}</p>}
+  </>;
+}
+
+/** The published report's own actions (#759): the HTML file and the browser's print view
+ *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both. */
+function ReportActions({report, reportRef}: {report: Report; reportRef: RefObject<HTMLDivElement | null>}) {
+  const msg = useMessage();
+  const dates = useDateFormat();
+  function download() {
+    if (!reportRef.current) return;
+    const note = msg('report-html-source', globalThis.location.href, dates.dateTime(new Date().toISOString()));
+    downloadFile(reportHtml(reportRef.current, {title: report.title, note}), `${report.slug}-report.html`, 'text/html;charset=utf-8');
+  }
+  return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
+    <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
+    <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
+    {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
+    {/* A report still computed live (#759): site admins can regenerate it; organizers are
+        told a site admin can (owner, B4). */}
+    {report.frozen === false && (report.links.regenerate || report.organizes) && <p className="muted" style={{fontSize: 13}}>
+      {msg(report.links.regenerate ? 'report-live-note' : 'report-live-note-organizer')}
+    </p>}
+    {(report.earlierVersions ?? []).length > 0 && <EarlierVersions report={report} />}
+  </div>;
+}
+
+/** The archive (#759), site admins only: the earlier versions, newest first, each opening
+ *  on this page, where it can be saved as HTML. */
+function EarlierVersions({report}: {report: Report}) {
+  const msg = useMessage();
+  const dates = useDateFormat();
+  return <div className="report-versions">
+    <p className="muted">{msg('report-versions-heading')}</p>
+    <ul>{report.earlierVersions!.map((version) => <li key={version.id}>
+      <InternalLink href={version.link}>{dates.dateTime(version.builtAt)}</InternalLink>
+    </li>)}</ul>
+  </div>;
+}
+
 export function FinalReportLegacyPage({report}: {report: Report}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
   // The report preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
+  const reportRef = useRef<HTMLDivElement>(null);
+  // The published report, not a preview of it: the one that is stored and can be saved.
+  const published = report.publication === 'final' && !report.notPublished;
   // The preview's tab title says it is a preview; the published report keeps the shell's.
   const shellTitle = preview ? {title: msg('output-doc-title', msg('report-subtitle-preview'), report.title)} : {};
   return <LegacyShell {...shellTitle} headerCrumb={<span className="header-crumb">
@@ -347,10 +410,12 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
     <span className="header-crumb-sep">/</span>
     <span>{msg('report-crumb')}</span>
   </span>}>
-    <div className="container" style={{maxWidth: 800}}>
+    <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
-      <p style={{marginBottom: '1.25rem'}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
+      {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}
+      {report.version && !report.version.current && <p className="report-preview-banner" role="note">{msg('report-version-banner', dates.dateTime(report.version.builtAt))}</p>}
+      <p style={{marginBottom: '1.25rem'}} {...{[SNAPSHOT_OMIT]: ''}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
       <div className="report-header">
         <div>
           <h1 className="report-title">{report.title}</h1>
@@ -360,6 +425,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
+      {published && <ReportActions report={report} reportRef={reportRef} />}
       <ReportTimeline report={report} />
       <ReportContents report={report} />
       <ResultsBody report={report} />
