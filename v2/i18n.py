@@ -466,6 +466,12 @@ def _czech(n, i, v):             # Czech, Slovak: 'many' is for fractions
     return 'one' if i == 1 else 'few' if 2 <= i <= 4 else 'other'
 
 
+def _slovenian(n, i, v):        # 1, 101 | 2, 102 | 3-4, 103-104 and fractions | the rest
+    if v != 0:
+        return 'few'
+    return {1: 'one', 2: 'two', 3: 'few', 4: 'few'}.get(i % 100, 'other')
+
+
 def _arabic(n, i, v):
     if n in (0, 1, 2):
         return ('zero', 'one', 'two')[int(n)]
@@ -503,6 +509,9 @@ _EAST_SLAVIC = (('one', 'few', 'many', 'other'), _east_slavic)
 _WEST_SLAVIC = (('one', 'few', 'many', 'other'), _czech)
 _PLURAL_RULES = {
     **dict.fromkeys(('en', 'nl', 'de', 'sv', 'nb', 'fi', 'et'), _ONE_OTHER),
+    # Saraiki (skr, skr-arab): CLDR has no rule for it, so Intl, and banana with it, uses the
+    # English one; MediaWiki falls back to Urdu, whose CLDR rule is the same.
+    'skr': _ONE_OTHER,
     **dict.fromkeys(('ja', 'zh', 'ko', 'id', 'vi', 'th'), (('other',), _other_only)),
     'fr': (('one', 'many', 'other'), _french),
     'es': (('one', 'many', 'other'), _spanish),
@@ -516,6 +525,7 @@ _PLURAL_RULES = {
     'pl': (('one', 'few', 'many', 'other'), _polish),
     'cs': _WEST_SLAVIC,
     'sk': _WEST_SLAVIC,
+    'sl': (('one', 'two', 'few', 'other'), _slovenian),
     'ar': (_CATEGORY_ORDER, _arabic),
     'cy': (_CATEGORY_ORDER, _welsh),
     'ga': (('one', 'two', 'few', 'many', 'other'), _irish),
