@@ -14,19 +14,20 @@ type Tally = components['schemas']['VoteTally'];
 
 // Only ranked rows reach this bar, and the ranking skips tallies the server withheld (#233).
 // Before the final report the percentages are bands; the bar is drawn from their middles.
+// Segments run agree, no opinion, disagree, the order of the label.
 function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
   const {percentages} = tally;
   const percentage = useReportedPercentFormat();
   if (!percentages) return null;
   const widths = voteBarWidths(percentages);
-  const title = msg('conv-bar-title', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass));
+  const title = msg('report-bar-title', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass));
   return <>
     <div className="p6-vote-bar" title={title}>
       <div className="p6-bar-agree" style={{width: `${widths.agree}%`}} />
-      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
       <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
+      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}} />
     </div>
-    <span className="p6-bar-label">{msg('conv-bar-shares', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass))}</span>
+    <span className="p6-bar-label">{msg('report-bar-shares-no-count', percentage(percentages.agree), percentage(percentages.disagree), percentage(percentages.pass))}</span>
   </>;
 }
 

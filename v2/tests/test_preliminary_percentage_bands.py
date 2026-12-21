@@ -10,7 +10,7 @@ import pytest
 from db import AdminRole, Participation, db
 from services import reporting_rules
 from services.polis_math import ConsensusPosition, OpinionGroup, OpinionPosition, RoundOpinionMath
-from tests.test_results_report_api import _results
+from tests.test_results_report_api import PAIRED_CHANGES, _results
 
 PERCENT_KEYS = ('percentage', 'percentages')
 
@@ -214,6 +214,7 @@ def test_the_final_report_keeps_whole_percentages_and_the_shift(
         patch('app._build_phase6_results', return_value=_results()),
         patch('app.PolisServerClient.get_matched_round_participant_count', return_value=18),
         patch('app._report_opinion_groups', return_value=[]),
+        patch('app._answer_change_counts', return_value=PAIRED_CHANGES),
     ):
         data = auth_client.get('/api/v1/conversations/test-conv/results').get_json()['data']
 
@@ -221,7 +222,7 @@ def test_the_final_report_keeps_whole_percentages_and_the_shift(
     statement = data['statements'][0]
     assert statement['initial']['percentages'] == {'agree': 60, 'pass': 15, 'disagree': 25}
     assert statement['informed']['percentages'] == {'agree': 70, 'pass': 20, 'disagree': 10}
-    assert statement['agreementShift'] == 10
+    assert statement['agreementShift'] == 12      # paired, not 70% - 60%
     assert (statement['informed']['counts'] is not None) is joined
 
 

@@ -23,6 +23,9 @@ dependencies = [
     # HTML sanitisation
     "nh3>=0.2",
 
+    # Organizer texts written in Markdown (#631)
+    "markdown-it-py>=3.0",
+
     # Character counting: grapheme clusters (\X) for the clean-text rule (#616)
     "regex>=2026.9.29",
 

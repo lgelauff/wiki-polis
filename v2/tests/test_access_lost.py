@@ -61,7 +61,7 @@ def lost(request, app, participant):
         slug=SLUG, polis_id='lost123456', title='Lost access', active=True,
         access_policy='invite_only', gated=True, gating_type=gating,
         eligibility_event_id=POLICY if gating == 'wiki_based' else None,
-        intro_text='<p>What this consultation is about.</p>',
+        intro_text='What this consultation is about.',
         access_request_text=REQUEST_TEXT,
         phase_submission=True, phase_argument_mapping=True, phase_informed_voting=True,
         phase6_polis_conversation_id='lostphase6', argument_vote_data={'K': 2},
@@ -135,7 +135,7 @@ def test_the_workspace_loads_with_the_access_lost_notice(app, participant, lost)
     assert data['capabilities']['participate'] is False
     # The tick cannot be saved while access is lost, so it is not asked for.
     assert data['practiceConsent'] is None
-    assert [tab['key'] for tab in data['tabs']] == ['vote', 'arguments', 'informed-voting']
+    assert [tab['key'] for tab in data['tabs']] == ['informed-voting', 'arguments', 'vote']
     lost['canivote'].assert_not_called()
 
 

@@ -963,8 +963,8 @@ def test_voucher_redemption_and_access_flow(app, client, voucher_conv):
 def test_switch_question_carries_the_title_and_the_start_of_the_introduction(
     app, client, voucher_conv, participant,
 ):
-    voucher_conv.intro_text = ('<p>Help shape <strong>the plan</strong> &amp; '
-                               '<script>x</script>its budget.</p><p>Second paragraph.</p>')
+    voucher_conv.intro_text = ('Help shape **the plan** & <script>x</script>its budget.\n\n'
+                               'Second paragraph.')
     voucher_conv.title = 'Plan <b>2027</b>'
     db.session.commit()
     _make_voucher(voucher_conv)

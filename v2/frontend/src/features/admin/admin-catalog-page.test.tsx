@@ -10,7 +10,7 @@ import {App} from '../../app';
 import {AdminCatalogPage} from './admin-catalog-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {adminCatalogFixture} from '../../test/handlers';
+import {adminCatalogFixture, testMessages} from '../../test/handlers';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {server} from '../../test/server';
 
@@ -485,4 +485,75 @@ test('the Access column names the kind of restriction from the gating type', asy
     '(admin-access-admission-wiki)',
     '(admin-common-policy-invited)',
   ]);
+});
+
+test('Duplicate fills New consultation from the source and sends what to copy (#408)', async () => {
+  const sent: unknown[] = [];
+  server.use(http.post(
+    new URL('/api/v1/admin/conversations', globalThis.location.origin).toString(),
+    async ({request}) => {
+      sent.push(await request.json() as unknown);
+      return HttpResponse.json({data: {
+        conversation: {id: 8, slug: 'community-strategy-2', title: 'Community strategy'},
+        links: {manage: '/admin/conversations/8', catalog: '/api/v1/admin'},
+        duplicate: {sourceId: 7, seedStatements: {copied: 1, failed: 2}},
+      }}, {status: 201});
+    },
+  ));
+  serve([row(7, {title: 'Community strategy'})]);
+  let catalogReads = 0;
+  server.events.on('request:start', ({request}) => {
+    if (request.method === 'GET' && request.url === CATALOG_URL) catalogReads += 1;
+  });
+  renderPage();
+  await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
+
+  fireEvent.click(within(conversationsTable()).getByRole('button', {name: /Duplicate/}));
+  // Filled from the source's settings, the title marked as the copy; the slug is the site
+  // admin's to give.
+  const copyTitle = testMessages['admin-duplicate-title']!.replace('$1', 'Community strategy');
+  expect(copyTitle).not.toBe('Community strategy');
+  await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(copyTitle));
+  expect(screen.getByLabelText(/^Slug/)).toHaveValue('');
+  // A choice of statements (None first, and chosen) and Roles; nothing that would change
+  // the source.
+  const choices = screen.getAllByRole('radio');
+  expect(choices.map((item) => (item as HTMLInputElement).value)).toEqual(
+    ['none', 'seeds', 'approved', 'featured']);
+  expect(choices[0]).toBeChecked();
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  fireEvent.click(choices[2]!);
+  fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
+  const readsBefore = catalogReads;
+  fireEvent.click(screen.getByRole('button', {name: 'Create consultation'}));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({
+    slug: 'community-strategy-2', title: copyTitle, accessPolicy: 'public',
+    duplicate: {sourceId: 7, seedStatements: 'approved', roles: false},
+  });
+  // Statements that did not make it are said at the form, with the way to the copy.
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).getByRole('link')).toHaveAttribute('href', '/admin/conversations/8');
+  // The copy exists, so the form is cleared: a second Create cannot send it again, and the
+  // list is read again to show the new row.
+  expect(screen.getByLabelText('Title')).toHaveValue('');
+  expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  await waitFor(() => expect(catalogReads).toBeGreaterThan(readsBefore));
+  server.events.removeAllListeners('request:start');
+});
+
+test('a source whose settings cannot be read is said at the form (#408)', async () => {
+  server.use(http.get(
+    new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(),
+    () => HttpResponse.json({error: {code: 'internal_error', message: 'x'}}, {status: 500}),
+  ));
+  serve([row(7, {title: 'Community strategy'})]);
+  renderPage();
+  await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
+
+  fireEvent.click(within(conversationsTable()).getByRole('button', {name: /Duplicate/}));
+
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.queryAllByRole('radio')).toHaveLength(0);
 });

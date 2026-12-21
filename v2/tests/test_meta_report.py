@@ -12,7 +12,9 @@ import pytest
 from flask import g
 
 import app as app_module
-from db import ACCOUNT_KIND_VOUCHER, AdminRole, Participant, Participation, db
+from db import (
+    ACCOUNT_KIND_VOUCHER, AdminRole, FeaturedStatement, Participant, Participation, db,
+)
 from services import meta_report, opinion_results
 from services.polis_math import OpinionGroup, RoundOpinionMath, parse_round_opinion_math
 from tests.conftest import login
@@ -203,7 +205,7 @@ def _preview_url(conversation):
     return f'/api/v1/admin/conversations/{conversation.id}/report-preview'
 
 
-def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversation):
+def test_before_close_the_table_is_in_the_staff_preview_only(app, conversation):
     _viewers(conversation)
     conversation.phase_submission = False
     conversation.phase_argument_mapping = True
@@ -222,9 +224,12 @@ def test_before_close_the_table_is_in_the_site_admin_preview_only(app, conversat
     assert shown and all(cell['count'] is None and set(cell['percentage']) == {'lower', 'upper'}
                          for cell in shown)
 
+    # Organizers may open the preview with the per-group table too (owner, 2026-12-20).
     organizer = _as(app, 'organizer')
+    data = _get(organizer, _server(), _preview_url(conversation))
+    assert data['metaStatements'][0]['statement'] == META_TEXT
+    assert data['metaStatementsByGroup']['status'] == 'shown'
     with patch('app._polis_server_client', return_value=_server()):
-        assert organizer.get(_preview_url(conversation)).status_code == 403
         assert organizer.get(RESULTS_URL).status_code == 403
 
 
@@ -257,8 +262,11 @@ def test_a_group_under_ten_withholds_the_whole_table(app, conversation):
 
 
 def _explore_count_calls(server):
+    """The Explore count reads for the meta statement (tid 7). The report timeline's
+    responses read (#728) and the statement families (#729) read the other statements'
+    counts separately, so they are left out here."""
     return [call.args for call in server.get_phase6_vote_counts.call_args_list
-            if call.args[0] == 'abc1234567']
+            if call.args[0] == 'abc1234567' and 7 in call.args[1]]
 
 
 def test_an_excluded_explore_participant_withholds_the_whole_table(app, conversation):
@@ -578,7 +586,7 @@ def test_the_published_report_keeps_the_meta_statements_saved_at_publication(app
         assert data['metaStatements'] == expected['metaStatements'], name
         assert data.get('metaStatementsByGroup') == expected.get('metaStatementsByGroup'), name
     assert not server.get_round_opinion_math.called
-    assert not server.get_phase6_vote_counts.called
+    assert not _explore_count_calls(server)
 
 
 def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table(
@@ -595,7 +603,7 @@ def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table
     data = _get(_as(app, 'organizer'), server)
     assert data['metaStatementsByGroup'] == WITHHELD
     assert data['metaStatements'][0]['statement'] == META_TEXT
-    assert not server.get_phase6_vote_counts.called
+    assert not _explore_count_calls(server)
 
 
 def test_a_saved_copy_that_cannot_be_read_falls_back_to_polis(app, conversation):
@@ -617,6 +625,35 @@ def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversat
         lambda _zinvite, tids, _pids: {tid: _tally(40, 40, 40) for tid in tids})
     data = _get(_as(app, 'organizer'), server)
     assert len(data['metaStatementsByGroup']['statements'][0]['groups']) == 3
+
+
+def test_publishing_early_saves_the_meta_statements(app, conversation):
+    """#738 with #715: the early path publishes through the same snapshot."""
+    _viewers(conversation)
+    conversation.phase_route = 'default_7'
+    conversation.phase_submission = False
+    conversation.phase_personal_results = True
+    # Publishing early from Featured selection needs a confirmed featured statement.
+    db.session.add(FeaturedStatement(
+        conversation_id=conversation.id, polis_statement_id=1, confirmed_by_admin=True,
+    ))
+    db.session.commit()
+    admin = _as(app, 'site-admin')
+    # The answer's lifecycle would read the mocked Polis stats; it is not what is tested.
+    with patch('app._polis_server_client', return_value=_server()), \
+            patch('app._admin_lifecycle_api_payload', return_value={}):
+        response = admin.post(
+            f'/api/v1/admin/conversations/{conversation.id}/publication',
+            json={'confirmedPreconditionIds': [
+                'cleanup_reviewed_results', 'cleanup_moderated_flagged',
+                'cleanup_reviewed_exclusions', 'cleanup_report_intro',
+            ], 'phaseRoute': 'short_results'},
+        )
+    assert response.status_code == 201, response.get_json()
+    db.session.refresh(conversation)
+    assert conversation.phase_route == 'short_results'
+    assert conversation.closed_at is not None
+    assert 'explore_meta' in conversation.report_filter_snapshot
 
 
 def test_a_failed_read_at_publication_saves_nothing(app, conversation):

@@ -166,10 +166,10 @@ test('a derived statement names its source, and "Based on" puts it under it', as
   fireEvent.change(screen.getByRole('combobox', {name: 'Sort'}), {target: {value: 'based-on'}});
   const texts = page().getAllByRole('listitem')
     .map((row) => row.querySelector('.admin-row__text')?.textContent ?? '');
-  // Source, then its correction, then the statement with no lineage at all.
-  expect(texts[0]).toContain('number 9');
-  expect(texts[1]).toContain('number 11');
-  expect(texts[2]).toContain('A corrected version');
+  // The family of two (source, then its correction) before the statement nobody reworded.
+  expect(texts[0]).toContain('number 11');
+  expect(texts[1]).toContain('A corrected version');
+  expect(texts[2]).toContain('number 9');
 });
 
 test('"Based on" puts a correction of a correction under its own source', async () => {
@@ -188,12 +188,41 @@ test('"Based on" puts a correction of a correction under its own source', async 
   const texts = page().getAllByRole('listitem')
     .map((row) => row.querySelector('.admin-row__text')?.firstChild?.textContent ?? '');
   expect(texts).toEqual([
-    'A statement waiting for a decision, number 9.',
     'A statement waiting for a decision, number 11.',
     'A first correction.',
     'A correction of the first correction.',
     'A second correction.',
+    'A statement waiting for a decision, number 9.',
   ]);
+});
+
+test('"Based on" groups a new rewording with its approved original, shown above it (#707)', async () => {
+  // The case the issue was found on: the rewording waits in the queue while its original
+  // is already approved, so the original is on another list.
+  serveWorkspace({
+    pending: [
+      statement(9),
+      statement(14, {text: 'A rewording waiting for a decision.', provenance: {derivedFromId: 11, scores: []}}),
+    ],
+    approved: [
+      statement(11, {text: 'The approved original.', moderation: 'approved'}),
+      statement(13, {text: 'An approved rewording.', moderation: 'approved', provenance: {derivedFromId: 11, scores: []}}),
+    ],
+  });
+  renderModeration(<AdminModerationQueuePage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/moderation/queue');
+
+  await screen.findByRole('heading', {name: 'Moderation', level: 1}, {timeout: 10_000});
+  fireEvent.change(screen.getByRole('combobox', {name: 'Sort'}), {target: {value: 'based-on'}});
+  const rows = page().getAllByRole('listitem');
+  // Still one row per statement to moderate; the original is context in the first row.
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.querySelector('.admin-row__context')).toHaveTextContent('The approved original. #11');
+  expect(rows[0]!.querySelector('.admin-row__text')).toHaveTextContent('A rewording waiting for a decision.');
+  expect(rows[1]!.querySelector('.admin-row__text')).toHaveTextContent('number 9');
+  expect(rows[1]!.querySelector('.admin-row__context')).toBeNull();
+  // The original has no actions here: it is moderated on its own list.
+  expect(screen.queryByRole('button', {name: 'Approve statement 11'})).toBeNull();
 });
 
 test('after a row leaves the queue, focus moves to the next row, then to the empty line', async () => {

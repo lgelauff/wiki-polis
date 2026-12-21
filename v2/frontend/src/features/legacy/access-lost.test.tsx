@@ -13,6 +13,9 @@ import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
 
+// A full page render on a busy CI runner can take over 10 s; stays below the 30 s testTimeout.
+const FIRST_RENDER_WAIT = 25_000;
+
 type Workspace = components['schemas']['ConversationWorkspace'];
 type Explore = components['schemas']['ExploreState'];
 type AccessLost = components['schemas']['ConversationWorkspaceAccessLost'];
@@ -101,7 +104,7 @@ test.each([
   serve(accessLost);
   renderPage();
 
-  const notice = await screen.findByRole('region', {name: `(${heading})`}, {timeout: 10_000});
+  const notice = await screen.findByRole('region', {name: `(${heading})`}, {timeout: FIRST_RENDER_WAIT});
   expect(notice).toHaveTextContent(`(${body}: Lost access)`);
   expect(notice).toHaveTextContent('(conv-access-lost-kept)');
   // The organizers' "How to ask for access" text, as they wrote it, only when there is one.
@@ -120,16 +123,21 @@ test('a participant with access sees no access-lost notice', async () => {
   serve(null);
   renderPage();
 
-  await screen.findByText('A statement to read.', {selector: '#statement-text'}, {timeout: 10_000});
+  await screen.findByText('A statement to read.', {selector: '#statement-text'}, {timeout: FIRST_RENDER_WAIT});
   expect(document.getElementById('access-lost-notice')).toBeNull();
 });
 
 test('a statement refused for lost access keeps the typed text and says why', async () => {
   serve(INVITE_LOST);
   server.use(http.post(url('/statements'), () => accessLostRefusal(INVITE_LOST)));
+  server.use(http.put(url('/statements/7/vote'), () => HttpResponse.json({data: {
+    statementId: 7, choice: 'agree', passReason: null, links: {explore: '/api/v1/conversations/lost-access/explore'},
+  }})));
   renderPage();
 
-  fireEvent.click(await screen.findByRole('button', {name: /conv-triad-newstmt-title/}, {timeout: 10_000}));
+  // Propose is in the row a response opens (#503).
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: 'A new angle I typed.'}});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
@@ -145,7 +153,7 @@ test('a vote refused for lost access says why inline', async () => {
   server.use(http.put(url('/statements/7/vote'), () => accessLostRefusal(WIKI_LOST)));
   renderPage();
 
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT}));
 
   expect(await screen.findByText('(conv-access-lost-refused)')).toBeVisible();
   expect(screen.queryByText('(conv-err-submit-vote)')).toBeNull();
@@ -164,7 +172,7 @@ test('a vote refused for access lost mid-session brings the notice without a rel
   );
   renderPage();
 
-  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000}));
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT}));
   expect(document.getElementById('access-lost-notice')).toBeNull();
 
   const notice = await screen.findByRole('region', {name: '(forbidden-lost-heading)'}, {timeout: 10_000});
@@ -179,7 +187,7 @@ test.each([
   serve(accessLost);
   renderPage();
 
-  const agree = await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: 10_000});
+  const agree = await screen.findByRole('button', {name: '(conv-vote-agree)'}, {timeout: FIRST_RENDER_WAIT});
   if (focused) {
     expect(agree).toHaveFocus();
   } else {

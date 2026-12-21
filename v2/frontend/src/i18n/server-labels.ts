@@ -220,6 +220,22 @@ const ROLE_MESSAGES: Record<string, string> = {
 export const roleLabel = (msg: Message, id: string | null | undefined) =>
   resolve(ROLE_MESSAGES, msg, id, id);
 
+/** The points of the Publish final report checklist, by the id the lifecycle read sends in
+ *  `publicationReadiness.preconditions` (`app._PUBLICATION_READINESS`, plus
+ *  `phase6_initialized`, and `all_featured` when publishing early from Featured selection). The server still sends an English label beside each id; it is
+ *  only the fallback for an id this table does not know. */
+const PUBLICATION_READINESS_MESSAGES: Record<string, string> = {
+  cleanup_reviewed_results: 'adminconv-cleanup-li1',
+  cleanup_moderated_flagged: 'adminconv-cleanup-li2',
+  cleanup_reviewed_exclusions: 'adminconv-cleanup-li3',
+  cleanup_report_intro: 'adminconv-cleanup-li4',
+  all_featured: 'precond-all_featured',
+  phase6_initialized: 'adminconv-cleanup-p6',
+};
+
+export const publicationReadinessLabel = (msg: Message, id: string | null | undefined, serverLabel?: string | null) =>
+  resolve(PUBLICATION_READINESS_MESSAGES, msg, id, serverLabel);
+
 /** Rule 4 of `plan_i18n.md`: an API error's `message` is for developers, never for the page.
  *
  *  Each form that can fail maps the error's `code` to its own copy, and anything it does not

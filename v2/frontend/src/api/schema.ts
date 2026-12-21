@@ -1126,7 +1126,12 @@ export interface paths {
     };
     "/admin/conversations/{conversationId}/report-preview": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
+                route?: string;
+                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
+                mode?: "final";
+            };
             header?: never;
             path: {
                 conversationId: number;
@@ -1134,8 +1139,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Preview the results report in any phase, for site admins only
-         * @description Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview', the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.
+         * Preview the results report in any phase, for site admins and the consultation's organizers
+         * @description Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview' (with mode=final: 'final' and notPublished true), the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.
          */
         get: operations["getAdminConversationReportPreview"];
         put?: never;
@@ -1671,14 +1676,28 @@ export interface components {
         AdminConversationCreateRequest: {
             slug: string;
             title: string;
-            introHtml: string;
-            outroHtml: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
             /** @enum {string} */
             accessPolicy: "public" | "invite_only" | "demo";
             phaseRoute: string;
             eligibilityEventId: string;
             eligibilityLabel: string;
             polisId: string | null;
+            duplicate?: components["schemas"]["AdminConversationDuplicate"];
+        };
+        /** @description Create the consultation as a duplicate of another (#408): it takes the source's language, guidance tier, argument vote method, statement approval and, when accessPolicy keeps the source's kind of access, its access answers. Never participants, votes, arguments, invitations, codes, featured-statement marks, results or phase state; statements only as seedStatements says. The person duplicating becomes organizer of the copy. */
+        AdminConversationDuplicate: {
+            sourceId: number;
+            /**
+             * @description Which of the source's statements to re-create in the new voting conversation, each as a seed statement: none; seeds, the organizers' seed statements (pending and approved); approved, every approved statement, seeds and participants' alike; featured, the approved featured statements in their current wording (the text, not the featured mark). Hidden statements are never copied, a meta statement only when approved, and it stays meta. Read from the voting service's database only; without it nothing is created (503). Each copy's origin (source consultation and statement id) is stored, not shown.
+             * @enum {string}
+             */
+            seedStatements: "none" | "seeds" | "approved" | "featured";
+            /** @description Give the source's organizers and moderators the same roles on the copy */
+            roles: boolean;
         };
         AdminConversationCreateResponse: {
             data: {
@@ -1690,6 +1709,15 @@ export interface components {
                 links: {
                     manage: string;
                     catalog: string;
+                };
+                /** @description Present when the request asked for a duplicate */
+                duplicate?: {
+                    sourceId: number;
+                    /** @description null when no statements were asked for (seedStatements none). failed counts statements not created and those created but not approved */
+                    seedStatements: {
+                        copied: number;
+                        failed: number;
+                    } | null;
                 };
             };
         };
@@ -2233,8 +2261,10 @@ export interface components {
         };
         AdminSettingsRequest: {
             title: string;
-            introHtml: string;
-            outroHtml: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
             /** @description Optional (#688): at most 40 characters once trimmed; empty clears it. Left out, the stored short title stays. */
             shortTitle?: string;
             /** @enum {string} */
@@ -2328,8 +2358,12 @@ export interface components {
                 shortTitle?: string;
                 slug: string;
                 title: string;
+                /** @description Rendered from the Markdown and cleaned. */
                 introHtml: string;
+                /** @description Rendered from the Markdown and cleaned. */
                 outroHtml: string;
+                introMarkdown: string;
+                outroMarkdown: string;
                 /** @enum {string} */
                 accessPolicy: "public" | "invite_only" | "demo";
                 gated: boolean;
@@ -2358,6 +2392,8 @@ export interface components {
                 edit: boolean;
                 /** @description Whether this viewer may move the consultation into or out of demo (site admins only, and only before the round has started). */
                 switchDemo: boolean;
+                /** @description Whether this viewer may duplicate the consultation (site admins only, #408). */
+                duplicate?: boolean;
             };
             accessChange: {
                 /** @description Whether the round has ever started (any stage after Preparation is on, or the consultation is closed). */
@@ -2387,6 +2423,8 @@ export interface components {
         };
         AdminPhaseAdvanceRequest: {
             confirmedPreconditionIds: string[];
+            /** @description The phase key the page showed as the transition's source (#346). When the conversation has moved since, the answer is 409 transition_conflict and nothing changes. Optional: without it the server does not check. */
+            sourcePhase?: string;
         };
         AdminAdvancedPhasesRequest: {
             activeKeys: string[];
@@ -2439,6 +2477,8 @@ export interface components {
         };
         AdminPublicationRequest: {
             confirmedPreconditionIds: string[];
+            /** @description Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter */
+            phaseRoute?: string;
         };
         AdminPublicationResponse: {
             data: {
@@ -2494,6 +2534,15 @@ export interface components {
             };
             publicationReadiness: {
                 windowOpen: boolean;
+                /** @description Publishing early (#738): the shorter route it would set and the route's phases it leaves out; null where it is not offered */
+                earlyClose: null | {
+                    /** @enum {string} */
+                    route: "short_results" | "no_informed_vote";
+                    skippedPhases: {
+                        key: string;
+                        label: string;
+                    }[];
+                };
                 preconditions: {
                     id: string;
                     label: string;
@@ -2895,7 +2944,11 @@ export interface components {
             participants: components["schemas"]["AdminParticipant"][];
             dataAvailability: {
                 statementProgress: boolean;
+                /** @description False when the informed opinion phase has opened and its counts could not be read */
+                informedProgress?: boolean;
             };
+            /** @description Whether the informed opinion phase has opened (#690): each row then has informedProgress besides statementProgress, and the list says which phase each count belongs to */
+            informedStarted?: boolean;
             capabilities: {
                 setParticipantAccess: boolean;
             };
@@ -2912,6 +2965,8 @@ export interface components {
             username: string | null;
             pseudonym: string;
             statementProgress: components["schemas"]["AdminStatementProgress"] | null;
+            /** @description Progress on the featured statements in the informed opinion phase, counted as the person's own screen counts it (#690). Null before that phase opens, or when it cannot be read. */
+            informedProgress?: components["schemas"]["AdminStatementProgress"] | null;
             arguments: {
                 submitted: number;
                 prioritized: number;
@@ -3491,7 +3546,7 @@ export interface components {
             lower: number;
             upper: number;
         };
-        /** @description A percentage of responses: a whole percent in the final report, a band before it (preliminary results and a site admin's preview). */
+        /** @description A percentage of responses: a whole percent in the final report, a band before it (preliminary results and the preview). */
         ReportedPercentage: number | components["schemas"]["PercentageBand"];
         IntermediateResultsResponse: {
             data: components["schemas"]["IntermediateResults"];
@@ -3533,6 +3588,11 @@ export interface components {
             title: string;
             /** @enum {string} */
             publication: "preliminary" | "final" | "preview";
+            /**
+             * @description Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else.
+             * @constant
+             */
+            notPublished?: true;
             resultsAvailable: boolean;
             /** Format: date-time */
             openedAt: string;
@@ -3545,7 +3605,7 @@ export interface components {
                 /** @enum {string} */
                 status: "provisional" | "final";
                 method: string;
-                /** @description Site-admin preview only: the rounds whose results the preview shows, as phase identifiers, in phase order. Empty without results. */
+                /** @description Preview only: the rounds whose results the preview shows, as phase identifiers, in phase order. Empty without results. */
                 sources?: ("submission" | "argument_mapping" | "informed_voting")[];
             };
             participation: {
@@ -3562,7 +3622,7 @@ export interface components {
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
                 /**
-                 * @description Informed round status in site-admin previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it.
+                 * @description Informed round status in previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it.
                  * @enum {string}
                  */
                 informedRound?: "included" | "pending" | "skipped";
@@ -3573,9 +3633,9 @@ export interface components {
             };
             statements: components["schemas"]["ResultsStatement"][];
             opinionGroups: components["schemas"]["ResultsOpinionGroup"][];
-            /** @description Finished Explore groups in the site-admin preview. */
+            /** @description Finished Explore groups in the preview. */
             initialOpinionGroups?: components["schemas"]["ResultsOpinionGroup"][];
-            /** @description Overall answers to the Explore round's meta statements (statements about the participant, not the topic). Present only in the full report after close and in the site-admin preview once Explore has ended; absent from every other view, and when the answers cannot be read. */
+            /** @description Overall answers to the Explore round's meta statements (statements about the participant, not the topic). Present only in the full report after close and in the preview once Explore has ended; absent from every other view, and when the answers cannot be read. */
             metaStatements?: components["schemas"]["ResultsMetaStatement"][];
             metaStatementsByGroup?: components["schemas"]["ResultsMetaStatementsByGroup"];
             viewer: {
@@ -3586,17 +3646,78 @@ export interface components {
             };
             links: components["schemas"]["ResultsLinks"];
             answerPairs?: components["schemas"]["AnswerPairs"];
-            /** @description Per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. Present only in the full report after close (joined participants, organizers, site admins) when at least 25 people responded in both rounds; absent everywhere else, and absent for a reader who joined but gave fewer than 10 responses in the consultation (all rounds, passes included). Aggregate only: the reader's own cell follows from personalDelta on the statement. */
+            /** @description The timeline's counts (#728), final report only. A count that could not be read is null. */
+            contributions?: {
+                statements: {
+                    /** @description Explore statements published for responses, pending ones included (as everywhere else in the report); meta statements left out. */
+                    published: number;
+                    /** @description Explore statements hidden by moderation; meta statements left out. Pending statements count as published. */
+                    unpublished: number;
+                } | null;
+                /** @description Visible arguments on the featured statements; arguments hidden by moderation are left out. */
+                arguments: number | null;
+                responses: {
+                    /** @description Responses in Explore: each included participant's latest response to each published, non-meta Explore statement (hidden statements left out). */
+                    initial: number | null;
+                    /** @description Responses in the informed opinion round, counted the same way over its published statements, leaving out the participants the report's moderation filter excludes; null when the route has none. */
+                    informed: number | null;
+                };
+            };
+            /** @description Who changed their response (#728): per featured statement, the answer in Explore (rows) against the answer in the informed opinion round (columns), both in the order agree, pass, disagree, over the people who answered that statement in both rounds. In every final report after close, for every reader, signed in or not; absent from the preliminary results and the site-admin preview. Aggregate counts only, the same for every reader: the reader's own answers follow from personalDelta on the statement, in their own view only. */
             answerChanges?: {
                 featuredStatementId: number;
-                table: components["schemas"]["AnswerTable"];
+                /** @description Fewer people than the reporting floor (10 by default) answered this statement in both rounds: counts is null. */
+                belowFloor: boolean;
+                /** @description The table of people, rows by Explore answer and columns by informed answer, exact in every cell. The report shows a move (a cell off the diagonal) of 1 to 4 people as fewer than 5: a display choice, not a privacy guarantee. Null when belowFloor. */
+                counts: number[][] | null;
+            }[];
+            statementFamilies?: components["schemas"]["ResultsStatementFamilies"];
+        };
+        /** @description Statement families (#729): the published Explore statements grouped by the "based on" links between them, each family starting from an original submission. Present only in the full report after close (joined participants, organizers, site admins); absent everywhere else. Nothing is merged: every wording is its own statement. */
+        ResultsStatementFamilies: {
+            /** @description Published Explore statements, meta statements left out. */
+            statements: number;
+            /** @description Families, one-wording families included. */
+            families: number;
+            /** @description Families with more than one wording, largest first, ties by the lowest statement number. */
+            list: {
+                /** @description The original first, then each edit under the wording it was based on (depth first, by statement number). */
+                wordings: {
+                    /** @description The Explore statement number. */
+                    number: number;
+                    /** @description The latest wording: a statement the organizers corrected (#600) shows its correction. */
+                    statement: string;
+                    /** @description A corrected statement's round-1 wording (#600); null when not corrected. */
+                    originalStatement: string | null;
+                    /** @description 0 for the original, 1 for an edit of it, and so on. */
+                    depth: number;
+                    /** @description Written by the organizers. */
+                    seed: boolean;
+                    /** @description Whole percent agree in Explore; null below the reporting floor or when the counts could not be read. */
+                    agree: number | null;
+                    /**
+                     * @description Against the wording it was based on, among the people who responded to both: clearly more (up) or clearly less (down) agree in a paired test (at least the reporting floor of such people, Holm-corrected over every edit tested, 5%); null when not tested or not significant.
+                     * @enum {unknown}
+                     */
+                    change: "up" | "down" | null;
+                }[];
+            }[];
+            /** @description Edits counted per kind of family: started by the organizers (a seed statement) and by participants. */
+            edits: {
+                /** @enum {unknown} */
+                start: "organizers" | "participants";
+                edits: number;
+                /** @description Edits marked up. */
+                more: number;
+                /** @description Edits marked down. */
+                less: number;
             }[];
         };
         ResultsMetaStatement: {
             statement: string;
             tally: components["schemas"]["VoteTally"];
         };
-        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in the site-admin preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
+        /** @description Answers to each meta statement per Explore opinion group. Organizers and site admins only: present in their final report after close and in their preview once Explore has ended, and only when there is a meta statement. Absent from every other response. */
         ResultsMetaStatementsByGroup: {
             /**
              * @description Withheld, with no statements, when any Explore opinion group has fewer than 10 members, when moderation excluded a participant, or when the groups cannot be read.
@@ -3623,7 +3744,7 @@ export interface components {
         /** @description One cell of a table that crosses answers with opinion groups. The server hides small counts, and further cells so that no hidden count can be worked out from the totals. */
         ResultsGroupCell: {
             /**
-             * @description exact: the percentage is given, and the count too in the final report (before it, in a site admin's preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
+             * @description exact: the percentage is given, and the count too in the final report (before it, in the preview, the count is null and the percentage a band). small: the count is between 1 and smallCountLimit - 1 and is not sent. withheld: the count is not sent, to protect a small cell.
              * @enum {string}
              */
             display: "exact" | "small" | "withheld";
@@ -3664,9 +3785,11 @@ export interface components {
             statement: string;
             /** @description The text before an organizer corrected a typo (#600); null if never corrected, and outside the report. */
             originalStatement: string | null;
+            /** @description The statement number organizers see: its number in the Explore round. Null for a statement that was not in Explore. */
+            number: number | null;
             initial: components["schemas"]["VoteTally"] | null;
             informed: components["schemas"]["VoteTally"] | null;
-            /** @description Informed minus initial agree share, whole points from the exact shares; null unless both rounds have at least 10 responses, and always null before the final report (preliminary results and a preview). */
+            /** @description The change in agree among the people who responded in both rounds (informed minus Explore), whole points, rounded once. Null unless at least 10 people responded in both rounds and a paired test (agree against not agree, McNemar exact, Holm-corrected over the statements tested, 5%) finds the change significant; always null before the final report (preliminary results and a preview). */
             agreementShift: number | null;
             /** @description The clear-majority list (#699): null when the statement is not on it. Set by the last round whose tally is shown (informed opinion when held, else Explore); listed when at least two thirds of all responses to it (no opinion included) agree or disagree. Observed shares only, no significance test. */
             clearMajority: components["schemas"]["ClearMajority"] | null;
@@ -3682,9 +3805,9 @@ export interface components {
             viewerGroupChoice: "agree" | "pass" | "disagree" | null;
             /** @description Not used: always null. */
             viewerMatchesGroup: boolean | null;
-            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds; null otherwise. */
+            /** @description The reader's own answers to this statement in Explore and in the informed opinion round, read for this request only. Only where answerChanges is present, for a reader who joined and answered the statement in both rounds, in that reader's own response; null otherwise. */
             personalDelta: components["schemas"]["PersonalDelta"] | null;
-            /** @description Site-admin preview only, once the Arguments phase is over: the visible arguments with the most support on each side (at most 3), most supported first. Text only: no author and no counts. */
+            /** @description The visible arguments on each side, most supported first, ties by age. In the report preview once the Arguments phase is over, at most 3 per side; in the full final report (joined participants, organizers, site admins) of a route with the Arguments phase, all of them. Absent from the public report. Text only: no author and no counts. */
             arguments?: {
                 for: string[];
                 against: string[];
@@ -3729,7 +3852,7 @@ export interface components {
         VoteTally: {
             /** @description Fewer responses than the reporting floor (10): counts and percentages are null. */
             belowFloor: boolean;
-            /** @description Exact counts; null below the floor and in the public view. Before the final report (a site admin's preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
+            /** @description Exact counts; null below the floor and in the public view. Before the final report (the preview) only voters is set, as a range of five: agree, pass and disagree are null. Bands beside an exact number of responses would give the exact counts back. */
             counts: {
                 agree: number | null;
                 pass: number | null;
@@ -4292,6 +4415,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description The consultation to duplicate does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Slug conflict or unknown creation outcome */
             409: {
                 headers: {
@@ -4310,7 +4442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Local save failed */
+            /** @description Local save failed, or the statements to duplicate could not be read (seed_statements_unavailable; nothing was created) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7878,7 +8010,12 @@ export interface operations {
     };
     getAdminConversationReportPreview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
+                route?: string;
+                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
+                mode?: "final";
+            };
             header?: never;
             path: {
                 conversationId: number;
@@ -7894,6 +8031,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultsReportResponse"];
+                };
+            };
+            /** @description Unknown mode */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sign-in required */
@@ -7923,7 +8069,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The report is already published; details.report is its path */
+            /** @description The report is already published (details.report is its path), the route is not available for publishing early, or (mode=final without route) the report cannot be published now */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -44,6 +44,12 @@ Chosen from MediaWiki's catalogue to replace wording of our own.
 | `admin-policy-span-weeks` | `{{PLURAL:$1\|$1 week\|$1 weeks}}` | MediaWiki core | [`weeks`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/datetime/en.json) | GPL-2.0-or-later | en |
 | `admin-policy-span-months` | `{{PLURAL:$1\|$1 month\|$1 months}}` | MediaWiki core | [`months`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/datetime/en.json) | GPL-2.0-or-later | en |
 | `admin-policy-span-years` | `{{PLURAL:$1\|$1 year\|$1 years}}` | MediaWiki core | [`years`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/datetime/en.json) | GPL-2.0-or-later | en |
+| `mdeditor-bold` | `Bold` | WikiEditor extension | [`wikieditor-toolbar-tool-bold`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json) | GPL-2.0-or-later | en |
+| `mdeditor-italic` | `Italic` | WikiEditor extension | [`wikieditor-toolbar-tool-italic`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json) | GPL-2.0-or-later | en |
+| `mdeditor-link` | `Link` | WikiEditor extension | [`wikieditor-toolbar-tool-link`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json) | GPL-2.0-or-later | en |
+| `mdeditor-bullet-list` | `Bulleted list` | WikiEditor extension | [`wikieditor-toolbar-tool-ulist`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json) | GPL-2.0-or-later | en |
+| `mdeditor-numbered-list` | `Numbered list` | WikiEditor extension | [`wikieditor-toolbar-tool-olist`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json) | GPL-2.0-or-later | en |
+| `mdeditor-link-insert` | `Insert link` | WikiEditor extension | [`wikieditor-toolbar-tool-link-insert`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json) | GPL-2.0-or-later | en |
 
 `adminconv-countdown-*` has no Dutch: the admin console is not translated into Dutch yet, and
 MediaWiki core has Dutch only for `hours-abbrev` ("$1 u"). `days-abbrev` and
@@ -102,6 +108,7 @@ for the same thing: "samenvouwen"/"uitvouwen", "zichtbaar maken", "Niet toegesta
 | MobileFrontend extension | [`i18n/en.json`](https://github.com/wikimedia/mediawiki-extensions-MobileFrontend/blob/master/i18n/en.json), [`i18n/nl.json`](https://github.com/wikimedia/mediawiki-extensions-MobileFrontend/blob/master/i18n/nl.json) | GPL-2.0-or-later ([`extension.json`](https://github.com/wikimedia/mediawiki-extensions-MobileFrontend/blob/master/extension.json) `license-name`) |
 | Flow extension | [`i18n/en.json`](https://github.com/wikimedia/mediawiki-extensions-Flow/blob/master/i18n/en.json), [`i18n/nl.json`](https://github.com/wikimedia/mediawiki-extensions-Flow/blob/master/i18n/nl.json) | GPL-2.0-or-later ([`extension.json`](https://github.com/wikimedia/mediawiki-extensions-Flow/blob/master/extension.json) `license-name`) |
 | VisualEditor extension | [`i18n/ve-mw/en.json`](https://github.com/wikimedia/mediawiki-extensions-VisualEditor/blob/master/i18n/ve-mw/en.json) | MIT ([`extension.json`](https://github.com/wikimedia/mediawiki-extensions-VisualEditor/blob/master/extension.json) `license-name`, [`LICENSE.txt`](https://github.com/wikimedia/mediawiki-extensions-VisualEditor/blob/master/LICENSE.txt)) |
+| WikiEditor extension | [`i18n/en.json`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/en.json), [`i18n/nl.json`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/i18n/nl.json) | GPL-2.0-or-later ([`extension.json`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/extension.json) `license-name`, [`COPYING`](https://github.com/wikimedia/mediawiki-extensions-WikiEditor/blob/master/COPYING)) |
 
 ## Licence notices
 

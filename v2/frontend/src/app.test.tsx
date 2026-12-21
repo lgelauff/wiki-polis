@@ -248,7 +248,7 @@ test('edits settings and legacy eligibility through one typed command', async ()
   // The eligibility fields show only under wiki-based access (#406 part b), so the stored
   // row here is wiki-based.
   server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
-    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
+    conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'invite_only', gated: true, gatingType: 'wiki_based', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
     recommendations: {tier: 'medium', tiers: [
       {key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5, featured_statements: 8}},
       {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
@@ -424,7 +424,7 @@ function serveInvitationListSettings() {
   server.use(http.get(
     new URL('/api/v1/admin/conversations/7/settings', globalThis.location.origin).toString(),
     () => HttpResponse.json({data: {
-      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
+      conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', introHtml: '<p>Shape the future.</p>', outroHtml: '', introMarkdown: 'Shape the future.', outroMarkdown: '', accessPolicy: 'invite_only', gated: true, gatingType: 'invite_only', announce: false, information: false, resultsShared: false, showUsernames: false, accessRequestText: null, phaseRoute: 'default_7', phaseRouteLabel: 'Full consultation', polisId: 'polis-community-strategy', reminderChannels: 'email', newStatementsClosed: false},
       recommendations: {tier: 'medium', tiers: [
         {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8, featured_statements: 15}},
       ]},
@@ -801,7 +801,7 @@ test('votes in Explore through the wiki-polis API contract', async () => {
   // text-transform is visual only, so the DOM text -- and what a screen reader reads -- is
   // sentence case. Asserting on it keeps the casing a CSS concern, not a message one.
   expect(await screen.findByText('Your response: Agree', {selector: '#voted-label'})).toBeVisible();
-  expect(screen.getByRole('button', {name: /Move on/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /Next statement/})).toBeVisible();
 });
 
 test('records a pass and opens the legacy post-vote choices', async () => {
@@ -883,7 +883,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
           originalStatement: null,
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
+          number: null, agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -1010,7 +1010,7 @@ test('renders preliminary results from the message catalogue, not from source li
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
         'report-clear-majority': 'CATALOGUE CLEAR MAJORITY',
         'report-most-divisive': 'CATALOGUE CONTENTION',
-        'conv-bar-shares': '$1 in favour, $2 against and $3 abstaining',
+        'report-bar-shares-no-count': '$1 in favour, $2 against and $3 abstaining',
         'results-percent-band': '$1 UP TO $2',
         'conv-participant-count': '$1 {{PLURAL:$1|voter|voters}}',
       }),
@@ -1031,7 +1031,7 @@ test('renders preliminary results from the message catalogue, not from source li
           originalStatement: null,
           initial: null,
           informed: {counts: null, percentages: {agree: {lower: 70, upper: 80}, pass: {lower: 20, upper: 30}, disagree: {lower: 10, upper: 20}}, belowFloor: false},
-          agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
+          number: null, agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
           viewerChoice: 'agree',
           viewerGroupChoice: null,
           viewerMatchesGroup: null,
@@ -1086,11 +1086,11 @@ test('renders the legacy final report from the typed results contract', async ()
 
   expect(await screen.findByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getByText('Final')).toBeVisible();
-  expect(screen.getByText('Final · frozen at publication')).toBeVisible();
-  expect(screen.getByText('+10%')).toBeVisible();
-  // Each round's bar shows on the statement's card and again in the round-comparison table.
-  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toHaveLength(2);
-  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%')).toHaveLength(2);
+  expect(screen.getByText('Final · published on 1 Jul 2026')).toBeVisible();
+  // The server's tested shift sits on the statement's card, beside each round's bar.
+  expect(screen.getAllByText('+10')[0]).toBeVisible();
+  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%').length).toBeGreaterThan(0);
+  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%').length).toBeGreaterThan(0);
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });
@@ -1217,7 +1217,7 @@ test('renders explicit argument contribution states and submits through the type
   expect(await screen.findByText(
     'Our movement should invest more in shared technical infrastructure.',
   )).toBeVisible();
-  expect(screen.getByText('in favour · against ✓')).toBeVisible();
+  expect(screen.getByText('In favour: to do · Against: done')).toBeVisible();
   expect(screen.getByText('Opens after step 1')).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', {name: 'Add your argument in favour'}));

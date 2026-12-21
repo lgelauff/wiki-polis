@@ -1,3 +1,4 @@
+import {useMessage} from '../../i18n/messages';
 import {LegacyShell} from './legacy-shell';
 
 export function StatementGuidancePage() {
@@ -34,12 +35,23 @@ export function StatementGuidancePage() {
 }
 
 export function ArgumentGuidancePage() {
+  const msg = useMessage();
   return (
     <LegacyShell crumb="argument guide" title="Writing good arguments - Proto">
       <div className="container" style={{maxWidth: 760}}>
         <div className="landing-section">
           <h1 style={{fontSize: 28, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.2, margin: '0 0 12px'}}>Writing good arguments</h1>
           <p className="muted">Arguments are a Proto feature. They explain why someone might support or oppose a featured statement; they are read by people, not used by the clustering algorithm.</p>
+        </div>
+        {/* The rules as the code enforces them (#262 part a). The rest of this page is still
+            plain English, held back with the other help copy (#399). */}
+        <div className="landing-section">
+          <h2>{msg('guidance-argument-how-heading')}</h2>
+          <ul className="accept-summary-list">
+            <li>{msg('guidance-argument-how-featured')}</li>
+            <li>{msg('guidance-argument-how-one-each')}</li>
+            <li>{msg('guidance-argument-how-prioritise')}</li>
+          </ul>
         </div>
         <div className="landing-section">
           <h2>Checklist</h2>

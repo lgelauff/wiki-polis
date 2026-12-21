@@ -23,8 +23,8 @@ def _join(participant, conversation, *, pseudonym='about-otter', new_stmt_ids=No
 def test_about_api_combines_public_record_and_personal_contributions(
     auth_client, participant, conversation,
 ):
-    conversation.intro_text = '<p>A <strong>shared</strong> description.</p>'
-    conversation.outro_text = '<p>Thank you for taking part.</p>'
+    conversation.intro_text = 'A **shared** description.'
+    conversation.outro_text = 'Thank you for taking part.'
     conversation.phase_submission = True
     participation = _join(
         participant, conversation, new_stmt_ids=[101, 102],

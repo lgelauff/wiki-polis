@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from db import (Argument, ArgumentVote, Conversation, FeaturedStatement,
                 Participant, Participation, db)
 from services import moderation_log
+from services.markdown_text import render_markdown
 from services.reporting_rules import participant_count
 from services.conversation_lanes import participant_can_act, scheduled_transition
 
@@ -69,8 +70,10 @@ class ConversationAbout:
             'slug': self.conversation.slug,
             'title': self.conversation.title,
             'space': 'demo' if self.conversation.access_policy == 'demo' else 'real',
-            'descriptionHtml': self.conversation.intro_text if show_description else None,
-            'outroHtml': self.conversation.outro_text if show_description else None,
+            'descriptionHtml': (render_markdown(self.conversation.intro_text) or None
+                                if show_description else None),
+            'outroHtml': (render_markdown(self.conversation.outro_text) or None
+                          if show_description else None),
             'status': ('archived' if not self.conversation.active else
                        'paused' if self.conversation.paused else 'open'),
             'phases': self.phases,
