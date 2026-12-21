@@ -158,8 +158,8 @@ test('a derived statement names its source, and "Based on" puts it under it', as
   await screen.findByRole('heading', {name: 'Moderation', level: 1}, {timeout: 10_000});
   // The shared provenance marker: "↳ #11" on screen, named in words, and a link to that
   // statement's own row on Content › Statements.
-  const link = screen.getByRole('link', {name: 'derived from statement 11'});
-  expect(link).toHaveTextContent('↳ #11');
+  const link = screen.getByRole('link', {name: 'derived from statement 12'});
+  expect(link).toHaveTextContent('↳ #12');
   expect(link).toHaveAttribute('href', '/admin/conversations/7/content/statements#statement-11');
   expect(link.closest('.admin-row__text')).toHaveTextContent('A corrected version');
 
@@ -217,12 +217,12 @@ test('"Based on" groups a new rewording with its approved original, shown above 
   const rows = page().getAllByRole('listitem');
   // Still one row per statement to moderate; the original is context in the first row.
   expect(rows).toHaveLength(2);
-  expect(rows[0]!.querySelector('.admin-row__context')).toHaveTextContent('The approved original. #11');
+  expect(rows[0]!.querySelector('.admin-row__context')).toHaveTextContent('The approved original. #12');
   expect(rows[0]!.querySelector('.admin-row__text')).toHaveTextContent('A rewording waiting for a decision.');
   expect(rows[1]!.querySelector('.admin-row__text')).toHaveTextContent('number 9');
   expect(rows[1]!.querySelector('.admin-row__context')).toBeNull();
   // The original has no actions here: it is moderated on its own list.
-  expect(screen.queryByRole('button', {name: 'Approve statement 11'})).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Approve statement 12'})).toBeNull();
 });
 
 test('after a row leaves the queue, focus moves to the next row, then to the empty line', async () => {
@@ -232,9 +232,9 @@ test('after a row leaves the queue, focus moves to the next row, then to the emp
     '/admin/conversations/7/moderation/queue');
 
   await screen.findByRole('heading', {name: 'Moderation', level: 1}, {timeout: 10_000});
-  fireEvent.click(screen.getByRole('button', {name: 'Approve statement 11'}));
-  await waitFor(() => expect(screen.getByRole('button', {name: 'Approve statement 12'})).toHaveFocus());
-  fireEvent.click(screen.getByRole('button', {name: 'Hide statement 12'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Approve statement 12'}));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Approve statement 13'})).toHaveFocus());
+  fireEvent.click(screen.getByRole('button', {name: 'Hide statement 13'}));
   await waitFor(() => expect(screen.getByText('Nothing to moderate.')).toHaveFocus());
 });
 
@@ -245,20 +245,20 @@ test('approve and hide are two glyphs that name the statement they act on', asyn
     '/admin/conversations/7/moderation/queue');
 
   await screen.findByRole('heading', {name: 'Moderation', level: 1}, {timeout: 10_000});
-  const approve = screen.getByRole('button', {name: 'Approve statement 11'});
-  const hide = screen.getByRole('button', {name: 'Hide statement 11'});
+  const approve = screen.getByRole('button', {name: 'Approve statement 12'});
+  const hide = screen.getByRole('button', {name: 'Hide statement 12'});
   // Icon-only: the glyph is hidden from the accessibility tree and the words are the name.
   expect(approve.querySelector('[aria-hidden="true"]')).toHaveTextContent('✓');
-  expect(approve).toHaveAttribute('title', 'Approve statement 11');
+  expect(approve).toHaveAttribute('title', 'Approve statement 12');
   expect(hide.querySelector('[aria-hidden="true"]')).toHaveTextContent('✕');
   // No other button claims this statement, so nothing is ambiguous by position alone.
-  expect(screen.getAllByRole('button', {name: /statement 11/})).toHaveLength(2);
+  expect(screen.getAllByRole('button', {name: /statement 12/})).toHaveLength(2);
 
   fireEvent.click(approve);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toEqual({statementId: 11, status: 'approved'});
   // The row leaves the pending list without a refetch: the receipt named its new state.
-  await waitFor(() => expect(screen.queryByRole('button', {name: 'Approve statement 11'})).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', {name: 'Approve statement 12'})).toBeNull());
 });
 
 test('the three-position switch shows which statements are on screen', async () => {

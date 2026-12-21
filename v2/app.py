@@ -58,6 +58,7 @@ from services import moderation_log
 from services.featured_correction import (closed_reason, correct_featured_text, corrections,
                                           match_key)
 from services.markdown_text import render_markdown
+from services.statement_numbers import display_statement_number
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -7449,7 +7450,7 @@ def _build_featured_data(conv, participation, can_mod=False):
         text_value = ((corrected.latest if corrected else None)
                       or stmt_texts.get(fs.polis_statement_id)
                       or fs.statement_text
-                      or f'Statement #{fs.polis_statement_id}')
+                      or f'Statement #{display_statement_number(fs.polis_statement_id)}')
         result.append({
             'fs':          fs,
             'text':        text_value,

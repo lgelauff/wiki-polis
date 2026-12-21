@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import joinedload
 
 from db import ContentFlag, Conversation, Participant, db
+from services.statement_numbers import display_statement_number
 from services.text_rules import clean_note as clean_text_note
 
 
@@ -120,7 +121,7 @@ def build_admin_flag_queue(
             target_text = statement_texts.get(
                 flag.statement_tid, 'Statement text unavailable',
             )
-            target_label = f'Statement #{flag.statement_tid}'
+            target_label = f'Statement #{display_statement_number(flag.statement_tid)}'
         rows.append(AdminFlagRow(
             flag=flag,
             category_label=category_labels.get(flag.category, flag.category),

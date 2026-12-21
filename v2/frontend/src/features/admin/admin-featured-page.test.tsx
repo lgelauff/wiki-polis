@@ -133,7 +133,7 @@ test('an organizer corrects the text in a labelled field and the row reloads', a
   renderPage();
 
   fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
-  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 11)'});
+  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 12)'});
   expect(field).toHaveFocus();
   expect(field).toHaveAccessibleDescription(/featured-correct-hint/);
   fireEvent.change(field, {target: {value: ' We should meet less. '}});
@@ -168,7 +168,7 @@ test('a correction refused because a round started says so at the field and keep
   renderPage();
 
   fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
-  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 11)'});
+  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 12)'});
   fireEvent.change(field, {target: {value: 'We should meet less.'}});
   fireEvent.click(screen.getByRole('button', {name: '(admin-save)'}));
 

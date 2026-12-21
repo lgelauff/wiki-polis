@@ -78,7 +78,7 @@ test('families: counts, five closed lines with the rest behind more, and a link 
 
   expect(within(part).getByText('(report-families-count: 14, 8, 6)')).toBeInTheDocument();
   const lines = [...part.querySelectorAll(':scope > details.report-fam > summary')];
-  expect(lines.map((line) => line.querySelector('.report-num')?.textContent)).toEqual([11, 9, 2, 3, 4].map((number) => `(report-statement-number: ${number})`));
+  expect(lines.map((line) => line.querySelector('.report-num')?.textContent)).toEqual([12, 10, 3, 4, 5].map((number) => `(report-statement-number: ${number})`));
   expect(lines[0]).toHaveTextContent('(report-families-wordings: 4)');
   const more = part.querySelector(':scope > details.report-more')!;
   expect(more.querySelector('summary')).toHaveTextContent('(report-hl-more: 1)');
@@ -93,7 +93,7 @@ test('a family table indents edits, marks seeds, shows ? below the floor and lin
   const part = await section();
   const rows = [...part.querySelectorAll('details.report-fam')[0]!.querySelectorAll('tbody tr')];
 
-  expect(rows.map((row) => row.querySelector('.report-num')?.textContent)).toEqual([11, 14, 27, 36].map((number) => `(report-statement-number: ${number})`));
+  expect(rows.map((row) => row.querySelector('.report-num')?.textContent)).toEqual([12, 15, 28, 37].map((number) => `(report-statement-number: ${number})`));
   expect(rows[0]).toHaveTextContent('(report-families-seed)');
   expect(rows[1]).not.toHaveTextContent('(report-families-seed)');
   expect(rows[3]!.querySelector('.report-fam-unknown')).toHaveAttribute('title', '(report-families-too-few)');
@@ -113,11 +113,11 @@ test('a corrected statement in a family carries the letter, its correction and t
   const part = await section();
   const rows = [...part.querySelectorAll('details.report-fam')[0]!.querySelectorAll('tbody tr')];
 
-  expect(rows[1]!.querySelector('.report-num')).toHaveTextContent('(report-statement-number: 14a)');
+  expect(rows[1]!.querySelector('.report-num')).toHaveTextContent('(report-statement-number: 15a)');
   expect(rows[1]!.querySelector('del')).not.toBeNull();
   expect(rows[1]!.querySelector('ins')).not.toBeNull();
   expect(rows[1]!.querySelector('.report-corrected-note')).not.toBeNull();
-  expect(rows[0]!.querySelector('.report-num')).toHaveTextContent('(report-statement-number: 11)');
+  expect(rows[0]!.querySelector('.report-num')).toHaveTextContent('(report-statement-number: 12)');
   expect(rows[0]!.querySelector('.report-corrected-note')).toBeNull();
 });
 

@@ -24,6 +24,7 @@ import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {countCharacters, fitsLimit} from '../../text-rules';
+import {displayStatementNumber, statementIdFromNumber} from '../../statement-number';
 
 type Workspace = components['schemas']['AdminStatementWorkspace'];
 type Statement = components['schemas']['AdminStatement'];
@@ -175,7 +176,7 @@ function StatementRow({conversationId, statement, depth, context, sourceShown, c
           </span>
         )}
         {statement.text}
-        <span className="admin-row__suffix">{` #${statement.id}`}</span>
+        <span className="admin-row__suffix">{` #${displayStatementNumber(statement.id)}`}</span>
         {/* A meta statement without the toggle (one made meta outside Proto) still says so. */}
         {statement.meta && !canToggle && (
           <span className="admin-row__suffix">{` · ${msg('meta-statement-label')}`}</span>
@@ -202,7 +203,7 @@ function StatementRow({conversationId, statement, depth, context, sourceShown, c
       />
       {confirming && (
         <div className="admin-row__note" role="alert">
-          <p>{msg('stmts-meta-warn-responses', statement.id)}</p>
+          <p>{msg('stmts-meta-warn-responses', displayStatementNumber(statement.id))}</p>
           <div className="admin-form__actions">
             <button type="button" className="admin-button admin-button--primary"
               disabled={meta.isPending} onClick={() => meta.mutate(true)}>{toggleLabel}</button>
@@ -270,7 +271,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   const seedMutation = useMutation({
     mutationFn: () => postAdminSeedStatement(
       conversationId,
-      {text: seedText, derivedFromId: derivedFrom === '' ? null : Number(derivedFrom), isMeta: seedMeta},
+      {text: seedText, derivedFromId: derivedFrom === '' ? null : statementIdFromNumber(Number(derivedFrom)), isMeta: seedMeta},
       csrfToken,
     ),
     onSuccess: (receipt) => {
@@ -281,9 +282,9 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
         message = msg('flash-seed-added-no-link');
       } else if (receipt.metaRecorded === false) {
         error = true;
-        message = msg('flash-seed-added-meta-failed', receipt.statementId ?? '');
+        message = msg('flash-seed-added-meta-failed', receipt.statementId == null ? '' : displayStatementNumber(receipt.statementId));
       } else if (receipt.derivedFromId !== null) {
-        message = msg('flash-seed-added-corrected', receipt.derivedFromId);
+        message = msg('flash-seed-added-corrected', displayStatementNumber(receipt.derivedFromId));
       }
       setSeedText('');
       setDerivedFrom('');
@@ -347,7 +348,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     // The row leaves the list when the switch is on another position; focus goes to the next
     // row and the result is said, every time, through the shell's live region.
     if (status !== LIST[position]) rowRemoved(statement.id);
-    announcer.announce(msg(MOVED[status], statement.id));
+    announcer.announce(msg(MOVED[status], displayStatementNumber(statement.id)));
   }
 
   function markMeta(statement: Statement, meta: boolean) {
@@ -362,7 +363,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
       }};
     });
     setToast(null);
-    announcer.announce(meta ? msg('flash-meta-marked', statement.id) : msg('flash-meta-unmarked', statement.id));
+    announcer.announce(meta ? msg('flash-meta-marked', displayStatementNumber(statement.id)) : msg('flash-meta-unmarked', displayStatementNumber(statement.id)));
   }
 
   function submitImport(event: FormEvent<HTMLFormElement>) {

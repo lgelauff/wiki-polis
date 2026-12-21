@@ -101,7 +101,7 @@ test('arguments: statements by number, three per side open and the rest behind m
   renderReport();
   const part = await sectionOf('report-argmap-heading');
 
-  expect([...part.querySelectorAll('.report-stmt-row .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 7)', '(report-statement-number: 9)']);
+  expect([...part.querySelectorAll('.report-stmt-row .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 8)', '(report-statement-number: 10)']);
   const forSide = part.querySelector('.p6-args-side--pro')!;
   expect([...forSide.querySelectorAll(':scope > .p6-arg-item')].map((item) => item.textContent)).toEqual(['For 1.', 'For 2.', 'For 3.']);
   const more = forSide.querySelector('details.report-more')!;
@@ -162,7 +162,7 @@ test('Highlights: statements that gained support, largest first, and the opinion
   const items = [...part.querySelectorAll('.report-hl-list > li')];
 
   const gained = items.find((item) => item.textContent!.includes('(report-hl-gained: 2)'))!;
-  expect([...gained.querySelectorAll('tbody th .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 9)', '(report-statement-number: 7)']);
+  expect([...gained.querySelectorAll('tbody th .report-num')].map((pill) => pill.textContent)).toEqual(['(report-statement-number: 10)', '(report-statement-number: 8)']);
   const groups = items.find((item) => item.textContent!.includes('(report-hl-groups: 2,'))!;
   expect(groups).toHaveTextContent('(report-groups-experimental)');
   expect(within(groups as HTMLElement).getByRole('link', {name: /\(report-hl-details\)/})).toHaveAttribute('href', '#report-groups');

@@ -22,6 +22,7 @@ import {StatementProvenance} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
+import {displayStatementNumber} from '../../statement-number';
 
 type Workspace = components['schemas']['AdminFeaturedWorkspace'];
 type Selected = components['schemas']['AdminFeaturedSelection'];
@@ -83,7 +84,7 @@ function CorrectText({selection, conversationId, csrfToken, onDone, onClosed, on
     .filter(Boolean).join(' ');
   return (
     <div className="admin-row__edit">
-      <label htmlFor={`${ids}-text`}>{msg('featured-correct-label', selection.statementId)}</label>
+      <label htmlFor={`${ids}-text`}>{msg('featured-correct-label', displayStatementNumber(selection.statementId))}</label>
       <textarea id={`${ids}-text`} rows={3} value={text} autoFocus
         aria-describedby={describedBy} aria-invalid={overLimit > 0 || !cleaned || undefined}
         onChange={(event) => setText(event.target.value)} />
@@ -155,7 +156,7 @@ function SelectedRow({
   return (
     <li className="admin-row">
       <div className="admin-row__text">
-        <span className="admin-row__id">#{selection.statementId}</span>{' '}
+        <span className="admin-row__id">#{displayStatementNumber(selection.statementId)}</span>{' '}
         {selection.text ?? '—'}
         {selection.provenance && <StatementProvenance provenance={selection.provenance} />}
       </div>
@@ -167,7 +168,7 @@ function SelectedRow({
       <div className="admin-row__actions">
         {canCorrect && !correcting && (
           <button type="button" className="admin-row__text-button" ref={correctButton} onClick={() => setCorrecting(true)}>
-            {msg('featured-correct-button')}<RowName>{`#${selection.statementId}`}</RowName>
+            {msg('featured-correct-button')}<RowName>{`#${displayStatementNumber(selection.statementId)}`}</RowName>
           </button>
         )}
         {/* Not red: a removed statement can be featured again. */}
@@ -175,7 +176,7 @@ function SelectedRow({
           onClick={() => {
             if (!informedVotingLive || globalThis.confirm(msg('featured-remove-live-confirm'))) remove.mutate();
           }}>
-          {msg('admin-btn-remove')}<RowName>{`#${selection.statementId}`}</RowName>
+          {msg('admin-btn-remove')}<RowName>{`#${displayStatementNumber(selection.statementId)}`}</RowName>
         </button>
       </div>
       {/* Its arguments, one small row each: side, text, who and when, its state in words,
@@ -237,7 +238,7 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
   </>;
   return (
     <tr>
-      <td className="admin-num">{candidate.statementId}</td>
+      <td className="admin-num">{displayStatementNumber(candidate.statementId)}</td>
       <td>
         {candidate.text}
         {candidate.provenance && <StatementProvenance provenance={candidate.provenance} />}
@@ -257,7 +258,7 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
       </td>
       <td>
         <button type="button" className="admin-row__text-button" disabled={pending} onClick={onConfirm}>
-          {msg('featured-btn-confirm')}<RowName>{`#${candidate.statementId}`}</RowName>
+          {msg('featured-btn-confirm')}<RowName>{`#${displayStatementNumber(candidate.statementId)}`}</RowName>
         </button>
       </td>
     </tr>
