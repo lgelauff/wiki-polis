@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from services import reminder_wikis
 from services.updates_download import CSV_COLUMNS, LEFT_ERROR, Agreed, _csv
 from services.wiki_bot import (
     API_ERROR,
@@ -362,3 +363,121 @@ def test_a_send_shows_the_mail_and_count_before_send_and_names_while_sending(
     summary = out[out.index('About to send'):]
     assert 'Subject: Onderwerp' in summary and 'Hallo' in summary and 'Recipients: 2' in summary
     assert '1/2 sent: Anna' in out and '2/2 sent: Cees' in out
+
+
+# -- --channel talk ----------------------------------------------------------------------
+
+class FakeTalkClient(LoggedInClient):
+    """Posts sections; ``nobots`` keeps the bot out, ``opted_out`` is in the category."""
+
+    def __init__(self, nobots=(), opted_out=(), fail=None):
+        super().__init__(fail)
+        self.nobots, self.opted_out = set(nobots), set(opted_out)
+        self.posts = []
+
+    def send_email(self, username, *, subject, text):
+        pytest.fail('a talk run sends no mail')
+
+    def talk_page_allows_bot(self, username):
+        return username not in self.nobots
+
+    def talk_page_opted_out(self, username):
+        return username in self.opted_out
+
+    def post_talk_section(self, username, *, title, text, summary):
+        if username in self.fail:
+            raise self.fail[username]
+        self.posts.append((username, title, text, summary))
+        return 1
+
+
+def talk_args(path, message, *extra):
+    return ['--channel', 'talk', '--csv', str(path), '--message', str(message),
+            '--subject', 'S', *extra]
+
+
+def test_talk_takes_the_people_who_agreed_to_a_talk_page_post(tmp_path):
+    path = download(tmp_path, [agreed('Anna'), agreed('Bob', email=False, talk=True),
+                               agreed('Cees', talk=True, left=0),
+                               agreed('Dirk', email=False, talk=True, left=2)])
+    assert mailer.read_list(path, channel='talk') == ('nl-test', ['Bob', 'Cees', 'Dirk'], 0, 0)
+    assert mailer.read_list(path, True, 'talk') == ('nl-test', ['Bob', 'Dirk'], 1, 0)
+
+
+def test_a_mail_run_and_a_talk_run_do_not_share_a_log(tmp_path):
+    mail = mailer.log_path(tmp_path / 'who.csv', 'nl-test', 'S', 'T')
+    talk = mailer.log_path(tmp_path / 'who.csv', 'nl-test', 'S', 'T', 'talk')
+    assert mail != talk
+    talk.write_text('sent\tAnna\n', encoding='utf-8')
+    assert mailer.sent_by_other_logs(mail) == 0
+
+
+def test_a_talk_post_is_signed_and_a_page_that_keeps_the_bot_out_is_skipped(tmp_path):
+    log, waits = tmp_path / 'l', []
+    client = FakeTalkClient(nobots={'Bob'}, opted_out={'Cees'})
+    assert mailer.send_all(client, ['Anna', 'Bob', 'Cees', 'Dirk'], subject='S', text='T',
+                           log=log, interval=10, channel='talk', summary='Sum',
+                           sleep=waits.append, say=lambda m: None)
+    assert client.posts == [('Anna', 'S', 'T ~~~~', 'Sum'), ('Dirk', 'S', 'T ~~~~', 'Sum')]
+    assert mailer.read_log(log) == ({'Anna', 'Bob', 'Cees', 'Dirk'}, set())
+    assert 'nobots\tBob' in log.read_text(encoding='utf-8')
+    assert waits == [10]   # no wait after a page that was only read
+
+
+@pytest.mark.parametrize('reason', [THROTTLED, API_ERROR, BLOCKED])
+def test_a_refused_talk_post_stops_and_the_next_run_tries_again(tmp_path, reason):
+    log = tmp_path / 'l'
+    client = FakeTalkClient(fail={'Bob': WikiBotError(reason, 'x')})
+    assert mailer.send_all(client, ['Anna', 'Bob'], subject='S', text='T', log=log,
+                           interval=10, channel='talk', sleep=lambda s: None,
+                           say=lambda m: None) is False
+    assert mailer.read_log(log) == ({'Anna'}, set())
+
+
+def test_talk_posts_after_typing_send_and_resumes(tmp_path, message, monkeypatch):
+    path = download(tmp_path, [agreed('Anna'), agreed('Bob', email=False, talk=True),
+                               agreed('Cees', talk=True)])
+    client = FakeTalkClient()
+    sending(monkeypatch, client)
+    assert mailer.main(talk_args(path, message, '--send')) == 0
+    assert [post[0] for post in client.posts] == ['Bob', 'Cees']
+    assert client.posts[0][3] == 'S'   # the summary defaults to the subject
+    assert list(tmp_path.glob('updates-talk-nl-test-*.log'))
+    assert not list(tmp_path.glob('updates-mail-*.log'))
+    assert mailer.main(talk_args(path, message, '--send')) == 0
+    assert len(client.posts) == 2
+
+
+def test_a_talk_summary_is_passed_on(tmp_path, message, monkeypatch):
+    path = download(tmp_path, [agreed('Bob', talk=True)])
+    client = FakeTalkClient()
+    sending(monkeypatch, client)
+    assert mailer.main(talk_args(path, message, '--summary', 'Sum', '--send')) == 0
+    assert client.posts[0][3] == 'Sum'
+
+
+def test_a_test_post_goes_to_one_talk_page_and_writes_no_log(tmp_path, message, monkeypatch):
+    client = FakeTalkClient()
+    sending(monkeypatch, client)
+    monkeypatch.chdir(tmp_path)
+    assert mailer.main(['--channel', 'talk', '--to', 'Me', '--message', str(message),
+                        '--subject', 'S', '--send']) == 0
+    assert [post[0] for post in client.posts] == ['Me']
+    assert not list(tmp_path.glob('updates-*.log'))
+
+
+def test_talk_is_never_faster_than_the_wikis_interval(tmp_path, message, monkeypatch):
+    path = download(tmp_path, [agreed('Bob', talk=True), agreed('Cees', talk=True)])
+    least = reminder_wikis.talk_edit_interval('nlwiki', approved={})
+    sending(monkeypatch, FakeTalkClient())
+    waits = []
+    monkeypatch.setattr(mailer.time, 'sleep', waits.append)
+    assert mailer.main(talk_args(path, message, '--interval', str(least - 1), '--send')) == 2
+    assert mailer.main(talk_args(path, message, '--send')) == 0
+    assert waits == [least]
+
+
+def test_a_summary_needs_the_talk_channel(tmp_path, message, no_wiki):
+    path = download(tmp_path, [agreed('Anna')])
+    assert mailer.main(['--csv', str(path), '--message', str(message), '--subject', 'S',
+                        '--summary', 'Sum']) == 2

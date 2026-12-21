@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""Mail the people in an updates download personally, from your own computer.
+"""Mail the people in an updates download personally, or post on their talk pages,
+from your own computer.
 
 The organizer downloads "who agreed to updates" for a consultation (the CSV of #323) and
-runs this on their own machine. The mail still comes from the Proto bot account, not from
-the organizer's own account: it logs in with the bot's bot password. Logging in and sending
-go through the platform's own wiki client (services/wiki_bot.py), so a mail sent from here
-leaves the wiki exactly as one the platform sends: the same API calls, the same retry on a
-busy wiki, the same reason codes. What this adds is only what a personal run needs:
+runs this on their own machine. The mail or post still comes from the Proto bot account,
+not from the organizer's own account: it logs in with the bot's bot password. Logging in,
+sending and posting go through the platform's own wiki client (services/wiki_bot.py), so a
+mail or post made from here leaves the wiki exactly as one the platform makes: the same API
+calls, the same retry on a busy wiki, the same reason codes. What this adds is only what a
+personal run needs:
 
-- only rows with agreed_to_wiki_mail = yes are mailed, each username once;
+- --channel mail (the default) mails the rows with agreed_to_wiki_mail = yes; --channel
+  talk posts a new section on the user talk page of the rows with agreed_to_talk_page =
+  yes. Each username once;
 - --skip-finished, for a mail about voting, leaves out people with no statements left
   (statements_left = 0 in the download); without it everyone is mailed. Someone whose
   number the download could not look up (statements_left = error) is mailed;
 - a dry run unless --send, and then it asks you to type SEND;
-- --to USERNAME sends one test mail to that account only, and needs no CSV;
-- one mail per --interval seconds (default 60, at least 5);
-- a log next to the CSV, named after the consultation and the message, so a fresh download
-  of the same list resumes where the last run stopped, and a different message starts over.
+- --to USERNAME sends one test mail to that account only (with --channel talk: posts one
+  section on that user's talk page), and needs no CSV;
+- mail: one per --interval seconds (default 60, at least 5). Talk: one post per the wiki's
+  talk-page interval (services/reminder_wikis.py, the value for a bot without approval:
+  10 s on nlwiki and Meta); --interval can only make that slower;
+- a log next to the CSV, named after the channel, the consultation and the message, so a
+  fresh download of the same list resumes where the last run stopped, a different message
+  starts over, and a mail run and a talk run never share a log.
 
 Each send is written to the log before it starts ("attempt") and after it ends. A person
 with an attempt and no outcome (the run was interrupted mid-send, or the wiki did not
@@ -25,13 +33,22 @@ receive wiki-mail is logged as not_emailable and skipped. Any other failure is l
 failed and stops the run; the next run tries that person again. Changing the message after
 some mails went out would start a new log, so that needs --new-message.
 
+Talk pages: the post is skipped and logged as nobots when the talk page keeps this bot out
+({{nobots}}, or {{bots}} that does not allow it) or is in the wiki's MassMessage opt-out
+category, exactly as the platform's reminders do. The section heading is --subject, the
+edit summary is --summary (default: the subject), and " ~~~~" is added to the message so the
+post is signed by the bot.
+
 Run it from a checkout of the repository, with Python 3.9+ and `requests`
 (python3 -m pip install --user requests). Use a plain-text message file (UTF-8), not RTF.
-Wiki-mail is plain text: [[links]] and {{templates}} arrive as typed. On a Mac, put
+Wiki-mail is plain text: [[links]] and {{templates}} arrive as typed. A talk-page message
+is wikitext: [[links]], {{templates}} and ''italics'' work as in any edit. On a Mac, put
 `caffeinate -i` in front of a long run so the laptop does not sleep.
 
     python3 v2/tools/mail_from_updates_csv.py --csv who.csv --message msg.txt --subject "..."
     python3 v2/tools/mail_from_updates_csv.py --to YourName --message msg.txt --subject "..." --send
+    python3 v2/tools/mail_from_updates_csv.py --channel talk --csv who.csv --message msg.txt \
+        --subject "..." --summary "..."
 
 It asks for the bot password (Account@label and password) without showing it; typing it
 on the command line would keep it in your shell history. --check-login makes a dry run log
@@ -54,9 +71,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
-    from services import MW_USER_AGENT
+    from services import MW_USER_AGENT, reminder_wikis
     from services.wiki_bot import (
         BLOCKED,
+        NOBOTS,
         NOT_EMAILABLE,
         OUTCOME_UNKNOWN,
         THROTTLED,
@@ -86,7 +104,11 @@ MIN_INTERVAL = 5.0
 ATTEMPT = 'attempt'
 SENT = 'sent'
 FAILED = 'failed'   # the wiki refused it, so nothing was sent; the next run tries again
-_STATUSES = {ATTEMPT, SENT, NOT_EMAILABLE, FAILED}
+_STATUSES = {ATTEMPT, SENT, NOT_EMAILABLE, NOBOTS, FAILED}
+MAIL = 'mail'
+TALK = 'talk'
+# The column of the download that holds each channel's agreement.
+_AGREED_COLUMN = {MAIL: 1, TALK: 2}
 # What the download's spreadsheet guard puts a quote before (updates_download._FORMULA_START,
 # less the tab and carriage return no username has).
 _FORMULA_START = ('=', '+', '-', '@')
@@ -104,6 +126,14 @@ _HINTS = {
                    'wiki-mail from an account with one.',
     'assertuserfailed': 'The login was lost. Run the same command again.',
 }
+_TALK_HINTS = {
+    **_HINTS,
+    'permissiondenied': 'The bot password lacks the grants "Edit existing pages" and '
+                        '"Create, edit, and move pages" (a talk page may not exist yet).',
+    'protectedpage': 'That talk page is protected. Post there by hand if you want, then add '
+                     'a line "sent", a tab and the username to the log, so the next run '
+                     'skips them.',
+}
 
 
 class BadFile(ValueError):
@@ -120,9 +150,10 @@ def unquote(value: str) -> str:
     return value[1:] if value.startswith("'") else value
 
 
-def read_list(path: str | Path,
-              skip_finished: bool = False) -> tuple[str, list[str], int, int]:
-    """The consultation, the usernames that agreed to wiki-mail, in file order, each once,
+def read_list(path: str | Path, skip_finished: bool = False,
+              channel: str = MAIL) -> tuple[str, list[str], int, int]:
+    """The consultation, the usernames that agreed to the channel (wiki-mail, or a post on
+    their talk page), in file order, each once,
     how many of them were left out for having no statements left, and how many are
     mailed although the download could not look up their number. Both are 0 unless
     ``skip_finished``; a person without a number is never left out."""
@@ -153,7 +184,8 @@ def read_list(path: str | Path,
     if len(consultations) > 1:
         raise BadFile('the file mixes consultations')
     consultation = unquote(consultations.pop()) if consultations else ''
-    agreed = [row for row in rows if row[1] == 'yes' and unquote(row[0])]
+    column = _AGREED_COLUMN[channel]
+    agreed = [row for row in rows if row[column] == 'yes' and unquote(row[0])]
     finished = {unquote(row[0]) for row in agreed
                 if skip_finished and row[5].isdigit() and int(row[5]) == 0}
     errors = {unquote(row[0]) for row in agreed if skip_finished and row[5] == LEFT_ERROR}
@@ -162,12 +194,13 @@ def read_list(path: str | Path,
             len(errors - finished))
 
 
-def log_path(csv_path: str | Path, consultation: str, subject: str, text: str) -> Path:
-    """The log for this consultation and this message, next to the CSV. The download's own
-    name changes with every download; this one does not."""
+def log_path(csv_path: str | Path, consultation: str, subject: str, text: str,
+             channel: str = MAIL) -> Path:
+    """The log for this channel, this consultation and this message, next to the CSV. The
+    download's own name changes with every download; this one does not."""
     digest = hashlib.sha256(f'{subject}\n{text}'.encode()).hexdigest()[:10]
     slug = re.sub(r'[^A-Za-z0-9_-]+', '-', consultation).strip('-') or 'consultation'
-    return Path(csv_path).resolve().parent / f'updates-mail-{slug}-{digest}.log'
+    return Path(csv_path).resolve().parent / f'updates-{channel}-{slug}-{digest}.log'
 
 
 def read_log(log: Path) -> tuple[set[str], set[str]]:
@@ -187,7 +220,8 @@ def read_log(log: Path) -> tuple[set[str], set[str]]:
 
 
 def sent_by_other_logs(log: Path) -> int:
-    """Mails already sent for this consultation under another message (another log)."""
+    """Mails or posts already sent for this consultation and channel under another message
+    (another log)."""
     prefix = log.name.rsplit('-', 1)[0] + '-'
     return sum(
         line.startswith(f'{SENT}\t')
@@ -209,23 +243,52 @@ def _ends_mid_line(log: Path) -> bool:
         return f.read(1) != b'\n'
 
 
-def _hint(exc: WikiBotError) -> str:
+def _hint(exc: WikiBotError, channel: str = MAIL) -> str:
+    talk = channel == TALK
     if exc.reason == THROTTLED:
+        if talk:
+            return ('The wiki limits how many edits an account may make in a while. Run the '
+                    'same command again later; it continues where it stopped.')
         return ('The wiki limits how many mails an account may send in a while (often per '
                 'day). Run the same command again later; it continues where it stopped.')
     if exc.reason == BLOCKED:
-        return 'The bot account is blocked from sending mail; ask a wiki administrator.'
+        return (f'The bot account is blocked from {"editing" if talk else "sending mail"}; '
+                'ask a wiki administrator.')
     if exc.reason == OUTCOME_UNKNOWN:
+        if talk:
+            return ('The wiki did not answer: check by hand whether the post is on this '
+                    "person's talk page. The next run skips them.")
         return ('The wiki did not answer: check by hand whether this person got the mail. '
                 'The next run skips them.')
-    return _HINTS.get(exc.code or '', 'Run the same command again later to continue.')
+    hints = _TALK_HINTS if talk else _HINTS
+    return hints.get(exc.code or '', 'Run the same command again later to continue.')
+
+
+def _mail(client, name: str, *, subject: str, text: str, summary: str) -> str:
+    try:
+        client.send_email(name, subject=subject, text=text)
+    except WikiBotError as exc:
+        if exc.reason != NOT_EMAILABLE:
+            raise
+        return NOT_EMAILABLE
+    return SENT
+
+
+def _post(client, name: str, *, subject: str, text: str, summary: str) -> str:
+    """As the platform's reminders post (services/reminder_sender.py, LiveSender._talk)."""
+    if not client.talk_page_allows_bot(name) or client.talk_page_opted_out(name):
+        return NOBOTS
+    client.post_talk_section(name, title=subject, text=f'{text} ~~~~', summary=summary)
+    return SENT
 
 
 def send_all(client, names: list[str], *, subject: str, text: str, log: Path | None,
-             interval: float, sleep: Callable[[float], None] = time.sleep,
+             interval: float, channel: str = MAIL, summary: str | None = None,
+             sleep: Callable[[float], None] = time.sleep,
              say: Callable[[str], None] = print) -> bool:
-    """Mail each name. With a log, each send is logged before it starts and after it ends.
-    False if the run stopped early."""
+    """Mail each name, or post on each one's talk page. With a log, each send is logged
+    before it starts and after it ends. False if the run stopped early."""
+    deliver = _post if channel == TALK else _mail
     out = None
     if log is not None:
         mid_line = _ends_mid_line(log)
@@ -239,21 +302,20 @@ def send_all(client, names: list[str], *, subject: str, text: str, log: Path | N
                 _append(out, ATTEMPT, name)
             in_flight = True
             try:
-                client.send_email(name, subject=subject, text=text)
-                status = SENT
+                status = deliver(client, name, subject=subject, text=text,
+                                 summary=summary or subject)
             except WikiBotError as exc:
                 in_flight = False
-                if exc.reason != NOT_EMAILABLE:
-                    if out is not None and exc.reason != OUTCOME_UNKNOWN:
-                        _append(out, FAILED, name)
-                    say(f'Stopped at {i}/{len(names)} ({name}): {exc}. {_hint(exc)}')
-                    return False
-                status = NOT_EMAILABLE
+                if out is not None and exc.reason != OUTCOME_UNKNOWN:
+                    _append(out, FAILED, name)
+                say(f'Stopped at {i}/{len(names)} ({name}): {exc}. {_hint(exc, channel)}')
+                return False
             in_flight = False
             if out is not None:
                 _append(out, status, name)
             say(f'{i}/{len(names)} {status}: {name}')
-            if i < len(names):
+            # A talk page that keeps the bot out was only read, not edited: no wait.
+            if i < len(names) and status != NOBOTS:
                 sleep(interval)
         return True
     except BaseException:
@@ -273,13 +335,14 @@ def _credentials() -> BotCredentials:
     return BotCredentials(user, password)
 
 
-def _login(wiki: str, credentials: BotCredentials) -> WikiBotClient | None:
+def _login(wiki: str, credentials: BotCredentials,
+           channel: str = MAIL) -> WikiBotClient | None:
     client = WikiBotClient(wiki, credentials=credentials, user_agent=USER_AGENT)
     try:
         client.login()
     except WikiBotError as exc:
         client.close()
-        print(f'Login failed: {exc}. {_hint(exc)}')
+        print(f'Login failed: {exc}. {_hint(exc, channel)}')
         return None
     return client
 
@@ -288,11 +351,20 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=(__doc__ or '').split('\n\n')[0])
     target = p.add_mutually_exclusive_group(required=True)
     target.add_argument('--csv', help='the updates download (CSV), as downloaded')
-    target.add_argument('--to', metavar='USERNAME', help='send one test mail to this account')
-    p.add_argument('--message', required=True, help='plain-text UTF-8 file with the mail body')
-    p.add_argument('--subject', required=True)
+    target.add_argument('--to', metavar='USERNAME',
+                        help='send one test mail to this account (talk: post one section on '
+                             'its talk page)')
+    p.add_argument('--channel', choices=(MAIL, TALK), default=MAIL,
+                   help='mail: wiki-mail to agreed_to_wiki_mail = yes (default); talk: a new '
+                        'section on the talk page of agreed_to_talk_page = yes')
+    p.add_argument('--message', required=True,
+                   help='UTF-8 file with the body: plain text for mail, wikitext for talk')
+    p.add_argument('--subject', required=True, help='mail subject, or talk-page section heading')
+    p.add_argument('--summary', help='talk only: the edit summary (default: the subject)')
     p.add_argument('--wiki', default='nlwiki', choices=sorted(WIKI_HOSTS))
-    p.add_argument('--interval', type=float, default=60)
+    p.add_argument('--interval', type=float,
+                   help='seconds between two sends (mail: default 60, at least 5; talk: '
+                        "default and least the wiki's talk-page interval)")
     p.add_argument('--send', action='store_true')
     p.add_argument('--check-login', action='store_true',
                    help='in a dry run, also log in to check the bot password')
@@ -301,9 +373,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--new-message', action='store_true',
                    help='send although mails with another message already went out')
     a = p.parse_args(argv)
+    talk = a.channel == TALK
 
-    if a.interval < MIN_INTERVAL:
-        print(f'--interval must be at least {MIN_INTERVAL:g} seconds.')
+    if talk:
+        # The tool cannot tell whether the bot has its flag on this wiki: always the slower
+        # interval for a bot without approval.
+        least = reminder_wikis.talk_edit_interval(a.wiki, approved={})
+        interval = least if a.interval is None else a.interval
+    else:
+        least = MIN_INTERVAL
+        interval = 60.0 if a.interval is None else a.interval
+    if interval < least:
+        print(f'--interval must be at least {least:g} seconds.')
+        return 2
+    if a.summary is not None and not talk:
+        print('--summary is for --channel talk; a mail has no edit summary.')
         return 2
     try:
         text = Path(a.message).read_text(encoding='utf-8').strip()
@@ -311,10 +395,13 @@ def main(argv: list[str] | None = None) -> int:
         print('The message file is not plain UTF-8 text. Save it as plain text (not RTF).')
         return 2
     subject = a.subject.strip()
+    summary = (a.summary or '').strip() or subject
     if not text or not subject:
         print('The subject and the message may not be empty.')
         return 2
 
+    noun, verb = ('post', 'post') if talk else ('mail', 'mail')
+    again = 'get a post again' if talk else 'be mailed again'
     log: Path | None = None
     unknown: set[str] = set()
     if a.to is not None:
@@ -325,47 +412,56 @@ def main(argv: list[str] | None = None) -> int:
             print('--skip-finished needs --csv.')
             return 2
         todo = [a.to.strip()]
-        heading = 'Test mail to one account; nothing is logged.'
+        heading = ('Test post on one talk page; nothing is logged.' if talk
+                   else 'Test mail to one account; nothing is logged.')
     else:
         try:
-            consultation, names, finished, errors = read_list(a.csv, a.skip_finished)
-            log = log_path(a.csv, consultation, subject, text)
+            consultation, names, finished, errors = read_list(a.csv, a.skip_finished,
+                                                              a.channel)
+            log = log_path(a.csv, consultation, subject, text, a.channel)
             done, unknown = read_log(log)
         except (BadFile, BadLog) as exc:
             print(exc)
             return 2
         todo = [name for name in names if name not in done]
         heading = (f'Consultation: {consultation}\nLog: {log}\n'
-                   f'{len(todo)} to mail ({len(names) - len(todo)} already in the log), one '
-                   f'per {a.interval:g} s, about {int(len(todo) * a.interval // 60)} min.')
+                   f'{len(todo)} to {verb} ({len(names) - len(todo)} already in the log), '
+                   f'one per {interval:g} s, about {int(len(todo) * interval // 60)} min.')
         if a.skip_finished:
             heading += f'\n{finished} skipped: no statements left.'
             if errors:
                 heading += (f'\n{errors} in the list have "{LEFT_ERROR}" for statements '
                             'left: the download could not look up their number. They '
-                            'are mailed.')
+                            f'are {verb}ed.')
 
-    print(f'Wiki: {WIKI_HOSTS[a.wiki]}\nSubject: {subject}\n---\n{text}\n---\n{heading}')
-    if _WIKITEXT.search(text):
-        print("Note: wiki-mail is plain text; [[links]], {{templates}} and ''italics'' "
-              'arrive as typed.')
+    if talk:
+        print(f'Wiki: {WIKI_HOSTS[a.wiki]}\nSection heading: {subject}\nEdit summary: '
+              f'{summary}\n---\n{text} ~~~~\n---\n{heading}')
+        print('The message is wikitext: [[links]] and {{templates}} work. Talk pages that '
+              'keep the bot out ({{nobots}}, or the opt-out category) are skipped.')
+    else:
+        print(f'Wiki: {WIKI_HOSTS[a.wiki]}\nSubject: {subject}\n---\n{text}\n---\n{heading}')
+        if _WIKITEXT.search(text):
+            print("Note: wiki-mail is plain text; [[links]], {{templates}} and ''italics'' "
+                  'arrive as typed.')
     if unknown:
         print(f'{len(unknown)} earlier send(s) have no outcome in the log: check by hand '
-              'whether those people got the mail. They are not mailed again.')
+              f'whether those people got the {noun}. They are not {verb}ed again.')
     earlier = sent_by_other_logs(log) if log is not None else 0
     if earlier:
-        print(f'{earlier} mail(s) for this consultation already went out with another subject '
-              'or message. A changed message starts a new log, so those people would be '
-              'mailed again. Add --new-message if that is what you want.')
+        print(f'{earlier} {noun}(s) for this consultation already went out with another '
+              f'subject or message. A changed message starts a new log, so those people '
+              f'would {again}. Add --new-message if that is what you want.')
     if not a.send:
         if a.check_login:
             credentials = _credentials()
-            client = _login(a.wiki, credentials)
+            client = _login(a.wiki, credentials, a.channel)
             if client is None:
                 return 1
             client.close()
-            print(f'Login OK: the mail would come from {credentials.account} '
-                  '(the right to send mail is not checked).')
+            right = 'to edit' if talk else 'to send mail'
+            print(f'Login OK: the {noun} would come from {credentials.account} '
+                  f'(the right {right} is not checked).')
         print('Dry run: nothing sent. Add --send to send.')
         return 0
     if earlier and not a.new_message:
@@ -373,18 +469,25 @@ def main(argv: list[str] | None = None) -> int:
     if not todo:
         return 0
     credentials = _credentials()
-    print(f'\nAbout to send, from {credentials.account} on {WIKI_HOSTS[a.wiki]}:\n'
-          f'Subject: {subject}\n---\n{text}\n---\nRecipients: {len(todo)}')
-    if input(f'Type SEND to mail {len(todo)} account(s) from {credentials.account}: '
-             ).strip() != 'SEND':
+    if talk:
+        print(f'\nAbout to post, as {credentials.account} on {WIKI_HOSTS[a.wiki]}:\n'
+              f'Section heading: {subject}\nEdit summary: {summary}\n---\n{text} ~~~~\n---\n'
+              f'Talk pages: {len(todo)}')
+        prompt = (f'Type SEND to post on {len(todo)} talk page(s) as {credentials.account}: ')
+    else:
+        print(f'\nAbout to send, from {credentials.account} on {WIKI_HOSTS[a.wiki]}:\n'
+              f'Subject: {subject}\n---\n{text}\n---\nRecipients: {len(todo)}')
+        prompt = f'Type SEND to mail {len(todo)} account(s) from {credentials.account}: '
+    if input(prompt).strip() != 'SEND':
         print('Not sent.')
         return 1
-    client = _login(a.wiki, credentials)
+    client = _login(a.wiki, credentials, a.channel)
     if client is None:
         return 1
     with client:
         finished = send_all(client, todo, subject=subject, text=text, log=log,
-                            interval=a.interval)
+                            interval=interval, channel=a.channel, summary=summary,
+                            sleep=time.sleep)
     print('Done.' if finished else 'Not finished.')
     return 0 if finished else 1
 
