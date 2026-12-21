@@ -21,7 +21,7 @@ const tally = {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentage
 
 function statement(id: number, number: number | null, shift: number | null = null): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally, informed: tally,
+    statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally, informed: tally,
     agreementShift: shift, clearMajority: {round: 'informed', side: 'for'},
     viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
@@ -84,12 +84,12 @@ test('flows: largest shift first, ties by statement number, too few people last'
   renderReport();
   const cards = await flowCards();
   // |-40| on #5, then |30| on #7, then #2 with no shift, and #3 with too few people last.
-  expect(cards.map((card) => card.querySelector('.report-num')?.textContent)).toEqual(['(report-statement-number: 5)', '(report-statement-number: 7)', '(report-statement-number: 2)', '(report-statement-number: 3)']);
+  expect(cards.map((card) => card.querySelector('.report-num')?.textContent)).toEqual(['(report-statement-number: 6)', '(report-statement-number: 8)', '(report-statement-number: 3)', '(report-statement-number: 4)']);
 });
 
 test('a flow lists moves of 5 or more, "fewer than 5" for the rest, and who kept their response', async () => {
   renderReport();
-  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 7)')!;
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 8)')!;
 
   // The sums are exact: 6 + 3 changed, of 30.
   expect(within(card).getByText('(report-changed-summary: 9, 30)')).toBeInTheDocument();
@@ -119,14 +119,14 @@ function bandHeight(band: Element) {
 
 test('a band is drawn at its true width, a move of fewer than 5 included', async () => {
   renderReport();
-  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 7)')!;
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 8)')!;
   // 30 people fill the picture's height of 100: 6 people are 20, 3 people are 10.
   expect([...card.querySelectorAll('.report-flow-band')].map(bandHeight)).toEqual([20, 10]);
 });
 
 test('when every move is fewer than 5, the largest is still named and no number is given', async () => {
   renderReport({...base, answerChanges: [flow(1, [[20, 1, 0], [0, 2, 0], [4, 0, 7]]), ...base.answerChanges!.slice(1)]});
-  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 7)')!;
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 8)')!;
   expect(within(card).getByText('(report-changed-largest: (report-badge-disagree), (report-badge-agree))')).toBeInTheDocument();
   expect([...card.querySelectorAll('.report-flow-moves li')].map((item) => item.textContent)).toEqual([
     '(report-changed-move: (report-badge-agree), (report-legend-no-opinion), (results-count-under: 5))',
@@ -137,7 +137,7 @@ test('when every move is fewer than 5, the largest is still named and no number 
 
 test('with too few people in both rounds a flow is grey pills that say so, and nothing else', async () => {
   renderReport();
-  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 3)')!;
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 4)')!;
 
   expect(card.querySelector('.report-flow-few')).toHaveAttribute('title', '(report-changed-too-few-title: 10)');
   expect(card.querySelector('.report-flow-svg')).toBeNull();
@@ -146,7 +146,7 @@ test('with too few people in both rounds a flow is grey pills that say so, and n
 
 test('a flow where no one moved says so', async () => {
   renderReport();
-  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 2)')!;
+  const card = (await flowCards()).find((each) => each.querySelector('.report-num')?.textContent === '(report-statement-number: 3)')!;
   expect(within(card).getByText('(report-changed-none)')).toBeInTheDocument();
   expect(card.querySelectorAll('.report-flow-band')).toHaveLength(0);
 });
@@ -176,8 +176,8 @@ test('a statement card shows its number and, only where the server sent one, its
   const card = (number: string) => [...document.querySelectorAll('.report-card:not(.report-flow-card)')]
     .find((each) => each.querySelector('.report-num')?.textContent === number)!;
 
-  expect(card('(report-statement-number: 7)').querySelector('.report-card-shift')).toHaveAttribute('title', '(report-card-shift-up: 30)');
-  expect(card('(report-statement-number: 7)').querySelector('.report-card-shift [aria-hidden]')).toHaveTextContent('+30');
-  expect(card('(report-statement-number: 5)').querySelector('.report-card-shift')).toHaveAttribute('title', '(report-card-shift-down: 40)');
-  expect(card('(report-statement-number: 2)').querySelector('.report-card-shift')).toBeNull();
+  expect(card('(report-statement-number: 8)').querySelector('.report-card-shift')).toHaveAttribute('title', '(report-card-shift-up: 30)');
+  expect(card('(report-statement-number: 8)').querySelector('.report-card-shift [aria-hidden]')).toHaveTextContent('+30');
+  expect(card('(report-statement-number: 6)').querySelector('.report-card-shift')).toHaveAttribute('title', '(report-card-shift-down: 40)');
+  expect(card('(report-statement-number: 3)').querySelector('.report-card-shift')).toBeNull();
 });

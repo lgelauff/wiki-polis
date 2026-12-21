@@ -69,6 +69,8 @@ def _server(math=MATH):
     )
     server.get_round_opinion_math.return_value = math
     server.get_matched_round_participant_count.return_value = None
+    # A report without an informed vote lists the opinion statement as a row (#760).
+    server.get_phase6_participant_count.return_value = 55
     return server
 
 

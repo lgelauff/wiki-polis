@@ -36,6 +36,7 @@ const reportFixture: components['schemas']['ResultsReport'] = {
   dataAvailability: {detailedCounts: true, opinionGroups: true, personalLens: false, responseFloor: 10},
   moderation: {excludedStatements: 1, excludedParticipants: 0},
   statements: [{
+    statementId: 131,
     featuredStatementId: 31,
     statement: 'Regional communities should share infrastructure funding.',
     originalStatement: null,
@@ -153,7 +154,7 @@ test('under nl, the whole percentages from the server are written the Dutch way'
 
 test('the clear-majority list holds what the server listed: agree then disagree, each marked (#699)', async () => {
   const first = reportFixture.statements[0]!;
-  const statementAt = (offset: number, text: string) => ({...first, featuredStatementId: first.featuredStatementId + offset, statement: text, number: null});
+  const statementAt = (offset: number, text: string) => ({...first, statementId: first.statementId + offset, featuredStatementId: first.featuredStatementId! + offset, statement: text, number: null});
   const listed = (side: 'for' | 'against') => ({round: 'informed' as const, side});
   const against = {counts: {agree: 1, pass: 1, disagree: 18, voters: 20}, percentages: {agree: 5, pass: 5, disagree: 90}, belowFloor: false};
   renderReport({...reportFixture, statements: [
@@ -414,7 +415,7 @@ test('Highlights fill their sentences from the counts and link to Responses (#72
   const first = reportFixture.statements[0]!;
   const tally = (agree: number, pass: number, disagree: number) => ({counts: {agree, pass, disagree, voters: agree + pass + disagree}, percentages: {agree: agree * 5, pass: pass * 5, disagree: disagree * 5}, belowFloor: false});
   const statementAt = (offset: number, text: string, informed: ReturnType<typeof tally>, side: 'for' | 'against' | null) => ({
-    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text, informed, number: null,
+    ...first, statementId: first.statementId + offset, featuredStatementId: first.featuredStatementId! + offset, statement: text, informed, number: null,
     clearMajority: side && {round: 'informed' as const, side},
   });
   renderReport({...reportFixture, statements: [
@@ -443,7 +444,7 @@ test('the split count, the Highlights list and Responses agree: three shown, the
   const tally = (agree: number, pass: number, disagree: number) => ({counts: {agree, pass, disagree, voters: agree + pass + disagree}, percentages: {agree: agree * 5, pass: pass * 5, disagree: disagree * 5}, belowFloor: false});
   const split = ['Split one.', 'Split two.', 'Split three.', 'Split four.'];
   renderReport({...reportFixture, statements: split.map((text, offset) => ({
-    ...first, featuredStatementId: first.featuredStatementId + offset, statement: text,
+    ...first, statementId: first.statementId + offset, featuredStatementId: first.featuredStatementId! + offset, statement: text,
     informed: tally(8 - offset, 4, 8 + offset), clearMajority: null, number: null, agreementShift: null,
   }))});
 
@@ -472,7 +473,7 @@ test('with nothing to list, Highlights and Responses say so instead of leaving g
 test('Responses show five cards per list and the rest behind "more" (#724)', async () => {
   const first = reportFixture.statements[0]!;
   renderReport({...reportFixture, statements: Array.from({length: 7}, (_, index) => ({
-    ...first, featuredStatementId: first.featuredStatementId + index, statement: `Agreed ${index}.`, clearMajority: {round: 'informed' as const, side: 'for' as const},
+    ...first, statementId: first.statementId + index, featuredStatementId: first.featuredStatementId! + index, statement: `Agreed ${index}.`, clearMajority: {round: 'informed' as const, side: 'for' as const},
   }))});
 
   const heading = await screen.findByRole('heading', {name: testMessages['report-responses-heading']!}, {timeout: 5000});
@@ -501,6 +502,27 @@ test('a published Explore-only report omits the informed-round sections', async 
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
   expect(screen.queryByText(testMessages['report-methodology-paired-heading']!)).toBeNull();
   expect(document.querySelector('.report-card-shift')).toBeNull();
+});
+
+test('a report without an informed vote lists statements that are not featured (#760)', async () => {
+  const first = reportFixture.statements[0]!;
+  renderReport({
+    ...reportFixture,
+    participation: {...reportFixture.participation, informedRound: null},
+    dataAvailability: {...reportFixture.dataAvailability, informedRound: 'skipped', opinionGroups: false},
+    statements: [
+      {...first, informed: null, agreementShift: null, arguments: {for: ['A featured reason.'], against: []}},
+      {...first, statementId: first.statementId + 1, featuredStatementId: null, number: first.statementId + 1,
+        statement: 'A statement nobody featured.', informed: null, agreementShift: null, arguments: {for: [], against: []}},
+    ],
+    opinionGroups: [],
+  });
+
+  expect((await screen.findAllByText('A statement nobody featured.')).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(first.statement).length).toBeGreaterThan(0);
+  // The argument map lists only the row that has arguments.
+  expect(screen.getByText('A featured reason.')).toBeVisible();
+  expect(document.querySelectorAll('.p6-args-panel')).toHaveLength(1);
 });
 
 /** A preview before the informed opinion round (#598): Explore tallies and arguments only. */
@@ -613,16 +635,17 @@ test('a corrected statement\'s number carries the letter a; an uncorrected one d
   renderReport({...reportFixture, statements: [
     {...first, statement: 'Regional communities should share infrastructure funding.',
       originalStatement: 'Regional comunities should share infrastructure funding.', clearMajority: {round: 'informed', side: 'for'}},
-    {...first, featuredStatementId: first.featuredStatementId + 1, number: 15, statement: 'Another statement.', originalStatement: null,
+    {...first, statementId: first.statementId + 1, featuredStatementId: first.featuredStatementId! + 1, number: 15, statement: 'Another statement.', originalStatement: null,
       clearMajority: {round: 'informed', side: 'for'}},
   ]}, 'qqx');
 
-  await screen.findAllByText('(report-statement-number: 14a)', {}, {timeout: 10_000});
+  // Polis ids 14 and 15 are shown as 15 and 16: people count statements from 1 (Q58b).
+  await screen.findAllByText('(report-statement-number: 15a)', {}, {timeout: 10_000});
   const numbers = new Set([...document.querySelectorAll('.report-num')].map((pill) => pill.textContent));
-  expect(numbers).toContain('(report-statement-number: 14a)');
-  expect(numbers).toContain('(report-statement-number: 15)');
-  expect(numbers).not.toContain('(report-statement-number: 15a)');
-  expect(numbers).not.toContain('(report-statement-number: 14)');
+  expect(numbers).toContain('(report-statement-number: 15a)');
+  expect(numbers).toContain('(report-statement-number: 16)');
+  expect(numbers).not.toContain('(report-statement-number: 16a)');
+  expect(numbers).not.toContain('(report-statement-number: 15)');
 });
 
 test('an uncorrected statement is shown as plain text, without the correction lines', async () => {

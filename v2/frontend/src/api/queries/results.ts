@@ -50,3 +50,24 @@ export const resultsReportQuery = (slug: string) => queryOptions({
   ).data,
   staleTime: 30_000,
 });
+
+/** Site admins only (#759): rebuild the stored published report from today's data. */
+export async function regenerateResultsReport(slug: string, csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/results/regeneration', {
+      params: {path: {slug}},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}
+
+/** Site admins only (#759): one stored version of the published report. */
+export const resultsReportVersionQuery = (slug: string, versionId: number) => queryOptions({
+  queryKey: ['results-report-version', slug, versionId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/conversations/{slug}/results/versions/{versionId}', {
+      params: {path: {slug, versionId}},
+    }))
+  ).data,
+  staleTime: 60_000,
+});

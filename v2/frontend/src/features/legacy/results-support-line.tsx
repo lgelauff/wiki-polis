@@ -66,7 +66,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
   });
   if (shown.length === 0) return null;
   const withheld = statements.filter((statement) => statement.informed?.belowFloor).length;
-  const levels = stackMarks(shown.map(({statement, support}) => ({id: statement.featuredStatementId, support})));
+  const levels = stackMarks(shown.map(({statement, support}) => ({id: statement.statementId, support})));
   const height = (Math.max(...levels.values()) + 1) * LEVEL_HEIGHT;
   const percentage = (value: number) => format(value, {digits: 0});
   const split = (percentages: Percentages) =>
@@ -77,7 +77,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
     : msg('results-lens-responses-range', formatCount(responses));
   const hasCounts = shown.some(({responses}) => responses !== null);
   const numbersInMarks = shown.some(({responses}) => typeof responses === 'number');
-  const current = shown.find(({statement}) => statement.featuredStatementId === selected);
+  const current = shown.find(({statement}) => statement.statementId === selected);
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const heading = msg('results-lens-support-heading');
   return <section className="report-section lens-support">
@@ -87,7 +87,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
     <div className="lens-line" role="group" aria-label={heading}>
       <div className="lens-line-plot" style={{height}}>
         {shown.map(({statement, percentages, support, responses}) => {
-          const id = statement.featuredStatementId;
+          const id = statement.statementId;
           return <button type="button" key={id}
             className={`lens-mark lens-mark--${personal ? statement.viewerChoice ?? 'none' : 'plain'}`}
             style={{insetInlineStart: `${support}%`, bottom: (levels.get(id) ?? 0) * LEVEL_HEIGHT}}
@@ -133,7 +133,7 @@ export function ResultsSupportLine({statements, personal, floor, headingLevel}: 
           {personal && <th scope="col">{msg('results-lens-col-yours')}</th>}
         </tr></thead>
         <tbody>{[...shown].sort((left, right) => right.support - left.support).map(({statement, percentages, responses}) =>
-          <tr key={statement.featuredStatementId}>
+          <tr key={statement.statementId}>
             <th scope="row" className="lens-table-statement">{statement.statement}</th>
             <td>{reported(percentages.agree)}</td>
             {hasCounts && <td>{responses === null ? '' : typeof responses === 'number' ? responses : formatCount(responses)}</td>}

@@ -878,6 +878,7 @@ test('opens the preliminary tab from the canonical report link', async () => {
         dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens: false, responseFloor: 10},
         moderation: {excludedStatements: 0, excludedParticipants: 0},
         statements: [{
+          statementId: 131,
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           originalStatement: null,
@@ -1026,6 +1027,7 @@ test('renders preliminary results from the message catalogue, not from source li
         dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens: false, responseFloor: 10},
         moderation: {excludedStatements: 0, excludedParticipants: 0},
         statements: [{
+          statementId: 131,
           featuredStatementId: 31,
           statement: 'Regional communities should share infrastructure funding.',
           originalStatement: null,

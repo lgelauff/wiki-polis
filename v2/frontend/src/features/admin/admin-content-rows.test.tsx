@@ -74,9 +74,10 @@ test('a Statements row shows its number as a muted suffix', async () => {
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
 
   await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
-  const number = within(rowOf(12)).getByText('#12', {exact: false});
+  // Polis id 12 is shown as #13: people count statements from 1 (Q58b).
+  const number = within(rowOf(12)).getByText('#13', {exact: false});
   expect(number).toHaveClass('admin-row__suffix');
-  expect(number.textContent?.trim()).toBe('#12');
+  expect(number.textContent?.trim()).toBe('#13');
 });
 
 test('a moderation action keeps focus on the list and says what it did', async () => {
@@ -94,12 +95,12 @@ test('a moderation action keeps focus on the list and says what it did', async (
   await waitFor(() => expect(rowOf(11)).toBeNull());
   await waitFor(() => expect(rowOf(12).contains(document.activeElement)).toBe(true));
   expect(document.activeElement?.tagName).toBe('BUTTON');
-  expect(polite()).toHaveTextContent(m('admin-moderation-statement-approved', 11));
+  expect(polite()).toHaveTextContent(m('admin-moderation-statement-approved', 12));
 
   // The last row going leaves focus on the empty-list line, and says so too.
   fireEvent.click(within(rowOf(12)).getByRole('button', {name: /hide/i}));
   await waitFor(() => expect(document.activeElement).toHaveClass('admin-empty'));
-  expect(polite()).toHaveTextContent(m('admin-moderation-statement-hidden', 12));
+  expect(polite()).toHaveTextContent(m('admin-moderation-statement-hidden', 13));
 });
 
 test('an import the voting service partly refused keeps the text and does not call it skipped', async () => {
@@ -204,7 +205,7 @@ test('moving a statement back to unmoderated is said too', async () => {
 
   await screen.findByText('Statement text 21.', {}, {timeout: 10_000});
   fireEvent.click(within(rowOf(21)).getByRole('button', {name: /unmoderated|pending/i}));
-  await waitFor(() => expect(polite()).toHaveTextContent(m('admin-moderation-statement-unmoderated', 21)));
+  await waitFor(() => expect(polite()).toHaveTextContent(m('admin-moderation-statement-unmoderated', 22)));
 });
 
 /** Meta statements (#415): seeds only, a warning before changing one people answered. */
@@ -270,7 +271,7 @@ test('marking a seed nobody answered yet goes through at once and is said', asyn
 
   await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
   fireEvent.click(toggleOf(12));
-  await waitFor(() => expect(polite()).toHaveTextContent(m('flash-meta-marked', 12)));
+  await waitFor(() => expect(polite()).toHaveTextContent(m('flash-meta-marked', 13)));
   expect(bodies).toEqual([{meta: true, acknowledgeResponses: false}]);
   expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'true');
   expect(toggleOf(12)).toHaveAttribute('title', m('stmts-meta-unmark'));
@@ -291,7 +292,7 @@ test('a seed with responses warns first, and changes only when confirmed', async
   expect(toggleOf(12)).not.toHaveAttribute('aria-expanded');
   fireEvent.click(toggleOf(12));
   const warning = within(rowOf(12)).getByRole('alert');
-  expect(warning).toHaveTextContent(m('stmts-meta-warn-responses', 12));
+  expect(warning).toHaveTextContent(m('stmts-meta-warn-responses', 13));
   expect(bodies).toEqual([]);
   // Asking is not changing: the toggle stays unpressed until the change is confirmed.
   expect(toggleOf(12)).toHaveAttribute('aria-pressed', 'false');
@@ -348,7 +349,7 @@ test('the seed form can add a meta statement, and says when the mark failed', as
   await waitFor(() => expect(bodies).toEqual([
     {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true},
   ]));
-  expect(await screen.findByText(m('flash-seed-added-meta-failed', 42))).toBeVisible();
+  expect(await screen.findByText(m('flash-seed-added-meta-failed', 43))).toBeVisible();
 });
 
 /** A quiet note from the fourth meta statement (#322, decision 2026-11-07): counted over the

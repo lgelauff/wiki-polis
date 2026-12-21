@@ -34,7 +34,7 @@ function VoteBar({tally, msg}: {tally: Tally; msg: Message}) {
 // No "Yours" line in these rows: a participant's own answers are on the support line
 // below (#229).
 function OpinionRows({statements, msg, marked = false}: {statements: Statement[]; msg: Message; marked?: boolean}) {
-  return statements.map((statement) => statement.informed && <div className="report-stmt-row" key={statement.featuredStatementId}>
+  return statements.map((statement) => statement.informed && <div className="report-stmt-row" key={statement.statementId}>
     <p className="report-stmt-text">{statement.statement}{marked && <ClearMajorityMark statement={statement} />}</p>
     <VoteBar tally={statement.informed} msg={msg} />
   </div>);

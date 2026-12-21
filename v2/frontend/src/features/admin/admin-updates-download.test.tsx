@@ -12,7 +12,7 @@ import {server} from '../../test/server';
 
 const STATE_URL = new URL('/api/v1/admin/conversations/7/updates-download', globalThis.location.origin).toString();
 const FILES_URL = new URL('/api/v1/admin/conversations/7/updates-downloads', globalThis.location.origin).toString();
-const KEYS = ['heading', 'summary', 'purpose', 'counts', 'btn-csv', 'btn-talk'].map((key) => `admin-updates-download-${key}`);
+const KEYS = ['heading', 'summary', 'purpose', 'counts', 'btn-csv', 'btn-talk', 'refused'].map((key) => `admin-updates-download-${key}`);
 const text = (key: string, ...args: number[]) =>
   args.reduce((message, arg, index) => message.replace(`$${index + 1}`, String(arg)), testMessages[key]!);
 
@@ -144,12 +144,24 @@ test('with nobody at all there is no button', async () => {
   expect(container.querySelectorAll('button')).toHaveLength(0);
 });
 
-test('a refused download saves nothing and says so', async () => {
-  serve({email: 4, talk: 5}, () => HttpResponse.json({error: {code: 'forbidden', message: 'server text'}}, {status: 403}));
+test.each([
+  [403, 'forbidden', 'admin-updates-download-refused'],
+  [401, 'unauthorized', 'admin-updates-download-refused'],
+  [500, 'internal_error', 'adminconv-command-failed'],
+])('a download that fails with %i saves nothing and says why', async (status, code, key) => {
+  serve({email: 4, talk: 5}, () => HttpResponse.json({error: {code, message: 'server text'}}, {status}));
   const container = await renderOpen();
   await waitFor(() => expect(fileButton(container, 'csv')).not.toBeNull());
   fireEvent.click(fileButton(container, 'csv')!);
-  await waitFor(() => expect(container.querySelector('.admin-error')?.textContent).toBe(text('adminconv-command-failed')));
+  await waitFor(() => expect(container.querySelector('.admin-error')?.textContent).toBe(text(key)));
   expect(saved).toEqual([]);
   expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+test('counts that are refused say who may download', async () => {
+  serve({email: 4, talk: 5});
+  server.use(http.get(STATE_URL, () => HttpResponse.json({error: {code: 'forbidden', message: 'server text'}}, {status: 403})));
+  const container = await renderOpen();
+  await waitFor(() => expect(container.querySelector('.admin-error')?.textContent).toBe(text('admin-updates-download-refused')));
+  expect(fileButton(container, 'csv')).toBeNull();
 });

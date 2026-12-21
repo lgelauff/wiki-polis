@@ -20,7 +20,7 @@ const tally = {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentage
 
 function statement(id: number, number: number | null): Statement {
   return {
-    featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally, informed: tally,
+    statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}.`, originalStatement: null, number, initial: tally, informed: tally,
     agreementShift: null, clearMajority: {round: 'informed', side: 'for'},
     viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
   };
@@ -66,7 +66,7 @@ test('statement cards and Highlights rows carry the statement number; split ties
   await screen.findByRole('heading', {name: /\(report-split-heading\)/}, {timeout: 5000});
 
   const splitRows = [...document.querySelectorAll('.report-highlights tbody th')].map((row) => row.textContent);
-  expect(splitRows).toEqual(['(report-statement-number: 6)Statement 3.', '(report-statement-number: 4)Statement 2.', '(report-statement-number: 9)Statement 1.']);
+  expect(splitRows).toEqual(['(report-statement-number: 7)Statement 3.', '(report-statement-number: 5)Statement 2.', '(report-statement-number: 10)Statement 1.']);
 });
 
 test('the timeline counts statements with a "+N" to the moderation note, arguments and responses, and dots a pause', async () => {

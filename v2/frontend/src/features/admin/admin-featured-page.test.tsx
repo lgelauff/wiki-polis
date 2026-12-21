@@ -133,7 +133,7 @@ test('an organizer corrects the text in a labelled field and the row reloads', a
   renderPage();
 
   fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
-  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 11)'});
+  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 12)'});
   expect(field).toHaveFocus();
   expect(field).toHaveAccessibleDescription(/featured-correct-hint/);
   fireEvent.change(field, {target: {value: ' We should meet less. '}});
@@ -168,7 +168,7 @@ test('a correction refused because a round started says so at the field and keep
   renderPage();
 
   fireEvent.click(await screen.findByRole('button', {name: /featured-correct-button/}, {timeout: 10_000}));
-  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 11)'});
+  const field = screen.getByRole('textbox', {name: '(featured-correct-label: 12)'});
   fireEvent.change(field, {target: {value: 'We should meet less.'}});
   fireEvent.click(screen.getByRole('button', {name: '(admin-save)'}));
 
@@ -179,4 +179,24 @@ test('a correction refused because a round started says so at the field and keep
   // The page reloaded on the refusal, so closing the field leaves no Correct button.
   fireEvent.click(screen.getByRole('button', {name: '(common-cancel)'}));
   await waitFor(() => expect(screen.queryByRole('button', {name: /featured-correct-button/})).toBeNull());
+});
+
+/** An argument row as text, the way it reads without the console stylesheet (a reader view,
+ *  a translation, a copy, a screen reader's line): the body once, apart from its author (#758). */
+test('an argument row reads its body once, apart from the pseudonym after it', async () => {
+  const body = 'A synthetic argument body that is long enough to be cut short in a row name.';
+  serve({...workspace([]), selected: [{...selectedRow, arguments: [{
+    id: 71, side: 'pro', body, proposerPseudonym: 'calm-heron', hidden: false, createdAt: '2026-08-13T10:00:00Z',
+  }]}]});
+  renderAsQqx();
+  renderPage();
+
+  const row = (await screen.findByText(body, {}, {timeout: 10_000})).closest('li')!;
+  const text = row.textContent!;
+  expect(text.split(body.slice(0, 30))).toHaveLength(2);
+  expect(text).toMatch(/argument body that is long enough to be cut short in a row name\.\s+calm-heron/);
+  // Each control still names the argument it acts on.
+  for (const button of within(row).getAllByRole('button')) {
+    expect(button).toHaveAccessibleName(expect.stringContaining(body.slice(0, 30)));
+  }
 });

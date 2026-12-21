@@ -35,10 +35,10 @@ def _polis():
     return stack
 
 
-def _setup(conversation, route, flag):
+def _setup(conversation, route, flag, *, featured=True):
     conversation.phase_route = route
     setattr(conversation, flag, True)
-    db.session.add_all([
+    db.session.add_all([] if not featured else [
         FeaturedStatement(conversation_id=conversation.id, polis_statement_id=tid,
                           statement_text=text, confirmed_by_admin=True)
         for tid, text in ((1, 'One'), (2, 'Two'))
@@ -61,20 +61,24 @@ def _row(conversation):
 def _comparable(payload):
     """Leave out what differs by the second or by the page that serves it, nothing else."""
     payload = {key: value for key, value in payload.items()
-               if key not in ('notPublished', 'links', 'closedAt')}
+               if key not in ('notPublished', 'links', 'closedAt', 'frozen', 'earlierVersions')}
     payload['phases'] = [{'key': phase['key'], 'state': phase['state']}
                          for phase in payload['phases']]
     return payload
 
 
-@pytest.mark.parametrize('route, flag, early', [
-    ('default_7', 'phase_personal_results', 'short_results'),
-    ('no_informed_vote', 'phase_public_results', None),
+@pytest.mark.parametrize('route, flag, early, featured', [
+    ('default_7', 'phase_personal_results', 'short_results', True),
+    ('no_informed_vote', 'phase_public_results', None, True),
+    # Nothing featured: the report still lists the approved statements (#760). Published
+    # early from Cleanup: from Featured selection that needs a confirmed featured statement
+    # (owner, 2026-12-21, #738).
+    ('default_7', 'phase_cleanup', 'no_informed_vote', False),
 ])
 def test_the_final_preview_is_the_report_publish_then_publishes(
-    admin_client, conversation, route, flag, early,
+    admin_client, conversation, route, flag, early, featured,
 ):
-    _setup(conversation, route, flag)
+    _setup(conversation, route, flag, featured=featured)
     with _polis():
         preview = admin_client.get(_url(conversation, early))
         assert preview.status_code == 200, preview.get_json()
@@ -89,8 +93,12 @@ def test_the_final_preview_is_the_report_publish_then_publishes(
     assert data['notPublished'] is True
     assert data['publication'] == 'final' and report['publication'] == 'final'
     assert 'notPublished' not in report
+    # Published: served from the copy stored at publication (#759).
+    assert report['frozen'] is True
     assert data['closedAt'] is not None
     assert data['statements'], 'the comparison needs rows to compare'
+    assert [row['statementId'] for row in data['statements']] == [1, 2]
+    assert all((row['featuredStatementId'] is not None) == featured for row in data['statements'])
     assert _comparable(data) == _comparable(report)
     # The back link returns to the admin console, as the other preview's does.
     assert data['links']['conversation'] != report['links']['conversation']

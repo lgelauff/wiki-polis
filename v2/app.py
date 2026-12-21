@@ -3,12 +3,14 @@ app.py — Flask application for wiki-polis v2.
 """
 
 import base64
+import copy
 import click
 import dataclasses
 import functools
 import hashlib
 import hmac
 import html
+import json
 import os
 import random
 import re
@@ -44,7 +46,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
-                Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
+                Participation, PublishedReport, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
                 StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
@@ -56,6 +58,7 @@ from services import moderation_log
 from services.featured_correction import (closed_reason, correct_featured_text, corrections,
                                           match_key)
 from services.markdown_text import render_markdown
+from services.statement_numbers import display_statement_number
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -79,7 +82,8 @@ from services.informed_voting import build_informed_voting_state
 from services import meta_report, opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services import answer_views, statement_families
-from services.results_report import ReportPublished, build_results_report
+from services.results_report import (ReportPublished, build_results_report, mark_own_answers,
+                                     stored_report_takes_own_answers, utc_iso)
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
     InvitationNotInConversation, InvitationsClosed, InvitationsNotInEffect,
@@ -1011,6 +1015,8 @@ def _build_phase6_results(
             # A corrected statement's round-1 text (#600), for the report's diff.
             'original_text': corrected.original if corrected else None,
             'fs_id':       fs.id,
+            # The row's identity in the report (#760): the Explore round's statement id.
+            'statement_id': p2_tid,
             'number':      p2_tid,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
@@ -1041,14 +1047,22 @@ def _build_phase6_results(
     }
 
 
-def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = None) -> dict | None:
-    """The report's results before the informed opinion round (#598).
+def _build_explore_results(
+    conv, results_filter: 'Phase6ResultsFilter | None' = None,
+    listed_tids: 'list[int] | None' = None,
+) -> dict | None:
+    """The report's results from the Explore round alone (#598).
 
-    Same shape as ``_build_phase6_results``, from the Explore round alone: the confirmed
-    featured statements with their Explore counts ('p2', exact and unfloored, like the
-    Phase 6 builder's; services.results_report applies the reporting rules), no 'p6'.
-    ``results_filter`` holds the Explore round's exclusions. Returns None without
-    confirmed featured statements.
+    Same shape as ``_build_phase6_results``, with Explore counts ('p2', exact and
+    unfloored, like the Phase 6 builder's; services.results_report applies the reporting
+    rules) and no 'p6'. ``results_filter`` holds the Explore round's exclusions.
+
+    Which statements: on a route with an informed vote, the confirmed featured statements
+    (a preview before that round). On a route without one, every approved Explore
+    statement except the meta statements (#760, owner decision), or ``listed_tids``, the
+    list saved when the report was published. A row that is also a confirmed featured
+    statement keeps its ``fs_id``, so its arguments go with it; the others have ``fs_id``
+    None. Returns None without statements, or when the Explore statements cannot be read.
     """
     filt = results_filter or Phase6ResultsFilter.empty()
     confirmed = [
@@ -1059,12 +1073,28 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         and fs.polis_statement_id not in filt.excluded_tids
         and fs.statement_text
     ]
-    if not confirmed:
-        return None
     zinvite = conv.polis_id
-    tids = [fs.polis_statement_id for fs in confirmed]
     excluded_pids = list(filt.excluded_pids)
     client = _polis_server_client()
+    if not _route_has_phase(conv, 'informed_voting'):
+        if not zinvite:
+            return None
+        texts = _explore_statement_texts(conv)
+        if texts is None:
+            return None
+        if listed_tids is None:
+            listed = sorted(_listed_explore_tids(texts, filt))
+        else:
+            # Published: the saved list, with the texts the voting service has for them.
+            listed = sorted(tid for tid in listed_tids if texts['all'].get(tid))
+        featured_by_tid = {fs.polis_statement_id: fs for fs in confirmed}
+        # Explore order: the statement number.
+        rows = [(tid, featured_by_tid.get(tid), texts['all'][tid]) for tid in listed]
+    else:
+        rows = [(fs.polis_statement_id, fs, fs.statement_text) for fs in confirmed]
+    if not rows:
+        return None
+    tids = [tid for tid, _fs, _text in rows]
 
     def _fetch_explore_aggregate():
         counts = client.get_phase6_vote_counts(zinvite, tids, excluded_pids)
@@ -1082,19 +1112,18 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     corrected_by_tid = corrections(db.session, conv.id)
     return {
         'statements': [{
-            'text': (corrected_by_tid[fs.polis_statement_id].latest
-                     if fs.polis_statement_id in corrected_by_tid else fs.statement_text),
-            'original_text': (corrected_by_tid[fs.polis_statement_id].original
-                              if fs.polis_statement_id in corrected_by_tid else None),
-            'fs_id': fs.id,
-            'number': fs.polis_statement_id,
-            'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
+            'text': corrected_by_tid[tid].latest if tid in corrected_by_tid else text,
+            'original_text': corrected_by_tid[tid].original if tid in corrected_by_tid else None,
+            'fs_id': fs.id if fs is not None else None,
+            'statement_id': tid,
+            'number': tid,
+            'p2': dict(counts.get(tid, empty)) if counts is not None else None,
             'p6': None,
             'shift': None,
             'my_p2_vote': None,
             'my_p6_vote': None,
             'my_group_votes': None,
-        } for fs in confirmed],
+        } for tid, fs, text in rows],
         'p6_participants': None,
         'p2_participants': agg['total'],
         'personal_lens_available': False,
@@ -1105,6 +1134,54 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
         'pg_available': counts is not None,
         'informed_round': False,
     }
+
+
+def _explore_statement_texts(conv, *, cached: bool = True) -> dict | None:
+    """The Explore round's non-meta statements, for a report without an informed vote
+    (#760): {'approved': set of tids, 'all': tid to the voting service's text, every
+    moderation state}. None when the statements cannot be read.
+
+    Read through the aggregate cache, as the report's other Polis reads are, unless
+    ``cached`` is False (publication reads it fresh). The cache holds the voting service's
+    text only; the caller applies corrections.
+    """
+    def _read():
+        try:
+            rows = _polis_server_client().get_statements(conv.polis_id)
+        except Exception as exc:
+            # The class name only: an exception text is not ours to vouch for.
+            current_app.logger.warning(
+                'explore statements unavailable: conversation_id=%s error=%s',
+                conv.id, type(exc).__name__,
+            )
+            return None
+        if not (isinstance(rows, tuple) and len(rows) == 3):
+            return None
+        pending, approved, hidden = rows
+        texts = {
+            int(row['tid']): row.get('txt') or ''
+            for row in [*pending, *approved, *hidden]
+            if row.get('tid') is not None and not row.get('is_meta')
+        }
+        return {
+            'approved': {int(row['tid']) for row in approved
+                         if row.get('tid') is not None and not row.get('is_meta')},
+            'all': texts,
+        }
+
+    if not cached:
+        return _read()
+    return _phase6_agg_cached(
+        ('explore-statements', conv.id, conv.polis_id), _read,
+        cacheable=lambda value: value is not None,
+    )
+
+
+def _listed_explore_tids(texts: dict, filt: 'Phase6ResultsFilter') -> set[int]:
+    """The statements a report without an informed vote lists (#760): approved, not meta,
+    not excluded by the filter, with a text."""
+    return {tid for tid in texts['approved']
+            if tid not in filt.excluded_tids and texts['all'].get(tid)}
 
 
 _REPORT_ARGUMENTS_PER_SIDE = 3
@@ -1119,7 +1196,8 @@ def _attach_report_arguments(results: dict | None, *, per_side: int | None = _RE
     """
     if not results or not results.get('statements'):
         return
-    fs_ids = [row['fs_id'] for row in results['statements']]
+    # A row without a featured statement (#760) has no arguments.
+    fs_ids = [row['fs_id'] for row in results['statements'] if row.get('fs_id') is not None]
     arguments = (
         Argument.query
         .filter(Argument.featured_statement_id.in_(fs_ids), Argument.hidden.is_(False))
@@ -1189,9 +1267,15 @@ def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
     if not _route_has_phase(conv, 'informed_voting'):
         filt = _read_hidden_statements_filter(conv, conv.polis_id)
-        if filt is None:
+        texts = _explore_statement_texts(conv, cached=False) if filt is not None else None
+        if filt is None or texts is None:
             abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
-        conv.report_filter_snapshot = {'round': 'submission', **filt.to_snapshot()}
+        # The statements the report lists, saved with it (#760): moderation in Polis after
+        # publication leaves the published list as it was.
+        conv.report_filter_snapshot = {
+            'round': 'submission', **filt.to_snapshot(),
+            'listed_tids': sorted(_listed_explore_tids(texts, filt)),
+        }
         return filt
     filt = _current_phase6_results_filter(conv)
     conv.report_filter_snapshot = filt.to_snapshot()
@@ -1206,7 +1290,13 @@ def _published_explore_results(conv) -> dict | None:
         # Older publications saved only a Phase 6 filter. Recover with the current
         # Explore moderation decisions and keep the published record read-only.
         filt = _read_hidden_statements_filter(conv, conv.polis_id)
-    return _build_explore_results(conv, filt) if filt is not None else None
+    if filt is None:
+        return None
+    # Published before the list was saved (#760): the approved statements as they are now.
+    listed = snapshot.get('listed_tids') if isinstance(snapshot, dict) else None
+    return _build_explore_results(
+        conv, filt, [int(tid) for tid in listed] if isinstance(listed, list) else None,
+    )
 
 
 def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
@@ -3986,22 +4076,218 @@ def _snapshot_meta_report(conv) -> None:
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    phases = _report_phase_timeline(conv)
     if conv.closed_at:
         participation = _results_participation(conv, participant)
-    else:
+        # The report as stored at publication or at the last regeneration (#759); a report
+        # published before reports were stored, or whose copy could not be made, is
+        # computed live as before.
+        stored = _current_published_report(conv)
+        if stored is not None:
+            return _stored_report_payload(conv, stored, participant, participation)
+    phases = _report_phase_timeline(conv)
+    if not conv.closed_at:
         _check_conversation_access(conv, participant, allow_access_lost_read=True)
         participation = _require_results_participation(conv, participant)
         if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
     reveal = _reveal_context(conv, participation)
-    return _build_results_report_payload(
+    payload = _build_results_report_payload(
         conv, participant=participant, participation=participation,
         can_organize=_can_organize(conv, participant), phases=phases,
         self_link=url_for('api_v1.get_results_report', slug=slug),
         conversation_link=_path_conversation(slug),
         identity_reveal_link=_path_conversation(slug, page='reveal') if reveal else None,
     )
+    if conv.closed_at:
+        # Computed live: published before reports were stored, or the copy failed (#759).
+        payload['frozen'] = False
+        # Organizers and site admins are told so on the page (owner, #759).
+        if _can_organize(conv, participant):
+            payload['organizes'] = True
+        if _is_global_admin():
+            payload['links']['regenerate'] = url_for(
+                'api_v1.create_results_report_regeneration', slug=slug)
+    return payload
+
+
+def _build_published_report_copies(conv) -> tuple[dict, dict]:
+    """The published report's two stored copies (#759): (organizers', public).
+
+    Both are built as the published report is served to a reader who did not join, so
+    neither holds anyone's own answers, pseudonym or reveal state; those are added per
+    request. A JSON round trip gives plain copies, never rows a builder or cache holds.
+    """
+    common = {
+        'participant': None, 'participation': None,
+        'phases': _report_phase_timeline(conv),
+        'self_link': url_for('api_v1.get_results_report', slug=conv.slug),
+        'conversation_link': _path_conversation(conv.slug),
+        'identity_reveal_link': None,
+    }
+    full = _build_results_report_payload(conv, can_organize=True, **common)
+    public = _build_results_report_payload(conv, can_organize=False, **common)
+    return json.loads(json.dumps(full)), json.loads(json.dumps(public))
+
+
+def _published_report_versions(conv) -> list:
+    """Every stored version of the published report (#759), newest (the published one) first."""
+    return (PublishedReport.query.filter_by(conversation_id=conv.id)
+            .order_by(PublishedReport.id.desc()).all())
+
+
+def _current_published_report(conv):
+    """The newest stored version: the published report (#759); None when none is stored."""
+    return (PublishedReport.query.filter_by(conversation_id=conv.id)
+            .order_by(PublishedReport.id.desc()).first())
+
+
+def _drop_report_reads_cache(conv) -> None:
+    """Drop this consultation's cached report reads, Explore ones included (#759).
+
+    ``_invalidate_phase6_results_cache`` drops the entries keyed by the Phase 6
+    conversation; the Explore round's reads (#598, #760) and the report's other per-
+    consultation reads are keyed by the consultation or its Explore conversation.
+    """
+    _invalidate_phase6_results_cache(conv)
+    with _phase6_agg_lock:
+        for cache in (_phase6_agg_cache, _answer_read_failures):
+            for key in [key for key in cache if isinstance(key, tuple) and len(key) > 1 and (
+                    (key[0] == 'explore' and key[1] == conv.polis_id)
+                    or (key[0] in ('explore-statements', 'contributions', 'families')
+                        and key[1] == conv.id))]:
+                cache.pop(key, None)
+
+
+def _store_published_report(conv, *, regenerated: bool) -> None:
+    """Build the published report and store it as a new version (#759).
+
+    The earlier versions stay, as an archive (owner, #759). Commits the session, and with it
+    whatever the caller changed on ``conv`` (the regeneration's new moderation snapshot), so
+    the version and its inputs land together.
+    """
+    # Built from fresh reads (#759 with #760): the stored copy is never computed again, so
+    # a cached read up to the cache's TTL old would be frozen into it. On a route without
+    # an informed vote the copy must list exactly the statements saved in
+    # ``report_filter_snapshot['listed_tids']`` a moment ago, each with its text.
+    _drop_report_reads_cache(conv)
+    full, public = _build_published_report_copies(conv)
+    now = datetime.now(timezone.utc)
+    db.session.add(PublishedReport(
+        conversation_id=conv.id, full_payload=full, public_payload=public, built_at=now,
+        # A regeneration shows its date as the publication date (owner, #759).
+        regenerated_at=now if regenerated else None,
+    ))
+    db.session.commit()
+
+
+def _stored_report_payload(conv, stored: PublishedReport, participant, participation) -> dict:
+    """The stored final report (#759) for this reader.
+
+    Organizers and site admins read the organizers' copy, participants the same copy
+    without the per-group meta table, everyone else the public copy, as
+    ``_build_results_report_payload`` decides for a live report. What belongs to this
+    reader is added per request, by the live report's rules: their own answers, the
+    answer-pair tables' own-responses floor (B3-P30), pseudonym, reveal state and links.
+    """
+    slug = conv.slug
+    can_organize = _can_organize(conv, participant)
+    full_view = participation is not None or can_organize
+    payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
+    if not can_organize:
+        payload.pop('metaStatementsByGroup', None)
+    if participation is not None:
+        if 'answerPairs' in payload and not _gave_enough_responses_for_tables(conv, participant):
+            del payload['answerPairs']
+        if stored_report_takes_own_answers(payload):
+            marked = _with_own_answers(
+                conv, participant,
+                {'statements': [{'fs_id': item['featuredStatementId']}
+                                for item in payload['statements']]},
+                with_explore='answerChanges' in payload,
+            )
+            if marked.get('personal_lens_available'):
+                mark_own_answers(payload, {row['fs_id']: row for row in marked['statements']})
+    reveal = _reveal_context(conv, participation)
+    payload['viewer'] = {
+        'participating': participation is not None,
+        'pseudonym': participation.pseudonym if participation else None,
+        'revealState': reveal['state'] if reveal else None,
+    }
+    links = {
+        'self': url_for('api_v1.get_results_report', slug=slug),
+        'conversation': _path_conversation(slug),
+        'about': _path_conversation(slug, page='about'),
+    }
+    if reveal:
+        links['identityReveal'] = _path_conversation(slug, page='reveal')
+    if _is_global_admin():
+        links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
+        # The archive (#759): site admins only, newest first, the published one left out.
+        payload['earlierVersions'] = [
+            {'id': row.id, 'builtAt': utc_iso(row.built_at),
+             'link': f"{_path_conversation(slug, page='report')}?version={row.id}"}
+            for row in _published_report_versions(conv) if row.id != stored.id
+        ]
+    payload['links'] = links
+    payload['frozen'] = True
+    if stored.regenerated_at is not None:
+        payload['regeneratedAt'] = utc_iso(stored.regenerated_at)
+    return payload
+
+
+def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
+    """One stored version of the published report (#759), for site admins only.
+
+    The organizers' copy as it was built, read as a site admin who did not join reads it:
+    no own answers, no pseudonym. ``version`` says when it was built and whether it is the
+    published one; an earlier version is never served to anyone else.
+    """
+    if not _is_global_admin():
+        _refuse_admin()
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    row = PublishedReport.query.filter_by(id=version_id, conversation_id=conv.id).first_or_404()
+    current = _current_published_report(conv)
+    payload = copy.deepcopy(row.full_payload)
+    payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
+    payload['links'] = {
+        'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id),
+        'conversation': _path_conversation(slug, page='report'),
+        'about': _path_conversation(slug, page='about'),
+    }
+    payload['frozen'] = True
+    if row.regenerated_at is not None:
+        payload['regeneratedAt'] = utc_iso(row.regenerated_at)
+    payload['version'] = {'builtAt': utc_iso(row.built_at), 'current': row.id == current.id}
+    return payload
+
+
+def _regenerate_results_report_api_payload(slug: str) -> dict:
+    """Rebuild a published report from today's data and store it (#759): site admins only.
+
+    The moderation snapshot and the meta statements are taken again as at publication,
+    from the current moderation, and the stored copy is replaced; the closing date stays,
+    the report shows the regeneration's date as its publication date. Logged in the
+    moderation log as who and when. Also gives a report published before reports were
+    stored its first stored copy.
+    """
+    if not _is_global_admin():
+        _refuse_admin()
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    if not conv.closed_at:
+        abort(409, description='The report is not published.')
+    _invalidate_phase6_results_cache(conv)
+    try:
+        _snapshot_report_filter(conv)
+        _snapshot_meta_report(conv)
+        _store_published_report(conv, regenerated=True)
+    except Exception:
+        db.session.rollback()
+        raise
+    _invalidate_phase6_results_cache(conv)
+    # Ids only (record_audit's privacy contract).
+    record_audit('report.regenerate', conv_id=conv.id,
+                 target_type='conversation', target_id=conv.id)
+    return _results_report_api_payload(slug)
 
 
 def _build_results_report_payload(
@@ -5491,13 +5777,14 @@ def _run_participant_reminder_api_payload(conv_id: int, reminder_id: int) -> dic
 def _updates_download_actor() -> 'Participant':
     """The site admin behind a download of who agreed to updates (#323).
 
-    Stricter than `_is_global_admin()`: only the database flag `Participant.is_global_admin`
-    counts. A username that is a site admin through the server configuration alone
-    (`ADMIN_USERS`) is refused until the flag is granted, so every download has a
-    participant row as its actor. A practice session is not a sign-in.
+    Any site admin by `_is_global_admin()`: the database flag `Participant.is_global_admin`
+    or a username in the server configuration (`ADMIN_USERS`). A configured site admin
+    cannot be given the flag (`GlobalAdminAlreadyConfigured`), so the configuration must
+    count here too. The actor must still be a signed-in participant row, so every download
+    has a participant id in its audit row. A practice session is not a sign-in.
     """
     participant = _current_participant()
-    if participant is None or participant.is_demo or not participant.is_global_admin:
+    if participant is None or participant.is_demo or not _is_global_admin(participant):
         _refuse_admin()
     return participant
 
@@ -6641,6 +6928,15 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         shorten_route=_shorten_route_to_report,
         sync_visibility=_sync_vis_type,
     )
+    # Store the report as published (#759). Publication is done and stays done: a copy
+    # that cannot be made now leaves the report computed live, and a site admin's
+    # Regenerate makes it later.
+    try:
+        _store_published_report(conv, regenerated=False)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            'Could not store the published report of conversation %s', conv.id)
     return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
 
 
@@ -7154,7 +7450,7 @@ def _build_featured_data(conv, participation, can_mod=False):
         text_value = ((corrected.latest if corrected else None)
                       or stmt_texts.get(fs.polis_statement_id)
                       or fs.statement_text
-                      or f'Statement #{fs.polis_statement_id}')
+                      or f'Statement #{display_statement_number(fs.polis_statement_id)}')
         result.append({
             'fs':          fs,
             'text':        text_value,
@@ -7246,6 +7542,7 @@ def _delete_local_conversation(conv: Conversation) -> None:
 
     # Explicitly: SQLite here runs without foreign-key cascades (#600).
     StatementRevision.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
+    PublishedReport.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
 
     provenance_ids = [
         row[0] for row in db.session.query(StatementProvenance.id)
@@ -7414,6 +7711,10 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
         elif event.operation == moderation_log.POLICY_CHANGE:
             row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
+        elif event.operation == moderation_log.REPORT_REGENERATION:
+            # Who regenerated the published report, and when (#759): no participant, no
+            # statement.
+            row['action'] = moderation_log.REPORT_REGENERATION_ACTION
         else:
             row['action'] = 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
             row['pseudonym'] = pseudonyms.get(target_id) or None
@@ -8866,6 +9167,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         submit_informed_vote=_informed_vote_api_payload,
         resolve_intermediate_results=_intermediate_results_api_payload,
         resolve_results_report=_results_report_api_payload,
+        regenerate_results_report=_regenerate_results_report_api_payload,
+        resolve_results_report_version=_results_report_version_api_payload,
         resolve_admin_catalog=_admin_catalog_api_payload,
         resolve_admin_home=_admin_home_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,

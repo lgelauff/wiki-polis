@@ -665,6 +665,36 @@ class CopiedStatement(db.Model):
     )
 
 
+class PublishedReport(db.Model):
+    """One version of the published final report (#759).
+
+    One row is written when the report is published, and one more each time a site admin
+    regenerates it. The newest row is the published report: the report page is served from
+    it, not computed again, so moderation after publication no longer changes what readers
+    see or quote. Earlier rows are kept as an archive (owner, #759): never served publicly,
+    listed and readable by site admins only.
+
+    Two copies of the report payload (the API's ``ResultsReport``), each built for a reader
+    who did not join: ``full_payload`` as an organizer reads it (exact counts, groups,
+    arguments, the per-group meta table), ``public_payload`` as the public reads it. A
+    reader's own answers are never stored: they are added per request. Aggregates and the
+    texts the report shows anyway, never a name, vote or pid.
+    """
+    __tablename__ = 'published_reports'
+
+    id              = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer,
+                                db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                nullable=False)   # MariaDB indexes a foreign key itself
+    full_payload    = db.Column(db.JSON, nullable=False)
+    public_payload  = db.Column(db.JSON, nullable=False)
+    # When this version was built: at publication, or at a regeneration.
+    built_at        = db.Column(db.DateTime, nullable=False,
+                                default=lambda: datetime.now(timezone.utc))
+    # Set on a version a site admin's regeneration built; None on the one built at publication.
+    regenerated_at  = db.Column(db.DateTime, nullable=True)
+
+
 # ── Vouchers (#368) ───────────────────────────────────────────────────────────
 
 # unused -> redeemed (claimed atomically, then resumes its account) -> revoked.
