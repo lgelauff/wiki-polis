@@ -60,3 +60,14 @@ export async function regenerateResultsReport(slug: string, csrfToken: string) {
     }))
   ).data;
 }
+
+/** Site admins only (#759): one stored version of the published report. */
+export const resultsReportVersionQuery = (slug: string, versionId: number) => queryOptions({
+  queryKey: ['results-report-version', slug, versionId],
+  queryFn: async () => (
+    await requireApiData(api.GET('/conversations/{slug}/results/versions/{versionId}', {
+      params: {path: {slug, versionId}},
+    }))
+  ).data,
+  staleTime: 60_000,
+});

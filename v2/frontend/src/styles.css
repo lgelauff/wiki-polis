@@ -1043,3 +1043,6 @@ h1[tabindex="-1"]:focus { outline: none; }
   .report-page table { break-inside: avoid-page; }
   .report-page h2, .report-page h3 { break-after: avoid-page; }
 }
+.report-versions { flex-basis: 100%; font-size: 13px; }
+.report-versions p { margin: .5rem 0 .25rem; }
+.report-versions ul { margin: 0; padding-inline-start: 1.25rem; }

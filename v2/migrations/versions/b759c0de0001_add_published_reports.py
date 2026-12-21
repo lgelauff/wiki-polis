@@ -4,11 +4,13 @@ Revision ID: b759c0de0001
 Revises: 4a0816c3d9e2
 Create Date: 2026-12-21 02:00:00.000000
 
-Adds ``published_reports``: one row per published consultation, holding the report payload
-as it stood at publication (one copy as organizers read it, one as the public reads it),
-when it was built, and when a site admin last regenerated it. A new, empty table: reports
-published before this deploy keep being computed live until a site admin regenerates them.
-Rollback drops the table, and the published reports fall back to the live computation.
+Adds ``published_reports``: one row per version of a published report, holding the report
+payload as it stood when built (one copy as organizers read it, one as the public reads it),
+when it was built, and whether a site admin's regeneration built it. The newest row of a
+consultation is its published report; earlier rows are its archive. A new, empty table:
+reports published before this deploy keep being computed live until a site admin regenerates
+them. Rollback drops the table and the archive, and published reports fall back to the live
+computation.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -32,7 +34,6 @@ def upgrade():
         sa.ForeignKeyConstraint(
             ['conversation_id'], ['conversations.id'], ondelete='CASCADE',
         ),
-        sa.UniqueConstraint('conversation_id', name='uq_published_reports_conversation'),
     )
 
 

@@ -666,11 +666,13 @@ class CopiedStatement(db.Model):
 
 
 class PublishedReport(db.Model):
-    """The published final report, as it stood at publication (#759).
+    """One version of the published final report (#759).
 
-    Written once when the report is published, and replaced only when a site admin
-    regenerates it. The report page is then served from these copies, not computed again,
-    so moderation after publication no longer changes what readers see or quote.
+    One row is written when the report is published, and one more each time a site admin
+    regenerates it. The newest row is the published report: the report page is served from
+    it, not computed again, so moderation after publication no longer changes what readers
+    see or quote. Earlier rows are kept as an archive (owner, #759): never served publicly,
+    listed and readable by site admins only.
 
     Two copies of the report payload (the API's ``ResultsReport``), each built for a reader
     who did not join: ``full_payload`` as an organizer reads it (exact counts, groups,
@@ -683,18 +685,14 @@ class PublishedReport(db.Model):
     id              = db.Column(db.Integer, primary_key=True)
     conversation_id = db.Column(db.Integer,
                                 db.ForeignKey('conversations.id', ondelete='CASCADE'),
-                                nullable=False)
+                                nullable=False)   # MariaDB indexes a foreign key itself
     full_payload    = db.Column(db.JSON, nullable=False)
     public_payload  = db.Column(db.JSON, nullable=False)
-    # When this copy was made: at publication, or at the last regeneration.
+    # When this version was built: at publication, or at a regeneration.
     built_at        = db.Column(db.DateTime, nullable=False,
                                 default=lambda: datetime.now(timezone.utc))
-    # Set by a site admin's regeneration; None while the copy is the one made at publication.
+    # Set on a version a site admin's regeneration built; None on the one built at publication.
     regenerated_at  = db.Column(db.DateTime, nullable=True)
-
-    __table_args__ = (
-        db.UniqueConstraint('conversation_id', name='uq_published_reports_conversation'),
-    )
 
 
 # ── Vouchers (#368) ───────────────────────────────────────────────────────────

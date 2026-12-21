@@ -124,6 +124,7 @@ def create_api_v1_blueprint(
     resolve_intermediate_results: Callable[[str], dict],
     resolve_results_report: Callable[[str], dict],
     regenerate_results_report: Callable[[str], dict],
+    resolve_results_report_version: Callable[[str, int], dict],
     resolve_admin_catalog: Callable[[], dict],
     resolve_admin_home: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
@@ -637,6 +638,14 @@ def create_api_v1_blueprint(
         # Site admins only (#759): rebuilds the stored published report from today's data.
         return _no_store(jsonify({
             'data': regenerate_results_report(slug),
+        }))
+
+    @bp.get('/conversations/<slug>/results/versions/<int:version_id>')
+    @limiter.limit('60 per minute')
+    def get_results_report_version(slug: str, version_id: int):
+        # Site admins only (#759): one stored version of the published report.
+        return _no_store(jsonify({
+            'data': resolve_results_report_version(slug, version_id),
         }))
 
     @bp.get('/conversations/<slug>/intermediate-results')

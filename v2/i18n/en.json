@@ -250,6 +250,8 @@
     "report-regenerate-confirm": "Rebuild this published report from the current data? The new version replaces the published one and gives today as its publication date. This is recorded in the moderation log.",
     "report-regenerate-failed": "The report could not be regenerated. The published version is unchanged. Try again later.",
     "report-live-note": "This report was published before reports were saved at publication, so it still changes with later moderation. Regenerate it to save it as it is now.",
+    "report-versions-heading": "Earlier versions",
+    "report-version-banner": "Earlier version of this report, built on $1. It is kept as an archive and is not the published report.",
     "report-subtitle-preview": "Results report preview",
     "report-method-preview": "This preview is visible only to site admins and the organizers of this consultation. These are intermediate results: they use the current tallies from the informed opinion round and the current moderation decisions, which can still change. The published report can differ from this preview.",
     "report-method-preview-explore": "This preview is visible only to site admins and the organizers of this consultation. These are intermediate results: they use the current tallies from the Explore round, the arguments written so far and the current moderation decisions, which can still change. The informed opinion round has not taken place yet. The published report can differ from this preview.",

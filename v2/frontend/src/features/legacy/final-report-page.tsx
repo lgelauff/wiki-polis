@@ -371,7 +371,21 @@ function ReportActions({report, reportRef}: {report: Report; reportRef: RefObjec
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
     <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
-    {report.links.regenerate && <RegenerateReport report={report} />}
+    {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
+    {(report.earlierVersions ?? []).length > 0 && <EarlierVersions report={report} />}
+  </div>;
+}
+
+/** The archive (#759), site admins only: the earlier versions, newest first, each opening
+ *  on this page, where it can be saved as HTML. */
+function EarlierVersions({report}: {report: Report}) {
+  const msg = useMessage();
+  const dates = useDateFormat();
+  return <div className="report-versions">
+    <p className="muted">{msg('report-versions-heading')}</p>
+    <ul>{report.earlierVersions!.map((version) => <li key={version.id}>
+      <InternalLink href={version.link}>{dates.dateTime(version.builtAt)}</InternalLink>
+    </li>)}</ul>
   </div>;
 }
 
@@ -395,6 +409,8 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
     <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
+      {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}
+      {report.version && !report.version.current && <p className="report-preview-banner" role="note">{msg('report-version-banner', dates.dateTime(report.version.builtAt))}</p>}
       <p style={{marginBottom: '1.25rem'}} {...{[SNAPSHOT_OMIT]: ''}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
       <div className="report-header">
         <div>

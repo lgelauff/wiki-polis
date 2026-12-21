@@ -61,7 +61,7 @@ def _row(conversation):
 def _comparable(payload):
     """Leave out what differs by the second or by the page that serves it, nothing else."""
     payload = {key: value for key, value in payload.items()
-               if key not in ('notPublished', 'links', 'closedAt', 'frozen')}
+               if key not in ('notPublished', 'links', 'closedAt', 'frozen', 'earlierVersions')}
     payload['phases'] = [{'key': phase['key'], 'state': phase['state']}
                          for phase in payload['phases']]
     return payload

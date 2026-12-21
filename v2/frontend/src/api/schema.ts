@@ -616,9 +616,29 @@ export interface paths {
         put?: never;
         /**
          * Rebuild the stored published report from today's data (site admins only)
-         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
+         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). The earlier version is kept as an archive, for site admins only. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
          */
         post: operations["createResultsReportRegeneration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/results/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return one stored version of the published report (site admins only)
+         * @description The organizers' copy of one version as it was built (#759), read as a site admin who did not join. version.current tells the published version from an earlier, archived one; earlier versions are never served to anyone else.
+         */
+        get: operations["getResultsReportVersion"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3615,6 +3635,20 @@ export interface components {
              * @description Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated.
              */
             regeneratedAt?: string;
+            /** @description Published report served from its stored copy, site admins only (#759): the archived earlier versions, newest first, the published one left out. Absent for everyone else. */
+            earlierVersions?: {
+                id: number;
+                /** Format: date-time */
+                builtAt: string;
+                /** @description The report page showing this version */
+                link: string;
+            }[];
+            /** @description Only on getResultsReportVersion (#759): when this stored version was built, and whether it is the published one. */
+            version?: {
+                /** Format: date-time */
+                builtAt: string;
+                current: boolean;
+            };
             /**
              * @description Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else.
              * @constant
@@ -6250,6 +6284,56 @@ export interface operations {
             };
             /** @description Moderation data unavailable; the stored report is unchanged and regeneration can be retried */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResultsReportVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                versionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsReportResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such consultation, or no such version of its report */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

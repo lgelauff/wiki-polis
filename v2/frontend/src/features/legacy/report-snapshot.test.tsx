@@ -8,7 +8,7 @@ import {afterEach, expect, test, vi} from 'vitest';
 import type {components} from '../../api/schema';
 import {FinalReportLegacyPage} from './final-report-page';
 import {reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
-import {formatDate} from '../../i18n/dates';
+import {formatDate, formatDateTime} from '../../i18n/dates';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
@@ -122,4 +122,21 @@ test('the HTML file is the report alone: actions left out, every "more" open, li
   expect(doc.querySelector('details')!.open).toBe(true);
   expect(doc.querySelector('a')!.getAttribute('href')).toBe(new URL('/c/x/about', globalThis.location.href).href);
   expect(doc.querySelector('.report-snapshot-note')!.textContent).toBe('Saved from here.');
+});
+
+test('a site admin sees the earlier versions, each opening on the report page', async () => {
+  renderReport({...report, links: {...report.links, regenerate: '/r'}, earlierVersions: [
+    {id: 4, builtAt: '2026-07-01T12:00:00Z', link: '/c/community-strategy/report?version=4'},
+  ]});
+  expect(await screen.findByText(message('report-versions-heading'), {}, {timeout: 5000})).toBeVisible();
+  expect(screen.getByRole('link', {name: formatDateTime('en', '2026-07-01T12:00:00Z')}))
+    .toHaveAttribute('href', '/c/community-strategy/report?version=4');
+});
+
+test('an earlier version is marked as such and offers no Regenerate', async () => {
+  renderReport({...report, links: {...report.links, regenerate: '/r'}, version: {builtAt: '2026-07-01T12:00:00Z', current: false}});
+  const banner = await screen.findByRole('note', {}, {timeout: 5000});
+  expect(banner).toHaveTextContent(message('report-version-banner').replace('$1', formatDateTime('en', '2026-07-01T12:00:00Z')));
+  expect(screen.getByRole('button', {name: message('report-download-html')})).toBeVisible();
+  expect(screen.queryByRole('button', {name: message('report-regenerate')})).toBeNull();
 });

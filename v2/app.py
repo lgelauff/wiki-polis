@@ -3976,9 +3976,10 @@ def _results_report_api_payload(slug: str) -> dict:
     participant = _current_participant()
     if conv.closed_at:
         participation = _results_participation(conv, participant)
-        # The report as stored at publication (#759); a report published before reports
-        # were stored, or whose copy could not be made, is computed live as before.
-        stored = PublishedReport.query.filter_by(conversation_id=conv.id).first()
+        # The report as stored at publication or at the last regeneration (#759); a report
+        # published before reports were stored, or whose copy could not be made, is
+        # computed live as before.
+        stored = _current_published_report(conv)
         if stored is not None:
             return _stored_report_payload(conv, stored, participant, participation)
     phases = _report_phase_timeline(conv)
@@ -4023,23 +4024,32 @@ def _build_published_report_copies(conv) -> tuple[dict, dict]:
     return json.loads(json.dumps(full)), json.loads(json.dumps(public))
 
 
-def _store_published_report(conv, *, regenerated: bool) -> None:
-    """Build the published report and store it, replacing an earlier copy (#759).
+def _published_report_versions(conv) -> list:
+    """Every stored version of the published report (#759), newest (the published one) first."""
+    return (PublishedReport.query.filter_by(conversation_id=conv.id)
+            .order_by(PublishedReport.id.desc()).all())
 
-    Commits the session, and with it whatever the caller changed on ``conv`` (the
-    regeneration's new moderation snapshot), so the copy and its inputs land together.
+
+def _current_published_report(conv):
+    """The newest stored version: the published report (#759); None when none is stored."""
+    return (PublishedReport.query.filter_by(conversation_id=conv.id)
+            .order_by(PublishedReport.id.desc()).first())
+
+
+def _store_published_report(conv, *, regenerated: bool) -> None:
+    """Build the published report and store it as a new version (#759).
+
+    The earlier versions stay, as an archive (owner, #759). Commits the session, and with it
+    whatever the caller changed on ``conv`` (the regeneration's new moderation snapshot), so
+    the version and its inputs land together.
     """
     full, public = _build_published_report_copies(conv)
-    row = PublishedReport.query.filter_by(conversation_id=conv.id).first()
-    if row is None:
-        row = PublishedReport(conversation_id=conv.id)
-        db.session.add(row)
     now = datetime.now(timezone.utc)
-    row.full_payload = full
-    row.public_payload = public
-    row.built_at = now
-    # A regeneration shows its date as the publication date (owner, #759).
-    row.regenerated_at = now if regenerated else None
+    db.session.add(PublishedReport(
+        conversation_id=conv.id, full_payload=full, public_payload=public, built_at=now,
+        # A regeneration shows its date as the publication date (owner, #759).
+        regenerated_at=now if regenerated else None,
+    ))
     db.session.commit()
 
 
@@ -4085,10 +4095,42 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
         links['identityReveal'] = _path_conversation(slug, page='reveal')
     if _is_global_admin():
         links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
+        # The archive (#759): site admins only, newest first, the published one left out.
+        payload['earlierVersions'] = [
+            {'id': row.id, 'builtAt': utc_iso(row.built_at),
+             'link': f"{_path_conversation(slug, page='report')}?version={row.id}"}
+            for row in _published_report_versions(conv) if row.id != stored.id
+        ]
     payload['links'] = links
     payload['frozen'] = True
     if stored.regenerated_at is not None:
         payload['regeneratedAt'] = utc_iso(stored.regenerated_at)
+    return payload
+
+
+def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
+    """One stored version of the published report (#759), for site admins only.
+
+    The organizers' copy as it was built, read as a site admin who did not join reads it:
+    no own answers, no pseudonym. ``version`` says when it was built and whether it is the
+    published one; an earlier version is never served to anyone else.
+    """
+    if not _is_global_admin():
+        _refuse_admin()
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    row = PublishedReport.query.filter_by(id=version_id, conversation_id=conv.id).first_or_404()
+    current = _current_published_report(conv)
+    payload = copy.deepcopy(row.full_payload)
+    payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
+    payload['links'] = {
+        'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id),
+        'conversation': _path_conversation(slug, page='report'),
+        'about': _path_conversation(slug, page='about'),
+    }
+    payload['frozen'] = True
+    if row.regenerated_at is not None:
+        payload['regeneratedAt'] = utc_iso(row.regenerated_at)
+    payload['version'] = {'builtAt': utc_iso(row.built_at), 'current': row.id == current.id}
     return payload
 
 
@@ -8988,6 +9030,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_intermediate_results=_intermediate_results_api_payload,
         resolve_results_report=_results_report_api_payload,
         regenerate_results_report=_regenerate_results_report_api_payload,
+        resolve_results_report_version=_results_report_version_api_payload,
         resolve_admin_catalog=_admin_catalog_api_payload,
         resolve_admin_home=_admin_home_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,

@@ -164,3 +164,45 @@ def test_each_reader_gets_their_own_view_of_the_copy(app, admin_client, conversa
     assert 'metaStatementsByGroup' not in public_view
     assert public_view['moderation']['excludedStatements'] is None
     assert public_view['frozen'] is True and public_view['viewer']['participating'] is False
+
+
+def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
+    app, admin_client, conversation, participant,
+):
+    _publish(admin_client, conversation)
+    first = _report(admin_client)
+    assert first['earlierVersions'] == []
+    with _polis(LATER):
+        g.pop('participant', None)
+        assert admin_client.post(REGENERATE).status_code == 200
+    versions = PublishedReport.query.order_by(PublishedReport.id).all()
+    assert len(versions) == 2
+    current = _report(admin_client)
+    assert _tallies(current) != _tallies(first)
+    [earlier] = current['earlierVersions']
+    assert earlier['id'] == versions[0].id
+    assert earlier['link'] == f'/c/test-conv/report?version={versions[0].id}'
+
+    g.pop('participant', None)
+    archived = admin_client.get(f'{RESULTS}/versions/{versions[0].id}').get_json()['data']
+    assert archived['version'] == {'builtAt': earlier['builtAt'], 'current': False}
+    assert _tallies(archived) == _tallies(first)
+    g.pop('participant', None)
+    assert admin_client.get(f'{RESULTS}/versions/{versions[1].id}').get_json()['data'][
+        'version']['current'] is True
+    g.pop('participant', None)
+    assert admin_client.get(f'{RESULTS}/versions/999').status_code == 404
+
+    # Nobody else sees the archive or reads a version.
+    from db import AdminRole
+    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                             role='organizer'))
+    db.session.commit()
+    organizer = app.test_client()
+    login(organizer, 'testuser')
+    assert 'earlierVersions' not in _report(organizer)
+    assert 'earlierVersions' not in _report(app.test_client())
+    g.pop('participant', None)
+    assert organizer.get(f'{RESULTS}/versions/{versions[0].id}').status_code == 403
+    g.pop('participant', None)
+    assert app.test_client().get(f'{RESULTS}/versions/{versions[0].id}').status_code == 401
