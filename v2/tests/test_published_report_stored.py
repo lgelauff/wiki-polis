@@ -222,3 +222,45 @@ def test_a_live_report_tells_its_organizers_only(app, admin_client, conversation
     login(organizer, 'testuser')
     assert _report(organizer)['organizes'] is True
     assert 'organizes' not in _report(app.test_client())
+
+
+def test_the_stored_copy_lists_the_statements_saved_at_publication(
+    app, admin_client, conversation, monkeypatch,
+):
+    """#759 with #760: on a route without an informed vote the stored copy lists exactly
+    the statements saved in the snapshot at publication, even when a cached read of the
+    Explore statements from just before is still warm."""
+    import app as app_module
+    from db import FeaturedStatement
+    monkeypatch.setattr(app_module, '_PHASE6_AGG_TTL', 300.0)
+    one_two = [{'tid': 1, 'txt': 'One'}, {'tid': 2, 'txt': 'Two'}]
+    conversation.phase_route = 'no_informed_vote'
+    conversation.phase_public_results = True
+    db.session.add(FeaturedStatement(conversation_id=conversation.id, polis_statement_id=1,
+                                     statement_text='One', confirmed_by_admin=True))
+    db.session.commit()
+    try:
+        # Read (and cached) before statement 3 was written and approved.
+        with patch('app.PolisServerClient.get_statements', return_value=([], one_two, [])):
+            assert set(app_module._explore_statement_texts(conversation)['all']) == {1, 2}
+        counts = {**COUNTS, 3: {'n_agree': 5, 'n_disagree': 5, 'n_pass': 2, 'n_voters': 12}}
+        with _polis(counts), patch('app.PolisServerClient.get_statements',
+                                   return_value=([], [*one_two, {'tid': 3, 'txt': 'Three'}], [])):
+            response = admin_client.post(
+                f'/api/v1/admin/conversations/{conversation.id}/publication',
+                json={'confirmedPreconditionIds': CONFIRMED},
+            )
+        assert response.status_code == 201, response.get_json()
+        assert conversation.report_filter_snapshot['listed_tids'] == [1, 2, 3]
+        stored = PublishedReport.query.one()
+        for copy in (stored.full_payload, stored.public_payload):
+            assert [row['statementId'] for row in copy['statements']] == [1, 2, 3]
+            assert [row['featuredStatementId'] is not None
+                    for row in copy['statements']] == [True, False, False]
+        # Later moderation in Polis leaves the served report as stored.
+        with patch('app.PolisServerClient.get_statements',
+                   return_value=([], one_two[:1], [{'tid': 3, 'txt': 'Three'}])):
+            served = _report(admin_client, counts)
+        assert [row['statementId'] for row in served['statements']] == [1, 2, 3]
+    finally:
+        app_module._invalidate_phase6_results_cache()
