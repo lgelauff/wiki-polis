@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from app import Phase6ResultsFilter
-from db import AdminRole, AuditEvent, Conversation, db
+from db import AdminRole, AuditEvent, Conversation, FeaturedStatement, db
 from tests.conftest import login
 
 CONFIRMED = [
@@ -15,10 +15,16 @@ CONFIRMED = [
 ]
 
 
-def _in_phase(conversation, route, flag):
+def _in_phase(conversation, route, flag, featured=True):
     conversation.phase_route = route
     if flag:
         setattr(conversation, flag, True)
+    if featured:
+        # The guided move out of Featured selection needs a confirmed featured statement,
+        # and so does publishing early from it (owner, 2026-12-21).
+        db.session.add(FeaturedStatement(
+            conversation_id=conversation.id, polis_statement_id=1, confirmed_by_admin=True,
+        ))
     db.session.commit()
 
 
@@ -243,3 +249,44 @@ def test_the_preview_shows_the_report_on_the_shorter_route_and_changes_nothing(
     db.session.refresh(conversation)
     assert conversation.phase_route == 'default_7'
     assert conversation.closed_at is None
+
+
+def _readiness(client, conversation):
+    lifecycle = client.get(f'/api/v1/admin/conversations/{conversation.id}').get_json()['data']
+    return {row['id']: row['met'] for row in lifecycle['publicationReadiness']['preconditions']}
+
+
+def test_publishing_early_from_featured_selection_needs_a_confirmed_featured_statement(
+    admin_client, conversation,
+):
+    """Owner, 2026-12-21 (#738): the guided move's check applies to publishing early."""
+    _in_phase(conversation, 'default_7', 'phase_personal_results', featured=False)
+    db.session.add(FeaturedStatement(
+        conversation_id=conversation.id, polis_statement_id=2, confirmed_by_admin=False,
+    ))
+    db.session.commit()
+    assert _readiness(admin_client, conversation)['all_featured'] is False
+
+    response = _publish(admin_client, conversation, 'short_results')
+
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'featured_unconfirmed'
+    db.session.refresh(conversation)
+    assert conversation.phase_route == 'default_7'
+    assert conversation.closed_at is None
+    assert AuditEvent.query.count() == 0
+
+    FeaturedStatement.query.filter_by(conversation_id=conversation.id).update(
+        {'confirmed_by_admin': True},
+    )
+    db.session.commit()
+    assert _readiness(admin_client, conversation)['all_featured'] is True
+    assert _publish(admin_client, conversation, 'short_results').status_code == 201
+
+
+def test_the_featured_point_is_only_on_the_early_route_from_featured_selection(
+    admin_client, conversation,
+):
+    _in_phase(conversation, 'default_7', 'phase_cleanup', featured=False)
+    assert 'all_featured' not in _readiness(admin_client, conversation)
+    assert _publish(admin_client, conversation, 'no_informed_vote').status_code == 201

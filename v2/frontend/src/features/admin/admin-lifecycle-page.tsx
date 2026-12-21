@@ -26,7 +26,7 @@ import {useAnnouncer} from './admin-announcer';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
-import {accessPolicyLabel, phaseLabel, routeLabel} from '../../i18n/server-labels';
+import {accessPolicyLabel, phaseLabel, publicationReadinessLabel, routeLabel} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {intlLocale, useDateFormat} from '../../i18n/dates';
 import {AdminParticipantReminder} from './admin-participant-reminder';
@@ -266,10 +266,12 @@ function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, o
     cleanup_reviewed_results: `${base}/report-preview${early ? `?route=${early.route}` : ''}`,
     cleanup_moderated_flagged: `${base}/moderation/flags`,
     cleanup_reviewed_exclusions: `${base}/moderation/people`,
+    all_featured: `${base}/moderation/featured`,
   };
-  const readinessLabel = (id: string, label: string, done: boolean) => !done && readinessHref[id]
-    ? <InternalLink href={readinessHref[id]}>{label}</InternalLink>
-    : label;
+  const readinessLabel = (id: string, serverLabel: string, done: boolean) => {
+    const label = publicationReadinessLabel(msg, id, serverLabel);
+    return !done && readinessHref[id] ? <InternalLink href={readinessHref[id]}>{label}</InternalLink> : label;
+  };
   return <div className="console-section"><div className="console-section-label" style={{color: 'var(--danger)'}}>{msg('adminconv-danger-label')}</div><div className="danger-zone">
     {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview${early ? `?route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-preliminary')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}{lifecycle.capabilities.previewReport && cleanup && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview?mode=final${early ? `&route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-final')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(early ? msg('adminconv-publish-early', escapeHtml(skipped), reportPath, early.skippedPhases.length) : msg('adminconv-publish-irrev', reportPath))} /> : <div className="danger-row-desc">{msg('adminconv-publish-unavailable')}</div>}</div>{cleanup && lifecycle.capabilities.publish ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(early ? msg('adminconv-confirm-publish-early', skipped, early.skippedPhases.length) : msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{readinessLabel(row.id, row.label, confirmed.includes(row.id))}</span></label> : <span className="readiness-label">{readinessLabel(row.id, row.label, row.met === true)} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
     {siteAdmin && <SiteAdminDangerRows conversationId={conversationId} csrfToken={csrfToken} lifecycle={lifecycle} fail={fail} onArchive={onArchive} archivePending={archivePending} />}

@@ -1327,6 +1327,21 @@ def _early_close_route(conv) -> str | None:
     return target
 
 
+def _early_close_featured_unconfirmed(conv) -> bool:
+    """Whether publishing early is blocked because no featured statement is confirmed.
+
+    Owner, 2026-12-21 (#738): publishing early from Featured selection needs the
+    featured statements confirmed, the machine check the guided move out of Featured
+    selection makes (``has_confirmed_featured``). From Cleanup that move is behind us.
+    """
+    if _early_close_route(conv) is None:
+        return False
+    if _phase_sequence_for(conv)[_current_stage_index(conv)]['key'] != 'featured_selection':
+        return False
+    met, _note = _check_confirmed_featured(conv)
+    return not met
+
+
 def _shorten_route_to_report(conv, route: str) -> tuple[str, str]:
     """Take the shorter route and move to its Report phase, as the guided move would."""
     source = _phase_sequence_for(conv)[_current_stage_index(conv)]
@@ -5607,6 +5622,9 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         FeaturedStatement.confirmed_by_admin.is_(True),
         FeaturedStatement.phase6_polis_statement_id.isnot(None),
     ).count()
+    early_from_featured = early_route is not None and (
+        sequence[_current_stage_index(conv)]['key'] == 'featured_selection'
+    )
     reveal = _reveal_context(conv, participation=None)
     biggest_shift = None
     if phase6_results:
@@ -5653,7 +5671,13 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             'preconditions': [
                 {'id': key, 'label': label, 'met': None, 'note': None}
                 for key, label in _PUBLICATION_READINESS
-            ] + [{
+            ] + ([{
+                # Publishing early from Featured selection: the guided move's check (#738).
+                'id': 'all_featured',
+                'label': 'I have selected all featured statements as a representative set',
+                'met': confirmed_featured_count > 0,
+                'note': None,
+            }] if early_from_featured else []) + [{
                 'id': 'phase6_initialized',
                 'label': 'Informed voting round initialized',
                 'met': phase6_ready,
@@ -6613,6 +6637,7 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         audit=record_audit,
         requested_route=body.get('phaseRoute'),
         early_route=_early_close_route(conv),
+        featured_unconfirmed=_early_close_featured_unconfirmed(conv),
         shorten_route=_shorten_route_to_report,
         sync_visibility=_sync_vis_type,
     )

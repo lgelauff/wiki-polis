@@ -223,6 +223,10 @@ class PublicationRouteRefused(RuntimeError):
     pass
 
 
+class PublicationFeaturedUnconfirmed(RuntimeError):
+    pass
+
+
 class ScheduleUnavailable(RuntimeError):
     pass
 
@@ -529,13 +533,15 @@ def publish_final_report(
     required_precondition_ids: set[str], confirmed_precondition_ids: set[str],
     phase6_required: bool, publish, session, invalidate_results, audit,
     requested_route: str | None = None, early_route: str | None = None,
-    shorten_route=None, sync_visibility=None,
+    shorten_route=None, sync_visibility=None, featured_unconfirmed: bool = False,
 ) -> None:
     """Publish the final report; with ``requested_route``, publish early (#738).
 
     Publishing early is allowed only towards ``early_route``, the shorter route the
     caller computed for the current phase. It sets that route and moves to the Report
-    phase as the guided move would, then publishes as at the end.
+    phase as the guided move would, then publishes as at the end. ``featured_unconfirmed``
+    is the caller's check that publishing early from Featured selection needs a confirmed
+    featured statement, as the guided move out of that phase does (owner, 2026-12-21).
     """
     if not conversation.active:
         raise ConversationClosed()
@@ -550,6 +556,8 @@ def publish_final_report(
     missing = sorted(required_precondition_ids - confirmed_precondition_ids)
     if missing:
         raise PublicationReadinessUnconfirmed(missing)
+    if requested_route is not None and featured_unconfirmed:
+        raise PublicationFeaturedUnconfirmed()
     if (requested_route is None and phase6_required
             and not conversation.phase6_polis_conversation_id):
         raise PublicationPhase6Missing()

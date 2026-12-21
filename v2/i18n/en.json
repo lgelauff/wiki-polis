@@ -1052,7 +1052,7 @@
     "adminconv-cleanup-li2": "Moderated any remaining flagged statements from the informed opinion round",
     "adminconv-cleanup-li3": "Reviewed participant exclusions",
     "adminconv-cleanup-li4": "Written or reviewed the report introduction text",
-    "adminconv-cleanup-p6": "Phase 6 initialized",
+    "adminconv-cleanup-p6": "Informed opinion round set up",
     "adminconv-delete-title": "Delete empty consultation",
     "adminconv-delete-desc": "Deletes the local consultation after deactivating and hiding it in Polis.",
     "adminconv-delete-unverified": "Disabled because the response data in Polis could not be verified.",
