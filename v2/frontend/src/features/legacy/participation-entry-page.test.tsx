@@ -94,6 +94,20 @@ test('an unticked consent box sends no join, and a ticked one sends the tick (#3
   expect(bodies[0]).toMatchObject({consent: true, pseudonym: PSEUDONYM});
 });
 
+test('under qqx, an unticked consent box explains itself in the catalogue, not the browser (#454 h)', async () => {
+  // The browser's own required-field bubble follows the browser's language, not the page's.
+  renderAsQqx();
+  serveJoinEntry();
+  renderJoin();
+  await joinForm();
+  const box = document.getElementById('consent-check') as HTMLInputElement;
+  expect(box.checkValidity()).toBe(false);
+  expect(box.validationMessage).toMatch(/^\(.+\)$/);
+  fireEvent.click(box);
+  expect(box.checkValidity()).toBe(true);
+  expect(box.validationMessage).toBe('');
+});
+
 test('the join screen renders its copy from the catalogue', async () => {
   renderJoin();
   expect(await screen.findByText(testMessages['accept-choose-pseudonym']!)).toBeVisible();

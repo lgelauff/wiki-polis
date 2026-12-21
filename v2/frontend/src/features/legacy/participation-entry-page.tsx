@@ -271,6 +271,13 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
   // A code account has no Wikimedia username, so it ticks the variant without that clause
   // (#454b). The server records the same key per account kind (services/participations.py).
   const consentKey = voucher ? 'accept-consent-voucher' : 'accept-consent';
+  // The unticked box explains itself in the page's language (#454 h): the browser's own
+  // required-field bubble follows the browser's language instead. `required` stays, for
+  // assistive technology and as the rule a browser without this message still applies.
+  const consentBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    consentBox.current?.setCustomValidity(consent ? '' : msg('accept-consent-required'));
+  }, [consent, msg]);
   const [status, setStatus] = useState('');
   const reroll = useMutation({
     mutationFn: () => getPseudonymSuggestions(data.conversation.slug),
@@ -405,7 +412,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
           </div>
 
           <label className="consent-label" id="consent-label" htmlFor="consent-check" style={{marginTop: '1.25rem'}}>
-            <input type="checkbox" name="consent" id="consent-check" value="1" required aria-required="true" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+            <input ref={consentBox} type="checkbox" name="consent" id="consent-check" value="1" required aria-required="true" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
             <span>{msg(consentKey)}</span>
           </label>
           {formError && <p className="error" id="accept-error" role="alert">{formError}</p>}

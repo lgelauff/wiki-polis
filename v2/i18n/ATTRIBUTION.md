@@ -28,6 +28,7 @@ Chosen from MediaWiki's catalogue to replace wording of our own.
 | `forbidden-elig-try-again` | `Try again` | OOUI | [`ooui-dialog-process-retry`](https://github.com/wikimedia/oojs-ui/blob/master/i18n/en.json) | MIT | en |
 | `base-dismiss` | `Close` | MediaWiki core (Codex messages) | [`cdx-message-dismiss-button-label`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/codex/en.json) | GPL-2.0-or-later | en, nl |
 | `base-skip-to-content` | `Jump to content` | Vector skin | [`vector-jumptocontent`](https://github.com/wikimedia/mediawiki-skins-Vector/blob/master/i18n/en.json) | GPL-2.0-or-later | en, nl |
+| `accept-consent-required` | `This value is required.` | MediaWiki core | [`htmlform-required`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en |
 | `common-loading` | `Loading…` | MobileFrontend | [`mobile-frontend-loading-message`](https://github.com/wikimedia/mediawiki-extensions-MobileFrontend/blob/master/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `common-opens-in-new-tab` | `(opens in new window)` | MediaWiki core | [`newwindow`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/en.json) | GPL-2.0-or-later | en, nl |
 | `adminconv-countdown-days` | `$1 d` | MediaWiki core | [`days-abbrev`](https://github.com/wikimedia/mediawiki/blob/master/languages/i18n/datetime/en.json) | GPL-2.0-or-later | en |
