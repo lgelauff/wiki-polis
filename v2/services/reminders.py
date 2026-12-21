@@ -53,6 +53,12 @@ MIN_UNANSWERED_THRESHOLD = 5
 UNANSWERED_PHASES = ('submission',)
 
 
+def mail_title(conversation) -> str:
+    """The name reminders and the updates download use for a consultation (#688): its
+    short title when the organizer gave one, else its full title."""
+    return (getattr(conversation, 'short_title', None) or '').strip() or conversation.title
+
+
 def can_send_reminders(participant: Participant | None, conversation,
                        *, admin_usernames: Iterable[str] = ()) -> bool:
     """Super admins only, hardcoded. Organizers come later as a code change."""

@@ -26,6 +26,8 @@ checking who the bot should reach, and for sending an update by hand. Rules:
   empty when no such phase is open: there is nothing to count. It says ``error`` when
   the number could not be looked up (Polis's database gave no answer, or the server
   cannot tell who is who there): never a 0 on a guess, and the file is made all the same.
+- short_title (#688): the consultation's short title, or its full title when it has none,
+  the same on every row, so a mail text can name the consultation as reminders do.
 - Nothing is kept: the file is built in memory for one request.
 """
 
@@ -39,7 +41,9 @@ from datetime import datetime
 from db import Participant, Participation, ReminderOptIn
 from services.access import is_demo_conversation
 from services.informed_voting import votable_statement_ids
-from services.reminders import PHASE_CLOSING, PHASE_OPENED, RESULTS, eligible_participations
+from services.reminders import (
+    PHASE_CLOSING, PHASE_OPENED, RESULTS, eligible_participations, mail_title,
+)
 
 FILE_CSV = 'csv'
 FILE_TALK_LIST = 'talk_list'
@@ -51,7 +55,7 @@ FILES = (FILE_CSV, FILE_TALK_LIST)
 UPDATE_TYPES = (PHASE_OPENED, PHASE_CLOSING, RESULTS)
 
 CSV_COLUMNS = ('username', 'agreed_to_wiki_mail', 'agreed_to_talk_page', 'consultation',
-               'made_utc', 'statements_left')
+               'made_utc', 'statements_left', 'short_title')
 # In the statements_left cell of someone whose number could not be looked up (#689).
 LEFT_ERROR = 'error'
 # A spreadsheet program reads a cell that starts with one of these as a formula.
@@ -191,6 +195,8 @@ def _csv(conversation, people: list[Agreed], made_at: datetime) -> bytes:
             spreadsheet_safe(conversation.slug),
             made,
             '' if person.left is None else str(person.left),
+            # For a mail text (#688): the short title, else the full title.
+            spreadsheet_safe(mail_title(conversation)),
         ])
     # With a byte order mark: without it Excel reads the file in the local 8-bit
     # encoding and garbles every username outside ASCII.
