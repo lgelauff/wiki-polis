@@ -52,7 +52,7 @@ Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-
 
 ## What figures can be shown
 
-The rules below about excluded participants describe what happens when the moderation filter leaves a participant out. Today nothing does: blocking someone does not remove the votes they already cast *(pending)*. Hidden statements are left out.
+The rules below about excluded participants describe what happens when the moderation filter leaves a participant out. Today nothing does: blocking someone does not remove the votes they already cast, and that is intended (owner decision 2026-12-21). Hidden statements are left out.
 
 - **Minimum base.** An opinion figure and anything derived from it are withheld if its own base is below 10. For a percentage of responses, the base is all responses. For an agreement share or label, use agree plus disagree. For a group, use its member count. For a shift, apply the floor to each round separately.
 - **Rounding (final report).** After close, percentages are whole numbers, rounded once from integer counts, with ties rounded away from zero. Calculate shifts from the exact shares and round the difference once, also with ties away from zero, so a shift of −12.5 points shows as −13 and +12.5 as +13. This replaces the “round half up” of the earlier decision (D1); for percentages, which are never negative, the two agree.

@@ -528,10 +528,9 @@ its own section above.)
 exclusion sets applied uniformly across all result surfaces:
 - `excluded_tids` — Phase 6 Polis tids suppressed post-init (de-featured statements whose
   `phase6_polis_statement_id` was moderated to `mod = -1`).
-- `excluded_pids` — Polis participant pids suppressed. **Always empty today:** blocking
-  someone (`conversation_bans`) does not fill it, so votes already cast by a blocked
-  participant still count in every figure. *(pending — connecting blocks to this set is not
-  built.)*
+- `excluded_pids` — Polis participant pids suppressed. **Always empty today, on purpose:**
+  blocking someone (`conversation_bans`) does not fill it, because votes already cast by a
+  blocked participant keep counting in every figure (owner decision 2026-12-21).
 
 **Result surfaces.** Who may see each one, and when, is in
 [`spec_results-access.md`](spec_results-access.md). In `app.py`:
