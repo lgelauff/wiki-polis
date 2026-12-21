@@ -274,7 +274,7 @@ def _mail(client, name: str, *, subject: str, text: str, summary: str) -> str:
 
 
 def _post(client, name: str, *, subject: str, text: str, summary: str) -> str:
-    """As the platform's reminders post (services/reminder_sender.py, LiveSender._talk)."""
+    """As the platform's reminders post (services/reminder_sender.py, the talk-page send)."""
     if not client.talk_page_allows_bot(name) or client.talk_page_opted_out(name):
         return NOBOTS
     client.post_talk_section(name, title=subject, text=f'{text} ~~~~', summary=summary)
