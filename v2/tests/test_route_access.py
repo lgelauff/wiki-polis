@@ -124,6 +124,8 @@ ROUTE_ACCESS = {
     ('PUT', f'{_CONV}/phases'): SITE_ADMIN,
     ('POST', f'{_CONV}/publication'): ORGANIZER,
     ('GET', f'{_CONV}/report-preview'): ORGANIZER,
+    # Regenerating the published report (#759).
+    ('POST', f'{_PART}/results/regeneration'): SITE_ADMIN,
     ('GET', f'{_CONV}/reminder-dry-run'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-dry-runs'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-staff-sends'): SITE_ADMIN,
@@ -303,6 +305,7 @@ NO_BODY = {
     ('POST', f'{_CONV}/access-code-batches/<int:batch_id>/withdrawal'),
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'),
     ('POST', '/api/v1/reminder-mail-check'),
+    ('POST', f'{_PART}/results/regeneration'),
 }
 HEADERS = {('POST', f'{_PART}/statements'): {'Idempotency-Key': 'route-access-0001'}}
 
@@ -535,7 +538,9 @@ def _expectations(key, world):
     """(caller, consultation, expected) for every call this route gets."""
     rule = ROUTE_ACCESS[key]
     calls = []
-    if key[1].startswith(_ADMIN):
+    # A site-admin act on a participant-facing path (#759, report regeneration) is
+    # called as the admin routes are.
+    if key[1].startswith(_ADMIN) or rule == SITE_ADMIN:
         for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER, ORGANIZER_OTHER,
                        AS_MODERATOR, AS_ORGANIZER, AS_SITE_ADMIN):
             expected = {SIGNED_OUT: UNAUTHORIZED, PRACTICE: UNAUTHORIZED,
