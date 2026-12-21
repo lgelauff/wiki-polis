@@ -5491,13 +5491,14 @@ def _run_participant_reminder_api_payload(conv_id: int, reminder_id: int) -> dic
 def _updates_download_actor() -> 'Participant':
     """The site admin behind a download of who agreed to updates (#323).
 
-    Stricter than `_is_global_admin()`: only the database flag `Participant.is_global_admin`
-    counts. A username that is a site admin through the server configuration alone
-    (`ADMIN_USERS`) is refused until the flag is granted, so every download has a
-    participant row as its actor. A practice session is not a sign-in.
+    Any site admin by `_is_global_admin()`: the database flag `Participant.is_global_admin`
+    or a username in the server configuration (`ADMIN_USERS`). A configured site admin
+    cannot be given the flag (`GlobalAdminAlreadyConfigured`), so the configuration must
+    count here too. The actor must still be a signed-in participant row, so every download
+    has a participant id in its audit row. A practice session is not a sign-in.
     """
     participant = _current_participant()
-    if participant is None or participant.is_demo or not participant.is_global_admin:
+    if participant is None or participant.is_demo or not _is_global_admin(participant):
         _refuse_admin()
     return participant
 

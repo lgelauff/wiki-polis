@@ -1,9 +1,10 @@
 import {useId, useState} from 'react';
 import {useMutation, useQuery} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {postUpdatesDownload, updatesDownloadQuery} from '../../api/queries';
-import {useMessage} from '../../i18n/messages';
+import {type Message, useMessage} from '../../i18n/messages';
 import {useAnnounce} from './admin-announcer';
 
 type FileKind = components['schemas']['UpdatesDownloadRequest']['file'];
@@ -21,6 +22,13 @@ function saveFile(blob: Blob, filename: string) {
   link.remove();
   // Not at once: some browsers start the download only after this task ends.
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A refusal says who may download; any other failure is the generic one. */
+function failure(msg: Message, error: unknown): string {
+  const refused = error instanceof ApiContractError
+    && (error.code === 'forbidden' || error.code === 'unauthorized');
+  return msg(refused ? 'admin-updates-download-refused' : 'adminconv-command-failed');
 }
 
 /** Site admins only (#323): who agreed to updates for this one consultation, as two
@@ -42,8 +50,8 @@ export function AdminUpdatesDownload({conversationId, csrfToken}: {conversationI
       const {blob, filename} = await postUpdatesDownload(conversationId, file, csrfToken);
       saveFile(blob, filename);
     },
-    onError: () => {
-      announce?.(msg('adminconv-command-failed'), 'assertive');
+    onError: (error) => {
+      announce?.(failure(msg, error), 'assertive');
       // The counts may have changed since the section was opened.
       void query.refetch();
     },
@@ -61,7 +69,7 @@ export function AdminUpdatesDownload({conversationId, csrfToken}: {conversationI
     <div className="console-section-label">{msg('admin-updates-download-heading')}</div>
     <details className="phase-advanced" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{msg('admin-updates-download-summary')}</summary>
-      {open && (query.isError ? <p className="admin-error">{msg('adminconv-command-failed')}</p>
+      {open && (query.isError ? <p className="admin-error">{failure(msg, query.error)}</p>
         : !counts ? <p className="muted">{msg('common-loading')}</p>
         : <div style={{marginTop: '.75rem'}}>
           <div id={describedBy}>
@@ -73,7 +81,7 @@ export function AdminUpdatesDownload({conversationId, csrfToken}: {conversationI
             {button('csv', msg('admin-updates-download-btn-csv'))}
             {counts.talk > 0 && button('talk_list', msg('admin-updates-download-btn-talk'))}
           </p>}
-          {download.isError && <p className="admin-error">{msg('adminconv-command-failed')}</p>}
+          {download.isError && <p className="admin-error">{failure(msg, download.error)}</p>}
         </div>)}
     </details>
   </div>;
