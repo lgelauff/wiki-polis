@@ -665,6 +665,38 @@ class CopiedStatement(db.Model):
     )
 
 
+class PublishedReport(db.Model):
+    """The published final report, as it stood at publication (#759).
+
+    Written once when the report is published, and replaced only when a site admin
+    regenerates it. The report page is then served from these copies, not computed again,
+    so moderation after publication no longer changes what readers see or quote.
+
+    Two copies of the report payload (the API's ``ResultsReport``), each built for a reader
+    who did not join: ``full_payload`` as an organizer reads it (exact counts, groups,
+    arguments, the per-group meta table), ``public_payload`` as the public reads it. A
+    reader's own answers are never stored: they are added per request. Aggregates and the
+    texts the report shows anyway, never a name, vote or pid.
+    """
+    __tablename__ = 'published_reports'
+
+    id              = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer,
+                                db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                nullable=False)
+    full_payload    = db.Column(db.JSON, nullable=False)
+    public_payload  = db.Column(db.JSON, nullable=False)
+    # When this copy was made: at publication, or at the last regeneration.
+    built_at        = db.Column(db.DateTime, nullable=False,
+                                default=lambda: datetime.now(timezone.utc))
+    # Set by a site admin's regeneration; None while the copy is the one made at publication.
+    regenerated_at  = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        db.UniqueConstraint('conversation_id', name='uq_published_reports_conversation'),
+    )
+
+
 # ── Vouchers (#368) ───────────────────────────────────────────────────────────
 
 # unused -> redeemed (claimed atomically, then resumes its account) -> revoked.

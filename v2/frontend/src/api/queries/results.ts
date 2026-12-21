@@ -50,3 +50,13 @@ export const resultsReportQuery = (slug: string) => queryOptions({
   ).data,
   staleTime: 30_000,
 });
+
+/** Site admins only (#759): rebuild the stored published report from today's data. */
+export async function regenerateResultsReport(slug: string, csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/results/regeneration', {
+      params: {path: {slug}},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}

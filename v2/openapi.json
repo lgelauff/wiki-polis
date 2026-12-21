@@ -645,13 +645,29 @@
       "get": {
         "operationId": "getResultsReport",
         "summary": "Return privacy-safe preliminary or final aggregate results",
-        "description": "Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report.",
+        "description": "Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report. A final report is served from the copy stored at publication (#759, frozen true), with only the reader's own answers, pseudonym, reveal state and links added per request; a report published before reports were stored is computed live (frozen false).",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
           "200": {"description": "Aggregate results report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
           "401": {"description": "Authentication required before close", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "409": {"description": "Results are not published", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
+    "/conversations/{slug}/results/regeneration": {
+      "post": {
+        "operationId": "createResultsReportRegeneration",
+        "summary": "Rebuild the stored published report from today's data (site admins only)",
+        "description": "Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.",
+        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
+        "responses": {
+          "200": {"description": "The regenerated report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Site admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No such consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "The report is not published", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Moderation data unavailable; the stored report is unchanged and regeneration can be retried", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -2441,7 +2457,7 @@
         "additionalProperties": false,
         "properties": {
           "occurredAt": {"type": ["string", "null"], "format": "date-time"},
-          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting", "StatementCorrected"]},
+          "action": {"type": "string", "enum": ["Banned", "Unbanned", "StatementApproved", "StatementRejected", "StatementWaiting", "StatementsApprovedBySetting", "StatementCorrected", "ReportRegenerated"]},
           "pseudonym": {"type": ["string", "null"], "description": "Ban rows only. Statement rows never name a participant (#549 part a)."},
           "statementId": {"type": ["integer", "null"], "description": "A moderator's decision on one statement: its number."},
           "statementText": {"type": ["string", "null"], "description": "The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read."},
@@ -3199,6 +3215,8 @@
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "publication": {"type": "string", "enum": ["preliminary", "final", "preview"]},
+          "frozen": {"type": "boolean", "description": "Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews."},
+          "regeneratedAt": {"type": "string", "format": "date-time", "description": "Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated."},
           "notPublished": {"type": "boolean", "const": true, "description": "Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else."},
           "resultsAvailable": {"type": "boolean"},
           "openedAt": {"type": "string", "format": "date-time"},
@@ -3609,7 +3627,8 @@
           "self": {"type": "string"},
           "conversation": {"type": "string"},
           "about": {"type": "string"},
-          "identityReveal": {"type": "string"}
+          "identityReveal": {"type": "string"},
+          "regenerate": {"type": "string", "description": "Published report, site admins only (#759): POST here to rebuild the stored report from today's data."}
         }
       },
       "ArgumentMappingResponse": {

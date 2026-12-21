@@ -3,12 +3,14 @@ app.py — Flask application for wiki-polis v2.
 """
 
 import base64
+import copy
 import click
 import dataclasses
 import functools
 import hashlib
 import hmac
 import html
+import json
 import os
 import random
 import re
@@ -44,7 +46,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
-                Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
+                Participation, PublishedReport, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
                 StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
@@ -79,7 +81,8 @@ from services.informed_voting import build_informed_voting_state
 from services import meta_report, opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services import answer_views, statement_families
-from services.results_report import ReportPublished, build_results_report
+from services.results_report import (ReportPublished, build_results_report, mark_own_answers,
+                                     stored_report_takes_own_answers, utc_iso)
 from services.intermediate_results import build_intermediate_results
 from services.invites import (
     InvitationNotInConversation, InvitationsClosed, InvitationsNotInEffect,
@@ -3971,22 +3974,151 @@ def _snapshot_meta_report(conv) -> None:
 def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
-    phases = _report_phase_timeline(conv)
     if conv.closed_at:
         participation = _results_participation(conv, participant)
-    else:
+        # The report as stored at publication (#759); a report published before reports
+        # were stored, or whose copy could not be made, is computed live as before.
+        stored = PublishedReport.query.filter_by(conversation_id=conv.id).first()
+        if stored is not None:
+            return _stored_report_payload(conv, stored, participant, participation)
+    phases = _report_phase_timeline(conv)
+    if not conv.closed_at:
         _check_conversation_access(conv, participant, allow_access_lost_read=True)
         participation = _require_results_participation(conv, participant)
         if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
     reveal = _reveal_context(conv, participation)
-    return _build_results_report_payload(
+    payload = _build_results_report_payload(
         conv, participant=participant, participation=participation,
         can_organize=_can_organize(conv, participant), phases=phases,
         self_link=url_for('api_v1.get_results_report', slug=slug),
         conversation_link=_path_conversation(slug),
         identity_reveal_link=_path_conversation(slug, page='reveal') if reveal else None,
     )
+    if conv.closed_at:
+        # Computed live: published before reports were stored, or the copy failed (#759).
+        payload['frozen'] = False
+        if _is_global_admin():
+            payload['links']['regenerate'] = url_for(
+                'api_v1.create_results_report_regeneration', slug=slug)
+    return payload
+
+
+def _build_published_report_copies(conv) -> tuple[dict, dict]:
+    """The published report's two stored copies (#759): (organizers', public).
+
+    Both are built as the published report is served to a reader who did not join, so
+    neither holds anyone's own answers, pseudonym or reveal state; those are added per
+    request. A JSON round trip gives plain copies, never rows a builder or cache holds.
+    """
+    common = {
+        'participant': None, 'participation': None,
+        'phases': _report_phase_timeline(conv),
+        'self_link': url_for('api_v1.get_results_report', slug=conv.slug),
+        'conversation_link': _path_conversation(conv.slug),
+        'identity_reveal_link': None,
+    }
+    full = _build_results_report_payload(conv, can_organize=True, **common)
+    public = _build_results_report_payload(conv, can_organize=False, **common)
+    return json.loads(json.dumps(full)), json.loads(json.dumps(public))
+
+
+def _store_published_report(conv, *, regenerated: bool) -> None:
+    """Build the published report and store it, replacing an earlier copy (#759).
+
+    Commits the session, and with it whatever the caller changed on ``conv`` (the
+    regeneration's new moderation snapshot), so the copy and its inputs land together.
+    """
+    full, public = _build_published_report_copies(conv)
+    row = PublishedReport.query.filter_by(conversation_id=conv.id).first()
+    if row is None:
+        row = PublishedReport(conversation_id=conv.id)
+        db.session.add(row)
+    now = datetime.now(timezone.utc)
+    row.full_payload = full
+    row.public_payload = public
+    row.built_at = now
+    # A regeneration shows its date as the publication date (owner, #759).
+    row.regenerated_at = now if regenerated else None
+    db.session.commit()
+
+
+def _stored_report_payload(conv, stored: PublishedReport, participant, participation) -> dict:
+    """The stored final report (#759) for this reader.
+
+    Organizers and site admins read the organizers' copy, participants the same copy
+    without the per-group meta table, everyone else the public copy, as
+    ``_build_results_report_payload`` decides for a live report. What belongs to this
+    reader is added per request, by the live report's rules: their own answers, the
+    answer-pair tables' own-responses floor (B3-P30), pseudonym, reveal state and links.
+    """
+    slug = conv.slug
+    can_organize = _can_organize(conv, participant)
+    full_view = participation is not None or can_organize
+    payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
+    if not can_organize:
+        payload.pop('metaStatementsByGroup', None)
+    if participation is not None:
+        if 'answerPairs' in payload and not _gave_enough_responses_for_tables(conv, participant):
+            del payload['answerPairs']
+        if stored_report_takes_own_answers(payload):
+            marked = _with_own_answers(
+                conv, participant,
+                {'statements': [{'fs_id': item['featuredStatementId']}
+                                for item in payload['statements']]},
+                with_explore='answerChanges' in payload,
+            )
+            if marked.get('personal_lens_available'):
+                mark_own_answers(payload, {row['fs_id']: row for row in marked['statements']})
+    reveal = _reveal_context(conv, participation)
+    payload['viewer'] = {
+        'participating': participation is not None,
+        'pseudonym': participation.pseudonym if participation else None,
+        'revealState': reveal['state'] if reveal else None,
+    }
+    links = {
+        'self': url_for('api_v1.get_results_report', slug=slug),
+        'conversation': _path_conversation(slug),
+        'about': _path_conversation(slug, page='about'),
+    }
+    if reveal:
+        links['identityReveal'] = _path_conversation(slug, page='reveal')
+    if _is_global_admin():
+        links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
+    payload['links'] = links
+    payload['frozen'] = True
+    if stored.regenerated_at is not None:
+        payload['regeneratedAt'] = utc_iso(stored.regenerated_at)
+    return payload
+
+
+def _regenerate_results_report_api_payload(slug: str) -> dict:
+    """Rebuild a published report from today's data and store it (#759): site admins only.
+
+    The moderation snapshot and the meta statements are taken again as at publication,
+    from the current moderation, and the stored copy is replaced; the closing date stays,
+    the report shows the regeneration's date as its publication date. Logged in the
+    moderation log as who and when. Also gives a report published before reports were
+    stored its first stored copy.
+    """
+    if not _is_global_admin():
+        _refuse_admin()
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    if not conv.closed_at:
+        abort(409, description='The report is not published.')
+    _invalidate_phase6_results_cache(conv)
+    try:
+        _snapshot_report_filter(conv)
+        _snapshot_meta_report(conv)
+        _store_published_report(conv, regenerated=True)
+    except Exception:
+        db.session.rollback()
+        raise
+    _invalidate_phase6_results_cache(conv)
+    # Ids only (record_audit's privacy contract).
+    record_audit('report.regenerate', conv_id=conv.id,
+                 target_type='conversation', target_id=conv.id)
+    return _results_report_api_payload(slug)
 
 
 def _build_results_report_payload(
@@ -6616,6 +6748,15 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         shorten_route=_shorten_route_to_report,
         sync_visibility=_sync_vis_type,
     )
+    # Store the report as published (#759). Publication is done and stays done: a copy
+    # that cannot be made now leaves the report computed live, and a site admin's
+    # Regenerate makes it later.
+    try:
+        _store_published_report(conv, regenerated=False)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            'Could not store the published report of conversation %s', conv.id)
     return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
 
 
@@ -7221,6 +7362,7 @@ def _delete_local_conversation(conv: Conversation) -> None:
 
     # Explicitly: SQLite here runs without foreign-key cascades (#600).
     StatementRevision.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
+    PublishedReport.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
 
     provenance_ids = [
         row[0] for row in db.session.query(StatementProvenance.id)
@@ -7389,6 +7531,10 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
         elif event.operation == moderation_log.POLICY_CHANGE:
             row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
+        elif event.operation == moderation_log.REPORT_REGENERATION:
+            # Who regenerated the published report, and when (#759): no participant, no
+            # statement.
+            row['action'] = moderation_log.REPORT_REGENERATION_ACTION
         else:
             row['action'] = 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
             row['pseudonym'] = pseudonyms.get(target_id) or None
@@ -8841,6 +8987,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         submit_informed_vote=_informed_vote_api_payload,
         resolve_intermediate_results=_intermediate_results_api_payload,
         resolve_results_report=_results_report_api_payload,
+        regenerate_results_report=_regenerate_results_report_api_payload,
         resolve_admin_catalog=_admin_catalog_api_payload,
         resolve_admin_home=_admin_home_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,

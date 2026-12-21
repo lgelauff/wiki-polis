@@ -194,8 +194,9 @@ function ModerationLog({slug}: {slug: string}) {
                 <tr key={`${event.occurredAt}-${event.pseudonym}-${event.statementId}-${index}`}>
                   {!data.anonymized && <td className="muted">{event.occurredAt && <time dateTime={event.occurredAt}>{dates.dateTime(event.occurredAt)}</time>}</td>}
                   <td>{moderationAction(msg, event.action)}</td>
-                  {/* A statement row has no participant: its author is never shown (#549). */}
-                  <td>{statementRow(event) ? null : data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
+                  {/* A statement row has no participant: its author is never shown (#549). Nor has a
+                      regenerated report (#759). */}
+                  <td>{statementRow(event) || event.action === 'ReportRegenerated' ? null : data.anonymized ? msg('modlog-participant') : event.pseudonym ?? <span className="muted">{msg('modlog-unknown')}</span>}</td>
                   <td>{event.statementId}</td>
                   <td>{event.statementText !== null ? <bdi className="modlog-statement-text">{event.statementText}</bdi>
                     : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount)

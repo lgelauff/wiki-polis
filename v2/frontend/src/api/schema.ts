@@ -594,11 +594,31 @@ export interface paths {
         };
         /**
          * Return privacy-safe preliminary or final aggregate results
-         * @description Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report.
+         * @description Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report. A final report is served from the copy stored at publication (#759, frozen true), with only the reader's own answers, pseudonym, reveal state and links added per request; a report published before reports were stored is computed live (frozen false).
          */
         get: operations["getResultsReport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{slug}/results/regeneration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild the stored published report from today's data (site admins only)
+         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
+         */
+        post: operations["createResultsReportRegeneration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3126,7 +3146,7 @@ export interface components {
             /** Format: date-time */
             occurredAt: string | null;
             /** @enum {string} */
-            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected";
+            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting" | "StatementCorrected" | "ReportRegenerated";
             /** @description Ban rows only. Statement rows never name a participant (#549 part a). */
             pseudonym: string | null;
             /** @description A moderator's decision on one statement: its number. */
@@ -3588,6 +3608,13 @@ export interface components {
             title: string;
             /** @enum {string} */
             publication: "preliminary" | "final" | "preview";
+            /** @description Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews. */
+            frozen?: boolean;
+            /**
+             * Format: date-time
+             * @description Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated.
+             */
+            regeneratedAt?: string;
             /**
              * @description Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else.
              * @constant
@@ -3888,6 +3915,8 @@ export interface components {
             conversation: string;
             about: string;
             identityReveal?: string;
+            /** @description Published report, site admins only (#759): POST here to rebuild the stored report from today's data. */
+            regenerate?: string;
         };
         ArgumentMappingResponse: {
             data: components["schemas"]["ArgumentMapping"];
@@ -6154,6 +6183,73 @@ export interface operations {
             };
             /** @description Results are not published */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createResultsReportRegeneration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The regenerated report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsReportResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such consultation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The report is not published */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Moderation data unavailable; the stored report is unchanged and regeneration can be retried */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -123,6 +123,7 @@ def create_api_v1_blueprint(
     submit_informed_vote: Callable[[str, int, str], dict],
     resolve_intermediate_results: Callable[[str], dict],
     resolve_results_report: Callable[[str], dict],
+    regenerate_results_report: Callable[[str], dict],
     resolve_admin_catalog: Callable[[], dict],
     resolve_admin_home: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
@@ -628,6 +629,14 @@ def create_api_v1_blueprint(
     def get_results_report(slug: str):
         return _no_store(jsonify({
             'data': resolve_results_report(slug),
+        }))
+
+    @bp.post('/conversations/<slug>/results/regeneration')
+    @limiter.limit('10 per minute')
+    def create_results_report_regeneration(slug: str):
+        # Site admins only (#759): rebuilds the stored published report from today's data.
+        return _no_store(jsonify({
+            'data': regenerate_results_report(slug),
         }))
 
     @bp.get('/conversations/<slug>/intermediate-results')
