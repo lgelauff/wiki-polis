@@ -47,8 +47,7 @@ is wikitext: [[links]], {{templates}} and ''italics'' work as in any edit. On a 
 
     python3 v2/tools/mail_from_updates_csv.py --csv who.csv --message msg.txt --subject "..."
     python3 v2/tools/mail_from_updates_csv.py --to YourName --message msg.txt --subject "..." --send
-    python3 v2/tools/mail_from_updates_csv.py --channel talk --csv who.csv --message msg.txt \
-        --subject "..." --summary "..."
+    python3 v2/tools/mail_from_updates_csv.py --channel talk --csv who.csv --message msg.txt --subject "..."
 
 It asks for the bot password (Account@label and password) without showing it; typing it
 on the command line would keep it in your shell history. --check-login makes a dry run log
