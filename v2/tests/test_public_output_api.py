@@ -67,6 +67,9 @@ def test_public_moderation_log_excludes_ids_and_private_notes(
         'scope': 'conversation',
         'actor': 'adminuser',
         'actorKind': None,
+        'statementId': None,
+        'statementText': None,
+        'statementCount': None,
     }]
     serialized = json.dumps(data)
     assert 'private moderator note' not in serialized

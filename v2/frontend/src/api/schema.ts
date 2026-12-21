@@ -3032,8 +3032,15 @@ export interface components {
             /** Format: date-time */
             occurredAt: string | null;
             /** @enum {string} */
-            action: "Banned" | "Unbanned";
+            action: "Banned" | "Unbanned" | "StatementApproved" | "StatementRejected" | "StatementWaiting" | "StatementsApprovedBySetting";
+            /** @description Ban rows only. Statement rows never name a participant (#549 part a). */
             pseudonym: string | null;
+            /** @description A moderator's decision on one statement: its number. */
+            statementId: number | null;
+            /** @description The statement's text: for the consultation's staff always, for everyone else only while the statement is approved. Null when the voting service could not be read. */
+            statementText: string | null;
+            /** @description StatementsApprovedBySetting: how many waiting statements the setting change approved. */
+            statementCount: number | null;
             /** @enum {string} */
             scope: "conversation";
             actor: string | null;

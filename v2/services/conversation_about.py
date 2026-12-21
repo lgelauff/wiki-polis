@@ -3,8 +3,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from db import (Argument, ArgumentVote, AuditEvent, Conversation, FeaturedStatement,
+from db import (Argument, ArgumentVote, Conversation, FeaturedStatement,
                 Participant, Participation, db)
+from services import moderation_log
 from services.reporting_rules import participant_count
 from services.conversation_lanes import participant_can_act, scheduled_transition
 
@@ -167,11 +168,9 @@ def build_conversation_about(
         )
         if participation and participant else None
     )
+    # The same rule as the log's rows, so the count says how many rows the page lists.
     moderation_log_count = (
-        AuditEvent.query.filter(
-            AuditEvent.conversation_id == conversation.id,
-            AuditEvent.operation.in_(('participant.ban', 'participant.unban')),
-        ).count()
+        moderation_log.listed_count(conversation.id)
         if participation or moderation_log_staff else None
     )
     return ConversationAbout(

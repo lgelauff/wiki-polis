@@ -51,6 +51,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import similar_statements, statement_checks
+from services import moderation_log
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -2775,11 +2776,14 @@ def _moderation_log_api_payload(slug: str) -> dict:
                 'occurredAt': None if anonymized else utc_iso(row['ts']),
                 'action': row['action'],
                 'pseudonym': None if anonymized else row['pseudonym'],
+                'statementId': row['statement_id'],
+                'statementText': row['statement_text'],
+                'statementCount': row['statement_count'],
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
             }
-            for row in _conversation_ban_log_rows(conv)
+            for row in _moderation_log_rows(conv, staff=staff)
         ],
         'links': {
             'self': url_for('api_v1.get_moderation_log', slug=slug),
@@ -5511,7 +5515,8 @@ def _admin_termination_api_payload(conv_id: int) -> dict:
 
 
 def _load_statement_buckets(conv: Conversation):
-    """The upstream (pending, approved, hidden) statement rows, or None."""
+    """(pending, approved, hidden) from the stats database, else from Particiapi (which
+    has no moderation and returns every statement as approved); None if neither answers."""
     result = _polis_server_client().get_statements(conv.polis_id)
     if result is None:
         try:
@@ -6851,19 +6856,22 @@ def _resolve_admin_flag_api_payload(
     }
 
 
-def _conversation_ban_log_rows(conv: Conversation) -> list[dict]:
-    events = (AuditEvent.query
-              .filter(AuditEvent.conversation_id == conv.id,
-                      AuditEvent.operation.in_(('participant.ban', 'participant.unban')))
-              .order_by(AuditEvent.ts.desc())
-              .all())
+def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
+    """The rows of the public moderation log (which events: services/moderation_log.py).
+
+    A statement row names the moderator and the statement's number, never its author. Its
+    text is shown to the consultation's staff for every statement, and to everyone else
+    only while the statement is approved (owner, B10-3). Text is read from the voting
+    service when the page is opened; if that read fails, the rows show numbers only."""
+    events = moderation_log.listed_events(conv.id)
     target_ids = []
     actor_ids = []
     for event in events:
-        try:
-            target_ids.append(int(event.target_id))
-        except (TypeError, ValueError):
-            pass
+        if event.operation in moderation_log.BAN_OPERATIONS:
+            try:
+                target_ids.append(int(event.target_id))
+            except (TypeError, ValueError):
+                pass
         if event.actor_participant_id:
             actor_ids.append(event.actor_participant_id)
 
@@ -6880,27 +6888,71 @@ def _conversation_ban_log_rows(conv: Conversation) -> list[dict]:
             Participant.id.in_(actor_ids or [-1]),
         ).all()
     }
+    texts = (_moderation_log_statement_texts(conv, staff=staff)
+             if any(event.operation == moderation_log.STATEMENT_DECISION for event in events)
+             else {})
 
     rows = []
     for event in events:
-        try:
-            target_id = int(event.target_id)
-        except (TypeError, ValueError):
-            target_id = None
-        rows.append({
-            'action': 'Unbanned' if event.operation == 'participant.unban' else 'Banned',
+        row = {
             'ts': event.ts,
-            'pseudonym': pseudonyms.get(target_id) or None,
+            'pseudonym': None,
+            'statement_id': None,
+            'statement_text': None,
+            'statement_count': None,
             'actor': actors.get(event.actor_participant_id) or None,
-            # record_audit marks a ban by an env-listed admin, who has no Participant row, so
-            # the page can name them rather than show an unknown moderator.
+            # record_audit marks an action by an env-listed admin, who has no Participant
+            # row, so the page can name them rather than show an unknown moderator.
             'actor_kind': ('site_admin'
                            if event.actor_participant_id is None
                            and (event.detail or {}).get('actor_kind') == 'env_admin'
                            else None),
             'scope': 'conversation',
-        })
+        }
+        try:
+            target_id = int(event.target_id)
+        except (TypeError, ValueError):
+            target_id = None
+        if event.operation == moderation_log.STATEMENT_DECISION:
+            row['action'] = moderation_log.STATEMENT_ACTIONS[event.detail['decision']]
+            row['statement_id'] = target_id
+            row['statement_text'] = texts.get(target_id)
+        elif event.operation == moderation_log.POLICY_CHANGE:
+            row['action'] = moderation_log.POLICY_ACTION
+            row['statement_count'] = moderation_log.approved_by_setting(event)
+        else:
+            row['action'] = 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
+            row['pseudonym'] = pseudonyms.get(target_id) or None
+        rows.append(row)
     return rows
+
+
+def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[int, str]:
+    """Statement number -> text for the log: every statement for staff, approved ones for
+    everyone else. A statement with an empty text is left out, so its row gets None. Empty
+    when the voting service cannot be read. Readers get texts only from the stats database:
+    the Particiapi fallback has no moderation and lists waiting and rejected statements as
+    approved."""
+    try:
+        buckets = (_load_statement_buckets(conv) if staff
+                   else _polis_server_client().get_statements(conv.polis_id))
+    except (PolisServerError, PolisParticipantError):
+        return {}
+    if buckets is None:
+        return {}
+    pending, approved, hidden = buckets
+    shown = [*pending, *approved, *hidden] if staff else approved
+    texts = {}
+    for statement in shown:
+        try:
+            tid = int(statement['tid'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        # An empty text is no text: leave it out, so the row says None, not ''.
+        text = statement.get('text') or statement.get('txt')
+        if text:
+            texts[tid] = text
+    return texts
 
 def _sync_vis_type(conv) -> bool:
     """Mirror the results phases onto Polis's vis_type, which gates GET /results/

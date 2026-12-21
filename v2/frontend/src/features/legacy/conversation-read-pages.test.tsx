@@ -199,8 +199,8 @@ function moderationLogWithUnnamedRows() {
     slug: 'community-strategy', title: 'Community strategy',
     anonymized: false,
     events: [
-      {occurredAt: '2026-08-14T09:30:00Z', action: 'Banned', pseudonym: null, scope: 'conversation', actor: null, actorKind: null},
-      {occurredAt: '2026-08-13T08:15:00Z', action: 'Banned', pseudonym: 'quiet-otter', scope: 'conversation', actor: null, actorKind: 'site_admin'},
+      {occurredAt: '2026-08-14T09:30:00Z', action: 'Banned', pseudonym: null, statementId: null, statementText: null, statementCount: null, scope: 'conversation', actor: null, actorKind: null},
+      {occurredAt: '2026-08-13T08:15:00Z', action: 'Banned', pseudonym: 'quiet-otter', statementId: null, statementText: null, statementCount: null, scope: 'conversation', actor: null, actorKind: 'site_admin'},
     ],
     links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
   }})));
@@ -214,7 +214,7 @@ test('under qqx, the moderation log names an unknown participant or moderator fr
 
   // Catches a null name rendering as an empty cell, or the server's old English fallback.
   const [unknown] = [...document.querySelectorAll('tbody tr')];
-  expect([unknown?.children[2]?.textContent, unknown?.children[4]?.textContent]).toEqual(
+  expect([unknown?.children[2]?.textContent, unknown?.lastElementChild?.textContent]).toEqual(
     ['(modlog-unknown)', '(modlog-unknown)'],
   );
 });
@@ -227,7 +227,7 @@ test('under qqx, the moderation log names a site administrator without an accoun
 
   // Catches a ban by an env-listed admin, who has no username, shown as an unknown moderator.
   const siteAdmin = [...document.querySelectorAll('tbody tr')][1];
-  expect(siteAdmin?.children[4]?.textContent).toBe('(modlog-actor-site-admin)');
+  expect(siteAdmin?.lastElementChild?.textContent).toBe('(modlog-actor-site-admin)');
 });
 
 test('a closed moderation log shows no times or pseudonyms, only a participant column', async () => {
@@ -235,8 +235,8 @@ test('a closed moderation log shows no times or pseudonyms, only a participant c
     slug: 'community-strategy', title: 'Community strategy',
     anonymized: true,
     events: [
-      {occurredAt: null, action: 'Unbanned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
-      {occurredAt: null, action: 'Banned', pseudonym: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: null, action: 'Unbanned', pseudonym: null, statementId: null, statementText: null, statementCount: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: null, action: 'Banned', pseudonym: null, statementId: null, statementText: null, statementCount: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
     ],
     links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
   }})));
@@ -248,12 +248,12 @@ test('a closed moderation log shows no times or pseudonyms, only a participant c
   // after close: the order of events and the moderator stay, who and when do not.
   expect(document.querySelector('time')).toBeNull();
   expect(screen.getAllByRole('columnheader').map((node) => node.textContent)).toEqual([
-    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-scope)', '(modlog-th-moderator)',
+    '(modlog-th-action)', '(modlog-th-participant)', '(modlog-th-statement-number)', '(modlog-th-statement)', '(modlog-th-scope)', '(modlog-th-moderator)',
   ]);
   const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
   expect(rows).toEqual([
-    ['(modlog-action-unbanned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
-    ['(modlog-action-banned)', '(modlog-participant)', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-unbanned)', '(modlog-participant)', '', '', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-banned)', '(modlog-participant)', '', '', '(modlog-scope-conversation)', 'mod-kestrel'],
   ]);
 });
 
@@ -278,3 +278,45 @@ test.each(['initial-clustering', 'argument-map', 'preliminary-results', 'report'
     expect(document.title).toBe(`(output-doc-title: (output-${key}-label), Community strategy)`);
   },
 );
+
+function moderationLogWithStatementRows(anonymized: boolean) {
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy',
+    anonymized,
+    events: [
+      {occurredAt: anonymized ? null : '2026-08-14T09:30:00Z', action: 'StatementRejected', pseudonym: null, statementId: 12, statementText: null, statementCount: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: anonymized ? null : '2026-08-13T08:15:00Z', action: 'StatementApproved', pseudonym: null, statementId: 11, statementText: 'Shorter meetings.', statementCount: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null},
+      {occurredAt: anonymized ? null : '2026-08-12T08:15:00Z', action: 'StatementsApprovedBySetting', pseudonym: null, statementId: null, statementText: null, statementCount: 3, scope: 'conversation', actor: 'adminuser', actorKind: null},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+}
+
+test('a statement row names the statement and the moderator, and no participant', async () => {
+  moderationLogWithStatementRows(false);
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  // Catches a statement row falling into the participant cell as "unknown", which would
+  // read as a participant whose name is withheld rather than as no participant at all;
+  // and the number in its own column, the text beside it only where it may be shown, and
+  // otherwise a note that it is not shown rather than a blank cell.
+  const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].slice(1).map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ['(modlog-action-statement-rejected)', '', '12', '(modlog-statement-text-hidden)', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-statement-approved)', '', '11', 'Shorter meetings.', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-setting-approved)', '', '', '(modlog-statement-count: 3)', '(modlog-scope-conversation)', 'adminuser'],
+  ]);
+});
+
+test('after close a statement row still shows no participant', async () => {
+  moderationLogWithStatementRows(true);
+  renderAsQqx();
+  renderRoute('/app/parity/conversations/community-strategy/moderation-log');
+  await screen.findByRole('heading', {name: '(modlog-heading: Community strategy)'});
+
+  expect(document.querySelector('time')).toBeNull();
+  const cells = [...document.querySelectorAll('tbody tr')].map((row) => row.children[1]?.textContent);
+  expect(cells).toEqual(['', '', '']);
+});
