@@ -11,7 +11,6 @@ import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
 import {testMessages} from '../../test/handlers';
-import {renderAsQqx} from '../../test/i18n';
 
 type Lifecycle = components['schemas']['AdminLifecycle'];
 
@@ -585,9 +584,9 @@ test('the final report preview link is offered where Publish is, on the route pu
 });
 
 test('a readiness point not yet done links to where it is done; a done point is plain text', async () => {
-  // Owner, 2026-12-20 (#738). Under qqx each point shows its message key, not the server's
-  // English label: the labels come from the catalogue by the point's id.
-  renderAsQqx();
+  // Owner, 2026-12-20 (#738). Each point shows its catalogue message, looked up by the
+  // point's id, never the server's English label.
+  const point = (key: string) => testMessages[key]!;
   serve({...earlyLifecycle, publicationReadiness: {...earlyLifecycle.publicationReadiness, preconditions: [
     {id: 'cleanup_reviewed_results', label: 'POINT RESULTS', met: null, note: null},
     {id: 'cleanup_moderated_flagged', label: 'POINT FLAGS', met: null, note: null},
@@ -596,17 +595,17 @@ test('a readiness point not yet done links to where it is done; a done point is 
     {id: 'phase6_initialized', label: 'POINT INIT', met: true, note: null},
   ]}});
   renderConsole();
-  const flags = await screen.findByRole('link', {name: '(adminconv-cleanup-li2)'}, {timeout: 10_000});
+  const flags = await screen.findByRole('link', {name: point('adminconv-cleanup-li2')}, {timeout: 10_000});
   expect(flags).toHaveAttribute('href', '/admin/conversations/7/moderation/flags');
-  expect(screen.getByRole('link', {name: '(adminconv-cleanup-li1)'})).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
-  expect(screen.getByRole('link', {name: '(adminconv-cleanup-li3)'})).toHaveAttribute('href', '/admin/conversations/7/moderation/people');
-  expect(screen.getByText('(adminconv-cleanup-li4)')).toBeVisible();
-  expect(screen.queryByRole('link', {name: '(adminconv-cleanup-li4)'})).toBeNull();
-  expect(screen.getByText(/\(adminconv-cleanup-p6\)/)).toBeVisible();
+  expect(screen.getByRole('link', {name: point('adminconv-cleanup-li1')})).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(screen.getByRole('link', {name: point('adminconv-cleanup-li3')})).toHaveAttribute('href', '/admin/conversations/7/moderation/people');
+  expect(screen.getByText(point('adminconv-cleanup-li4'))).toBeVisible();
+  expect(screen.queryByRole('link', {name: point('adminconv-cleanup-li4')})).toBeNull();
+  expect(screen.getByText(point('adminconv-cleanup-p6'))).toBeVisible();
   expect(screen.queryByText(/POINT /)).toBeNull();
   // Ticking a point marks it done: its link goes.
-  fireEvent.click(screen.getByRole('checkbox', {name: '(adminconv-cleanup-li2)'}));
-  expect(screen.queryByRole('link', {name: '(adminconv-cleanup-li2)'})).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', {name: point('adminconv-cleanup-li2')}));
+  expect(screen.queryByRole('link', {name: point('adminconv-cleanup-li2')})).toBeNull();
 });
 
 test('an organizer sees Ending the consultation with publishing and the preview, but not delete or archive', async () => {
