@@ -1,6 +1,7 @@
 import type {components} from '../../api/schema';
 import {useMessage} from '../../i18n/messages';
 import {InternalLink} from '../../internal-link';
+import {displayStatementNumber} from '../../statement-number';
 
 type Provenance = NonNullable<components['schemas']['AdminStatement']['provenance']>;
 
@@ -16,12 +17,12 @@ export function StatementProvenance({provenance, linked = false, href}: {
   const msg = useMessage();
   const id = provenance.derivedFromId;
   // The model names and scores are data, not copy.
-  const title = msg('admin-provenance-title', id)
+  const title = msg('admin-provenance-title', displayStatementNumber(id))
     + provenance.scores.map((score) => ` ${score.model} ${score.value.toFixed(2)}.`).join('');
   const marker = (
     <>
-      <span className="sr-only">{msg('admin-provenance-aria', id)}</span>
-      <span aria-hidden="true">{`↳ #${id}`}</span>
+      <span className="sr-only">{msg('admin-provenance-aria', displayStatementNumber(id))}</span>
+      <span aria-hidden="true">{`↳ #${displayStatementNumber(id)}`}</span>
     </>
   );
   return (
@@ -52,7 +53,7 @@ export function FamilyContext({original}: {original: {id: number; text: string}}
     <div className="admin-row__context">
       {msg('admin-based-on-original-elsewhere')}{' '}
       {original.text}
-      <span className="admin-row__suffix">{` #${original.id}`}</span>
+      <span className="admin-row__suffix">{` #${displayStatementNumber(original.id)}`}</span>
     </div>
   );
 }

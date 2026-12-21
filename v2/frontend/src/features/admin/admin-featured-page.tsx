@@ -22,6 +22,7 @@ import {StatementProvenance} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
+import {displayStatementNumber} from '../../statement-number';
 
 type Workspace = components['schemas']['AdminFeaturedWorkspace'];
 type Selected = components['schemas']['AdminFeaturedSelection'];
@@ -42,9 +43,11 @@ function excerpt(text: string): string {
   return flat.length > 60 ? `${flat.slice(0, 59)}…` : flat;
 }
 
-/** What follows a row control's visible word in its accessible name. */
-function RowName({children}: {children: string}) {
-  return <>{' '}<span className="sr-only">{`— ${children}`}</span></>;
+/** A row control's accessible name: its visible word, then what it acts on. An attribute,
+ *  not hidden text: hidden text is still text, so a row read without the stylesheet (a
+ *  reader view, a translation, a copy) showed each argument again after its own (#758). */
+function rowName(word: string, target: string): string {
+  return `${word} — ${target}`;
 }
 
 /** Correcting a typo in a selected statement (#600). Only the app's copy changes; the
@@ -83,7 +86,7 @@ function CorrectText({selection, conversationId, csrfToken, onDone, onClosed, on
     .filter(Boolean).join(' ');
   return (
     <div className="admin-row__edit">
-      <label htmlFor={`${ids}-text`}>{msg('featured-correct-label', selection.statementId)}</label>
+      <label htmlFor={`${ids}-text`}>{msg('featured-correct-label', displayStatementNumber(selection.statementId))}</label>
       <textarea id={`${ids}-text`} rows={3} value={text} autoFocus
         aria-describedby={describedBy} aria-invalid={overLimit > 0 || !cleaned || undefined}
         onChange={(event) => setText(event.target.value)} />
@@ -155,7 +158,7 @@ function SelectedRow({
   return (
     <li className="admin-row">
       <div className="admin-row__text">
-        <span className="admin-row__id">#{selection.statementId}</span>{' '}
+        <span className="admin-row__id">#{displayStatementNumber(selection.statementId)}</span>{' '}
         {selection.text ?? '—'}
         {selection.provenance && <StatementProvenance provenance={selection.provenance} />}
       </div>
@@ -166,16 +169,18 @@ function SelectedRow({
       )}
       <div className="admin-row__actions">
         {canCorrect && !correcting && (
-          <button type="button" className="admin-row__text-button" ref={correctButton} onClick={() => setCorrecting(true)}>
-            {msg('featured-correct-button')}<RowName>{`#${selection.statementId}`}</RowName>
+          <button type="button" className="admin-row__text-button" ref={correctButton} onClick={() => setCorrecting(true)}
+            aria-label={rowName(msg('featured-correct-button'), `#${displayStatementNumber(selection.statementId)}`)}>
+            {msg('featured-correct-button')}
           </button>
         )}
         {/* Not red: a removed statement can be featured again. */}
         <button type="button" className="admin-row__text-button" disabled={remove.isPending}
+          aria-label={rowName(msg('admin-btn-remove'), `#${displayStatementNumber(selection.statementId)}`)}
           onClick={() => {
             if (!informedVotingLive || globalThis.confirm(msg('featured-remove-live-confirm'))) remove.mutate();
           }}>
-          {msg('admin-btn-remove')}<RowName>{`#${selection.statementId}`}</RowName>
+          {msg('admin-btn-remove')}
         </button>
       </div>
       {/* Its arguments, one small row each: side, text, who and when, its state in words,
@@ -187,7 +192,7 @@ function SelectedRow({
               <span className="admin-row__suffix">
                 {argument.side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}
               </span>
-              <span>{argument.body}</span>
+              {' '}<span>{argument.body}</span>{' '}
               <span className="admin-row__suffix">
                 {argument.proposerPseudonym ?? '—'}
                 {argument.createdAt && <>{' · '}<AdminTime value={argument.createdAt} /></>}
@@ -195,17 +200,18 @@ function SelectedRow({
               </span>
               <span className="admin-row__actions">
                 <button type="button" className="admin-row__text-button" disabled={visibility.isPending}
+                  aria-label={rowName(argument.hidden ? msg('featured-arg-unhide') : msg('featured-arg-hide'), excerpt(argument.body))}
                   onClick={() => visibility.mutate({id: argument.id, hidden: !argument.hidden})}>
                   {argument.hidden ? msg('featured-arg-unhide') : msg('featured-arg-hide')}
-                  <RowName>{excerpt(argument.body)}</RowName>
                 </button>
                 {/* Red and confirmed: deleting an argument and its ratings cannot be undone. */}
                 <button type="button" className="admin-row__text-button admin-row__text-button--danger"
                   disabled={deletion.isPending}
+                  aria-label={rowName(msg('featured-arg-delete'), excerpt(argument.body))}
                   onClick={() => {
                     if (globalThis.confirm(msg('featured-arg-delete-confirm'))) deletion.mutate(argument.id);
                   }}>
-                  {msg('featured-arg-delete')}<RowName>{excerpt(argument.body)}</RowName>
+                  {msg('featured-arg-delete')}
                 </button>
               </span>
             </li>
@@ -237,7 +243,7 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
   </>;
   return (
     <tr>
-      <td className="admin-num">{candidate.statementId}</td>
+      <td className="admin-num">{displayStatementNumber(candidate.statementId)}</td>
       <td>
         {candidate.text}
         {candidate.provenance && <StatementProvenance provenance={candidate.provenance} />}
@@ -256,8 +262,9 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
         {agreementMarked && <> <span title={markLabel} aria-label={markLabel} role="img">▲</span></>}
       </td>
       <td>
-        <button type="button" className="admin-row__text-button" disabled={pending} onClick={onConfirm}>
-          {msg('featured-btn-confirm')}<RowName>{`#${candidate.statementId}`}</RowName>
+        <button type="button" className="admin-row__text-button" disabled={pending} onClick={onConfirm}
+          aria-label={rowName(msg('featured-btn-confirm'), `#${displayStatementNumber(candidate.statementId)}`)}>
+          {msg('featured-btn-confirm')}
         </button>
       </td>
     </tr>

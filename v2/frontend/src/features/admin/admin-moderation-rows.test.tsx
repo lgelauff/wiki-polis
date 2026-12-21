@@ -76,9 +76,9 @@ test('a Queue row shows its statement number as a muted suffix', async () => {
     '/admin/conversations/7/moderation/queue');
 
   const row = (await screen.findByText('Statement text 12.', {}, {timeout: 10_000})).closest('li')!;
-  const number = within(row).getByText('#12', {exact: false});
+  const number = within(row).getByText('#13', {exact: false});
   expect(number).toHaveClass('admin-row__suffix');
-  expect(number.textContent?.trim()).toBe('#12');
+  expect(number.textContent?.trim()).toBe('#13');
 });
 
 test('approving and hiding on the Queue says which statement went where, every time', async () => {
@@ -87,19 +87,19 @@ test('approving and hiding on the Queue says which statement went where, every t
     '/admin/conversations/7/moderation/queue');
 
   const approve = await screen.findByRole('button',
-    {name: m('admin-moderation-approve-statement').replace('$1', '11')}, {timeout: 10_000});
+    {name: m('admin-moderation-approve-statement').replace('$1', '12')}, {timeout: 10_000});
   approve.focus();
   fireEvent.click(approve);
   await waitFor(() => expect(polite()).toHaveTextContent(
-    m('admin-moderation-statement-approved').replace('$1', '11'),
+    m('admin-moderation-statement-approved').replace('$1', '12'),
   ));
   // Focus stays on the list: the next row's first action.
   await waitFor(() => expect(screen.getByRole('button',
-    {name: m('admin-moderation-approve-statement').replace('$1', '12')})).toHaveFocus());
+    {name: m('admin-moderation-approve-statement').replace('$1', '13')})).toHaveFocus());
 
-  fireEvent.click(screen.getByRole('button', {name: m('admin-moderation-hide-statement').replace('$1', '12')}));
+  fireEvent.click(screen.getByRole('button', {name: m('admin-moderation-hide-statement').replace('$1', '13')}));
   await waitFor(() => expect(polite()).toHaveTextContent(
-    m('admin-moderation-statement-hidden').replace('$1', '12'),
+    m('admin-moderation-statement-hidden').replace('$1', '13'),
   ));
 });
 
@@ -294,10 +294,12 @@ test('Featured\'s row buttons are named for their row', async () => {
   renderPage(<AdminFeaturedPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/moderation/featured');
 
   await screen.findByText('First featured.', {exact: false}, {timeout: 10_000});
+  // The name is an attribute, not hidden text in the button, so a row read as text does not
+  // repeat its argument (#758).
   const names = (word: string) => main().getAllByRole('button', {name: new RegExp(`^${word}`)})
-    .map((button) => button.textContent);
-  expect(names(m('admin-btn-remove'))).toEqual([`${m('admin-btn-remove')} — #12`, `${m('admin-btn-remove')} — #13`]);
-  expect(names(m('featured-btn-confirm'))).toEqual([`${m('featured-btn-confirm')} — #14`, `${m('featured-btn-confirm')} — #15`]);
+    .map((button) => button.getAttribute('aria-label'));
+  expect(names(m('admin-btn-remove'))).toEqual([`${m('admin-btn-remove')} — #13`, `${m('admin-btn-remove')} — #14`]);
+  expect(names(m('featured-btn-confirm'))).toEqual([`${m('featured-btn-confirm')} — #15`, `${m('featured-btn-confirm')} — #16`]);
   expect(names(m('featured-arg-hide'))).toEqual([
     `${m('featured-arg-hide')} — First argument.`, `${m('featured-arg-hide')} — Second argument.`,
   ]);

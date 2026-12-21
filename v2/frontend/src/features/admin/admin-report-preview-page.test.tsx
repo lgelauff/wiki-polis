@@ -90,3 +90,19 @@ test('once the report is published, the preview goes to the published report', a
   expect(await screen.findByLabelText('location', {}, {timeout: 5000})).toHaveTextContent('/c/community-strategy/report');
   expect(screen.queryByRole('note')).toBeNull();
 });
+
+/** Production, 2026-12-21: a preview link made before the consultation moved on answered 409
+ *  ('conflict'), the access boundary rethrew it and the whole page went blank. */
+test('a preview the server will not build now says so and links back to the overview', async () => {
+  server.use(http.get(PREVIEW_URL, () => HttpResponse.json(
+    {error: {code: 'conflict', message: 'The report cannot be published now.'}},
+    {status: 409},
+  )));
+  renderAt('/admin/conversations/7/report-preview?mode=final');
+
+  expect(await screen.findByRole('alert', {}, {timeout: 10_000}))
+    .toHaveTextContent(testMessages['adminconv-preview-unavailable']!);
+  expect(screen.getByRole('link', {name: new RegExp(testMessages['admin-shell-overview']!)}))
+    .toHaveAttribute('href', expect.stringMatching(/\/admin\/conversations\/7$/));
+  expect(screen.queryByRole('note')).toBeNull();
+});

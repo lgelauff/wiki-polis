@@ -55,6 +55,8 @@ There are two ways to advance, both on the consultation's **Overview** page in t
 
 **Publishing early.** In Featured selection and in Cleanup you can publish the report without going through the remaining phases (see [section 8](#8-publish-the-final-report-and-identity-reveal)).
 
+**Seed statements lock.** You can add and import seed statements during Preparation and while Submission is on. Once any later phase is on and Submission is off, seeding is locked; turning Submission back on (global admin, advanced controls) reopens it. Once the conversation is closed, seeding is locked for good.
+
 The guards that block or warn on these transitions (hard and soft) are catalogued in [`spec_functional-design.md`](../v2/spec_functional-design.md#phase-control-and-transition-guards).
 
 ## What a statement is
@@ -131,10 +133,15 @@ than the statement pool, and how to handle where the statements came from.
 
 **How many, and how balanced:**
 
-- Research suggests about **10–15 seed statements** [3]; wiki-polis's admin panel
-  recommends a smaller starting target you can exceed — **8** for the default *Medium
-  topic* (5 for a *Simple topic*, 12 for a *Complex topic*). Fewer leaves the space ill-defined; many more
-  means you're over-determining the landscape.
+- **Start from the admin panel's target, and go up to about 10–15 if the topic needs it.**
+  The panel recommends a number by the topic's complexity tier, which you set for the
+  conversation: **8** seed statements for a *Medium topic* (the default), 5 for a *Simple
+  topic*, 12 for a *Complex topic*. Treat that as the minimum to reach before opening.
+  Research suggests about 10–15 [3], so going above the target is fine; going far beyond
+  15 means you're over-determining the landscape, and fewer than the target leaves the
+  space ill-defined.
+- **Keep each statement to 280 characters or less.** The platform enforces this limit,
+  in the add form and in the import. Most good statements are much shorter.
 - **Cover the range of views, not just your own framing** — include positions you
   disagree with. Mix *diagnostic* claims (what's the problem?) and *policy* claims (what
   should be done?), and deliberately include points where you expect **genuine
@@ -147,21 +154,27 @@ than the statement pool, and how to handle where the statements came from.
 
 ### Importing several seed statements at once
 
-Instead of adding seed statements one at a time, you can paste them under **Content ›
-Statements › Import seed statements from text**. There is no file upload.
+Instead of adding seed statements one at a time, you can paste several at once into
+**Content › Statements › Import seed statements from text**. There is no file upload.
 
-- **Format:** one statement per line. Empty lines are ignored.
-- **Limits:** up to **20 statements**, each at most **280 characters**. If a line is too
-  long or there are too many, **nothing** is imported; fix the text and import again.
-  The characters `= + - @ |` at the start of a line are removed.
-- **When:** before the first phase opens, and during Explore.
-- **Result:** you see how many statements were imported and how many were skipped because
-  the consultation already has them (capital letters are ignored in that comparison). If the
-  voting service did not accept a statement, the text stays in the box so you can try again.
+- **Format:** one statement per line. Blank lines are ignored.
+- **Limits:** up to **20 lines** per import and **280 characters** per line. The 20-line cap
+  is a deliberate nudge, not a ceiling: you can run the import again with the next lines.
+- **All or nothing:** a list over 20 lines, a line over 280 characters, or the same line
+  twice rejects the whole import, and nothing is added. The lines at fault are listed; fix
+  them and import again.
+- **Already there:** a line that matches a statement already in this conversation
+  (ignoring case) is skipped on its own, and the summary says how many were skipped. So
+  importing the same list twice adds nothing the second time.
+- **Clean-up:** leading spreadsheet formula characters (`= + - @ |`) are removed from each
+  line.
+- **When:** before the first phase opens, and while Explore is on (see *Seed statements
+  lock* above).
+- **Result:** a summary of how many statements were imported and skipped. If the voting
+  service refuses some, they are reported, and the text stays in the box so you can retry.
 
 This seeds statements the same way the manual "add statement" form does; everything in
-[*Writing good statements*](#3-writing-good-statements) above still applies — the limits
-are deliberately low because a good seed set is ~10–15 statements, not hundreds.
+[*Writing good statements*](#3-writing-good-statements) above still applies.
 
 ### Correcting a statement
 
@@ -234,9 +247,9 @@ Don't over-read groupings from few participants.
 Once you can see the groups, curate a small set of **featured statements** (group-
 representative or strongly dividing ones) from the system's suggestions, or add them
 manually. On featured statements participants read, submit, and vote on short pro/con
-arguments. Keep the set focused: the admin panel recommends a target for the conversation's
-size — **15** featured statements for the default *Medium topic* (8 for a *Simple topic*, 24
-for a *Complex topic*). Curation quality drives the argument layer.
+arguments. Keep the set focused: the admin panel recommends a target by the topic's complexity
+tier — **15** featured statements for a *Medium topic* (the default), 8 for a *Simple
+topic*, 24 for a *Complex topic*. Curation quality drives the argument layer.
 
 ## 7. Review results and publish (the preliminary-results window)
 
@@ -336,7 +349,7 @@ early, but never to a longer one.
 ## Good-practice checklist
 
 - Scope written down before you open.
-- ~10–15 atomic, neutral, concrete seed statements that span the real range of views.
+- Atomic, neutral, concrete seed statements that span the real range of views: at least the admin panel's target, up to about 10–15.
 - Move through the phases in order; don't end a voting round before there's enough data.
 - Moderate for abuse; be cautious removing non-abusive statements.
 - Don't over-read small samples.

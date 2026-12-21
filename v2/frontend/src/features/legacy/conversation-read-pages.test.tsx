@@ -304,8 +304,8 @@ test('a statement row names the statement and the moderator, and no participant'
   // otherwise a note that it is not shown rather than a blank cell.
   const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].slice(1).map((cell) => cell.textContent));
   expect(rows).toEqual([
-    ['(modlog-action-statement-rejected)', '', '12', '(modlog-statement-text-hidden)', '(modlog-scope-conversation)', 'mod-kestrel'],
-    ['(modlog-action-statement-approved)', '', '11', 'Shorter meetings.', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-statement-rejected)', '', '13', '(modlog-statement-text-hidden)', '(modlog-scope-conversation)', 'mod-kestrel'],
+    ['(modlog-action-statement-approved)', '', '12', 'Shorter meetings.', '(modlog-scope-conversation)', 'mod-kestrel'],
     ['(modlog-action-setting-approved)', '', '', '(modlog-statement-count: 3)', '(modlog-scope-conversation)', 'adminuser'],
   ]);
 });

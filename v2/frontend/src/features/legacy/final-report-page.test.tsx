@@ -639,12 +639,13 @@ test('a corrected statement\'s number carries the letter a; an uncorrected one d
       clearMajority: {round: 'informed', side: 'for'}},
   ]}, 'qqx');
 
-  await screen.findAllByText('(report-statement-number: 14a)', {}, {timeout: 10_000});
+  // Polis ids 14 and 15 are shown as 15 and 16: people count statements from 1 (Q58b).
+  await screen.findAllByText('(report-statement-number: 15a)', {}, {timeout: 10_000});
   const numbers = new Set([...document.querySelectorAll('.report-num')].map((pill) => pill.textContent));
-  expect(numbers).toContain('(report-statement-number: 14a)');
-  expect(numbers).toContain('(report-statement-number: 15)');
-  expect(numbers).not.toContain('(report-statement-number: 15a)');
-  expect(numbers).not.toContain('(report-statement-number: 14)');
+  expect(numbers).toContain('(report-statement-number: 15a)');
+  expect(numbers).toContain('(report-statement-number: 16)');
+  expect(numbers).not.toContain('(report-statement-number: 16a)');
+  expect(numbers).not.toContain('(report-statement-number: 15)');
 });
 
 test('an uncorrected statement is shown as plain text, without the correction lines', async () => {

@@ -139,10 +139,10 @@ test('a statement row carries its votes, muted, and where it came from', async (
   // The source is not in this list, so there is nothing to jump to: text, not a link.
   expect(within(row).queryByRole('link')).toBeNull();
   const source = row.querySelector('.admin-row__source')!;
-  expect(source).toHaveTextContent('derived from statement 11');
-  expect(source).toHaveTextContent('↳ #11 · sim 1.00');
+  expect(source).toHaveTextContent('derived from statement 12');
+  expect(source).toHaveTextContent('↳ #12 · sim 1.00');
   expect(source).toHaveAttribute('title',
-    'Derived from statement #11. Similarity 1.00 = identical. sim 1.00.');
+    'Derived from statement #12. Similarity 1.00 = identical. sim 1.00.');
 });
 
 test('"↳ #N" jumps to the source row when the source is in the list', async () => {
@@ -160,9 +160,9 @@ test('"↳ #N" jumps to the source row when the source is in the list', async ()
     '/admin/conversations/7/content/statements');
 
   await screen.findByRole('heading', {name: 'Content', level: 1}, {timeout: 10_000});
-  const link = list().getByRole('link', {name: 'derived from statement 11'});
+  const link = list().getByRole('link', {name: 'derived from statement 12'});
   expect(link).toHaveAttribute('href', '#statement-11');
-  expect(link).toHaveTextContent('↳ #11');
+  expect(link).toHaveTextContent('↳ #12');
   expect(document.getElementById('statement-11')).toHaveTextContent('The original wording.');
   expect(link.closest('.admin-row__source')).toHaveTextContent('· sim 0.93');
 });
@@ -361,9 +361,9 @@ test('a statement row moderates with the Queue\'s glyphs, and can go back to unm
 
   await screen.findByRole('heading', {name: 'Content', level: 1}, {timeout: 10_000});
   const row = list().getByRole('listitem');
-  const approve = within(row).getByRole('button', {name: 'Approve statement 5'});
-  const hide = within(row).getByRole('button', {name: 'Hide statement 5'});
-  const back = within(row).getByRole('button', {name: 'Move statement 5 back to unmoderated'});
+  const approve = within(row).getByRole('button', {name: 'Approve statement 6'});
+  const hide = within(row).getByRole('button', {name: 'Hide statement 6'});
+  const back = within(row).getByRole('button', {name: 'Move statement 6 back to unmoderated'});
   // The same icon-only buttons as Moderation › Queue, named by their words.
   for (const button of [approve, hide, back]) {
     expect(button).toHaveClass('admin-row__glyph');

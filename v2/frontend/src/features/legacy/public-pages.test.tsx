@@ -61,6 +61,17 @@ test('renders server-projected developer login shortcuts without environment log
   );
 });
 
+test('the entry page links to the statement-writing guide, in the same tab', async () => {
+  renderAsQqx();
+  renderRoute('/app/parity/fork');
+
+  // Catches the guide being reachable only from inside the statement box again (#678), and
+  // the link gaining a new tab or its own copy of the guide's title.
+  const link = await screen.findByRole('link', {name: '(guidance-statement-heading)'});
+  expect(link).toHaveAttribute('href', '/help/statements');
+  expect(link).not.toHaveAttribute('target');
+});
+
 test('renders the complete statement-writing guide', async () => {
   renderRoute('/app/parity/help/statements');
 

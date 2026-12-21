@@ -4,6 +4,7 @@ import {useMutation} from '@tanstack/react-query';
 import type {components} from '../../api/schema';
 import {putAdminStatementModeration} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
+import {displayStatementNumber} from '../../statement-number';
 
 type Statement = components['schemas']['AdminStatement'];
 type Status = Statement['moderation'];
@@ -35,10 +36,10 @@ export function StatementActions({conversationId, statement, csrfToken, withUnmo
     onError,
   });
   const actions: {status: Status; glyph: string; name: string}[] = [
-    {status: 'approved', glyph: '✓', name: msg('admin-moderation-approve-statement', statement.id)},
-    {status: 'hidden', glyph: '✕', name: msg('admin-moderation-hide-statement', statement.id)},
+    {status: 'approved', glyph: '✓', name: msg('admin-moderation-approve-statement', displayStatementNumber(statement.id))},
+    {status: 'hidden', glyph: '✕', name: msg('admin-moderation-hide-statement', displayStatementNumber(statement.id))},
     ...(withUnmoderate && statement.moderation !== 'pending'
-      ? [{status: 'pending' as const, glyph: '○', name: msg('admin-moderation-unmoderate-statement', statement.id)}]
+      ? [{status: 'pending' as const, glyph: '○', name: msg('admin-moderation-unmoderate-statement', displayStatementNumber(statement.id))}]
       : []),
   ];
   return (

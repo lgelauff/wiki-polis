@@ -58,6 +58,7 @@ from services import moderation_log
 from services.featured_correction import (closed_reason, correct_featured_text, corrections,
                                           match_key)
 from services.markdown_text import render_markdown
+from services.statement_numbers import display_statement_number
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -4140,6 +4141,23 @@ def _current_published_report(conv):
             .order_by(PublishedReport.id.desc()).first())
 
 
+def _drop_report_reads_cache(conv) -> None:
+    """Drop this consultation's cached report reads, Explore ones included (#759).
+
+    ``_invalidate_phase6_results_cache`` drops the entries keyed by the Phase 6
+    conversation; the Explore round's reads (#598, #760) and the report's other per-
+    consultation reads are keyed by the consultation or its Explore conversation.
+    """
+    _invalidate_phase6_results_cache(conv)
+    with _phase6_agg_lock:
+        for cache in (_phase6_agg_cache, _answer_read_failures):
+            for key in [key for key in cache if isinstance(key, tuple) and len(key) > 1 and (
+                    (key[0] == 'explore' and key[1] == conv.polis_id)
+                    or (key[0] in ('explore-statements', 'contributions', 'families')
+                        and key[1] == conv.id))]:
+                cache.pop(key, None)
+
+
 def _store_published_report(conv, *, regenerated: bool) -> None:
     """Build the published report and store it as a new version (#759).
 
@@ -4147,6 +4165,11 @@ def _store_published_report(conv, *, regenerated: bool) -> None:
     whatever the caller changed on ``conv`` (the regeneration's new moderation snapshot), so
     the version and its inputs land together.
     """
+    # Built from fresh reads (#759 with #760): the stored copy is never computed again, so
+    # a cached read up to the cache's TTL old would be frozen into it. On a route without
+    # an informed vote the copy must list exactly the statements saved in
+    # ``report_filter_snapshot['listed_tids']`` a moment ago, each with its text.
+    _drop_report_reads_cache(conv)
     full, public = _build_published_report_copies(conv)
     now = datetime.now(timezone.utc)
     db.session.add(PublishedReport(
@@ -7427,7 +7450,7 @@ def _build_featured_data(conv, participation, can_mod=False):
         text_value = ((corrected.latest if corrected else None)
                       or stmt_texts.get(fs.polis_statement_id)
                       or fs.statement_text
-                      or f'Statement #{fs.polis_statement_id}')
+                      or f'Statement #{display_statement_number(fs.polis_statement_id)}')
         result.append({
             'fs':          fs,
             'text':        text_value,
