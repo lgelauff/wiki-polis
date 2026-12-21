@@ -55,12 +55,13 @@ function resolve(
   msg: Message,
   id: string | null | undefined,
   serverLabel?: string | null,
+  params: (string | number)[] = [],
 ): string {
   // Object.hasOwn, not a bare lookup: a bare lookup reaches Object.prototype, so an id of
   // 'constructor' or 'toString' would hand a non-string to msg().
   const key = id && Object.hasOwn(table, id) ? table[id] : undefined;
   if (key) {
-    const text = msg(key);
+    const text = msg(key, ...params);
     // banana returns the key itself for a message it does not have, so an absent key or a
     // catalogue that failed to load would otherwise render `conv-tab-vote` to the user --
     // and for a tab, that string is its accessible name. Compare against the key rather
@@ -267,21 +268,12 @@ const TILE_NOTE_MESSAGES: Record<string, string> = {
 
 type StatTile = components['schemas']['AdminLifecycle']['statistics']['groups'][number]['tiles'][number];
 
-function resolveWith(table: Record<string, string>, msg: Message, id: string, params: number[], fallback: string): string {
-  const key = Object.hasOwn(table, id) ? table[id] : undefined;
-  if (key) {
-    const text = msg(key, ...params);
-    if (text !== key) return text;
-  }
-  return fallback;
-}
-
 export const tileLabel = (msg: Message, tile: StatTile) =>
-  resolveWith(TILE_LABEL_MESSAGES, msg, tile.key, tile.params, tile.label);
+  resolve(TILE_LABEL_MESSAGES, msg, tile.key, tile.label, tile.params);
 
-/** null when the tile has no note. */
+/** '' when the tile has no note. */
 export const tileNote = (msg: Message, tile: StatTile) =>
-  tile.note === null ? null : resolveWith(TILE_NOTE_MESSAGES, msg, tile.key, tile.noteParams ?? [], tile.note);
+  resolve(TILE_NOTE_MESSAGES, msg, tile.note === null ? null : tile.key, tile.note, tile.noteParams ?? []);
 
 /** Rule 4 of `plan_i18n.md`: an API error's `message` is for developers, never for the page.
  *
