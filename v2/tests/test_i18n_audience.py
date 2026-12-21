@@ -37,7 +37,7 @@ _MAP_ENTRY = re.compile(r"""^\s*'?[A-Za-z0-9_ -]+'?\s*:\s*'([a-z0-9][a-z0-9._-]*
 # absent — phase-label-* renders in the participant scheduled-transition banner.
 _ADMIN_NAMESPACES = (
     'admin', 'adminconv-', 'stmts-', 'featured-', 'invites-', 'participants-',
-    'modlog-', 'flags-', 'role-', 'precond-', 'rec-',
+    'modlog-', 'flags-', 'role-', 'precond-',
 )
 
 # Held back for a different reason: the copy itself is unsettled. Unlike the admin console
