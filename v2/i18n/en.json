@@ -1347,6 +1347,7 @@
     "admin-updates-download-counts": "Agreed: wiki-mail $1, talk page $2.",
     "admin-updates-download-btn-csv": "Download the table (CSV)",
     "admin-updates-download-btn-talk": "Download the talk-page list",
+    "admin-updates-download-refused": "Only a site admin who is logged in with a Wikimedia account can see these lists.",
     "conv-access-lost-kept": "Everything you contributed so far is kept.",
     "conv-access-lost-ask-heading": "How to ask for access",
     "conv-access-lost-refused-invite": "This was not saved: you are no longer on the invite list for this consultation.",

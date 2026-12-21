@@ -4969,7 +4969,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            /** @description Site admin permission required (the database flag or the server configuration; a practice session is refused) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5032,7 +5032,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Site admin permission required (the database flag; a configured site admin without it is refused) */
+            /** @description Site admin permission required (the database flag or the server configuration; a practice session is refused) */
             403: {
                 headers: {
                     [name: string]: unknown;

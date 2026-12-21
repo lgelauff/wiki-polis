@@ -162,7 +162,7 @@ def _recovered(cell):
     return cell[1:] if cell.startswith("'") else cell
 
 
-# ── Who may: site admins by the database flag, nobody else ───────────────────
+# ── Who may: site admins, by the database flag or the configuration; nobody else ──
 
 def _sign_in(client, world, who, monkeypatch):
     if who == 'signed out':
@@ -171,16 +171,12 @@ def _sign_in(client, world, who, monkeypatch):
         with client.session_transaction() as sess:
             sess['xid'] = world['code'].xid
         return
-    if who == 'configured admin without the flag':
-        import app as app_module
-        monkeypatch.setattr(app_module, 'ADMIN_USERS', [world['mail'].mw_username])
-        who = 'mail'
     login(client, world[who].mw_username)
 
 
 @pytest.mark.parametrize('who, status', [
     ('signed out', 401), ('organizer', 403), ('moderator', 403), ('both', 403),
-    ('access-code account', 403), ('configured admin without the flag', 403),
+    ('access-code account', 403),
 ])
 def test_everyone_but_a_site_admin_is_refused_without_any_of_the_data(
         client, world, monkeypatch, who, status):
@@ -202,13 +198,37 @@ def test_everyone_but_a_site_admin_is_refused_without_any_of_the_data(
     assert AuditEvent.query.filter_by(operation='updates.download').count() == 0
 
 
+def test_a_site_admin_from_the_configuration_alone_gets_the_counts_and_the_files(
+        client, world, monkeypatch):
+    """A configured site admin cannot be given the flag, so the configuration counts.
+    The audit row names their participant row."""
+    import app as app_module
+    configured = world['mail']
+    assert not configured.is_global_admin
+    monkeypatch.setattr(app_module, 'ADMIN_USERS', [configured.mw_username])
+    login(client, configured.mw_username)
+    conv = world['here']
+    assert client.get(STATE.format(conv.id)).get_json() == {'data': {'email': 4, 'talk': 5}}
+    rows = _csv_rows(_fetch(client, conv, 'csv'))
+    assert {row[0] for row in rows[1:]} == set(EXPECTED)
+    _fetch(client, conv, 'talk_list')
+    assert [(row.actor_participant_id, row.target_id) for row in AuditEvent.query.filter_by(
+        operation='updates.download').order_by(AuditEvent.id)] == [
+        (configured.id, 'csv'), (configured.id, 'talk_list')]
+
+
+@pytest.mark.parametrize('how', ['flag', 'configuration'])
 @pytest.mark.parametrize('with_username, status', [(False, 401), (True, 403)])
-def test_a_practice_account_is_refused_even_with_the_site_admin_flag(
-        client, world, with_username, status):
+def test_a_practice_account_is_refused_even_as_a_site_admin(
+        client, world, monkeypatch, how, with_username, status):
     """A practice session is not a sign-in, whatever its demo participant holds."""
     practice = _conversation('practice', access_policy='demo')
-    world['demo'].is_global_admin = True
-    db.session.commit()
+    if how == 'flag':
+        world['demo'].is_global_admin = True
+        db.session.commit()
+    else:
+        import app as app_module
+        monkeypatch.setattr(app_module, 'ADMIN_USERS', [world['demo'].mw_username])
     with client.session_transaction() as sess:
         sess['xid'] = world['demo'].xid
         sess['demo_conversation_id'] = practice.id
