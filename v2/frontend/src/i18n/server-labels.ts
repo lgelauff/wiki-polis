@@ -159,6 +159,7 @@ const MODLOG_ACTION_MESSAGES: Record<components['schemas']['ModerationLogEvent']
   StatementRejected: 'modlog-action-statement-rejected',
   StatementWaiting: 'modlog-action-statement-waiting',
   StatementsApprovedBySetting: 'modlog-action-setting-approved',
+  StatementCorrected: 'modlog-action-statement-corrected',
   other: 'modlog-action-other',
 };
 

@@ -44,7 +44,7 @@ from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argumen
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, FeaturedStatement, Participant,
                 Participation, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
-                StatementSimilarityScore, VoucherBatch, VoucherCode, db)
+                StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
                          polis_server_config_error)
@@ -52,6 +52,8 @@ from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import similar_statements, statement_checks
 from services import moderation_log
+from services.featured_correction import (closed_reason, correct_featured_text, corrections,
+                                          match_key)
 from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
@@ -947,6 +949,7 @@ def _build_phase6_results(
         cacheable=lambda v: v['pg_available'],
     )
     p6_counts             = _agg['p6_counts']
+    corrected_by_tid      = corrections(db.session, conv.id)
     p6_total_participants = _agg['p6_total']
     pg_available          = _agg['pg_available']
     p2_counts_raw         = _agg['p2_counts_raw']
@@ -1001,8 +1004,11 @@ def _build_phase6_results(
             ) if p2_row else None
         )
 
+        corrected = corrected_by_tid.get(p2_tid)
         statements.append({
-            'text':        fs.statement_text,
+            'text':        corrected.latest if corrected else fs.statement_text,
+            # A corrected statement's round-1 text (#600), for the report's diff.
+            'original_text': corrected.original if corrected else None,
             'fs_id':       fs.id,
             'p6': dict(p6_row),
             'p2': dict(p2_row) if p2_row else None,
@@ -1071,9 +1077,13 @@ def _build_explore_results(conv, results_filter: 'Phase6ResultsFilter | None' = 
     )
     counts = agg['counts']
     empty = {'n_agree': 0, 'n_disagree': 0, 'n_pass': 0, 'n_voters': 0}
+    corrected_by_tid = corrections(db.session, conv.id)
     return {
         'statements': [{
-            'text': fs.statement_text,
+            'text': (corrected_by_tid[fs.polis_statement_id].latest
+                     if fs.polis_statement_id in corrected_by_tid else fs.statement_text),
+            'original_text': (corrected_by_tid[fs.polis_statement_id].original
+                              if fs.polis_statement_id in corrected_by_tid else None),
             'fs_id': fs.id,
             'p2': dict(counts.get(fs.polis_statement_id, empty)) if counts is not None else None,
             'p6': None,
@@ -5852,6 +5862,9 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
         lifecycle_link=_admin_client_link(conv.id),
         agreement_floor=_featured_agreement_floor(),
         agreement_mark_share=_featured_agreement_mark_share(),
+        # Correcting a text (#600): organizers and site admins, between the rounds.
+        correction_closed=(closed_reason(conv) if _can_organize(conv, _current_participant())
+                           else 'not_organizer'),
     )
 
 
@@ -5875,10 +5888,13 @@ def _select_admin_featured_api_payload(
         text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
     except PolisParticipantError as exc:
         raise FeaturedSourceUnavailable() from exc
+    # A statement corrected before (#600) comes back with its latest wording: the
+    # corrections belong to the statement, not to the selection (owner, 2026-12-20).
+    corrected = corrections(db.session, conv.id).get(statement_id)
     result = select_featured_statement(
         conversation=conv,
         statement_id=statement_id,
-        text=text_by_id.get(statement_id, ''),
+        text=corrected.latest if corrected else text_by_id.get(statement_id, ''),
         is_meta=statement_id in meta_ids,
         system_suggested=body['source'] == 'system',
         find_existing=lambda tid: FeaturedStatement.query.filter_by(
@@ -5907,6 +5923,45 @@ def _select_admin_featured_api_payload(
             'featured': url_for(
                 'api_v1.get_admin_featured_statements',
                 conversation_id=conv.id,
+            ),
+        },
+    }
+
+
+def _correct_admin_featured_text_api_payload(conv_id: int, featured_id: int, text: str) -> dict:
+    """Correct a featured statement's text between the voting rounds (#600). Organizers
+    and site admins only (owner B10-4). The conversation row is locked, so a phase change
+    cannot land between the window check and the write."""
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    selection = FeaturedStatement.query.filter_by(
+        id=featured_id, conversation_id=conv.id,
+    ).first_or_404()
+    actor = _current_participant()
+
+    def live_text():
+        try:
+            return _statement_text_map(conv.polis_id).get(selection.polis_statement_id)
+        except PolisParticipantError:
+            return None
+
+    changed = correct_featured_text(
+        conversation=conv, selection=selection, text=text,
+        actor_participant_id=actor.id if actor else None,
+        session=db.session, live_text=live_text,
+        audit=lambda: record_audit(
+            'featured.correct', conv_id=conv.id, target_type='featured',
+            target_id=selection.id, statement_id=selection.polis_statement_id,
+        ),
+    )
+    return {
+        'featuredId': selection.id,
+        'statementId': selection.polis_statement_id,
+        'text': selection.statement_text,
+        'changed': changed,
+        'links': {
+            'featured': url_for(
+                'api_v1.get_admin_featured_statements', conversation_id=conv.id,
             ),
         },
     }
@@ -6128,6 +6183,10 @@ def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str]):
 
 def _advance_admin_phase_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
+    # Hold the conversation row for the whole advance, as the scheduled advance and a
+    # featured-text correction (#600) do, so a correction cannot land while round 6 is
+    # seeded from the featured texts.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     result = _advance_admin_phase_command(
         conv, set(body['confirmedPreconditionIds']),
     )
@@ -6157,6 +6216,9 @@ def _initialize_admin_phase6_command(conv: Conversation):
 def _initialize_admin_phase6_api_payload(conv_id: int) -> dict:
     # A phase control, like Move on: organizers (and site admins) only.
     conv = _require_organizer_for_conv(conv_id)
+    # Hold the conversation row while round 6 is seeded from the featured texts, as the
+    # manual advance does, so a featured-text correction (#600) cannot land mid-seed.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     _initialize_admin_phase6_command(conv)
     return {
         'initialized': True,
@@ -6639,6 +6701,7 @@ def _build_featured_data(conv, participation, can_mod=False):
            .all())
     if not fss:
         return []
+    corrected_by_tid = corrections(db.session, conv.id)
 
     stmt_texts = {}
     try:
@@ -6674,7 +6737,11 @@ def _build_featured_data(conv, participation, can_mod=False):
         pro_voted_count = sum(1 for a in ordered_pro if a.id in voted_ids)
         con_voted_count = sum(1 for a in ordered_con if a.id in voted_ids)
 
-        text_value = (stmt_texts.get(fs.polis_statement_id)
+        # A corrected statement shows its corrected text (#600, owner B10-5); otherwise the
+        # live text is preferred over the cached copy.
+        corrected = corrected_by_tid.get(fs.polis_statement_id)
+        text_value = ((corrected.latest if corrected else None)
+                      or stmt_texts.get(fs.polis_statement_id)
                       or fs.statement_text
                       or f'Statement #{fs.polis_statement_id}')
         result.append({
@@ -6765,6 +6832,9 @@ def _delete_local_conversation(conv: Conversation) -> None:
         FeaturedStatement.query.filter(
             FeaturedStatement.id.in_(featured_ids)
         ).delete(synchronize_session=False)
+
+    # Explicitly: SQLite here runs without foreign-key cascades (#600).
+    StatementRevision.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
 
     provenance_ids = [
         row[0] for row in db.session.query(StatementProvenance.id)
@@ -6889,8 +6959,12 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
         ).all()
     }
     texts = (_moderation_log_statement_texts(conv, staff=staff)
-             if any(event.operation == moderation_log.STATEMENT_DECISION for event in events)
+             if any(event.operation in (moderation_log.STATEMENT_DECISION,
+                                        moderation_log.CORRECTION) for event in events)
              else {})
+    corrected_by_tid = (corrections(db.session, conv.id)
+                        if any(event.operation == moderation_log.CORRECTION for event in events)
+                        else {})
 
     rows = []
     for event in events:
@@ -6917,6 +6991,15 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             row['action'] = moderation_log.STATEMENT_ACTIONS[event.detail['decision']]
             row['statement_id'] = target_id
             row['statement_text'] = texts.get(target_id)
+        elif event.operation == moderation_log.CORRECTION:
+            # Who corrected which statement, and when (owner B10-6). The text is shown by
+            # the same rule as a decision row's; the old and new wording are in the report.
+            row['action'] = moderation_log.CORRECTION_ACTION
+            row['statement_id'] = moderation_log.corrected_statement(event)
+            # The corrected wording, where this reader may see the statement at all.
+            if texts.get(row['statement_id']) is not None:
+                corrected = corrected_by_tid.get(row['statement_id'])
+                row['statement_text'] = corrected.latest if corrected else texts[row['statement_id']]
         elif event.operation == moderation_log.POLICY_CHANGE:
             row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
@@ -7024,8 +7107,9 @@ def _init_phase6(conv) -> tuple[bool, str]:
 
 
 def _norm(text) -> str:
-    """Case/space-insensitive key for matching statement text across systems."""
-    return (text or '').strip().casefold()
+    """Case/space-insensitive key for matching statement text across systems. A featured
+    correction refuses a text with the key of another featured statement (#600)."""
+    return match_key(text)
 
 
 def _sync_phase6_featured(conv) -> tuple[bool, str]:
@@ -7876,6 +7960,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             polis_text = {row.get('tid'): str(row.get('txt') or row.get('text') or '')
                           for bucket in buckets for row in bucket}
             cache = []
+            corrected_tids = set(corrections(db.session, conv.id))
             for featured in (FeaturedStatement.query.filter_by(conversation_id=conv.id)
                              .order_by(FeaturedStatement.polis_statement_id)):
                 text = featured.statement_text or ''
@@ -7887,6 +7972,10 @@ def create_app(test_config: dict | None = None) -> Flask:
                     if live is None:
                         say(conv, f'cache {featured.polis_statement_id} not refreshed: '
                                   'not found in Polis.')
+                    elif featured.polis_statement_id in corrected_tids:
+                        # Corrected by an organizer (#600): the live text is the original.
+                        say(conv, f'cache {featured.polis_statement_id} not refreshed: '
+                                  'it was corrected; the live text is the original.')
                     elif _escaped(live):
                         say(conv, f'cache {featured.polis_statement_id} not refreshed: '
                                   'still escaped in Polis; fix it there first.')
@@ -8378,6 +8467,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_featured=_admin_featured_api_payload,
         select_admin_featured=_select_admin_featured_api_payload,
         remove_admin_featured=_remove_admin_featured_api_payload,
+        correct_admin_featured_text=_correct_admin_featured_text_api_payload,
         set_admin_featured_argument=_set_admin_featured_argument_api_payload,
         delete_admin_featured_argument=_delete_admin_featured_argument_api_payload,
         advance_admin_phase=_advance_admin_phase_api_payload,

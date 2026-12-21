@@ -935,7 +935,7 @@ test('Basics carries the texts, the topic size and the CC0 line', async () => {
   expect(screen.queryByRole('group', {name: 'Who can take part'})).toBeNull();
 });
 
-test('Basics names what is not built yet', async () => {
+test('Basics names the one thing that is not built yet', async () => {
   serve(settings);
   renderPage('basics');
 

@@ -155,6 +155,12 @@ function statementRow(event: {statementId: number | null; statementCount: number
   return event.statementId !== null || event.statementCount !== null;
 }
 
+/** A decision row without text: its statement is not shown to this reader. A correction is
+ * of a featured statement, which was approved; without text its cell stays blank. */
+function textHidden(event: {action: string; statementId: number | null}) {
+  return event.statementId !== null && event.action !== 'StatementCorrected';
+}
+
 /** The log is refused like the results (403 before joining): say so instead of a blank page. */
 export function ModerationLogPage() {
   const slug = requiredParam('slug', useParams().slug);
@@ -193,7 +199,7 @@ function ModerationLog({slug}: {slug: string}) {
                   <td>{event.statementId}</td>
                   <td>{event.statementText !== null ? <bdi className="modlog-statement-text">{event.statementText}</bdi>
                     : event.statementCount !== null ? msg('modlog-statement-count', event.statementCount)
-                    : event.statementId !== null ? <span className="muted">{msg('modlog-statement-text-hidden')}</span> : null}</td>
+                    : textHidden(event) ? <span className="muted">{msg('modlog-statement-text-hidden')}</span> : null}</td>
                   <td>{moderationScope(msg, event.scope)}</td>
                   <td>{event.actor ?? <span className="muted">{event.actorKind === 'site_admin' ? msg('modlog-actor-site-admin') : msg('modlog-unknown')}</span>}</td>
                 </tr>

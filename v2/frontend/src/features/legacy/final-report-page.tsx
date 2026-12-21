@@ -9,7 +9,7 @@ import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {ResultsAnswerChanges, ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
-import {informedRound, LegacyVoteBar, ReadingGuide, ReportHighlights, ReportResponses, ReportTimeline} from './report-sections';
+import {CorrectedNote, informedRound, LegacyVoteBar, ReadingGuide, ReportHighlights, ReportResponses, ReportTimeline, StatementLine} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -85,7 +85,8 @@ function ArgumentMap({statements}: {statements: Statement[]}) {
     {argued.length === 0
       ? <p className="report-placeholder"><em>{msg('report-argmap-placeholder')}</em></p>
       : argued.map(({statement, args}) => <div className="report-stmt-row" key={statement.featuredStatementId}>
-        <p className="report-stmt-text">{statement.statement}</p>
+        <p className="report-stmt-text"><StatementLine statement={statement} /></p>
+        <CorrectedNote statement={statement} />
         <div className="p6-args-panel">
           {([['pro', args.for], ['con', args.against]] as const)
             .filter(([, items]) => items.length > 0)

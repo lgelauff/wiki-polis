@@ -952,7 +952,8 @@ def test_admin_featured_workspace_accessible(admin_client, arg_conv, fs,
     }
     assert [row['featuredId'] for row in data['selected']] == [fs.id]
     assert data['selected'][0]['statementId'] == 42
-    assert data['capabilities'] == {'manage': True}
+    # The Arguments round is open, so a featured text can no longer be corrected (#600).
+    assert data['capabilities'] == {'manage': True, 'correctText': False}
     assert data['phase']['argumentMappingActive'] is True
 
 
