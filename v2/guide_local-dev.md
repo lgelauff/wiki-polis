@@ -215,7 +215,7 @@ The script also reads `PARTICIAPI_BASE_URL` from `v2/.env`.
 
 `--derivatives N` makes N of the mid-run submissions **rewordings of an existing
 statement**, each recorded in `statement_provenance` via the app's own
-`record_statement_provenance()` — the same function the `/statements/new` route uses,
+`record_statement_provenance()` — the same function the app's statement submission uses,
 so the rows and their similarity scores are the real thing. Simulated voters vote a
 rewording the way they voted its parent, so a lineage looks like a lineage in the
 vote matrix.
