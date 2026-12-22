@@ -176,7 +176,7 @@ def test_informed_voting_shows_round2_stats(admin_client, conv):
     assert _tile_value(stats, 'statements seeded') == '1/1'
     assert _tile_value(stats, 'voted this round') == 7
     assert _tile_value(stats, 'informed votes') == 21
-    assert _tile_value(stats, 'round 1 participants') == 12
+    assert _tile_value(stats, 'responded in Explore') == 12
 
 
 def test_informed_voting_warns_when_phase6_fetch_fails(app, admin_client, conv):
