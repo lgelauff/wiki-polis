@@ -1,4 +1,4 @@
-import {useState, type FormEvent} from 'react';
+import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
 
@@ -42,6 +42,13 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
   const queryClient = useQueryClient();
   const {data} = useSuspenseQuery(identityRevealQuery(slug));
   const [confirmed, setConfirmed] = useState(false);
+  // The unticked box explains itself in the page's language (#454), as on the join page: the
+  // browser's own required-field bubble follows the browser's language instead. `required`
+  // stays. The box only exists while the window is open, so the state is a dependency too.
+  const confirmBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    confirmBox.current?.setCustomValidity(confirmed ? '' : msg('accept-consent-required'));
+  }, [confirmed, msg, data.state]);
   const refresh = () => void queryClient.invalidateQueries({queryKey: identityRevealQuery(slug).queryKey});
   // A failed request may still have linked the identity: the server commits before it
   // responds. Refetching shows whichever state is true; linking again is a no-op.
@@ -128,7 +135,7 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
             <form style={{marginTop: 22}} onSubmit={submit}>
               <input type="hidden" name="csrf_token" value={csrfToken} />
               <label className="checkbox-label" style={{marginBottom: 16}}>
-                <input type="checkbox" name="confirm" value="1" required checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+                <input ref={confirmBox} type="checkbox" name="confirm" value="1" required checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
                 <span>{withNodes(msg('reveal-consent', nodeSlot(0), nodeSlot(1)), <strong>{data.wikimediaUsername}</strong>, <strong>{data.pseudonym}</strong>)}</span>
               </label>
               {mutation.error && <p className="error" role="alert">{refused ? msg('reveal-submit-unavailable') : accessLostRefusalCopy(msg, mutation.error) ?? maintenanceCopy(msg, mutation.error) ?? msg('reveal-submit-unknown')}</p>}
