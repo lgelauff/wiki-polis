@@ -76,7 +76,7 @@ from services.access import (
 )
 from services.identity_reveal import (
     REVEAL_COOLDOWN_DAYS, REVEAL_WINDOW_DAYS, build_reveal_context as _reveal_context,
-    reveal_identity as reveal_identity_command,
+    mark_participation_ended, reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
 from services import meta_report, opinion_results, reporting_rules
@@ -1738,6 +1738,9 @@ def _apply_phase_transition(conv, ctx: dict) -> tuple[str, str]:
     if cur['flag']:
         setattr(conv, cur['flag'], False)
     setattr(conv, nxt['flag'], True)
+    if nxt['key'] == 'public_results':
+        # Participation ends here: username linking opens (#770, owner D1).
+        mark_participation_ended(conv)
     _clear_scheduled_transition(conv)
     return cur['key'], nxt['key']
 
@@ -1745,10 +1748,13 @@ def _apply_phase_transition(conv, ctx: dict) -> tuple[str, str]:
 def _publish_final_report(conv) -> Phase6ResultsFilter:
     result_filter = _snapshot_report_filter(conv)
     _snapshot_meta_report(conv)
+    now = datetime.now(timezone.utc)
+    # Published without passing through a recorded end of participation: it ends now.
+    mark_participation_ended(conv, now=now)
     conv.phase_public_results = True
     conv.active = False
     conv.paused = False
-    conv.closed_at = datetime.now(timezone.utc)
+    conv.closed_at = now
     _clear_scheduled_transition(conv)
     return result_filter
 
@@ -2982,8 +2988,8 @@ def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = Fa
     ).first()
     if participation is None:
         abort(409, description='Join this conversation before managing identity reveal.')
-    if not conv.closed_at:
-        abort(409, description='Identity reveal is available only after closure.')
+    if _reveal_context(conv, participation) is None:
+        abort(409, description='Identity reveal is available only after participation ends.')
     return conv, participant, participation
 
 
@@ -2991,6 +2997,8 @@ def _identity_reveal_dto(conv, participant, participation) -> dict:
     reveal = _reveal_context(conv, participation)
 
     def utc_iso(value):
+        if value is None:
+            return None
         aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
         return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
@@ -3002,6 +3010,8 @@ def _identity_reveal_dto(conv, participant, participation) -> dict:
         'wikimediaUsername': participant.mw_username,
         'publicUsername': participation.public_username,
         'timeline': {
+            'kind': reveal['kind'],
+            'windowDays': reveal['window_days'],
             'closedAt': utc_iso(reveal['closed_at']),
             'opensAt': utc_iso(reveal['opens_at']),
             'closesAt': utc_iso(reveal['closes_at']),

@@ -21,6 +21,7 @@ function reveal(state: State): Reveal {
     slug: 'community-strategy', title: 'Community strategy', state, pseudonym: PSEUDONYM,
     wikimediaUsername: USERNAME, publicUsername: state === 'revealed' ? USERNAME : null,
     timeline: {
+      kind: 'waitAfterPublication', windowDays: 45,
       closedAt: '2026-06-01T12:00:00Z', opensAt: '2026-07-01T12:00:00Z', closesAt: '2026-08-15T12:00:00Z',
       nextBoundaryAt: state === 'pending' ? '2026-07-01T12:00:00Z' : state === 'open' ? '2026-08-15T12:00:00Z' : null,
       daysRemaining: 12,
@@ -166,4 +167,42 @@ test('a reveal that fails in transit does not claim the identity is unlinked', a
   // Catches the "not linked" message after a failure where the server may already have
   // linked the identity before the response was lost.
   expect(await submitReveal()).toHaveTextContent('We could not confirm whether your identity was linked. Reload this page to see its current state.');
+});
+
+/** #770: linking opens when participation ends, before publication. Publication and the
+ *  close of linking have no date yet. */
+function renderReportWindow() {
+  const data: Reveal = {
+    ...reveal('open'),
+    timeline: {
+      kind: 'fromParticipationEnd', windowDays: 30,
+      closedAt: null, opensAt: '2026-07-10T12:00:00Z', closesAt: null, nextBoundaryAt: null, daysRemaining: null,
+    },
+  };
+  server.use(http.get(REVEAL_URL, () => HttpResponse.json({data})));
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={['/c/community-strategy/reveal']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+test('in the Report window the timeline starts at the end of participation, with no waiting step', async () => {
+  renderAsQqx();
+  renderReportWindow();
+  await screen.findByRole('heading', {level: 1});
+
+  const steps = [...document.querySelectorAll('.reveal-track > li')];
+  // Catches the old timeline (a wait after publication) shown for a new consultation.
+  expect(steps.map((step) => step.querySelector('.reveal-what')?.firstChild?.textContent)).toEqual([
+    '(reveal-tl-ended-what)', '(reveal-tl-published-what: 30)', '(reveal-tl-closes-what)',
+  ]);
+  expect(steps[0]).toHaveAttribute('aria-current', 'step');
+  // Only the end of participation has a date; publication and the close have none yet.
+  expect(steps.map((step) => step.querySelector('.reveal-when') !== null)).toEqual([true, false, false]);
+  // No countdown to a close that is not set.
+  expect(document.querySelector('.reveal-deadline')).toBeNull();
+  // The linking form is there.
+  expect(screen.getByRole('checkbox')).toBeRequired();
+  expect(untranslatedCopy([document.querySelector('.container')], [USERNAME, PSEUDONYM, 'Community strategy', '10 Jul 2026'])).toEqual([]);
 });

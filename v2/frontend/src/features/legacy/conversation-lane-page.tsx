@@ -124,14 +124,18 @@ function ConversationChips({conversation}: {conversation: ConversationCard}) {
   if (conversation.statementsRemaining !== null && conversation.statementsRemaining > 0) {
     chips.push(<span className="conv-chip" key="remaining">{msg('home-chip-to-vote', conversation.statementsRemaining)}</span>);
   }
-  if (conversation.reveal?.state === 'open') {
+  const days = conversation.reveal?.daysRemaining ?? null;
+  if (conversation.reveal?.state === 'open' && days === null) {
+    // Open in the Report window: no closing date until the report is published (#770).
+    chips.push(<span className="conv-chip conv-chip--alert" key="reveal"><span aria-hidden="true">! </span>{msg('home-chip-reveal-open')}</span>);
+  } else if (conversation.reveal?.state === 'open') {
     chips.push(
-      <span className="conv-chip conv-chip--alert" key="reveal"><span aria-hidden="true">! </span>{conversation.reveal.daysRemaining <= 0
+      <span className="conv-chip conv-chip--alert" key="reveal"><span aria-hidden="true">! </span>{(days ?? 0) <= 0
         ? msg('home-chip-reveal-today')
-        : msg('home-chip-reveal-days', conversation.reveal.daysRemaining)}</span>,
+        : msg('home-chip-reveal-days', days ?? 0)}</span>,
     );
   } else if (conversation.reveal?.state === 'pending') {
-    chips.push(<span className="conv-chip" key="reveal">{msg('home-chip-reveal-opens', conversation.reveal.daysRemaining)}</span>);
+    chips.push(<span className="conv-chip" key="reveal">{msg('home-chip-reveal-opens', days ?? 0)}</span>);
   }
   return chips.length > 0 ? <div className="conv-chips">{chips}</div> : null;
 }

@@ -57,8 +57,12 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
 
   if (mutation.data) return <NavigationRedirect href={mutation.data.links.conversation} />;
 
-  const timeline = <RevealTimeline state={data.state} closedAt={data.timeline.closedAt} opensAt={data.timeline.opensAt} closesAt={data.timeline.closesAt}
-    cooldownDays={daysBetween(data.timeline.closedAt, data.timeline.opensAt)} windowDays={daysBetween(data.timeline.opensAt, data.timeline.closesAt)}
+  const {kind, closedAt, opensAt, closesAt} = data.timeline;
+  // The old timeline counts its own days between its dates; the new one (#770) has no wait,
+  // and its window runs from a publication that may not have happened yet.
+  const legacy = kind === 'waitAfterPublication' && closedAt !== null && closesAt !== null;
+  const timeline = <RevealTimeline kind={kind} state={data.state} closedAt={closedAt} opensAt={opensAt} closesAt={closesAt}
+    cooldownDays={legacy ? daysBetween(closedAt, opensAt) : 0} windowDays={legacy ? daysBetween(opensAt, closesAt) : data.timeline.windowDays}
     countdownTargetAt={data.timeline.nextBoundaryAt} onBoundary={refresh} />;
   // Participant data inside sentences, styled as on the card below.
   const pseudonym = <span style={{fontFamily: 'var(--mono)', color: 'var(--ink)'}}>{data.pseudonym}</span>;

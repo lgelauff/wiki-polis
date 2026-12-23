@@ -429,7 +429,8 @@ def build_conversation_lane(
             'informed_done': None,
             'outputs': output_items(conv, joined=participation is not None),
             'statements_remaining': remaining_by_zinvite.get(conv.polis_id),
-            'reveal': reveal_context(conv, participation) if conv.closed_at else None,
+            # None while participation runs (#770: linking opens when it ends).
+            'reveal': reveal_context(conv, participation),
             'scheduled_transition': scheduled_transition(conv),
         }
 

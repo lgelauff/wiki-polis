@@ -706,6 +706,8 @@ export const handlers = [
         wikimediaUsername: 'Example editor',
         publicUsername: null,
         timeline: {
+          kind: 'waitAfterPublication',
+          windowDays: 30,
           closedAt: '2026-06-01T12:00:00Z',
           opensAt: '2026-07-01T12:00:00Z',
           closesAt: '2026-07-31T12:00:00Z',
@@ -732,6 +734,8 @@ export const handlers = [
         wikimediaUsername: 'Example editor',
         publicUsername: 'Example editor',
         timeline: {
+          kind: 'waitAfterPublication',
+          windowDays: 30,
           closedAt: '2026-06-01T12:00:00Z',
           opensAt: '2026-07-01T12:00:00Z',
           closesAt: '2026-07-31T12:00:00Z',

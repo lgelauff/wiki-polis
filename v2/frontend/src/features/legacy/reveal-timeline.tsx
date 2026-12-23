@@ -5,6 +5,9 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {richHtml} from '../../i18n/rich-html';
 
 type RevealState = 'pending' | 'open' | 'revealed' | 'expired';
+/** `fromParticipationEnd`: linking opens when participation ends and closes `windowDays`
+ *  after publication (#770). `waitAfterPublication`: consultations published before that. */
+export type RevealKind = 'waitAfterPublication' | 'fromParticipationEnd';
 
 /** The time left until `value`, as a message; null once it has passed. */
 function countdown(msg: Message, value: string) {
@@ -26,18 +29,48 @@ function deadlineSentence(msg: Message, state: RevealState) {
   return null;
 }
 
-/** The identity-reveal timeline: closed, window opens, window closes. Shared by the closed
- *  consultation workspace and the identity-reveal page, which receive the same dates under
- *  different field names.
+type Step = {when: string | null; what: string; done: boolean; now: boolean; upcoming: boolean};
+
+/** The steps of each timeline kind. The old one has a waiting step after publication; the
+ *  new one starts at the end of participation, and its last two dates are known only once
+ *  the report is published. */
+function timelineSteps(msg: Message, date: (value: string) => string, props: {
+  kind: RevealKind; state: RevealState; closedAt: string | null; opensAt: string; closesAt: string | null;
+  cooldownDays: number; windowDays: number;
+}): Step[] {
+  const {kind, state, closedAt, opensAt, closesAt, cooldownDays, windowDays} = props;
+  const expired = state === 'expired';
+  if (kind === 'fromParticipationEnd') {
+    const published = closedAt !== null;
+    const first = !published && (state === 'open' || state === 'revealed');
+    const second = published && (state === 'open' || state === 'revealed');
+    return [
+      {when: date(opensAt), what: msg('reveal-tl-ended-what'), done: true, now: first, upcoming: false},
+      {when: closedAt ? date(closedAt) : null, what: msg('reveal-tl-published-what', windowDays), done: published && !second, now: second, upcoming: !published},
+      {when: closesAt ? date(closesAt) : null, what: msg('reveal-tl-closes-what'), done: false, now: expired, upcoming: !expired},
+    ];
+  }
+  const firstNow = state === 'pending';
+  const secondNow = state === 'open' || state === 'revealed';
+  return [
+    {when: closedAt ? date(closedAt) : null, what: msg('reveal-tl-closed-what', cooldownDays), done: true, now: firstNow, upcoming: false},
+    {when: date(opensAt), what: msg('reveal-tl-opens-what', windowDays), done: expired, now: secondNow, upcoming: !secondNow && !expired},
+    {when: closesAt ? date(closesAt) : null, what: msg('reveal-tl-closes-what'), done: false, now: expired, upcoming: !expired},
+  ];
+}
+
+/** The identity-reveal timeline. Shared by the consultation workspace and the identity-reveal
+ *  page, which receive the same dates under different field names.
  *
- *  The countdown runs only while the window is pending or open. When it reaches its boundary
- *  the line is removed and `onBoundary` is called, so the page can fetch the state that
- *  follows instead of counting past it. */
-export function RevealTimeline({state, closedAt, opensAt, closesAt, cooldownDays, windowDays, countdownTargetAt, onBoundary}: {
+ *  The countdown runs only while there is a next boundary. When it reaches it the line is
+ *  removed and `onBoundary` is called, so the page can fetch the state that follows instead
+ *  of counting past it. */
+export function RevealTimeline({kind = 'waitAfterPublication', state, closedAt, opensAt, closesAt, cooldownDays, windowDays, countdownTargetAt, onBoundary}: {
+  kind?: RevealKind;
   state: RevealState;
-  closedAt: string;
+  closedAt: string | null;
   opensAt: string;
-  closesAt: string;
+  closesAt: string | null;
   cooldownDays: number;
   windowDays: number;
   countdownTargetAt: string | null;
@@ -77,27 +110,24 @@ export function RevealTimeline({state, closedAt, opensAt, closesAt, cooldownDays
     return () => globalThis.clearInterval(timer);
   }, [msg, sentence, target]);
 
-  const firstNow = state === 'pending';
-  const secondNow = state === 'open' || state === 'revealed';
-  const expired = state === 'expired';
+  const steps = timelineSteps(msg, dates.date, {kind, state, closedAt, opensAt, closesAt, cooldownDays, windowDays});
   return <div className="reveal-timeline">
     <ol className="reveal-track" aria-label={msg('reveal-tl-aria')}>
-      <li className={`reveal-node reveal-node--done${firstNow ? ' reveal-node--now' : ''}`} {...(firstNow ? {'aria-current': 'step' as const} : {})}>
+      {steps.map((step, index) => <li key={index} className={`reveal-node${step.done || (index === 0) ? ' reveal-node--done' : ''}${step.now ? ' reveal-node--now' : ''}`} {...(step.now ? {'aria-current': 'step' as const} : {})}>
         <span className="reveal-pip" aria-hidden="true" />
-        <div className="reveal-when">{dates.date(closedAt)}</div>
-        <div className="reveal-what">{msg('reveal-tl-closed-what', cooldownDays)}{' '}<span className="sr-only">{firstNow ? msg('reveal-tl-step-inprogress') : msg('reveal-tl-step-completed')}</span></div>
-      </li>
-      <li className={`reveal-node${secondNow ? ' reveal-node--now' : expired ? ' reveal-node--done' : ''}`} {...(secondNow ? {'aria-current': 'step' as const} : {})}>
-        <span className="reveal-pip" aria-hidden="true" />
-        <div className="reveal-when">{dates.date(opensAt)}</div>
-        <div className="reveal-what">{msg('reveal-tl-opens-what', windowDays)}{' '}<span className="sr-only">{secondNow ? msg('reveal-tl-step-current') : expired ? msg('reveal-tl-step-completed') : msg('reveal-tl-step-upcoming')}</span></div>
-      </li>
-      <li className={`reveal-node${expired ? ' reveal-node--now' : ''}`} {...(expired ? {'aria-current': 'step' as const} : {})}>
-        <span className="reveal-pip" aria-hidden="true" />
-        <div className="reveal-when">{dates.date(closesAt)}</div>
-        <div className="reveal-what">{msg('reveal-tl-closes-what')}{' '}<span className="sr-only">{expired ? msg('reveal-tl-step-current') : msg('reveal-tl-step-upcoming')}</span></div>
-      </li>
+        {step.when !== null && <div className="reveal-when">{step.when}</div>}
+        <div className="reveal-what">{step.what}{' '}<span className="sr-only">{stepStatus(msg, kind, index, step)}</span></div>
+      </li>)}
     </ol>
     {sentence && <p ref={deadline} className="reveal-deadline" dangerouslySetInnerHTML={sentence} />}
   </div>;
+}
+
+/** The screen-reader status of a step, as before for the old timeline: its first step "in
+ *  progress" while the wait runs, else "completed". */
+function stepStatus(msg: Message, kind: RevealKind, index: number, step: Step) {
+  if (index === 0 && kind === 'waitAfterPublication') return step.now ? msg('reveal-tl-step-inprogress') : msg('reveal-tl-step-completed');
+  if (step.now) return msg('reveal-tl-step-current');
+  if (step.done) return msg('reveal-tl-step-completed');
+  return msg('reveal-tl-step-upcoming');
 }

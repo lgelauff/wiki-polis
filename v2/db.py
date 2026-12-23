@@ -121,6 +121,10 @@ class Conversation(db.Model):
     eligibility_label    = db.Column(db.String(255), nullable=True)
     created_at   = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     closed_at    = db.Column(db.DateTime, nullable=True)   # set on permanent close; drives reveal timeline (irreversible)
+    # When participation ended and username linking opened (#770, owner D1). Empty while
+    # participation runs, and for consultations published before the rule: they keep
+    # the old timeline (a wait after publication). See services.identity_reveal.
+    linking_opens_at = db.Column(db.DateTime, nullable=True)
     phase_route   = db.Column(db.String(32), nullable=False, default='default_7',
                               server_default='default_7')
     recommended_quantities = db.Column(db.JSON, nullable=True, default=dict)

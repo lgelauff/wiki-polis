@@ -61,7 +61,7 @@ const closedWorkspace: Workspace = {
   scheduledTransition: null,
   tabs: [],
   reveal: {
-    state: 'open', pseudonym: 'quiet-otter',
+    kind: 'waitAfterPublication', state: 'open', pseudonym: 'quiet-otter',
     closedAt: '2026-07-01T12:00:00Z', opensAt: '2026-08-01T12:00:00Z', closesAt: '2026-09-01T12:00:00Z',
     daysRemaining: 30, cooldownDays: 31, windowDays: 1, countdownTargetAt: '2126-09-01T12:00:00Z',
   },
@@ -178,6 +178,27 @@ test('a participant who has linked their identity sees no countdown', async () =
   await screen.findByText(/You linked your identity/, {}, {timeout: FIRST_RENDER_WAIT});
   // Catches a "Linking closes in …" line under the confirmation. The window's end no longer
   // concerns someone who has linked, even while a closing date is still sent.
+  expect(document.querySelector('.reveal-deadline')).toBeNull();
+});
+
+test('in the Report window, before publication, the workspace offers username linking', async () => {
+  // #770: participation has ended and the team reviews; linking is open beside the review.
+  serve({
+    ...workspace, spaceWarning: null, scheduledTransition: null, tabs: [],
+    reveal: {
+      kind: 'fromParticipationEnd', state: 'open', pseudonym: 'quiet-otter',
+      closedAt: null, opensAt: '2026-07-10T12:00:00Z', closesAt: null,
+      daysRemaining: null, cooldownDays: 0, windowDays: 30, countdownTargetAt: null,
+    },
+  });
+  renderWorkspace('qqx');
+
+  const link = await screen.findByRole('link', {name: /reveal-callout-link/}, {timeout: FIRST_RENDER_WAIT});
+  // Catches the timeline and the link being shown only once the report is published.
+  expect(link).toHaveAttribute('href', '/c/community-strategy/reveal');
+  expect(document.querySelectorAll('.reveal-track > li')).toHaveLength(3);
+  // Catches the "closed on" line, which has no date before publication.
+  expect(document.body.textContent).not.toContain('(conv-closed-on');
   expect(document.querySelector('.reveal-deadline')).toBeNull();
 });
 
