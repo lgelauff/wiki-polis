@@ -2359,6 +2359,9 @@ a { color: var(--pass); }
 .phase-check-note  { color: var(--muted); font-size: 12px; }
 
 .phase-move-submit[disabled] { opacity: .5; cursor: not-allowed; }
+/* #734: the report preview link, on the Move on button's line at its logical end. */
+.moveon-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.moveon-preview { font-size: 13px; }
 
 .phase-move-hint { font-size: 12px; margin: 0 0 .5rem; }
 

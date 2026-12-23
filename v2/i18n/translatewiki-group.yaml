@@ -425,6 +425,7 @@ TAGS:
     - adminconv-moderation
     - adminconv-move-hint
     - adminconv-move-on-to
+    - adminconv-moveon-preview
     - adminconv-multiple-active
     - adminconv-need-time
     - adminconv-no-blocking
@@ -643,6 +644,13 @@ TAGS:
     - phase-route-no_informed_vote
     - phase-route-short_results
     - precond-all_featured
+    - report-preview-seen-at-close
+    - report-preview-seen-from
+    - report-preview-seen-never
+    - report-preview-seen-now
+    - report-preview-version-aria
+    - report-preview-version-final
+    - report-preview-version-preliminary
     - stmts-approved-empty
     - stmts-hidden-empty
     - stmts-import-duplicate

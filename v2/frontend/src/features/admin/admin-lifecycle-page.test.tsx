@@ -654,3 +654,27 @@ test('without an early route the Publish report row stays unavailable before the
   expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
   expect(screen.queryByRole('link', {name: FINAL_LINK})).toBeNull();
 });
+
+const MOVE_ON = testMessages['adminconv-move-on-to']!.replace('$1', testMessages['phase-label-argument_mapping']!);
+
+/** #734 (update 2026-12-19): a Preview link in the Move on card, on the line of the Move on
+ *  button and after it, so it sits at the logical end in either writing direction. */
+test('the Move on card links the report preview after its Move on button', async () => {
+  serve(lifecycle);
+  renderConsole();
+
+  const button = await screen.findByRole('button', {name: MOVE_ON}, {timeout: 10_000});
+  expect(testMessages['adminconv-moveon-preview']).toBeTruthy();
+  const link = within(button.closest<HTMLElement>('form')!).getByRole('link', {name: testMessages['adminconv-moveon-preview']!});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview');
+  expect(button.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(link.parentElement).toBe(button.parentElement);
+});
+
+test('the Move on card has no Preview link without the preview capability', async () => {
+  serve({...lifecycle, capabilities: {...lifecycle.capabilities, previewReport: false}});
+  renderConsole();
+
+  const button = await screen.findByRole('button', {name: MOVE_ON}, {timeout: 10_000});
+  expect(within(button.closest<HTMLElement>('form')!).queryByRole('link')).toBeNull();
+});
