@@ -1,4 +1,5 @@
-import {useRef, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useState, type RefObject} from 'react';
+import {flushSync} from 'react-dom';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -357,19 +358,40 @@ function RegenerateReport({report}: {report: Report}) {
   </>;
 }
 
+/** The report as a reader who did not take part sees it: the reader's own answers and
+ *  pseudonym left out, everything else of their view kept. The HTML file and the printout
+ *  are made from it, so a saved or printed copy never shows how its reader answered (#327,
+ *  owner N8). */
+export function withoutOwnAnswers(report: Report): Report {
+  return {
+    ...report,
+    dataAvailability: {...report.dataAvailability, personalLens: false},
+    statements: report.statements.map((statement) => ({
+      ...statement, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    })),
+    viewer: {participating: false, pseudonym: null, revealState: null},
+  };
+}
+
 /** The published report's own actions (#759): the HTML file and the browser's print view
- *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both. */
-function ReportActions({report, reportRef}: {report: Report; reportRef: RefObject<HTMLDivElement | null>}) {
+ *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both.
+ *  `unmarked` runs its action while the page shows the report without the reader's own
+ *  answers (#327). */
+function ReportActions({report, reportRef, unmarked}: {
+  report: Report; reportRef: RefObject<HTMLDivElement | null>; unmarked: (action: () => void) => void;
+}) {
   const msg = useMessage();
   const dates = useDateFormat();
   function download() {
     if (!reportRef.current) return;
     const note = msg('report-html-source', globalThis.location.href, dates.dateTime(new Date().toISOString()));
-    downloadFile(reportHtml(reportRef.current, {title: report.title, note}), `${report.slug}-report.html`, 'text/html;charset=utf-8');
+    let html = '';
+    unmarked(() => { html = reportHtml(reportRef.current!, {title: report.title, note}); });
+    downloadFile(html, `${report.slug}-report.html`, 'text/html;charset=utf-8');
   }
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
-    <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
+    <button type="button" className="btn-small" onClick={() => reportRef.current && unmarked(() => printReport(reportRef.current!))}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
     {/* A report still computed live (#759): site admins can regenerate it; organizers are
         told a site admin can (owner, B4). */}
@@ -393,9 +415,33 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
-export function FinalReportLegacyPage({report}: {report: Report}) {
+export function FinalReportLegacyPage({report: served}: {report: Report}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
+  // While the file is made, the page shows the report without the reader's own answers
+  // (#327), and is drawn back right after.
+  const [plain, setPlain] = useState(false);
+  const report = useMemo(() => plain ? withoutOwnAnswers(served) : served, [plain, served]);
+  function unmarked(action: () => void) {
+    flushSync(() => setPlain(true));
+    try {
+      action();
+    } finally {
+      flushSync(() => setPlain(false));
+    }
+  }
+  // The browser's own print command goes around the Print button: the printout is made
+  // without the reader's own answers all the same.
+  useEffect(() => {
+    const before = () => flushSync(() => setPlain(true));
+    const after = () => setPlain(false);
+    globalThis.addEventListener('beforeprint', before);
+    globalThis.addEventListener('afterprint', after);
+    return () => {
+      globalThis.removeEventListener('beforeprint', before);
+      globalThis.removeEventListener('afterprint', after);
+    };
+  }, []);
   // The report preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
@@ -425,7 +471,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
-      {published && <ReportActions report={report} reportRef={reportRef} />}
+      {published && <ReportActions report={served} reportRef={reportRef} unmarked={unmarked} />}
       <ReportTimeline report={report} />
       <ReportContents report={report} />
       <ResultsBody report={report} />
