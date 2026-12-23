@@ -3758,6 +3758,15 @@ export interface components {
                 personalLens: boolean;
                 /** @description Fewest responses a tally needs to be shown, for the "fewer than" text of a tally with belowFloor. */
                 responseFloor: number;
+                /** @description Staging only (#741): present when these results were built with minimums lowered for testing, so the page can say they are not a real report. Absent everywhere else, and always on production. */
+                lowerMinimums?: {
+                    /** @description Fewest responses a figure needs. */
+                    responses: number;
+                    /** @description Fewest members an opinion group needs. */
+                    groupMembers: number;
+                    /** @description Counts below this in a table per group are shown as "fewer than". */
+                    smallCount: number;
+                };
                 /**
                  * @description Informed round status in previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it.
                  * @enum {string}

@@ -1140,6 +1140,7 @@ export DATABASE_URL
 | `PHASE6_RESULTS_CACHE_TTL` | optional | Seconds that result figures are kept in memory; default `30` |
 | `TOOLSDB_POOL_TIMEOUT` | optional | Seconds to wait for a free ToolsDB connection; default `10` |
 | `POLIS_PG_FALLBACK_MAX` | optional | Most Polis Postgres connections opened outside the pool when it is full; default: the pool size (`POLIS_PG_POOL_MAXCONN`) |
+| `STAGING_LOWER_REPORT_MINIMUMS` | no, staging only | Lowers the report's minimums for testing with a few users (#741): a figure from 3 responses, an opinion group from 3 members, and no "fewer than 5" in the tables per opinion group (the flows keep "fewer than 5" for small moves, a display choice in the browser). Read only when the app runs as staging (`TOOL_NAME=wiki-polis-dev`, `WIKI_POLIS_ENV=staging`, or the staging host in `TRUSTED_HOSTS`); production ignores it. Any true value (`1`, `true`) switches it on at the next restart. Every results page and stored report built with it carries a "Test settings" banner. A report published while it was on keeps the lowered figures in its stored copy until a site admin regenerates it |
 | `DEV_LOGIN_USER` | dev only | Bypasses OAuth in local dev; never set in production |
 | `DEV_FAKE_LOGIN` | dev only | Set to `1` to show hardcoded test-user badges on the home page; never set in production |
 | `STAGING_DEV_TOKEN` | staging only | HMAC secret for `/dev/login/<username>?token=...` on `wiki-polis-dev`; never set on production |

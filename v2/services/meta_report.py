@@ -68,7 +68,7 @@ def _statement_by_group(text: str, tallies: list, overall_counts: dict, *, bande
     if any(count < 0 for count in residual):
         return withheld
     checked = [*table, residual] if any(residual) else table
-    marks = reporting_rules.suppress_cells(checked)
+    marks = reporting_rules.suppress_cells(checked, min_cell=reporting_rules.min_cell())
     if marks is None:
         return withheld
     marks = marks[:len(table)]
@@ -108,9 +108,9 @@ def by_group(statements: list[dict], math, counts: dict, *, participants_exclude
     before.
     """
     groups = math.groups if math is not None else ()
-    block = {'status': 'withheld', 'smallCountLimit': reporting_rules.MIN_CELL, 'statements': []}
+    block = {'status': 'withheld', 'smallCountLimit': reporting_rules.min_cell(), 'statements': []}
     if (participants_excluded or not groups
-            or any(group.member_count < reporting_rules.MIN_GROUP_MEMBERS for group in groups)):
+            or any(group.member_count < reporting_rules.min_group_members() for group in groups)):
         return block
     block['status'] = 'shown'
     block['statements'] = [

@@ -270,6 +270,7 @@
     "report-preview-seen-from": "Participants will see this when $1 starts.",
     "report-preview-seen-at-close": "Participants will see this when the consultation closes.",
     "report-preview-seen-never": "Participants do not see this version: on this route they see only the final report, once it is published.",
+    "report-test-minimums-banner": "<strong>Test settings — not a real report.</strong> The minimums that protect participants are lowered for testing: figures are shown from $1 {{PLURAL:$1|response|responses}} and opinion groups from $2 {{PLURAL:$2|member|members}}.",
     "report-process-dates-tbd": "dates not recorded yet",
     "report-process-dates": "$1 – $2",
     "report-process-running-since": "since $1, running now",

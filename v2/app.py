@@ -8441,6 +8441,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config is not None:
         app.config.update(test_config)
 
+    # Lowered report minimums for testing (#741): only when the app runs as staging and
+    # STAGING_LOWER_REPORT_MINIMUMS is set. Set here, after any test config, so nothing
+    # else can switch it on; production ignores the setting.
+    app.config['REPORTING_STAGING_MINIMUMS'] = bool(
+        _truthy(os.environ.get('STAGING_LOWER_REPORT_MINIMUMS', ''))
+        and _is_staging_toolforge_app(app)
+    )
+    if app.config['REPORTING_STAGING_MINIMUMS']:
+        app.logger.warning('Report minimums lowered for testing (staging only, #741).')
+
     _polis_config_error = polis_server_config_error(
         app.config.get('POLIS_SERVER_URL', ''),
         app.config.get('POLIS_ADMIN_EMAIL', ''),
