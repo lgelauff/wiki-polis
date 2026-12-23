@@ -3507,6 +3507,30 @@ a { color: var(--pass); }
   font-size: .875rem;
 }
 
+/* The report preview's version switch and status line (#734): quiet, text only. */
+.report-preview-controls {
+  margin: -.5rem 0 1.25rem;
+  font-size: .875rem;
+}
+
+.report-preview-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-bottom: .35rem;
+}
+
+.report-preview-versions a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.report-preview-seen {
+  margin: 0;
+  color: var(--muted);
+}
+
 .report-section {
   margin-bottom: 2.5rem;
 }

@@ -1,4 +1,4 @@
-import {useRef, type RefObject} from 'react';
+import {useRef, type ReactNode, type RefObject} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -393,7 +393,9 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
-export function FinalReportLegacyPage({report}: {report: Report}) {
+/** `previewControls`: the admin report preview's version switch and status line (#734),
+ *  shown under the preview banner. Never part of a saved copy. */
+export function FinalReportLegacyPage({report, previewControls}: {report: Report; previewControls?: ReactNode}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
   // The report preview (never published) is marked on the page itself, so a
@@ -413,6 +415,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
     <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
+      {previewControls && <div className="report-preview-controls" {...{[SNAPSHOT_OMIT]: ''}}>{previewControls}</div>}
       {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}
       {report.version && !report.version.current && <p className="report-preview-banner" role="note">{msg('report-version-banner', dates.dateTime(report.version.builtAt))}</p>}
       <p style={{marginBottom: '1.25rem'}} {...{[SNAPSHOT_OMIT]: ''}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
