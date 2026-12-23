@@ -82,6 +82,20 @@ test('the open window names the username and the pseudonym in the right places',
     `I understand this is irreversible. Link my Wikimedia username (${USERNAME}) to my pseudonym (${PSEUDONYM}).`);
 });
 
+test('under qqx, an unticked reveal box explains itself in the catalogue, not the browser (#454)', async () => {
+  // The browser's own required-field bubble follows the browser's language, not the page's.
+  renderAsQqx();
+  renderReveal('open');
+  await screen.findByRole('heading', {level: 1});
+  const box = screen.getByRole('checkbox') as HTMLInputElement;
+  expect(box).toBeRequired();
+  expect(box.checkValidity()).toBe(false);
+  expect(box.validationMessage).toMatch(/^\(.+\)$/);
+  fireEvent.click(box);
+  expect(box.checkValidity()).toBe(true);
+  expect(box.validationMessage).toBe('');
+});
+
 test('the timeline counts its own days and the deadline sentence carries the countdown', async () => {
   renderReveal('open');
   await screen.findByRole('heading', {level: 1});

@@ -269,6 +269,18 @@ def test_no_orphan_qqq_docs():
     assert not orphans, f'qqq.json documents keys not in en.json: {orphans}'
 
 
+
+def test_every_qqq_cross_reference_names_an_existing_message():
+    # {{msg-proto|KEY}} shows the translator another message; a key that is not in en.json
+    # is a dead link on translatewiki (#454 i).
+    en = _load('en.json')
+    qqq = _load('qqq.json')
+    dead = sorted({(key, ref.strip()) for key, doc in qqq.items() if isinstance(doc, str)
+                   for ref in _re.findall(r'\{\{msg-proto\|([^|}]+)', doc, _re.I)
+                   if ref.strip() not in en})
+    assert not dead, f'qqq.json links to messages that do not exist: {dead}'
+
+
 def test_placeholders_and_plurals_are_well_formed():
     en = _load('en.json')
     problems = []
