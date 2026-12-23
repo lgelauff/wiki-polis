@@ -8,6 +8,7 @@ import {ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
+import {TestMinimumsBanner} from './report-sections';
 
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
@@ -51,6 +52,7 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);
   return <div className="landing-section results-section">
+    <TestMinimumsBanner report={data} />
     <div className="results-block p6-results-block">
       <div className="p6-results-header">
         <p className="results-label">{msg('conv-tab-preliminary')}</p>

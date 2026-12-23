@@ -18,6 +18,16 @@ type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
 type Round = 'initial' | 'informed';
 
+/** Staging only (#741): results built with minimums lowered for testing say so at the top,
+ *  in the page and in its saved copies, so they cannot pass for a real report. */
+export function TestMinimumsBanner({report}: {report: Report}) {
+  const msg = useMessage();
+  const lowered = report.dataAvailability.lowerMinimums;
+  if (!lowered) return null;
+  return <p className="report-preview-banner" role="note"
+    dangerouslySetInnerHTML={richHtml(msg('report-test-minimums-banner', lowered.responses, lowered.groupMembers))} />;
+}
+
 /** The phases the report names, each with its symbol (#720). The other route phases
  *  (featured selection, clean-up) are the organizers' steps and get no pill. */
 const PHASE_SYMBOL: Record<string, string> = {

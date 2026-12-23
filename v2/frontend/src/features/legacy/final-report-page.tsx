@@ -16,7 +16,7 @@ import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
 import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
-import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
+import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber, TestMinimumsBanner} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -411,6 +411,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
     <span>{msg('report-crumb')}</span>
   </span>}>
     <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
+      <TestMinimumsBanner report={report} />
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
       {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}
