@@ -534,6 +534,7 @@ def publish_final_report(
     phase6_required: bool, publish, session, invalidate_results, audit,
     requested_route: str | None = None, early_route: str | None = None,
     shorten_route=None, sync_visibility=None, featured_unconfirmed: bool = False,
+    expected_source: str | None = None, current_source: str | None = None,
 ) -> None:
     """Publish the final report; with ``requested_route``, publish early (#738).
 
@@ -542,9 +543,16 @@ def publish_final_report(
     phase as the guided move would, then publishes as at the end. ``featured_unconfirmed``
     is the caller's check that publishing early from Featured selection needs a confirmed
     featured statement, as the guided move out of that phase does (owner, 2026-12-21).
+
+    ``expected_source`` is the phase the client's page showed when Publish was pressed,
+    ``current_source`` the phase the caller read under the row lock (#762). When they
+    differ the page is out of date (a schedule fired, someone else moved it): a conflict,
+    as for Move on (#346). ``None`` (a client from before the field) skips the check.
     """
     if not conversation.active:
         raise ConversationClosed()
+    if expected_source is not None and expected_source != current_source:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
     if requested_route is not None:
         # The cleanup window is not checked here: ``early_route`` is offered only in
         # Featured selection and Cleanup, never in the Report phase, so this is not a
