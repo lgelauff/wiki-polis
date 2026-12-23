@@ -3298,16 +3298,28 @@ export interface components {
             dataHref: string | null;
         };
         ConversationWorkspaceReveal: {
+            /**
+             * @description fromParticipationEnd: linking opens when participation ends and closes windowDays after publication (#770). waitAfterPublication: consultations published before that rule.
+             * @enum {string}
+             */
+            kind: "waitAfterPublication" | "fromParticipationEnd";
             /** @enum {string} */
             state: "pending" | "open" | "revealed" | "expired";
             pseudonym: string | null;
-            /** Format: date-time */
-            closedAt: string;
+            /**
+             * Format: date-time
+             * @description Publication. Null before it (fromParticipationEnd only).
+             */
+            closedAt: string | null;
             /** Format: date-time */
             opensAt: string;
-            /** Format: date-time */
-            closesAt: string;
-            daysRemaining: number;
+            /**
+             * Format: date-time
+             * @description Null before publication (fromParticipationEnd only).
+             */
+            closesAt: string | null;
+            /** @description Null while open with no closing date yet. */
+            daysRemaining: number | null;
             cooldownDays: number;
             windowDays: number;
             /** Format: date-time */
@@ -3357,15 +3369,29 @@ export interface components {
             links: components["schemas"]["IdentityRevealLinks"];
         };
         IdentityRevealTimeline: {
-            /** Format: date-time */
-            closedAt: string;
+            /**
+             * @description fromParticipationEnd: linking opens when participation ends and closes windowDays after publication (#770). waitAfterPublication: consultations published before that rule.
+             * @enum {string}
+             */
+            kind: "waitAfterPublication" | "fromParticipationEnd";
+            /** @description How long linking stays open: after publication (fromParticipationEnd), or after it opens (waitAfterPublication). */
+            windowDays: number;
+            /**
+             * Format: date-time
+             * @description Publication. Null before it (fromParticipationEnd only).
+             */
+            closedAt: string | null;
             /** Format: date-time */
             opensAt: string;
-            /** Format: date-time */
-            closesAt: string;
+            /**
+             * Format: date-time
+             * @description Null before publication (fromParticipationEnd only).
+             */
+            closesAt: string | null;
             /** Format: date-time */
             nextBoundaryAt: string | null;
-            daysRemaining: number;
+            /** @description Null while open with no closing date yet. */
+            daysRemaining: number | null;
         };
         IdentityRevealCapabilities: {
             revealIdentity: boolean;
@@ -4312,7 +4338,8 @@ export interface components {
         ConversationRevealSignal: {
             /** @enum {string} */
             state: "pending" | "open" | "revealed" | "expired";
-            daysRemaining: number;
+            /** @description Null while open with no closing date yet (not published, #770). */
+            daysRemaining: number | null;
         };
         ConversationCapabilities: {
             join: boolean;

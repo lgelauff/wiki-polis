@@ -718,7 +718,7 @@ test('requires deliberate confirmation before permanently revealing identity', a
         data: {
           slug: 'community-strategy', title: 'Community strategy', state: 'revealed',
           pseudonym: 'quiet-otter', wikimediaUsername: 'Example editor', publicUsername: 'Example editor',
-          timeline: {closedAt: '2026-06-01T12:00:00Z', opensAt: '2026-07-01T12:00:00Z', closesAt: '2026-07-31T12:00:00Z', nextBoundaryAt: null, daysRemaining: 0},
+          timeline: {kind: 'waitAfterPublication', windowDays: 30, closedAt: '2026-06-01T12:00:00Z', opensAt: '2026-07-01T12:00:00Z', closesAt: '2026-07-31T12:00:00Z', nextBoundaryAt: null, daysRemaining: 0},
           capabilities: {revealIdentity: false},
           links: {self: '/api/v1/conversations/community-strategy/identity-reveal', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
         },

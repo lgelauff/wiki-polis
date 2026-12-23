@@ -214,6 +214,26 @@ test('a closed card shows its month, and the reveal chips their days', async () 
   expect(screen.getByText('waiting')).toBeVisible();
 });
 
+test('linking open before publication has a chip without a count', async () => {
+  // #770: open in the Report window, with no closing date yet (daysRemaining null).
+  server.use(http.get(new URL('/api/v1/conversations', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    space: 'real', authenticated: true,
+    groups: {
+      needsAttention: [], inactive: [], archived: [], available: [], moderating: [],
+      caughtUp: [card('community-strategy', 'Community strategy', {
+        participantState: 'caught_up', statementsRemaining: 0, reveal: {state: 'open', daysRemaining: null},
+      })],
+    },
+  }})));
+  renderAsQqx();
+  renderLane();
+
+  // Catches "closes today" for a close that is not set.
+  expect(await screen.findByText(/\(home-chip-reveal-open\)/)).toBeVisible();
+  expect(document.body.textContent).not.toContain('(home-chip-reveal-today');
+  expect(document.body.textContent).not.toContain('(home-chip-reveal-days');
+});
+
 test('dates follow the language the reader chose, not the browser', async () => {
   // The test runtime's own locale is en-US. Choosing Dutch must give Dutch dates even where
   // the copy around them is still English, as it is for any message not yet translated.

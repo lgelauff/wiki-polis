@@ -590,23 +590,35 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   );
 }
 
-function ClosedWorkspace({data}: {data: Workspace}) {
+/** The identity-reveal timeline and what the participant can do now. In a closed
+ *  consultation, and (#770) in the Report window once participation has ended. */
+function RevealSection({data, reveal}: {data: Workspace; reveal: NonNullable<Workspace['reveal']>}) {
   const dates = useDateFormat();
   const msg = useMessage();
-  const reveal = data.reveal;
   const queryClient = useQueryClient();
   const refreshWorkspace = () => void queryClient.invalidateQueries({queryKey: conversationWorkspaceQuery(data.slug).queryKey});
   const pseudonym = escapeHtml(data.viewer.pseudonym ?? '');
   return (
+    <>
+      <RevealTimeline kind={reveal.kind} state={reveal.state} closedAt={reveal.closedAt} opensAt={reveal.opensAt} closesAt={reveal.closesAt} cooldownDays={reveal.cooldownDays} windowDays={reveal.windowDays} countdownTargetAt={reveal.countdownTargetAt} onBoundary={refreshWorkspace} />
+      {reveal.state === 'revealed' && <p className="muted" style={{marginTop: '.5rem', fontSize: 13}} dangerouslySetInnerHTML={richHtml(msg('conv-revealed-text', pseudonym))} />}
+      {reveal.state === 'open' && <div className="reveal-callout"><p className="reveal-callout-text" dangerouslySetInnerHTML={richHtml(msg('reveal-callout-open-text', pseudonym))} /><InternalLink className="reveal-callout-link" href={`/c/${data.slug}/reveal`}>{msg('reveal-callout-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div>}
+      {reveal.state === 'pending' && <p className="muted" style={{marginTop: '.5rem', fontSize: 13}}>{msg('conv-reveal-pending-opens', dates.date(reveal.opensAt))}</p>}
+      {reveal.state === 'expired' && <p className="muted" style={{marginTop: '.5rem', fontSize: 13}}>{msg('conv-reveal-expired')}</p>}
+    </>
+  );
+}
+
+function ClosedWorkspace({data}: {data: Workspace}) {
+  const dates = useDateFormat();
+  const msg = useMessage();
+  const reveal = data.reveal;
+  return (
     <div className="landing-section">
       {reveal ? (
         <>
-          <p className="muted" dangerouslySetInnerHTML={richHtml(msg('conv-closed-on', escapeHtml(dates.date(reveal.closedAt))))} />
-          <RevealTimeline state={reveal.state} closedAt={reveal.closedAt} opensAt={reveal.opensAt} closesAt={reveal.closesAt} cooldownDays={reveal.cooldownDays} windowDays={reveal.windowDays} countdownTargetAt={reveal.countdownTargetAt} onBoundary={refreshWorkspace} />
-          {reveal.state === 'revealed' && <p className="muted" style={{marginTop: '.5rem', fontSize: 13}} dangerouslySetInnerHTML={richHtml(msg('conv-revealed-text', pseudonym))} />}
-          {reveal.state === 'open' && <div className="reveal-callout"><p className="reveal-callout-text" dangerouslySetInnerHTML={richHtml(msg('reveal-callout-open-text', pseudonym))} /><InternalLink className="reveal-callout-link" href={`/c/${data.slug}/reveal`}>{msg('reveal-callout-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div>}
-          {reveal.state === 'pending' && <p className="muted" style={{marginTop: '.5rem', fontSize: 13}}>{msg('conv-reveal-pending-opens', dates.date(reveal.opensAt))}</p>}
-          {reveal.state === 'expired' && <p className="muted" style={{marginTop: '.5rem', fontSize: 13}}>{msg('conv-reveal-expired')}</p>}
+          {reveal.closedAt && <p className="muted" dangerouslySetInnerHTML={richHtml(msg('conv-closed-on', escapeHtml(dates.date(reveal.closedAt))))} />}
+          <RevealSection data={data} reveal={reveal} />
         </>
       ) : <p className="muted">{msg('conv-closed-simple')}</p>}
       {data.links.results && <p style={{marginTop: '1rem', fontSize: 14}}><InternalLink href={`/c/${data.slug}/report`}>{msg('conv-read-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></p>}
@@ -654,6 +666,8 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
       {data.scheduledTransition && <div className="landing-section output-context"><p className="muted" style={{margin: 0}} dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition', escapeHtml(phaseLabel(msg, data.scheduledTransition.target, data.scheduledTransition.targetLabel)), scheduledTime(msg, dates.dateTime, data.scheduledTransition.at)))} /></div>}
       {data.status === 'closed' && <ClosedWorkspace data={data} />}
+      {/* #770: once participation has ended, before publication. The informed-vote tab carries its own reveal note. */}
+      {data.status !== 'closed' && data.reveal && !data.tabs.some((tab) => tab.key === 'informed-voting') && <div className="landing-section"><RevealSection data={data} reveal={data.reveal} /></div>}
       {data.status === 'paused' && <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div>}
       {data.status === 'open' && data.tabs.length === 0 && <div className="landing-section"><p className="muted">{data.cleanup ? msg('conv-cleanup') : msg('conv-nothing-available')}</p></div>}
       {data.tabs.length > 0 && (

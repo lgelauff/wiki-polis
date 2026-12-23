@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from services.identity_reveal import mark_participation_ended
+
 
 def _utc_iso(value) -> str | None:
     if value is None:
@@ -367,6 +369,9 @@ def set_advanced_phases(
     if changed:
         for key, stage in available.items():
             setattr(conversation, stage['flag'], key in active_keys)
+        if 'public_results' in active_keys:
+            # Report on: participation has ended and username linking opens (#770, D1).
+            mark_participation_ended(conversation)
         clear_schedule(conversation)
         session.commit()
         audit(

@@ -2638,15 +2638,16 @@
       },
       "ConversationWorkspaceReveal": {
         "type": "object",
-        "required": ["state", "pseudonym", "closedAt", "opensAt", "closesAt", "daysRemaining", "cooldownDays", "windowDays", "countdownTargetAt"],
+        "required": ["kind", "state", "pseudonym", "closedAt", "opensAt", "closesAt", "daysRemaining", "cooldownDays", "windowDays", "countdownTargetAt"],
         "additionalProperties": false,
         "properties": {
+          "kind": {"type": "string", "enum": ["waitAfterPublication", "fromParticipationEnd"], "description": "fromParticipationEnd: linking opens when participation ends and closes windowDays after publication (#770). waitAfterPublication: consultations published before that rule."},
           "state": {"type": "string", "enum": ["pending", "open", "revealed", "expired"]},
           "pseudonym": {"type": ["string", "null"]},
-          "closedAt": {"type": "string", "format": "date-time"},
+          "closedAt": {"type": ["string", "null"], "format": "date-time", "description": "Publication. Null before it (fromParticipationEnd only)."},
           "opensAt": {"type": "string", "format": "date-time"},
-          "closesAt": {"type": "string", "format": "date-time"},
-          "daysRemaining": {"type": "integer", "minimum": 0},
+          "closesAt": {"type": ["string", "null"], "format": "date-time", "description": "Null before publication (fromParticipationEnd only)."},
+          "daysRemaining": {"type": ["integer", "null"], "minimum": 0, "description": "Null while open with no closing date yet."},
           "cooldownDays": {"type": "integer", "minimum": 0},
           "windowDays": {"type": "integer", "minimum": 0},
           "countdownTargetAt": {"type": ["string", "null"], "format": "date-time"}
@@ -2730,14 +2731,16 @@
       },
       "IdentityRevealTimeline": {
         "type": "object",
-        "required": ["closedAt", "opensAt", "closesAt", "nextBoundaryAt", "daysRemaining"],
+        "required": ["kind", "windowDays", "closedAt", "opensAt", "closesAt", "nextBoundaryAt", "daysRemaining"],
         "additionalProperties": false,
         "properties": {
-          "closedAt": {"type": "string", "format": "date-time"},
+          "kind": {"type": "string", "enum": ["waitAfterPublication", "fromParticipationEnd"], "description": "fromParticipationEnd: linking opens when participation ends and closes windowDays after publication (#770). waitAfterPublication: consultations published before that rule."},
+          "windowDays": {"type": "integer", "minimum": 0, "description": "How long linking stays open: after publication (fromParticipationEnd), or after it opens (waitAfterPublication)."},
+          "closedAt": {"type": ["string", "null"], "format": "date-time", "description": "Publication. Null before it (fromParticipationEnd only)."},
           "opensAt": {"type": "string", "format": "date-time"},
-          "closesAt": {"type": "string", "format": "date-time"},
+          "closesAt": {"type": ["string", "null"], "format": "date-time", "description": "Null before publication (fromParticipationEnd only)."},
           "nextBoundaryAt": {"type": ["string", "null"], "format": "date-time"},
-          "daysRemaining": {"type": "integer", "minimum": 0}
+          "daysRemaining": {"type": ["integer", "null"], "minimum": 0, "description": "Null while open with no closing date yet."}
         }
       },
       "IdentityRevealCapabilities": {
@@ -4194,7 +4197,7 @@
         "additionalProperties": false,
         "properties": {
           "state": {"type": "string", "enum": ["pending", "open", "revealed", "expired"]},
-          "daysRemaining": {"type": "integer", "minimum": 0}
+          "daysRemaining": {"type": ["integer", "null"], "minimum": 0, "description": "Null while open with no closing date yet (not published, #770)."}
         }
       },
       "ConversationCapabilities": {

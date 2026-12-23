@@ -55,7 +55,7 @@ const unanswered: Card = {
 const answered: Card = {featuredStatementId: 32, statement: EARLIER, canVote: true, voted: true, choice: null, arguments: {for: [], against: []}};
 
 const reveal = (state: 'open' | 'pending') => ({
-  state, pseudonym: 'quiet-otter', closedAt: '2026-09-01T00:00:00Z', opensAt: '2026-10-01T00:00:00Z',
+  kind: 'waitAfterPublication' as const, state, pseudonym: 'quiet-otter', closedAt: '2026-09-01T00:00:00Z', opensAt: '2026-10-01T00:00:00Z',
   closesAt: '2026-11-01T00:00:00Z', daysRemaining: 20, cooldownDays: 30, windowDays: 30, countdownTargetAt: null,
 });
 

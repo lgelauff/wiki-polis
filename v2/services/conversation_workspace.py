@@ -38,12 +38,14 @@ def _reveal_projection(reveal: dict | None, pseudonym: str | None) -> dict | Non
     if reveal is None:
         return None
     return {
+        'kind': reveal['kind'],
         'state': reveal['state'],
         'pseudonym': pseudonym,
+        # Both empty before publication on the fromParticipationEnd timeline.
         'closedAt': _utc_iso(reveal['closed_at']),
         'opensAt': _utc_iso(reveal['opens_at']),
         'closesAt': _utc_iso(reveal['closes_at']),
-        'daysRemaining': int(reveal['days_left']),
+        'daysRemaining': None if reveal['days_left'] is None else int(reveal['days_left']),
         'cooldownDays': int(reveal['cooldown_days']),
         'windowDays': int(reveal['window_days']),
         'countdownTargetAt': reveal['countdown_target_iso'],
