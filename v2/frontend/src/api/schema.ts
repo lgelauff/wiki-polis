@@ -1625,6 +1625,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/participation-end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End participation early: take the shorter route to the Report phase, without publishing (#770) */
+        post: operations["createAdminConversationParticipationEnd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/openapi.json": {
         parameters: {
             query?: never;
@@ -2519,8 +2538,21 @@ export interface components {
             confirmedPreconditionIds: string[];
             /** @description Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter */
             phaseRoute?: string;
+            /** @description The phase key the page showed as current (#762). When the conversation has moved since, the answer is 409 transition_conflict and nothing is published. Optional: without it the server does not check. */
+            sourcePhase?: string;
         };
         AdminPublicationResponse: {
+            data: {
+                lifecycle: components["schemas"]["AdminLifecycle"];
+            };
+        };
+        AdminParticipationEndRequest: {
+            /** @description Must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter */
+            phaseRoute: string;
+            /** @description The phase key the page showed as current. When the conversation has moved since, the answer is 409 transition_conflict and nothing changes. Optional: without it the server does not check. */
+            sourcePhase?: string;
+        };
+        AdminParticipationEndResponse: {
             data: {
                 lifecycle: components["schemas"]["AdminLifecycle"];
             };
@@ -9747,6 +9779,68 @@ export interface operations {
             };
             /** @description Explore moderation data unavailable for an Explore-only report; publication can be retried */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createAdminConversationParticipationEnd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminParticipationEndRequest"];
+            };
+        };
+        responses: {
+            /** @description Lifecycle in the Report window, unpublished */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminParticipationEndResponse"];
+                };
+            };
+            /** @description Invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer or site admin permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description conversation_closed, transition_conflict, route_not_shorter or featured_unconfirmed */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

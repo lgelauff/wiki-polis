@@ -123,6 +123,7 @@ ROUTE_ACCESS = {
     ('PUT', f'{_CONV}/archive'): SITE_ADMIN,
     ('PUT', f'{_CONV}/phases'): SITE_ADMIN,
     ('POST', f'{_CONV}/publication'): ORGANIZER,
+    ('POST', f'{_CONV}/participation-end'): ORGANIZER,
     ('GET', f'{_CONV}/report-preview'): ORGANIZER,
     # Regenerating the published report (#759).
     ('POST', f'{_PART}/results/regeneration'): SITE_ADMIN,
@@ -283,6 +284,7 @@ BODIES = {
     ('PUT', f'{_CONV}/archive'): {'archived': False},
     ('PUT', f'{_CONV}/schedule'): {'scheduledAt': None, 'frozen': False},
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
+    ('POST', f'{_CONV}/participation-end'): {'phaseRoute': 'short_results'},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
     ('PUT', '/api/v1/reminder-settings/<slug>'): {'settings': {
         channel: {'phase_opened': False, 'phase_closing': False, 'results': False,

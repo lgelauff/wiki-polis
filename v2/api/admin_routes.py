@@ -162,6 +162,7 @@ def register_admin_routes(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
+    end_admin_participation: Callable[[int, dict], dict],
     resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
 ) -> None:
     """Register admin-only HTTP adapters on the shared API blueprint."""
@@ -1275,9 +1276,11 @@ def register_admin_routes(
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
         route = body.get('phaseRoute') if isinstance(body, dict) else None
+        source = body.get('sourcePhase') if isinstance(body, dict) else None
         if (not isinstance(body, dict)
-                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'phaseRoute'}
+                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'phaseRoute', 'sourcePhase'}
                 or ('phaseRoute' in body and (not isinstance(route, str) or not route))
+                or ('sourcePhase' in body and (not isinstance(source, str) or not source))
                 or not isinstance(confirmed, list)
                 or any(not isinstance(value, str) or not value for value in confirmed)
                 or len(set(confirmed)) != len(confirmed)):
@@ -1296,7 +1299,32 @@ def register_admin_routes(
             return error_response('phase6_missing', 'Initialize informed voting before publishing.', 409)
         except PublicationFeaturedUnconfirmed:
             return error_response('featured_unconfirmed', 'Confirm at least one featured statement before publishing.', 409)
+        except PhaseTransitionConflict:
+            return error_response('transition_conflict', 'The conversation changed concurrently. Reload before retrying.', 409)
         return _no_store(jsonify({'data': data})), 201
+
+    @bp.post('/admin/conversations/<int:conversation_id>/participation-end')
+    def create_admin_conversation_participation_end(conversation_id: int):
+        # End participation early (#770): the shorter route to the Report phase, no publication.
+        body = request.get_json(silent=True)
+        route = body.get('phaseRoute') if isinstance(body, dict) else None
+        source = body.get('sourcePhase') if isinstance(body, dict) else None
+        if (not isinstance(body, dict)
+                or not {'phaseRoute'} <= set(body) <= {'phaseRoute', 'sourcePhase'}
+                or not isinstance(route, str) or not route
+                or ('sourcePhase' in body and (not isinstance(source, str) or not source))):
+            return error_response('validation_failed', 'Name the shorter route to take.', 400)
+        try:
+            data = end_admin_participation(conversation_id, body)
+        except ConversationClosed:
+            return error_response('conversation_closed', 'The report is already published.', 409)
+        except PhaseTransitionConflict:
+            return error_response('transition_conflict', 'The conversation changed concurrently. Reload before retrying.', 409)
+        except PublicationRouteRefused:
+            return error_response('route_not_shorter', 'Ending participation early is possible only from Featured selection or Cleanup, towards a shorter route.', 409)
+        except PublicationFeaturedUnconfirmed:
+            return error_response('featured_unconfirmed', 'Confirm at least one featured statement before ending participation.', 409)
+        return _no_store(jsonify({'data': data}))
 
     @bp.put('/admin/conversations/<int:conversation_id>/roles/<int:participant_id>')
     def put_admin_conversation_roles(conversation_id: int, participant_id: int):

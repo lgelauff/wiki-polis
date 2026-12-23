@@ -182,6 +182,7 @@ def create_api_v1_blueprint(
     set_admin_schedule: Callable[[int, dict], dict],
     set_admin_phases: Callable[[int, dict], dict],
     publish_admin_report: Callable[[int, dict], dict],
+    end_admin_participation: Callable[[int, dict], dict],
     correct_admin_featured_text: Callable[[int, int, str], dict],
     resolve_admin_report_preview: Callable[[int, str | None, str | None], dict],
     submit_argument: Callable[[str, int, dict], tuple[dict, int]],
@@ -353,6 +354,7 @@ def create_api_v1_blueprint(
         set_admin_schedule=set_admin_schedule,
         set_admin_phases=set_admin_phases,
         publish_admin_report=publish_admin_report,
+        end_admin_participation=end_admin_participation,
         correct_admin_featured_text=correct_admin_featured_text,
         resolve_admin_report_preview=resolve_admin_report_preview,
     )

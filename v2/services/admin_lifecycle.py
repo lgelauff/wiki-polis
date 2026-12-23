@@ -528,12 +528,47 @@ def set_conversation_archived(
     return changed
 
 
+def end_participation_early(
+    *, conversation, requested_route: str, early_route: str | None,
+    featured_unconfirmed: bool, expected_source: str | None, current_source: str,
+    shorten_route, session, invalidate_results, audit, sync_visibility,
+) -> None:
+    """End participation early (#770): the shorter route to its Report phase, unpublished.
+
+    The same move publishing early makes before it publishes (#738), and refused where
+    that would be: only towards ``early_route``, and from Featured selection only with a
+    confirmed featured statement. The consultation stays active and unpublished, in the
+    Report window, where the team reviews and then publishes (owner, 2026-12-23).
+    """
+    if not conversation.active:
+        raise ConversationClosed()
+    if expected_source is not None and expected_source != current_source:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
+    if requested_route != early_route:
+        raise PublicationRouteRefused()
+    if featured_unconfirmed:
+        raise PublicationFeaturedUnconfirmed()
+    from_route, from_phase = shorten_route(conversation, requested_route)
+    session.commit()
+    audit(
+        'phase.route.shorten', conv_id=conversation.id, target_type='route',
+        target_id=requested_route, from_route=from_route, from_phase=from_phase,
+    )
+    audit(
+        'phase.advance', conv_id=conversation.id, target_type='phase',
+        target_id='public_results', from_phase=from_phase, phase6_created=False,
+    )
+    invalidate_results(conversation)
+    sync_visibility(conversation)
+
+
 def publish_final_report(
     *, conversation, in_cleanup_window: bool,
     required_precondition_ids: set[str], confirmed_precondition_ids: set[str],
     phase6_required: bool, publish, session, invalidate_results, audit,
     requested_route: str | None = None, early_route: str | None = None,
     shorten_route=None, sync_visibility=None, featured_unconfirmed: bool = False,
+    expected_source: str | None = None, current_source: str | None = None,
 ) -> None:
     """Publish the final report; with ``requested_route``, publish early (#738).
 
@@ -542,9 +577,16 @@ def publish_final_report(
     phase as the guided move would, then publishes as at the end. ``featured_unconfirmed``
     is the caller's check that publishing early from Featured selection needs a confirmed
     featured statement, as the guided move out of that phase does (owner, 2026-12-21).
+
+    ``expected_source`` is the phase the client's page showed when Publish was pressed,
+    ``current_source`` the phase the caller read under the row lock (#762). When they
+    differ the page is out of date (a schedule fired, someone else moved it): a conflict,
+    as for Move on (#346). ``None`` (a client from before the field) skips the check.
     """
     if not conversation.active:
         raise ConversationClosed()
+    if expected_source is not None and expected_source != current_source:
+        raise PhaseTransitionConflict(orphaned_phase6_id=None)
     if requested_route is not None:
         # The cleanup window is not checked here: ``early_route`` is offered only in
         # Featured selection and Cleanup, never in the Report phase, so this is not a

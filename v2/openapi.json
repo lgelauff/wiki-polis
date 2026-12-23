@@ -1564,6 +1564,16 @@
         "503": {"description": "Explore moderation data unavailable for an Explore-only report; publication can be retried", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/participation-end": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {"operationId": "createAdminConversationParticipationEnd", "summary": "End participation early: take the shorter route to the Report phase, without publishing (#770)", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminParticipationEndRequest"}}}}, "responses": {
+        "200": {"description": "Lifecycle in the Report window, unpublished", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminParticipationEndResponse"}}}},
+        "400": {"description": "Invalid body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Organizer or site admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "conversation_closed, transition_conflict, route_not_shorter or featured_unconfirmed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/openapi.json": {
       "get": {
         "operationId": "getOpenApiDocument",
@@ -1730,8 +1740,10 @@
       "AdminArchiveResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["archived", "changed", "lifecycle"], "additionalProperties": false, "properties": {"archived": {"type": "boolean"}, "changed": {"type": "boolean"}, "lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
       "AdminScheduleRequest": {"type": "object", "required": ["scheduledAt", "frozen"], "additionalProperties": false, "properties": {"scheduledAt": {"type": ["string", "null"], "format": "date-time"}, "frozen": {"type": "boolean"}}},
       "AdminScheduleResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["changed", "lifecycle"], "additionalProperties": false, "properties": {"changed": {"type": "boolean"}, "lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
-      "AdminPublicationRequest": {"type": "object", "required": ["confirmedPreconditionIds"], "additionalProperties": false, "properties": {"confirmedPreconditionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}, "phaseRoute": {"type": "string", "minLength": 1, "description": "Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter"}}},
+      "AdminPublicationRequest": {"type": "object", "required": ["confirmedPreconditionIds"], "additionalProperties": false, "properties": {"confirmedPreconditionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}, "phaseRoute": {"type": "string", "minLength": 1, "description": "Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter"}, "sourcePhase": {"type": "string", "minLength": 1, "description": "The phase key the page showed as current (#762). When the conversation has moved since, the answer is 409 transition_conflict and nothing is published. Optional: without it the server does not check."}}},
       "AdminPublicationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["lifecycle"], "additionalProperties": false, "properties": {"lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
+      "AdminParticipationEndRequest": {"type": "object", "required": ["phaseRoute"], "additionalProperties": false, "properties": {"phaseRoute": {"type": "string", "minLength": 1, "description": "Must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter"}, "sourcePhase": {"type": "string", "minLength": 1, "description": "The phase key the page showed as current. When the conversation has moved since, the answer is 409 transition_conflict and nothing changes. Optional: without it the server does not check."}}},
+      "AdminParticipationEndResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["lifecycle"], "additionalProperties": false, "properties": {"lifecycle": {"$ref": "#/components/schemas/AdminLifecycle"}}}}},
       "AdminPhaseAdvanceResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": {"data": {"$ref": "#/components/schemas/AdminPhaseAdvanceReceipt"}}
