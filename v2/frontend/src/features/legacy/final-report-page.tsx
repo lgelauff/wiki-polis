@@ -1,4 +1,4 @@
-import {useMemo, useRef, useState, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useState, type RefObject} from 'react';
 import {flushSync} from 'react-dom';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
@@ -391,7 +391,7 @@ function ReportActions({report, reportRef, unmarked}: {
   }
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
-    <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
+    <button type="button" className="btn-small" onClick={() => reportRef.current && unmarked(() => printReport(reportRef.current!))}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
     {/* A report still computed live (#759): site admins can regenerate it; organizers are
         told a site admin can (owner, B4). */}
@@ -430,6 +430,18 @@ export function FinalReportLegacyPage({report: served}: {report: Report}) {
       flushSync(() => setPlain(false));
     }
   }
+  // The browser's own print command goes around the Print button: the printout is made
+  // without the reader's own answers all the same.
+  useEffect(() => {
+    const before = () => flushSync(() => setPlain(true));
+    const after = () => setPlain(false);
+    globalThis.addEventListener('beforeprint', before);
+    globalThis.addEventListener('afterprint', after);
+    return () => {
+      globalThis.removeEventListener('beforeprint', before);
+      globalThis.removeEventListener('afterprint', after);
+    };
+  }, []);
   // The report preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';

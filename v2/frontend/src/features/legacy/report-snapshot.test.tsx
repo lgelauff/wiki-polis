@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, expect, test, vi} from 'vitest';
@@ -207,4 +207,26 @@ test('the HTML file carries no own answers and no pseudonym; the page keeps them
   expect(ownMarks(doc.body)).toBe(0);
   expect(html).not.toContain('quiet-otter');
   expect(ownMarks(page)).toBe(before);
+});
+
+test('the printout carries no own answers and no pseudonym, from the button or the browser', async () => {
+  let printed = -1;
+  const print = vi.fn(() => { printed = ownMarks(document.querySelector('.report-page')!); });
+  vi.stubGlobal('print', print);
+  renderReport(personalReport);
+  const button = await screen.findByRole('button', {name: message('report-print-pdf')}, {timeout: 5000});
+  const page = () => document.querySelector('.report-page')!;
+  const before = ownMarks(page());
+  expect(before).toBeGreaterThan(0);
+
+  fireEvent.click(button);
+  expect(print).toHaveBeenCalledOnce();
+  expect(printed).toBe(0);
+  expect(ownMarks(page())).toBe(before);
+
+  // The browser's own print command (Ctrl+P) goes around the button.
+  act(() => { globalThis.dispatchEvent(new Event('beforeprint')); });
+  expect(ownMarks(page())).toBe(0);
+  act(() => { globalThis.dispatchEvent(new Event('afterprint')); });
+  expect(ownMarks(page())).toBe(before);
 });
