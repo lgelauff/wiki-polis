@@ -164,7 +164,7 @@ from services.admin_catalog import (
 from services.admin_lifecycle import (
     ScheduleInPast,
     advance_conversation_phase, build_admin_lifecycle, initialize_phase6,
-    publish_final_report, set_advanced_phases, set_conversation_archived,
+    end_participation_early, publish_final_report, set_advanced_phases, set_conversation_archived,
     set_conversation_paused,
     set_phase_schedule,
 )
@@ -6948,6 +6948,31 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
     return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
 
 
+def _end_admin_participation_api_payload(conv_id: int, body: dict) -> dict:
+    """End participation early (#770): take the shorter route and move to its Report phase.
+
+    Nothing is published: the team reviews in the Report window and publishes from there
+    (owner, 2026-12-23). Organizers and site admins, as for Publish. The row is locked and
+    re-read first, as Publish does (#762).
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    end_participation_early(
+        conversation=conv,
+        requested_route=body['phaseRoute'],
+        early_route=_early_close_route(conv),
+        featured_unconfirmed=_early_close_featured_unconfirmed(conv),
+        expected_source=body.get('sourcePhase'),
+        current_source=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
+        shorten_route=_shorten_route_to_report,
+        session=db.session,
+        invalidate_results=_invalidate_phase6_results_cache,
+        audit=record_audit,
+        sync_visibility=_sync_vis_type,
+    )
+    return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
+
+
 def _admin_report_preview_api_payload(
     conv_id: int, route: str | None = None, mode: str | None = None,
 ) -> dict:
@@ -9235,6 +9260,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         set_admin_schedule=_set_admin_schedule_api_payload,
         set_admin_phases=_set_admin_phases_api_payload,
         publish_admin_report=_publish_admin_report_api_payload,
+        end_admin_participation=_end_admin_participation_api_payload,
         resolve_admin_report_preview=_admin_report_preview_api_payload,
         submit_argument=_submit_argument_api_payload,
         skip_argument=_skip_argument_api_payload,

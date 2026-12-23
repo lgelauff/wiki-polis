@@ -654,3 +654,78 @@ test('without an early route the Publish report row stays unavailable before the
   expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
   expect(screen.queryByRole('link', {name: FINAL_LINK})).toBeNull();
 });
+
+const END_URL = new URL('/api/v1/admin/conversations/7/participation-end', globalThis.location.origin).toString();
+const END_BUTTON = testMessages['adminconv-end-participation']!;
+
+test('End participation takes the offered shorter route and sends the phase the page shows (#770)', async () => {
+  const bodies: unknown[] = [];
+  const inReport: Lifecycle = {...lifecycle, publicationReadiness: {windowOpen: true, earlyClose: null, preconditions: []}, capabilities: {...lifecycle.capabilities, publish: true}};
+  server.use(http.post(END_URL, async ({request}) => {
+    bodies.push(await request.json());
+    return HttpResponse.json({data: {lifecycle: inReport}});
+  }));
+  serve(earlyLifecycle);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    renderConsole();
+    fireEvent.click(await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000}));
+    await waitFor(() => expect(bodies).toEqual([{phaseRoute: 'short_results', sourcePhase: 'submission'}]));
+    expect(confirmation).toHaveBeenCalledTimes(1);
+    // In the Report window there is no shorter route left: the row goes, Publish stays.
+    await waitFor(() => expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull());
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('End participation sends nothing when the confirmation is cancelled', async () => {
+  let posts = 0;
+  server.use(http.post(END_URL, () => {
+    posts += 1;
+    return HttpResponse.json({data: {lifecycle: earlyLifecycle}});
+  }));
+  serve(earlyLifecycle);
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+  try {
+    renderConsole();
+    fireEvent.click(await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000}));
+    expect(confirmation).toHaveBeenCalledTimes(1);
+    expect(posts).toBe(0);
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('a page that is out of date reads the lifecycle again after End participation (#770)', async () => {
+  let reads = 0;
+  server.use(http.post(END_URL, () => HttpResponse.json({error: {
+    code: 'transition_conflict', message: 'The conversation changed concurrently. Reload before retrying.',
+  }}, {status: 409})));
+  serve(earlyLifecycle, () => {reads += 1;});
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    renderConsole();
+    fireEvent.click(await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000}));
+    expect(await screen.findByText(testMessages['adminconv-phase-already-moved']!)).toBeVisible();
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('End participation is offered only with an early route and the publish capability', async () => {
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false}});
+  renderConsole();
+  await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull();
+});
+
+test('a Report window without an informed voting round says why Publish is not offered (#770)', async () => {
+  serve({...lifecycle, publicationReadiness: {windowOpen: true, earlyClose: null, preconditions: [
+    {id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: null},
+  ]}});
+  renderConsole();
+  const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByText(testMessages['adminconv-report-no-informed-vote']!)).toBeVisible();
+});
