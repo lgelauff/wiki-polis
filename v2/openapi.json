@@ -3257,6 +3257,7 @@
           "earlierVersions": {"type": "array", "description": "Published report served from its stored copy, site admins only (#759): the archived earlier versions, newest first, the published one left out. Absent for everyone else.", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}}}},
           "version": {"type": "object", "description": "Only on getResultsReportVersion (#759): when this stored version was built, and whether it is the published one.", "required": ["builtAt", "current"], "additionalProperties": false, "properties": {"builtAt": {"type": "string", "format": "date-time"}, "current": {"type": "boolean"}}},
           "notPublished": {"type": "boolean", "const": true, "description": "Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else."},
+          "previewStatus": {"type": "object", "description": "Only on the report preview's preliminary version (report-preview without mode=final, #734): when participants see their preliminary report. now: they see it now. fromPhase: from the start of phase. never: not on this route (or on the shorter route a route parameter previews); they see only the published report. The final version has no previewStatus: participants see it once it is published.", "required": ["participantsSee", "phase"], "additionalProperties": false, "properties": {"participantsSee": {"type": "string", "enum": ["now", "fromPhase", "never"]}, "phase": {"type": ["string", "null"], "description": "With fromPhase: the phase identifier from whose start participants see it. Null otherwise."}}},
           "resultsAvailable": {"type": "boolean"},
           "openedAt": {"type": "string", "format": "date-time"},
           "closedAt": {"type": ["string", "null"], "format": "date-time"},
@@ -3668,7 +3669,9 @@
           "conversation": {"type": "string"},
           "about": {"type": "string"},
           "identityReveal": {"type": "string"},
-          "regenerate": {"type": "string", "description": "Published report, site admins only (#759): POST here to rebuild the stored report from today's data."}
+          "regenerate": {"type": "string", "description": "Published report, site admins only (#759): POST here to rebuild the stored report from today's data."},
+          "previewPreliminary": {"type": "string", "description": "Report preview only, site admins only (#734): the console page of the preview's preliminary version. Present with previewFinal, where a final version can be built: where Publish is, or where publishing early is."},
+          "previewFinal": {"type": "string", "description": "Report preview only, site admins only (#734): the console page of the preview's final version (mode=final, with the route publishing early would set). Present with previewPreliminary."}
         }
       },
       "ArgumentMappingResponse": {

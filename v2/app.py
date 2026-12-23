@@ -7053,6 +7053,13 @@ def _admin_report_preview_api_payload(
             payload, results_available = _build_admin_report_preview(conv)
         finally:
             set_committed_value(conv, 'phase_route', stored_route)
+    if mode != 'final':
+        # The final version says it with ``notPublished``; a field of its own would set
+        # it apart from the report Publish then publishes.
+        payload['previewStatus'] = _report_preview_status(conv, route)
+    switch = _report_preview_version_links(conv, route) if _is_global_admin() else {}
+    if switch:
+        payload.setdefault('links', {}).update(switch)
     # Ids and enums only (record_audit's privacy contract).
     record_audit(
         'report.preview', conv_id=conv.id,
@@ -7062,6 +7069,51 @@ def _admin_report_preview_api_payload(
         **({'mode': 'final'} if mode == 'final' else {}),
     )
     return payload
+
+
+def _report_preview_status(conv, route: str | None) -> dict:
+    """When participants see the preview's preliminary version (#734).
+
+    On a route with the informed opinion round they see their preliminary report from
+    the Report phase on, once that round has results. On a route without it, or on the
+    shorter route that publishing early would set (``route``), they never see one: only
+    the final report, once it is published.
+    """
+    stored_route = conv.phase_route
+    if route is not None:
+        set_committed_value(conv, 'phase_route', route)
+    try:
+        if _preliminary_results_available(conv, _report_phase_timeline(conv)):
+            see, phase = 'now', None
+        elif (_route_has_phase(conv, 'informed_voting')
+              and _phase_sequence_for(conv)[_current_stage_index(conv)]['key']
+              != 'public_results'):
+            see, phase = 'fromPhase', 'public_results'
+        else:
+            see, phase = 'never', None
+    finally:
+        if route is not None:
+            set_committed_value(conv, 'phase_route', stored_route)
+    return {'participantsSee': see, 'phase': phase}
+
+
+def _report_preview_version_links(conv, route: str | None) -> dict:
+    """The preview's switch between its preliminary and final versions (#734), as pages.
+
+    Site admins only: #734 keeps organizers out of the switch for now; their final
+    preview stays where Publish is. Offered only where a final version can be built:
+    where Publish is, or where publishing early is, on the route it would set. The
+    preliminary version keeps the route the preview was opened on.
+    """
+    final_route = route or _early_close_route(conv)
+    if final_route is None and not (conv.active and _in_cleanup_window(conv)):
+        return {}
+    page = _admin_client_link(conv.id, 'report-preview')
+    final_query = {'mode': 'final', **({'route': final_route} if final_route else {})}
+    return {
+        'previewPreliminary': page + (f'?{urlencode({"route": route})}' if route else ''),
+        'previewFinal': f'{page}?{urlencode(final_query)}',
+    }
 
 
 def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:

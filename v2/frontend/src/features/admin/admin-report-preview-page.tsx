@@ -2,8 +2,9 @@ import {useQuery} from '@tanstack/react-query';
 import {Navigate, useLocation} from 'react-router-dom';
 
 import {ApiContractError} from '../../api/client';
-import {adminReportPreviewQuery} from '../../api/queries';
+import {adminReportPreviewQuery, type AdminReportPreview} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
+import {phaseLabel} from '../../i18n/server-labels';
 import {InternalLink} from '../../internal-link';
 import {FinalReportLegacyPage} from '../legacy/final-report-page';
 import {LegacyShell} from '../legacy/legacy-shell';
@@ -51,5 +52,29 @@ export function AdminReportPreviewPage({conversationId}: {conversationId: number
   if (isPreviewUnavailable(error)) return <PreviewUnavailable conversationId={conversationId} />;
   if (!data) return null;
   if (data.state === 'published') return <Navigate replace to={data.reportPath} />;
-  return <FinalReportLegacyPage report={data.report} />;
+  return <FinalReportLegacyPage report={data.report} previewControls={<PreviewVersions report={data.report} />} />;
+}
+
+type PreviewReport = Extract<AdminReportPreview, {state: 'preview'}>['report'];
+
+/** #734: when participants see the version shown, and, for site admins where a final
+ *  version can be built, links to switch between the preliminary and the final version.
+ *  The server sends the switch links only to site admins. */
+function PreviewVersions({report}: {report: PreviewReport}) {
+  const msg = useMessage();
+  const final = report.notPublished === true;
+  const status = report.previewStatus;
+  const seen = final ? msg('report-preview-seen-at-close')
+    : status?.participantsSee === 'now' ? msg('report-preview-seen-now')
+    : status?.participantsSee === 'fromPhase' ? msg('report-preview-seen-from', phaseLabel(msg, status.phase))
+    : status?.participantsSee === 'never' ? msg('report-preview-seen-never')
+    : null;
+  const {previewPreliminary, previewFinal} = report.links;
+  return <>
+    {previewPreliminary && previewFinal && <nav className="report-preview-versions" aria-label={msg('report-preview-version-aria')}>
+      <InternalLink href={previewPreliminary} aria-current={final ? undefined : 'page'}>{msg('report-preview-version-preliminary')}</InternalLink>
+      <InternalLink href={previewFinal} aria-current={final ? 'page' : undefined}>{msg('report-preview-version-final')}</InternalLink>
+    </nav>}
+    {seen && <p className="report-preview-seen">{seen}</p>}
+  </>;
 }

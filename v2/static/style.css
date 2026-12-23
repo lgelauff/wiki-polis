@@ -2359,6 +2359,9 @@ a { color: var(--pass); }
 .phase-check-note  { color: var(--muted); font-size: 12px; }
 
 .phase-move-submit[disabled] { opacity: .5; cursor: not-allowed; }
+/* #734: the report preview link, on the Move on button's line at its logical end. */
+.moveon-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.moveon-preview { font-size: 13px; }
 
 .phase-move-hint { font-size: 12px; margin: 0 0 .5rem; }
 
@@ -3505,6 +3508,30 @@ a { color: var(--pass); }
   background: color-mix(in srgb, var(--spot) 7%, var(--surface));
   color: var(--ink);
   font-size: .875rem;
+}
+
+/* The report preview's version switch and status line (#734): quiet, text only. */
+.report-preview-controls {
+  margin: -.5rem 0 1.25rem;
+  font-size: .875rem;
+}
+
+.report-preview-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-bottom: .35rem;
+}
+
+.report-preview-versions a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.report-preview-seen {
+  margin: 0;
+  color: var(--muted);
 }
 
 .report-section {
