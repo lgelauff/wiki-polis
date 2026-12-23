@@ -39,7 +39,7 @@
                         │  - Auth disabled                      │
                         │  - JSON API to Polis                  │
                         │                                       │
-                        │  Polis (stock, Node.js)               │
+                        │  Polis (one-line patch, Node.js)      │
                         │  - Statement routing                  │
                         │  - Voting storage (xid only)          │
                         │  - Clustering / PCA math              │
@@ -68,9 +68,9 @@ unreachable:
 
   Flask app (wiki-polis) ── optional, join-time ────▶ ┌──────────────────────────────┐
                                                       │ External eligibility service │
-                                                      │ (event-keyed join gate)      │
+                                                      │ (policy-based join gate)     │
                                                       └──────────────────────────────┘
-                                                      gates join only when eligibility_event_id is set
+                                                      gates join only when access is wiki-based
 ```
 
 - **Embedding sidecar** (`STATEMENT_SIMILARITY_URL`) — a small FastAPI service
@@ -80,9 +80,9 @@ unreachable:
   timeout; if the URL is unset or the call fails, statement-derivation similarity scoring
   falls back to a stdlib `difflib` ratio, so the app is fully functional without it.
 - **Eligibility service** (`ACCOUNT_ELIGIBILITY_URL`) — an arbitrary external HTTP
-  endpoint. `_check_join_eligibility()` only calls it for conversations that set an
-  `eligibility_event_id`; it GETs the endpoint keyed by that event ID and the joining
-  user, and fails closed (join denied) if the service is unconfigured or errors.
+  endpoint. `_check_join_eligibility()` only calls it for conversations whose access is based on wiki
+  activity (`gating_type='wiki_based'`); it asks about the policy in `eligibility_event_id`
+  and the joining user, and fails closed (join denied) if the service is unconfigured or errors.
 
 ---
 
@@ -112,11 +112,12 @@ reached two ways depending on the surface (intended, decision **D-STORE**):
 Same data, two routes; the two clients return slightly different shapes — a minor
 cleanup, not a redesign.
 
-**xid is an identity bridge, not anonymity.** The xid is now `HMAC(secret, mw_user_id)`
+**xid is an identity bridge, not anonymity.** The xid is now `HMAC(secret, subject)`
 (versioned; forwarded conversation-scoped), which removed the brute-forceability of the
 old plain `sha256(mw_user_id)`. The store split exists to support independent opinion
 formation (anti-herding) during collection, **not** to provide identity protection.
-Cluster positions become public when the admin enables full public results. *(#96: the
+Opinion groups are shown to joined participants, organizers and site admins only, never in the
+public report (see [`spec_results-access.md`](spec_results-access.md)). *(#96: the
 salt/HMAC half shipped; rotating/deleting the xid mapping at anonymisation is still open —
 see [ADR 0002](adr/0002-auth-proxy-and-xid.md).)*
 
@@ -211,7 +212,7 @@ explicitly, since they are per-participant.
 ## Status & roadmap
 
 This document describes the architecture **as built**, not a build sequence. For the
-product phases (the four toggles), see
+product phases, see
 [`spec_functional-design.md`](spec_functional-design.md); for what has been built, the
 [build log](log_changelog.md); for what's planned next, the [roadmap](plan_roadmap.md).
 

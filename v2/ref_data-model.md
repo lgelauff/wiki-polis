@@ -1,7 +1,7 @@
 # Data model reference
 
-> **Tracks-code reference — derived from `v2/db.py` @ `883b707` (2026-06-23);
-> reconciled against `db.py` again on 2026-07-09.**
+> **Tracks-code reference — derived from `v2/db.py`; tables and columns last compared with it
+> on 2026-12-21 (migration head `b759c0de0001`).**
 > Regenerate whenever the schema changes (a new migration or model edit). This is the
 > app's own database — the **identity + argument-mapping layer**. Votes, statements, and
 > clusters live in Polis/Postgres, *not* here; see
@@ -40,7 +40,8 @@
   access-policy conversations (see `ACCESS_POLICIES`) — no real Wikimedia account behind them.
 
 ### `conversations`
-`id` PK · `slug` unique · `polis_id` unique (Polis zinvite) · `title` · `language`
+`id` PK · `slug` unique · `polis_id` unique (Polis zinvite) · `title` · `short_title`
+(nullable; a few words for mails and reminders, #688) · `language`
 str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; rendered and cleaned when read, #631) ·
 `active` bool=T · `paused` bool=F · `access_policy` str(20)='public' · `created_at` ·
 `closed_at` (nullable).
@@ -63,6 +64,15 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
   `text`), their overall counts and each Explore group's answers to them (`groups` is null
   when Polis had no groups). The published report builds its meta statements from it;
   without it the report reads Polis live (B3-P20 a).
+- **Who can take part (#427):** `gated` bool=F · `gating_type` str(32) nullable (the kind of
+  gate, e.g. `wiki_based`) · `access_request_text` nullable · `announce`, `information`,
+  `results_shared` and `show_usernames`, all bool=F (what people outside a gated consultation
+  may see).
+- `statement_moderation_policy` str(20)='moderate' (`moderate`|`auto_approve`; NULL only on
+  older rows, which take over the current Polis setting when first reconciled): whether new
+  participant statements wait for approval.
+- `new_statements_closed` bool=F (#304): participants may no longer submit a new statement;
+  rewordings, votes and staff seeding stay open.
 - **Join-time eligibility gate (#146):** `eligibility_event_id` str(80) nullable ·
   `eligibility_label` str(255) nullable. The policy is checked only when the consultation's
   access is wiki-based (`gating_type='wiki_based'`); a save under any other access clears
@@ -80,6 +90,7 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
 - `paused` is reversible and does **not** start the reveal clock; `closed_at` is set on
   permanent close (irreversible) and drives the reveal timeline.
 - **Reminders (#577):** `reminder_wiki` str(32)='metawiki' (the wiki the bot sends from) ·
+  `reminder_channels` str(8)='email' (`email`|`talk`|`both`: the channels the organizer allows) ·
   `reminder_talk_names_consultation` bool=F (a talk-page note is public, so it names the
   consultation only when this is on).
 
@@ -142,7 +153,9 @@ enum(`personal_attack`, `privacy`, `off_topic`, `other`) · `detail` nullable ·
   reason, optional note, and timestamp.
 
 ### `voucher_batches` (#368)
-`id` PK · `conversation_id` FK (CASCADE) · `label` str(255) nullable · `created_at`.
+`id` PK · `conversation_id` FK (CASCADE) · `label` str(255) nullable · `created_at` ·
+`link_resume_until` nullable (#412: after this time a used code's link no longer signs its
+holder back in, and the code must be typed; NULL = no end).
 
 ### `voucher_codes` (#368)
 `id` PK · `batch_id` FK→voucher_batches (CASCADE) · `code_hmac` str(64) unique ·
@@ -366,8 +379,10 @@ int nullable (the copy's tid; NULL when Polis returned none) · `source_conversa
 `send_day` date (UTC, no time) · `created_by_id` FK→participants (**SET NULL**, nullable) ·
 `created_at` · `triggered_by_id` FK→participants (**SET NULL**, nullable) / `triggered_at`
 nullable (a super admin's trigger on a wiki where the bot is not approved) · `recorded_at`
-nullable (when the batch recorded its deliveries). Unique
-`(conversation_id, reminder_type, phase_key, send_day)`: one reminder per moment.
+nullable (when the batch recorded its deliveries) · `staff_run` bool=F (a run to the
+consultation's own staff). Unique
+`(conversation_id, reminder_type, phase_key, send_day, staff_run)`: one reminder per moment,
+with a staff run beside the participant one.
 - A reminder with `recorded_at` set is never recorded again, so unlinking its rows cannot
   lead to a second send.
 
@@ -441,9 +456,39 @@ a new type needs no migration). Unique `(participation_id, channel, reminder_typ
 - A practice consultation never has recipients, whatever rows exist (a consultation can
   be switched to practice after people opted in, and the settings page does not list it).
 
+### `command_receipts` — safe retries of browser commands (PR #303)
+`id` PK · `participant_id` FK (CASCADE) · `conversation_id` FK (CASCADE) · `command` str(64) ·
+`idempotency_key` str(128) · `request_hash` str(64) · `state` str(16)='pending'
+(`pending`|`completed`) · `response` JSON nullable · `created_at` · `completed_at` nullable.
+Unique `(participant_id, conversation_id, command, idempotency_key)`.
+- A pending row blocks a blind retry when the voting service may already have acted; a
+  completed row replays the first answer.
+
+### `statement_pass_signals` — why someone passed (#287)
+`id` PK · `participant_id` FK (CASCADE) · `conversation_id` FK (CASCADE) · `statement_id`
+(Polis tid) · `reason` str(16) (`unsure`|`confusing`) · `created_at` · `updated_at`. Unique
+`(participant_id, conversation_id, statement_id)`. Optional: only participants who gave a
+reason have a row.
+
+### `statement_revisions` — corrections of a featured statement's text (#600)
+`id` PK · `conversation_id` FK (CASCADE) · `polis_statement_id` (Explore tid) · `old_text` ·
+`new_text` · `actor_participant_id` FK→participants (**SET NULL**) nullable · `created_at`.
+Indexed on `(conversation_id, polis_statement_id)`.
+- Belongs to the statement, not to its featured selection, so removing and re-selecting keeps
+  it. The text in Polis's first round is never changed.
+
+### `published_reports` — the final report as published (#759)
+`id` PK · `conversation_id` FK (CASCADE) · `full_payload` JSON (as an organizer reads it) ·
+`public_payload` JSON (as the public reads it) · `built_at` · `regenerated_at` nullable (set on
+a version a site admin's regeneration built).
+- The newest row is the published report. Earlier rows are an archive for site admins only.
+- Aggregates and texts the report shows anyway; never a participant's own answers, a username
+  or a vote.
+
 ## Foreign-key delete behaviour
 
 - `participations.participant_id` → **RESTRICT** (can't delete a participant who has participations).
+- `statement_revisions.actor_participant_id` → **SET NULL**.
 - `admin_roles.granted_by`, `audit_events.actor_participant_id`,
   `audit_events.conversation_id` → **SET NULL** (the audit trail must outlive a deleted
   participant or conversation).
@@ -483,15 +528,19 @@ its own section above.)
 exclusion sets applied uniformly across all result surfaces:
 - `excluded_tids` — Phase 6 Polis tids suppressed post-init (de-featured statements whose
   `phase6_polis_statement_id` was moderated to `mod = -1`).
-- `excluded_pids` — Polis participant pids suppressed (banned participants; empty until
-  issue #60 ships the admin ban UI). The field exists so results can be recomputed with
-  exclusions without a schema change.
+- `excluded_pids` — Polis participant pids suppressed. **Always empty today, on purpose:**
+  blocking someone (`conversation_bans`) does not fill it, because votes already cast by a
+  blocked participant keep counting in every figure (owner decision 2026-12-21).
 
-**Result surfaces.** Three surfaces are built from the same `_build_phase6_results` helper
-(`app.py:750`):
-1. **Surface A — preliminary** (`GET /api/v1/conversations/<slug>/intermediate-results`,
-   `app.py:3065`), shown in the SPA's intermediate-results panel while the round is live.
-2. **Surface B — final report** (`GET /api/v1/conversations/<slug>/results`,
-   `app.py:3023`), and the per-output pages at
-   `GET /api/v1/conversations/<slug>/outputs/<output_key>` (`app.py:2574`).
-3. **Surface C — self-comparison** (placeholder in the final report; full implementation deferred).
+**Result surfaces.** Who may see each one, and when, is in
+[`spec_results-access.md`](spec_results-access.md). In `app.py`:
+1. **Intermediate results** (`GET /api/v1/conversations/<slug>/intermediate-results`): the
+   Explore round, after it ends and before close.
+2. **Preliminary results and the final report** (`GET /api/v1/conversations/<slug>/results`,
+   `_results_report_api_payload`): the informed round before close; after close the report,
+   served from `published_reports`. Figures come from `_build_phase6_results`, or from
+   `_build_explore_results` when there was no informed vote.
+3. **Report preview** (`/admin/conversations/<id>/report-preview`): for organizers and site
+   admins, before publication.
+4. **A participant's own answers** are marked on 2 per request (`_with_own_answers`) and never
+   stored.
