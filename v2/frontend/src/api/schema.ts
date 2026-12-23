@@ -3659,6 +3659,13 @@ export interface components {
              * @constant
              */
             notPublished?: true;
+            /** @description Only on the report preview's preliminary version (report-preview without mode=final, #734): when participants see their preliminary report. now: they see it now. fromPhase: from the start of phase. never: not on this route (or on the shorter route a route parameter previews); they see only the published report. The final version has no previewStatus: participants see it once it is published. */
+            previewStatus?: {
+                /** @enum {string} */
+                participantsSee: "now" | "fromPhase" | "never";
+                /** @description With fromPhase: the phase identifier from whose start participants see it. Null otherwise. */
+                phase: string | null;
+            };
             resultsAvailable: boolean;
             /** Format: date-time */
             openedAt: string;
@@ -3959,6 +3966,10 @@ export interface components {
             identityReveal?: string;
             /** @description Published report, site admins only (#759): POST here to rebuild the stored report from today's data. */
             regenerate?: string;
+            /** @description Report preview only, site admins only (#734): the console page of the preview's preliminary version. Present with previewFinal, where a final version can be built: where Publish is, or where publishing early is. */
+            previewPreliminary?: string;
+            /** @description Report preview only, site admins only (#734): the console page of the preview's final version (mode=final, with the route publishing early would set). Present with previewPreliminary. */
+            previewFinal?: string;
         };
         ArgumentMappingResponse: {
             data: components["schemas"]["ArgumentMapping"];
