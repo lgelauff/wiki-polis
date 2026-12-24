@@ -143,6 +143,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/phase` | limit: 3 per minute | local write; may set the Polis visualisation type or create the Phase 6 Polis conversation; plus a lifecycle read |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/phase6-initialization` | limit: 3 per minute | creates a Polis conversation and seeds it; refused once initialised |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/publication` | no limit, because staff only (site admin), and it publishes one report | local write, plus a lifecycle read |
+| POST | `/api/v1/admin/conversations/<int:conversation_id>/participation-end` | no limit, because staff only (organizers and site admins), and it ends participation in one consultation once | local write, a Polis visibility sync, and a lifecycle read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/report-preview` | limit: 60 per minute | Polis and Particiapi reads |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | no limit, because staff only (organizer), and it stores one value | local write |

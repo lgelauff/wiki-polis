@@ -11,6 +11,7 @@ import {
   adminTerminationQuery,
   conversationLaneQuery,
   createAdminPhase6Initialization,
+  createAdminParticipationEnd,
   createAdminPublication,
   deleteAdminConversation,
   putAdminArchive,
@@ -236,22 +237,24 @@ function ClosedDescription({lifecycle}: {lifecycle: Lifecycle}) {
   return <>{closedAt ? closed : msg('adminconv-closed-undated')} {msg('adminconv-closed-cannot-reopen')}</>;
 }
 
-/** "Ending the consultation": publishing (early or at the end) and the report preview are
- *  the organizers' and site admins' (owner, 2026-12-20); deleting, archiving and reopening
- *  stay with site admins, so organizers never load the termination state. */
+/** "Ending the consultation": End participation, publishing (Report window only) and the
+ *  report preview are the organizers' and site admins' (owner, 2026-12-20); deleting,
+ *  archiving and reopening stay with site admins, so organizers never load the termination
+ *  state. */
 function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, onArchive, archivePending, onPublished, onMovedOn}: {
   conversationId: number; csrfToken: string; lifecycle: Lifecycle; siteAdmin: boolean; fail: (error: Error) => void;
   onArchive: (archived: boolean) => void; archivePending: boolean; onPublished: (lifecycle: Lifecycle) => void; onMovedOn: () => void;
 }) {
   const msg = useMessage();
   const locale = useLocale();
-  // Publishing early (#738) takes the shorter route the server offers; it re-checks it.
+  // The shorter route the server offers from Featured selection or Cleanup (#738); End
+  // participation takes it (#770). Publishing is only offered in the Report window.
   const early = lifecycle.publicationReadiness.earlyClose;
   // The page sends the phase it shows (#762), as Move on does (#346): when the consultation
-  // has moved since, the server answers transition_conflict and publishes nothing.
+  // has moved since, the server answers transition_conflict and changes nothing.
   const sourcePhase = lifecycle.phase.steps[lifecycle.phase.currentIndex]?.key;
   const publication = useMutation({
-    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, {confirmedPreconditionIds, ...(early ? {phaseRoute: early.route} : {}), ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
+    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, {confirmedPreconditionIds, ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
     onSuccess: (result) => onPublished(result.lifecycle),
     onError: (error) => {
       if (error instanceof ApiContractError && error.code === 'transition_conflict') {
@@ -262,10 +265,27 @@ function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, o
       fail(error);
     },
   });
+  // Ending participation early (#770) takes the same shorter route to the Report window,
+  // without publishing: the team reviews there, then publishes. It sends sourcePhase too.
+  const participationEnd = useMutation({
+    mutationFn: (phaseRoute: string) => createAdminParticipationEnd(conversationId, {phaseRoute, ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
+    onSuccess: (result) => onPublished(result.lifecycle),
+    onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'transition_conflict') {
+        onMovedOn();
+        return;
+      }
+      fail(error);
+    },
+  });
+  // In the Report window on a route with an informed vote, but no informed voting round
+  // (moved there with the advanced controls): Publish can never be offered (#770, point 3).
+  const stuckWithoutInformedVote = lifecycle.publicationReadiness.windowOpen
+    && lifecycle.publicationReadiness.preconditions.some((row) => row.id === 'phase6_initialized' && row.met === false);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const closed = lifecycle.conversation.status === 'closed';
   const archived = lifecycle.conversation.status === 'archived';
-  const cleanup = lifecycle.publicationReadiness.windowOpen || early !== null;
+  const cleanup = lifecycle.publicationReadiness.windowOpen;
   const skipped = early ? new Intl.ListFormat(intlLocale(locale), {type: 'conjunction'}).format(early.skippedPhases.map((phase) => phaseLabel(msg, phase.key, phase.label))) : '';
   const reportPath = escapeHtml(`/c/${lifecycle.conversation.slug}/report`);
   // A point not yet done links to the admin page where it is done (owner, 2026-12-20, #738).
@@ -282,8 +302,12 @@ function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, o
     const label = publicationReadinessLabel(msg, id, serverLabel);
     return !done && readinessHref[id] ? <InternalLink href={readinessHref[id]}>{label}</InternalLink> : label;
   };
+  // From Featured selection, ending participation needs a confirmed featured statement, as the
+  // server checks (#738, #770): the unmet point is shown in the row, linked to Featured.
+  const featuredUnmet = early ? lifecycle.publicationReadiness.preconditions.find((row) => row.id === 'all_featured' && row.met === false) : undefined;
   return <div className="console-section"><div className="console-section-label" style={{color: 'var(--danger)'}}>{msg('adminconv-danger-label')}</div><div className="danger-zone">
-    {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview${early ? `?route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-preliminary')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}{lifecycle.capabilities.previewReport && cleanup && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview?mode=final${early ? `&route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-final')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(early ? msg('adminconv-publish-early', escapeHtml(skipped), reportPath, early.skippedPhases.length) : msg('adminconv-publish-irrev', reportPath))} /> : <div className="danger-row-desc">{msg('adminconv-publish-unavailable')}</div>}</div>{cleanup && lifecycle.capabilities.publish ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(early ? msg('adminconv-confirm-publish-early', skipped, early.skippedPhases.length) : msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{readinessLabel(row.id, row.label, confirmed.includes(row.id))}</span></label> : <span className="readiness-label">{readinessLabel(row.id, row.label, row.met === true)} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
+    {!closed && !archived && early && (lifecycle.capabilities.endParticipation || featuredUnmet) && <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-end-participation')}</div><div className="danger-row-desc">{msg('adminconv-end-participation-desc', skipped, early.skippedPhases.length)}</div>{featuredUnmet && <div className="danger-row-desc"><span className="readiness-label">{readinessLabel(featuredUnmet.id, featuredUnmet.label, false)}</span> <span className="phase-check-unmet">{msg('adminconv-not-met')}</span></div>}</div><button type="button" className="btn-small btn-danger" disabled={participationEnd.isPending || !lifecycle.capabilities.endParticipation} onClick={() => {if (globalThis.confirm(msg('adminconv-confirm-end-participation', skipped, early.skippedPhases.length))) participationEnd.mutate(early.route);}}>{msg('adminconv-end-participation')}</button></div>}
+    {closed ? <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-perm-closed')} · <InternalLink href={`/c/${lifecycle.conversation.slug}/report`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-view-report')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></div><div className="danger-row-desc"><ClosedDescription lifecycle={lifecycle} /></div></div></div> : archived ? null : <div className="danger-row"><div className="danger-row-main"><div className="danger-row-title">{msg('adminconv-publish-report')}{lifecycle.capabilities.previewReport && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview${early ? `?route=${early.route}` : ''}`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-preliminary')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}{lifecycle.capabilities.previewReport && cleanup && <> · <InternalLink href={`/admin/conversations/${conversationId}/report-preview?mode=final`} style={{fontWeight: 400, fontSize: 13}}>{msg('adminconv-preview-report-final')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></>}</div>{cleanup ? <div className="danger-row-desc" dangerouslySetInnerHTML={richHtml(msg('adminconv-publish-irrev', reportPath))} /> : <div className="danger-row-desc">{msg('adminconv-publish-unavailable')}</div>}{stuckWithoutInformedVote && <div className="danger-row-desc">{msg('adminconv-report-no-informed-vote')}</div>}</div>{cleanup && lifecycle.capabilities.publish ? <form className="cleanup-publish-form" onSubmit={(event) => {event.preventDefault(); if (globalThis.confirm(msg('adminconv-confirm-publish'))) publication.mutate(confirmed);}}><input type="hidden" name="csrf_token" value={csrfToken} /><ul className="readiness cleanup-readiness">{lifecycle.publicationReadiness.preconditions.map((row) => <li key={row.id}>{row.met === null ? <label><input type="checkbox" checked={confirmed.includes(row.id)} onChange={() => setConfirmed((items) => items.includes(row.id) ? items.filter((item) => item !== row.id) : [...items, row.id])} /> <span className="readiness-label">{readinessLabel(row.id, row.label, confirmed.includes(row.id))}</span></label> : <span className="readiness-label">{readinessLabel(row.id, row.label, row.met === true)} {row.met ? <span className="readiness-note">({msg('adminconv-met')})</span> : <span className="phase-check-unmet">{msg('adminconv-not-met')}</span>}</span>}</li>)}</ul><button type="submit" className="btn-small btn-danger">{msg('adminconv-publish-report')}</button></form> : <button type="button" className="btn-small btn-danger" disabled>{msg('adminconv-publish-report')}</button>}</div>}
     {siteAdmin && <SiteAdminDangerRows conversationId={conversationId} csrfToken={csrfToken} lifecycle={lifecycle} fail={fail} onArchive={onArchive} archivePending={archivePending} />}
   </div></div>;
 }

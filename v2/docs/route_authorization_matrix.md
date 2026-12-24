@@ -169,7 +169,7 @@ and the eligibility policies (organizer of at least one). Conversation-scoped ac
 moderator-or-better, and 17 routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
 settings, statement-moderation policy, Phase 6 initialization, adding or removing
-invitations, the five access-code writes, publishing the final report (early or at the end)
+invitations, the five access-code writes, publishing the final report (only from the Report window, 2026-12-24)
 and the report preview (owner, 2026-12-20). Scheduling a transition is a phase control
 like moving on, so an organizer may do it (`_set_admin_schedule_api_payload`; the
 lifecycle's `canSchedule` is true only for a caller who can organize). Pausing, archiving
@@ -202,7 +202,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/archive` | PUT | **global admin only** | `_set_admin_archive_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/schedule` | PUT | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phases` | PUT | **global admin only** | `_set_admin_phases_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/publication` | POST | conversation **organizer** or global admin, early (`phaseRoute`) or at the end (owner, 2026-12-20) | `_publish_admin_report_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/publication` | POST | conversation **organizer** or global admin (owner, 2026-12-20); only from the Report window, no early publish (owner, 2026-12-24) | `_publish_admin_report_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<id>/participation-end` | POST | conversation **organizer** or global admin, as Publish: ends participation early on the shorter route, nothing published (#770) | `_end_admin_participation_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/report-preview` | GET | conversation **organizer** or global admin (owner, 2026-12-20); refused before the 404, so an unknown id is 404 for a global admin only. The conversation access check is skipped on purpose (it has no site-admin exception); the organizer check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py) |
 | `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |

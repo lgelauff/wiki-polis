@@ -629,13 +629,14 @@ def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversat
     assert len(data['metaStatementsByGroup']['statements'][0]['groups']) == 3
 
 
-def test_publishing_early_saves_the_meta_statements(app, conversation):
-    """#738 with #715: the early path publishes through the same snapshot."""
+def test_publishing_after_ending_early_saves_the_meta_statements(app, conversation):
+    """#738 with #715: after End participation (#770) the shorter route publishes from
+    Report through the same snapshot; there is no early publish (owner, 2026-12-24)."""
     _viewers(conversation)
     conversation.phase_route = 'default_7'
     conversation.phase_submission = False
     conversation.phase_personal_results = True
-    # Publishing early from Featured selection needs a confirmed featured statement.
+    # Ending early from Featured selection needs a confirmed featured statement.
     db.session.add(FeaturedStatement(
         conversation_id=conversation.id, polis_statement_id=1, confirmed_by_admin=True,
     ))
@@ -644,12 +645,17 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
     # The answer's lifecycle would read the mocked Polis stats; it is not what is tested.
     with patch('app._polis_server_client', return_value=_server()), \
             patch('app._admin_lifecycle_api_payload', return_value={}):
+        ended = admin.post(
+            f'/api/v1/admin/conversations/{conversation.id}/participation-end',
+            json={'phaseRoute': 'short_results'},
+        )
+        assert ended.status_code == 200, ended.get_json()
         response = admin.post(
             f'/api/v1/admin/conversations/{conversation.id}/publication',
             json={'confirmedPreconditionIds': [
                 'cleanup_reviewed_results', 'cleanup_moderated_flagged',
                 'cleanup_reviewed_exclusions', 'cleanup_report_intro',
-            ], 'phaseRoute': 'short_results'},
+            ]},
         )
     assert response.status_code == 201, response.get_json()
     db.session.refresh(conversation)
