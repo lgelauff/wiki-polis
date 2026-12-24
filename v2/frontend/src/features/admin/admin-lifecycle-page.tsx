@@ -248,15 +248,23 @@ function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, o
   const locale = useLocale();
   // Publishing early (#738) takes the shorter route the server offers; it re-checks it.
   const early = lifecycle.publicationReadiness.earlyClose;
+  // The page sends the phase it shows (#762), as Move on does (#346): when the consultation
+  // has moved since, the server answers transition_conflict and publishes nothing.
+  const sourcePhase = lifecycle.phase.steps[lifecycle.phase.currentIndex]?.key;
   const publication = useMutation({
-    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, early ? {confirmedPreconditionIds, phaseRoute: early.route} : {confirmedPreconditionIds}, csrfToken),
+    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, {confirmedPreconditionIds, ...(early ? {phaseRoute: early.route} : {}), ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
     onSuccess: (result) => onPublished(result.lifecycle),
-    onError: fail,
+    onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'transition_conflict') {
+        setConfirmed([]);
+        onMovedOn();
+        return;
+      }
+      fail(error);
+    },
   });
   // Ending participation early (#770) takes the same shorter route to the Report window,
-  // without publishing: the team reviews there, then publishes. The page sends the phase
-  // it shows; when the consultation has moved since, the server changes nothing.
-  const sourcePhase = lifecycle.phase.steps[lifecycle.phase.currentIndex]?.key;
+  // without publishing: the team reviews there, then publishes. It sends sourcePhase too.
   const participationEnd = useMutation({
     mutationFn: (phaseRoute: string) => createAdminParticipationEnd(conversationId, {phaseRoute, ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
     onSuccess: (result) => onPublished(result.lifecycle),

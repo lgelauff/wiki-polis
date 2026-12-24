@@ -566,9 +566,31 @@ test('the Publish report row publishes early on the shorter route, and previews 
     const row = link.closest<HTMLElement>('.danger-row')!;
     fireEvent.click(within(row).getByRole('checkbox'));
     fireEvent.click(within(row).getByRole('button', {name: testMessages['adminconv-publish-report']!}));
-    await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], phaseRoute: 'short_results'}]));
+    await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], phaseRoute: 'short_results', sourcePhase: 'submission'}]));
     expect(confirmation).toHaveBeenCalledTimes(1);
     expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  } finally {
+    confirmation.mockRestore();
+  }
+});
+
+test('Publish on a page whose phase has moved says so and re-reads the lifecycle (#762)', async () => {
+  let reads = 0;
+  server.use(http.post(new URL('/api/v1/admin/conversations/7/publication', globalThis.location.origin).toString(), () =>
+    HttpResponse.json({error: {code: 'transition_conflict', message: 'server text'}}, {status: 409})));
+  // The Report window is open, so Publish is offered at the end of the route.
+  serve({...earlyLifecycle, publicationReadiness: {...earlyLifecycle.publicationReadiness, windowOpen: true, earlyClose: null}}, () => {reads += 1;});
+  const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+  try {
+    renderConsole();
+    const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+    const row = link.closest<HTMLElement>('.danger-row')!;
+    fireEvent.click(within(row).getByRole('checkbox'));
+    const readsBefore = reads;
+    fireEvent.click(within(row).getByRole('button', {name: testMessages['adminconv-publish-report']!}));
+    expect(await screen.findByText(testMessages['adminconv-phase-already-moved']!)).toBeVisible();
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
+    expect(screen.queryByText('server text')).toBeNull();
   } finally {
     confirmation.mockRestore();
   }
