@@ -1418,9 +1418,9 @@ def _early_close_route(conv) -> str | None:
 
 
 def _early_close_featured_unconfirmed(conv) -> bool:
-    """Whether publishing early is blocked because no featured statement is confirmed.
+    """Whether ending participation early is blocked because no featured statement is confirmed.
 
-    Owner, 2026-12-21 (#738): publishing early from Featured selection needs the
+    Owner, 2026-12-21 (#738): ending participation early from Featured selection needs the
     featured statements confirmed, the machine check the guided move out of Featured
     selection makes (``has_confirmed_featured``). From Cleanup that move is behind us.
     """
@@ -5880,7 +5880,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     sequence = _phase_sequence_for(conv)
     active = _active_phases(conv)
     early_route = _early_close_route(conv)
-    # Publishing early leaves the informed vote out, so it needs no Phase 6 round.
+    # Ending participation early leaves the informed vote out, so it needs no Phase 6 round.
     phase6_required = _route_has_phase(conv, 'informed_voting') and early_route is None
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
@@ -5961,7 +5961,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
                 {'id': key, 'label': label, 'met': None, 'note': None}
                 for key, label in _PUBLICATION_READINESS
             ] + ([{
-                # Publishing early from Featured selection: the guided move's check (#738).
+                # Ending participation early from Featured selection: the guided move's check (#738).
                 'id': 'all_featured',
                 'label': 'I have selected all featured statements as a representative set',
                 'met': confirmed_featured_count > 0,
@@ -6987,12 +6987,11 @@ def _admin_report_preview_api_payload(
     they may publish (owner, 2026-12-20). The preview is built as a non-participant sees
     the report: no personal vote overlay and no identity-reveal callout.
 
-    With ``route``, the shorter route that publishing early would set (#738), the preview
+    With ``route``, the shorter route that End participation would set (#738, #770), the preview
     is built as on that route. The route is swapped on the loaded object only, never
     marked as changed, so nothing can write it; it is put back before the audit row.
     Only the route is swapped, not the phase flags: the preview's timeline shows the
-    Report phase as not started yet, while every figure is as publishing early would
-    show it.
+    Report phase as not started yet, while every figure is as after End participation.
 
     With ``mode='final'`` it is the final report preview (#738, owner Q60): the report
     exactly as Publish would publish it now, built by ``_final_report_preview`` and
@@ -7009,7 +7008,7 @@ def _admin_report_preview_api_payload(
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
     if route is not None and route != _early_close_route(conv):
-        abort(409, description='This route is not available for publishing early.')
+        abort(409, description='This route is not the one End participation offers now.')
     if mode == 'final':
         if route is None and not (conv.active and _in_cleanup_window(conv)):
             abort(409, description='The report cannot be published now.')
@@ -7035,7 +7034,7 @@ def _admin_report_preview_api_payload(
 
 
 def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:
-    """The report as Publish would publish it now, on ``route`` when publishing early.
+    """The report as Publish would publish it now, on ``route`` after End participation.
 
     The publish steps (``_shorten_route_to_report``, ``_publish_final_report``) run on the
     loaded object only. Every attribute they change is then set as its committed value,

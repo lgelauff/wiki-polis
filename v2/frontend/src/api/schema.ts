@@ -2607,7 +2607,7 @@ export interface components {
             };
             publicationReadiness: {
                 windowOpen: boolean;
-                /** @description Publishing early (#738): the shorter route it would set and the route's phases it leaves out; null where it is not offered */
+                /** @description End participation (#738, #770): the shorter route it would set and the route's phases it leaves out; null where it is not offered */
                 earlyClose: null | {
                     /** @enum {string} */
                     route: "short_results" | "no_informed_vote";
