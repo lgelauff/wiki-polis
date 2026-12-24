@@ -125,8 +125,9 @@ def build_admin_lifecycle(
                 and transition is not None
             ),
             'pause': can_administer and bool(conversation.active),
-            # Publishing, early or at the end, is the organizers' and site admins' (owner,
-            # 2026-12-20); can_organize already includes site admins.
+            # Publishing is the organizers' and site admins' (owner, 2026-12-20);
+            # can_organize already includes site admins. The early half is End
+            # participation's (#770): Publish itself is refused outside the Report window.
             'publish': (
                 can_organize
                 and (
@@ -535,8 +536,7 @@ def end_participation_early(
 ) -> None:
     """End participation early (#770): the shorter route to its Report phase, unpublished.
 
-    The same move publishing early makes before it publishes (#738), and refused where
-    that would be: only towards ``early_route``, and from Featured selection only with a
+    Refused unless towards ``early_route``, and from Featured selection only with a
     confirmed featured statement. The consultation stays active and unpublished, in the
     Report window, where the team reviews and then publishes (owner, 2026-12-23).
     """
@@ -566,17 +566,13 @@ def publish_final_report(
     *, conversation, in_cleanup_window: bool,
     required_precondition_ids: set[str], confirmed_precondition_ids: set[str],
     phase6_required: bool, publish, session, invalidate_results, audit,
-    requested_route: str | None = None, early_route: str | None = None,
-    shorten_route=None, sync_visibility=None, featured_unconfirmed: bool = False,
     expected_source: str | None = None, current_source: str | None = None,
 ) -> None:
-    """Publish the final report; with ``requested_route``, publish early (#738).
+    """Publish the final report, only from the Report window (owner, 2026-12-24).
 
-    Publishing early is allowed only towards ``early_route``, the shorter route the
-    caller computed for the current phase. It sets that route and moves to the Report
-    phase as the guided move would, then publishes as at the end. ``featured_unconfirmed``
-    is the caller's check that publishing early from Featured selection needs a confirmed
-    featured statement, as the guided move out of that phase does (owner, 2026-12-21).
+    There is no early publish: to finish sooner, End participation takes the shorter
+    route to the Report phase (#770), and the team publishes from there as at the end.
+    Outside the Report window the answer is ``PublicationUnavailable`` and nothing changes.
 
     ``expected_source`` is the phase the client's page showed when Publish was pressed,
     ``current_source`` the phase the caller read under the row lock (#762). When they
@@ -587,46 +583,22 @@ def publish_final_report(
         raise ConversationClosed()
     if expected_source is not None and expected_source != current_source:
         raise PhaseTransitionConflict(orphaned_phase6_id=None)
-    if requested_route is not None:
-        # The cleanup window is not checked here: ``early_route`` is offered only in
-        # Featured selection and Cleanup, never in the Report phase, so this is not a
-        # second way to publish at the end. Keep it so if the early routes change.
-        if requested_route != early_route:
-            raise PublicationRouteRefused()
-    elif not in_cleanup_window:
+    if not in_cleanup_window:
         raise PublicationUnavailable()
     missing = sorted(required_precondition_ids - confirmed_precondition_ids)
     if missing:
         raise PublicationReadinessUnconfirmed(missing)
-    if requested_route is not None and featured_unconfirmed:
-        raise PublicationFeaturedUnconfirmed()
-    if (requested_route is None and phase6_required
-            and not conversation.phase6_polis_conversation_id):
+    if phase6_required and not conversation.phase6_polis_conversation_id:
         raise PublicationPhase6Missing()
-    shortened = shorten_route(conversation, requested_route) if requested_route else None
     try:
         result_filter = publish(conversation)
     except Exception:
         session.rollback()
         raise
     session.commit()
-    if shortened:
-        from_route, from_phase = shortened
-        audit(
-            'phase.route.shorten', conv_id=conversation.id, target_type='route',
-            target_id=requested_route, from_route=from_route, from_phase=from_phase,
-        )
-        audit(
-            'phase.advance', conv_id=conversation.id, target_type='phase',
-            target_id='public_results', from_phase=from_phase, phase6_created=False,
-        )
     invalidate_results(conversation)
     audit(
         'conversation.close', conv_id=conversation.id,
         excluded_tids=len(result_filter.excluded_tids),
         excluded_pids=len(result_filter.excluded_pids),
     )
-    # The Polis visibility sync comes after every audit row, so a slow or failing worker
-    # cannot leave a closed consultation without its close row.
-    if shortened:
-        sync_visibility(conversation)

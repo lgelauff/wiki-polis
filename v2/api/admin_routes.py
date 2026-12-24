@@ -1275,11 +1275,10 @@ def register_admin_routes(
     def create_admin_conversation_publication(conversation_id: int):
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
-        route = body.get('phaseRoute') if isinstance(body, dict) else None
         source = body.get('sourcePhase') if isinstance(body, dict) else None
+        # No phaseRoute: publishing happens only from the Report window (owner, 2026-12-24).
         if (not isinstance(body, dict)
-                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'phaseRoute', 'sourcePhase'}
-                or ('phaseRoute' in body and (not isinstance(route, str) or not route))
+                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'sourcePhase'}
                 or ('sourcePhase' in body and (not isinstance(source, str) or not source))
                 or not isinstance(confirmed, list)
                 or any(not isinstance(value, str) or not value for value in confirmed)
@@ -1291,14 +1290,10 @@ def register_admin_routes(
             return error_response('conversation_closed', 'The report is already published.', 409)
         except PublicationUnavailable:
             return error_response('publication_unavailable', 'Enter the report cleanup window before publishing.', 409)
-        except PublicationRouteRefused:
-            return error_response('route_not_shorter', 'Publishing early is possible only from Featured selection or Cleanup, towards a shorter route.', 409)
         except PublicationReadinessUnconfirmed as exc:
             return error_response('readiness_unconfirmed', 'Confirm every publication readiness check.', 409, details={'preconditionIds': exc.ids})
         except PublicationPhase6Missing:
             return error_response('phase6_missing', 'Initialize informed voting before publishing.', 409)
-        except PublicationFeaturedUnconfirmed:
-            return error_response('featured_unconfirmed', 'Confirm at least one featured statement before publishing.', 409)
         except PhaseTransitionConflict:
             return error_response('transition_conflict', 'The conversation changed concurrently. Reload before retrying.', 409)
         return _no_store(jsonify({'data': data})), 201

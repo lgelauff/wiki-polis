@@ -1167,9 +1167,9 @@ export interface paths {
     "/admin/conversations/{conversationId}/report-preview": {
         parameters: {
             query?: {
-                /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
+                /** @description Preview as on the shorter route that End participation would set (#738, #770); any other route answers 409 */
                 route?: string;
-                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
+                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, as on that route after End participation), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
                 mode?: "final";
             };
             header?: never;
@@ -1617,7 +1617,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Irreversibly publish the frozen final report */
+        /**
+         * Irreversibly publish the frozen final report
+         * @description Only from the Report window (owner, 2026-12-24): anywhere else the answer is 409 publication_unavailable and nothing changes. There is no early publish; End participation (participation-end) takes the shorter route to the Report phase first (#770).
+         */
         post: operations["createAdminConversationPublication"];
         delete?: never;
         options?: never;
@@ -2536,8 +2539,6 @@ export interface components {
         };
         AdminPublicationRequest: {
             confirmedPreconditionIds: string[];
-            /** @description Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter */
-            phaseRoute?: string;
             /** @description The phase key the page showed as current (#762). When the conversation has moved since, the answer is 409 transition_conflict and nothing is published. Optional: without it the server does not check. */
             sourcePhase?: string;
         };
@@ -8231,9 +8232,9 @@ export interface operations {
     getAdminConversationReportPreview: {
         parameters: {
             query?: {
-                /** @description Preview as on the shorter route that publishing early would set (#738); any other route answers 409 */
+                /** @description Preview as on the shorter route that End participation would set (#738, #770); any other route answers 409 */
                 route?: string;
-                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
+                /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, as on that route after End participation), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
                 mode?: "final";
             };
             header?: never;
@@ -8289,7 +8290,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The report is already published (details.report is its path), the route is not available for publishing early, or (mode=final without route) the report cannot be published now */
+            /** @description The report is already published (details.report is its path), the route is not the one End participation offers now, or (mode=final without route) the report cannot be published now */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9762,7 +9763,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Publication state or readiness conflict */
+            /** @description conversation_closed, publication_unavailable (outside the Report window), readiness_unconfirmed, phase6_missing or transition_conflict */
             409: {
                 headers: {
                     [name: string]: unknown;

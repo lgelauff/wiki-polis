@@ -1400,8 +1400,8 @@ def _in_cleanup_window(conv) -> bool:
     )
 
 
-# Publishing early takes a shorter route (#738): from Featured selection the short route,
-# from Cleanup the route without an informed vote. Never a longer one.
+# Ending participation early takes a shorter route (#738, #770): from Featured selection the
+# short route, from Cleanup the route without an informed vote. Never a longer one.
 _EARLY_CLOSE_ROUTES = {'featured_selection': 'short_results', 'cleanup': 'no_informed_vote'}
 
 
@@ -6911,8 +6911,9 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
 
 
 def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
-    # Publishing, early or at the end, is the organizers' (and site admins') (owner,
-    # 2026-12-20); a moderator gets nothing.
+    # Publishing is the organizers' (and site admins') (owner, 2026-12-20); a moderator
+    # gets nothing. Only from the Report window: there is no early publish (owner,
+    # 2026-12-24); End participation takes the shorter route to Report first (#770).
     conv = _require_organizer_for_conv(conv_id)
     # Hold the conversation row for the whole publication, as Move on and the scheduled
     # job do (#762), and re-read it: every check below must see the state under the lock,
@@ -6930,11 +6931,6 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         session=db.session,
         invalidate_results=_invalidate_phase6_results_cache,
         audit=record_audit,
-        requested_route=body.get('phaseRoute'),
-        early_route=_early_close_route(conv),
-        featured_unconfirmed=_early_close_featured_unconfirmed(conv),
-        shorten_route=_shorten_route_to_report,
-        sync_visibility=_sync_vis_type,
     )
     # Store the report as published (#759). Publication is done and stays done: a copy
     # that cannot be made now leaves the report computed live, and a site admin's
