@@ -12,7 +12,7 @@ import {useDateFormat} from '../../i18n/dates';
 import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
-import {ResultsAnswerPairs} from './results-answer-tables';
+import {evenestPair, ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
@@ -365,12 +365,23 @@ function RegenerateReport({report}: {report: Report}) {
 export function withoutOwnAnswers(report: Report): Report {
   return {
     ...report,
-    dataAvailability: {...report.dataAvailability, personalLens: false},
-    statements: report.statements.map((statement) => ({
-      ...statement, viewerChoice: null, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
-    })),
+    dataAvailability: {...report.dataAvailability, ...cleared(report.dataAvailability, false)},
+    // Every viewer* and personal* field of a statement, so a field added later is left
+    // out too.
+    statements: report.statements.map((statement) => ({...statement, ...cleared(statement, null)})),
     viewer: {participating: false, pseudonym: null, revealState: null},
+    // The pair the table opens on is chosen among the statements the reader answered:
+    // the copy opens on the pair a reader without own answers gets.
+    ...report.answerPairs && {answerPairs: {...report.answerPairs, default: evenestPair(report.answerPairs)}},
   };
+}
+
+/** A field that holds the reader's own answers: viewer* or personal*. */
+const OWN_FIELD = /^(viewer|personal)[A-Z]/;
+
+/** The reader's own fields of `value`, each set to `empty`. */
+function cleared<T extends object>(value: T, empty: null | false): Partial<T> {
+  return Object.fromEntries(Object.keys(value).filter((key) => OWN_FIELD.test(key)).map((key) => [key, empty])) as Partial<T>;
 }
 
 /** The published report's own actions (#759): the HTML file and the browser's print view
@@ -421,6 +432,7 @@ export function FinalReportLegacyPage({report: served}: {report: Report}) {
   // While the file is made, the page shows the report without the reader's own answers
   // (#327), and is drawn back right after.
   const [plain, setPlain] = useState(false);
+  const reportRef = useRef<HTMLDivElement>(null);
   const report = useMemo(() => plain ? withoutOwnAnswers(served) : served, [plain, served]);
   function unmarked(action: () => void) {
     flushSync(() => setPlain(true));
@@ -433,8 +445,20 @@ export function FinalReportLegacyPage({report: served}: {report: Report}) {
   // The browser's own print command goes around the Print button: the printout is made
   // without the reader's own answers all the same.
   useEffect(() => {
-    const before = () => flushSync(() => setPlain(true));
-    const after = () => setPlain(false);
+    // The reveal callout is left out of the printout; focus on its link would drop to the
+    // page, so it goes back to the link once the callout is back.
+    let focused: Element | null = null;
+    const before = () => {
+      focused = document.activeElement;
+      flushSync(() => setPlain(true));
+    };
+    const after = () => {
+      flushSync(() => setPlain(false));
+      if (focused && !focused.isConnected) {
+        reportRef.current?.querySelector<HTMLElement>('.reveal-callout-link')?.focus();
+      }
+      focused = null;
+    };
     globalThis.addEventListener('beforeprint', before);
     globalThis.addEventListener('afterprint', after);
     return () => {
@@ -445,7 +469,6 @@ export function FinalReportLegacyPage({report: served}: {report: Report}) {
   // The report preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
-  const reportRef = useRef<HTMLDivElement>(null);
   // The published report, not a preview of it: the one that is stored and can be saved.
   const published = report.publication === 'final' && !report.notPublished;
   // The preview's tab title says it is a preview; the published report keeps the shell's.
