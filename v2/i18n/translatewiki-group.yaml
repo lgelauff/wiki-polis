@@ -389,7 +389,6 @@ TAGS:
     - adminconv-confirm-delete
     - adminconv-confirm-publish
     - adminconv-confirm-end-participation
-    - adminconv-confirm-publish-early
     - adminconv-confirm-reopen
     - adminconv-countdown-days
     - adminconv-countdown-hours
@@ -460,7 +459,6 @@ TAGS:
     - adminconv-preview-report-final
     - adminconv-preview-report-preliminary
     - adminconv-preview-unavailable
-    - adminconv-publish-early
     - adminconv-report-no-informed-vote
     - adminconv-publish-irrev
     - adminconv-publish-report

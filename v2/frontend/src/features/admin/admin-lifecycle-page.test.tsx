@@ -543,7 +543,7 @@ test.each([
   expect(screen.queryByText('Reminders to staff') !== null).toBe(shown);
 });
 
-/** Featured selection on the full route, where publishing early (#738) is offered. */
+/** Featured selection on the full route, where the shorter route (#738) is offered: End participation takes it (#770). */
 const earlyLifecycle: Lifecycle = {
   ...lifecycle,
   publicationReadiness: {windowOpen: false, preconditions: [{id: 'cleanup_reviewed_results', label: 'Reviewed preliminary results', met: null, note: null}],
@@ -551,24 +551,41 @@ const earlyLifecycle: Lifecycle = {
   capabilities: {...lifecycle.capabilities, publish: true},
 };
 
-test('the Publish report row publishes early on the shorter route, and previews that route', async () => {
+/** The Report phase with its window open, where Publish is offered (#770: only here). */
+const reportLifecycle: Lifecycle = {
+  ...earlyLifecycle,
+  phase: {...lifecycle.phase, currentIndex: 2, activeKeys: ['public_results'], transition: null},
+  publicationReadiness: {...earlyLifecycle.publicationReadiness, windowOpen: true, earlyClose: null},
+};
+
+test('Publish is offered only in the Report window; before it, End participation takes the shorter route (#770)', async () => {
+  // Owner, 2026-12-24 (Q2): every route is end participation -> review in Report -> publish.
+  serve(earlyLifecycle);
+  const {container} = renderConsole();
+  const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
+  expect(screen.getByRole('button', {name: testMessages['adminconv-end-participation']!})).toBeEnabled();
+});
+
+test('Publish in the Report window sends the ticked points and the phase the page shows, no route (#762)', async () => {
   const bodies: unknown[] = [];
   server.use(http.post(new URL('/api/v1/admin/conversations/7/publication', globalThis.location.origin).toString(), async ({request}) => {
     bodies.push(await request.json());
     return HttpResponse.json({data: {lifecycle: closedLifecycle}}, {status: 201});
   }));
-  serve(earlyLifecycle);
+  serve(reportLifecycle);
   const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
   try {
     const {container} = renderConsole();
     const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
-    expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
     const row = link.closest<HTMLElement>('.danger-row')!;
     fireEvent.click(within(row).getByRole('checkbox'));
     fireEvent.click(within(row).getByRole('button', {name: testMessages['adminconv-publish-report']!}));
-    await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], phaseRoute: 'short_results', sourcePhase: 'submission'}]));
+    await waitFor(() => expect(bodies).toEqual([{confirmedPreconditionIds: ['cleanup_reviewed_results'], sourcePhase: 'public_results'}]));
     expect(confirmation).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+    await waitFor(() => expect(container.querySelector('.cleanup-publish-form')).toBeNull());
   } finally {
     confirmation.mockRestore();
   }
@@ -578,8 +595,7 @@ test('Publish on a page whose phase has moved says so and re-reads the lifecycle
   let reads = 0;
   server.use(http.post(new URL('/api/v1/admin/conversations/7/publication', globalThis.location.origin).toString(), () =>
     HttpResponse.json({error: {code: 'transition_conflict', message: 'server text'}}, {status: 409})));
-  // The Report window is open, so Publish is offered at the end of the route.
-  serve({...earlyLifecycle, publicationReadiness: {...earlyLifecycle.publicationReadiness, windowOpen: true, earlyClose: null}}, () => {reads += 1;});
+  serve(reportLifecycle, () => {reads += 1;});
   const confirmation = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
   try {
     renderConsole();
@@ -596,37 +612,39 @@ test('Publish on a page whose phase has moved says so and re-reads the lifecycle
   }
 });
 
-test('the final report preview link is offered where Publish is, on the route publishing would take', async () => {
+test('the final report preview link is offered where Publish is: in the Report window, not before it', async () => {
   // Owner, Q60 (#738): two links, the preliminary report and the report as Publish would publish it.
+  serve(reportLifecycle);
+  const {unmount} = renderConsole();
+  const link = await screen.findByRole('link', {name: FINAL_LINK}, {timeout: 10_000});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?mode=final');
+  expect(screen.getByRole('link', {name: PRELIMINARY_LINK})).toHaveAttribute('href', '/admin/conversations/7/report-preview');
+  unmount();
   serve(earlyLifecycle);
   renderConsole();
-  const link = await screen.findByRole('link', {name: FINAL_LINK}, {timeout: 10_000});
-  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?mode=final&route=short_results');
-  expect(screen.getByRole('link', {name: PRELIMINARY_LINK})).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(screen.queryByRole('link', {name: FINAL_LINK})).toBeNull();
 });
 
 test('a readiness point not yet done links to where it is done; a done point is plain text', async () => {
   // Owner, 2026-12-20 (#738). Each point shows its catalogue message, looked up by the
   // point's id, never the server's English label.
   const point = (key: string) => testMessages[key]!;
-  serve({...earlyLifecycle, publicationReadiness: {...earlyLifecycle.publicationReadiness, preconditions: [
+  serve({...reportLifecycle, publicationReadiness: {...reportLifecycle.publicationReadiness, preconditions: [
     {id: 'cleanup_reviewed_results', label: 'POINT RESULTS', met: null, note: null},
     {id: 'cleanup_moderated_flagged', label: 'POINT FLAGS', met: null, note: null},
     {id: 'cleanup_reviewed_exclusions', label: 'POINT PEOPLE', met: null, note: null},
     {id: 'cleanup_report_intro', label: 'POINT INTRO', met: null, note: null},
-    {id: 'all_featured', label: 'POINT FEATURED', met: false, note: null},
     {id: 'phase6_initialized', label: 'POINT INIT', met: true, note: null},
   ]}});
   renderConsole();
   const flags = await screen.findByRole('link', {name: point('adminconv-cleanup-li2')}, {timeout: 10_000});
   expect(flags).toHaveAttribute('href', '/admin/conversations/7/moderation/flags');
-  expect(screen.getByRole('link', {name: point('adminconv-cleanup-li1')})).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(screen.getByRole('link', {name: point('adminconv-cleanup-li1')})).toHaveAttribute('href', '/admin/conversations/7/report-preview');
   expect(screen.getByRole('link', {name: point('adminconv-cleanup-li3')})).toHaveAttribute('href', '/admin/conversations/7/moderation/people');
   expect(screen.getByText(point('adminconv-cleanup-li4'))).toBeVisible();
   expect(screen.queryByRole('link', {name: point('adminconv-cleanup-li4')})).toBeNull();
   expect(screen.getByText(point('adminconv-cleanup-p6'))).toBeVisible();
-  // Publishing early from Featured selection: an unconfirmed featured set links to Featured.
-  expect(screen.getByRole('link', {name: point('precond-all_featured')})).toHaveAttribute('href', '/admin/conversations/7/moderation/featured');
   expect(screen.queryByText(/POINT /)).toBeNull();
   // Ticking a point marks it done: its link goes.
   fireEvent.click(screen.getByRole('checkbox', {name: point('adminconv-cleanup-li2')}));
@@ -634,16 +652,16 @@ test('a readiness point not yet done links to where it is done; a done point is 
 });
 
 test('an organizer sees Ending the consultation with publishing and the preview, but not delete or archive', async () => {
-  // Owner, 2026-12-20: organizers may publish the report, early or at the end, and preview
-  // it; deleting, archiving and reopening stay with site admins.
+  // Owner, 2026-12-20: organizers may publish the report and preview it; deleting,
+  // archiving and reopening stay with site admins.
   let terminationReads = 0;
   server.use(http.get(TERMINATION_URL, () => {terminationReads += 1; return HttpResponse.json({}, {status: 403});}));
-  serve({...earlyLifecycle, operator: {roleLabel: 'Organizer'},
-    capabilities: {...earlyLifecycle.capabilities, pause: false, useAdvancedPhases: false, archive: false}});
+  serve({...reportLifecycle, operator: {roleLabel: 'Organizer'},
+    capabilities: {...reportLifecycle.capabilities, pause: false, useAdvancedPhases: false, archive: false}});
   renderConsole();
 
   const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
-  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?route=short_results');
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview');
   expect(screen.getByText(testMessages['adminconv-danger-label']!)).toBeVisible();
   expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeEnabled();
   expect(screen.queryByText(testMessages['adminconv-delete-title']!)).toBeNull();
