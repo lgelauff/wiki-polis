@@ -58,6 +58,25 @@ def test_production_ignores_the_setting(tmp_path, env):
         assert _minimums() == PRODUCTION
 
 
+HOSTS = ['wiki-polis.toolforge.org', 'wiki-polis-dev.toolforge.org']
+
+
+def test_a_staging_host_in_the_trusted_hosts_alone_lowers_the_minimums(tmp_path):
+    app = _app(tmp_path, {SETTING: '1'}, TRUSTED_HOSTS=HOSTS)
+    assert app.config['REPORTING_STAGING_MINIMUMS'] is True
+
+
+@pytest.mark.parametrize('env', [
+    {SETTING: '1', 'TOOL_NAME': 'wiki-polis'},
+    {SETTING: '1', 'TOOLFORGE_TOOL_NAME': 'wiki-polis'},
+    {SETTING: '1', 'WIKI_POLIS_ENV': 'production'},
+])
+def test_production_wins_over_a_staging_host_in_the_trusted_hosts(tmp_path, env):
+    app = _app(tmp_path, env, TRUSTED_HOSTS=HOSTS)
+    with app.app_context():
+        assert _minimums() == PRODUCTION
+
+
 def test_the_setting_cannot_be_switched_on_through_the_app_config(tmp_path):
     app = _app(tmp_path, {SETTING: '1'}, REPORTING_STAGING_MINIMUMS=True)
     with app.app_context():

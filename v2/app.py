@@ -8333,10 +8333,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         app.config.update(test_config)
 
     # Lowered report minimums for testing (#741): only when the app runs as staging and
-    # STAGING_LOWER_REPORT_MINIMUMS is set. Set here, after any test config, so nothing
-    # else can switch it on; production ignores the setting.
+    # STAGING_LOWER_REPORT_MINIMUMS is set. Set here, after any test config, so the app
+    # config cannot switch it on directly; the staging check reads the environment and
+    # TRUSTED_HOSTS. A production tool name always wins, even if TRUSTED_HOSTS also names
+    # the staging host, so production ignores the setting.
+    production_tool = any(
+        os.environ.get(name, '').strip() == 'wiki-polis' for name in ('TOOL_NAME', 'TOOLFORGE_TOOL_NAME')
+    ) or os.environ.get('WIKI_POLIS_ENV', '').strip().lower() in ('prod', 'production')
     app.config['REPORTING_STAGING_MINIMUMS'] = bool(
         _truthy(os.environ.get('STAGING_LOWER_REPORT_MINIMUMS', ''))
+        and not production_tool
         and _is_staging_toolforge_app(app)
     )
     if app.config['REPORTING_STAGING_MINIMUMS']:
