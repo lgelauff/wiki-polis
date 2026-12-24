@@ -761,6 +761,17 @@ test('End participation is offered only with an early route and the publish capa
   expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull();
 });
 
+test('End participation without a confirmed featured statement shows the unmet point, linked to Featured, and is disabled', async () => {
+  // The server refuses featured_unconfirmed and sets capabilities.publish false (#738, #770).
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false},
+    publicationReadiness: {...earlyLifecycle.publicationReadiness, preconditions: [{id: 'all_featured', label: 'POINT FEATURED', met: false, note: null}]}});
+  renderConsole();
+  const button = await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000});
+  expect(button).toBeDisabled();
+  const row = button.closest<HTMLElement>('.danger-row')!;
+  expect(within(row).getByRole('link', {name: testMessages['precond-all_featured']!})).toHaveAttribute('href', '/admin/conversations/7/moderation/featured');
+});
+
 test('a Report window without an informed voting round says why Publish is not offered (#770)', async () => {
   serve({...lifecycle, publicationReadiness: {windowOpen: true, earlyClose: null, preconditions: [
     {id: 'phase6_initialized', label: 'Informed voting round initialized', met: false, note: null},

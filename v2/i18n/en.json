@@ -1050,7 +1050,7 @@
     "adminconv-reveal-ended": "The username linking period has ended. Records are permanently pseudonymous.",
     "adminconv-closed-cannot-reopen": "Cannot be reopened.",
     "adminconv-publish-report": "Publish final report",
-    "adminconv-publish-unavailable": "Available after the informed opinion round has ended and the consultation has reached the cleanup period.",
+    "adminconv-publish-unavailable": "Available in the Report phase. Until then, move on through the phases, or end participation where that is offered.",
     "adminconv-cleanup-li1": "Reviewed preliminary results",
     "adminconv-cleanup-li2": "Moderated any remaining flagged statements from the informed opinion round",
     "adminconv-cleanup-li3": "Reviewed participant exclusions",

@@ -1049,7 +1049,7 @@
 	"adminconv-reveal-ended": "Shown when the linking period has ended.",
 	"adminconv-closed-cannot-reopen": "Shown after a close date when there is no reveal context.",
 	"adminconv-publish-report": "Title/button to publish the final report.",
-	"adminconv-publish-unavailable": "Shown when publishing the report is not yet available.",
+	"adminconv-publish-unavailable": "Shown under {{msg-proto|adminconv-publish-report}} before the Report phase, when publishing the report is not yet available. Publishing is only offered in the Report phase (#770); {{msg-proto|adminconv-end-participation}} is the row above it in Featured selection and Cleanup.",
 	"adminconv-cleanup-li1": "A point of the readiness checklist above the \"Publish final report\" button on the admin consultation page ({{msg-proto|adminconv-publish-report}}). The organizer ticks it once they have looked at the preliminary results; until then it links to the report preview.",
 	"adminconv-cleanup-li2": "A point of the readiness checklist above the \"Publish final report\" button on the admin consultation page ({{msg-proto|adminconv-publish-report}}). The organizer ticks it once no flagged statement from the informed opinion round is left; until then it links to the flagged statements.",
 	"adminconv-cleanup-li3": "A point of the readiness checklist above the \"Publish final report\" button on the admin consultation page ({{msg-proto|adminconv-publish-report}}). The organizer ticks it once they have checked which participants are left out of the results; until then it links to the participant list.",
