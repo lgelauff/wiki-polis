@@ -189,3 +189,55 @@ def test_an_organizer_ends_participation(client, conversation, participant):
     assert response.status_code == 200
     conv = db.session.get(Conversation, conversation.id)
     assert conv.phase_route == 'no_informed_vote' and conv.phase_public_results is True
+
+
+@pytest.mark.parametrize('flag, publish, end_participation', [
+    (None, False, False),                          # Preparation
+    ('phase_submission', False, False),            # Explore
+    ('phase_personal_results', False, True),       # Featured selection
+    ('phase_argument_mapping', False, False),      # Arguments
+    ('phase_cleanup', False, True),                # Cleanup
+    ('phase_informed_voting', False, False),       # Informed vote
+    ('phase_public_results', True, False),         # Report
+])
+def test_publish_and_end_participation_are_each_offered_in_their_own_phases(
+    admin_client, conversation, flag, publish, end_participation,
+):
+    """`publish` is true only where Publish can succeed, the Report window (owner,
+    2026-12-24); `endParticipation` where End participation is offered (#770)."""
+    _in_phase(conversation, 'default_7', flag)
+    conversation.phase6_polis_conversation_id = 'p6-private'
+    db.session.commit()
+
+    capabilities = admin_client.get(LIFECYCLE.format(conversation.id)).get_json()['data']['capabilities']
+
+    assert capabilities['publish'] is publish
+    assert capabilities['endParticipation'] is end_participation
+
+
+def test_end_participation_is_not_enabled_without_a_confirmed_featured_statement(
+    admin_client, conversation,
+):
+    _in_phase(conversation, 'default_7', 'phase_personal_results', featured=False)
+
+    data = admin_client.get(LIFECYCLE.format(conversation.id)).get_json()['data']
+
+    assert data['publicationReadiness']['earlyClose'] is not None
+    assert data['capabilities']['endParticipation'] is False
+    assert data['capabilities']['publish'] is False
+
+
+def test_a_moderator_gets_neither_publish_nor_end_participation(
+    client, conversation, participant,
+):
+    _in_phase(conversation, 'default_7', 'phase_cleanup')
+    db.session.add(AdminRole(
+        participant_id=participant.id, conversation_id=conversation.id, role='moderator',
+    ))
+    db.session.commit()
+    login(client, 'testuser')
+
+    capabilities = client.get(LIFECYCLE.format(conversation.id)).get_json()['data']['capabilities']
+
+    assert capabilities['publish'] is False
+    assert capabilities['endParticipation'] is False

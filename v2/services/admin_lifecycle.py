@@ -73,6 +73,9 @@ def build_admin_lifecycle(
             'showPauseGuidance': transition['show_pause'],
         }
 
+    preconditions_not_failed = all(
+        row['met'] is not False for row in publication_readiness['preconditions']
+    )
     return {
         'conversation': {
             'id': conversation.id,
@@ -126,18 +129,22 @@ def build_admin_lifecycle(
             ),
             'pause': can_administer and bool(conversation.active),
             # Publishing is the organizers' and site admins' (owner, 2026-12-20);
-            # can_organize already includes site admins. The early half is End
-            # participation's (#770): Publish itself is refused outside the Report window.
+            # can_organize already includes site admins. Only in the Report window: the
+            # server refuses Publish anywhere else (owner, 2026-12-24).
             'publish': (
                 can_organize
-                and (
-                    (publication == 'pending' and publication_readiness['windowOpen'])
-                    or publication_readiness['earlyClose'] is not None
-                )
-                and all(
-                    row['met'] is not False
-                    for row in publication_readiness['preconditions']
-                )
+                and publication == 'pending'
+                and publication_readiness['windowOpen']
+                and preconditions_not_failed
+            ),
+            # End participation (#770): the shorter route from Featured selection or
+            # Cleanup to the Report phase, unpublished. Same people as Publish; offered
+            # where earlyClose is, and enabled once no check fails (from Featured
+            # selection: a confirmed featured statement).
+            'endParticipation': (
+                can_organize
+                and publication_readiness['earlyClose'] is not None
+                and preconditions_not_failed
             ),
             'editSettings': can_organize,
             'useAdvancedPhases': can_administer,

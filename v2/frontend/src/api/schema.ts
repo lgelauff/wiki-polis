@@ -2655,7 +2655,10 @@ export interface components {
             capabilities: {
                 advancePhase: boolean;
                 pause: boolean;
+                /** @description Publish can succeed now: only in the Report window, with no readiness check failing (owner, 2026-12-24). Outside the Report window Publish answers 409 publication_unavailable. */
                 publish: boolean;
+                /** @description End participation (participation-end, #770) is offered and can succeed now: in Featured selection or Cleanup where publicationReadiness.earlyClose is set, with no readiness check failing (from Featured selection: a confirmed featured statement). */
+                endParticipation: boolean;
                 editSettings: boolean;
                 useAdvancedPhases: boolean;
                 initializePhase6: boolean;

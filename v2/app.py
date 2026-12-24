@@ -1406,7 +1406,7 @@ _EARLY_CLOSE_ROUTES = {'featured_selection': 'short_results', 'cleanup': 'no_inf
 
 
 def _early_close_route(conv) -> str | None:
-    """The shorter route that publishing now would set, or None where it is not offered."""
+    """The shorter route that End participation would set now, or None where it is not offered."""
     if not conv.active or conv.closed_at or not _is_linear_phase_state(conv):
         return None
     stage = _phase_sequence_for(conv)[_current_stage_index(conv)]

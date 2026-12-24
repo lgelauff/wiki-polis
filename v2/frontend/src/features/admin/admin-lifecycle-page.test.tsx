@@ -41,7 +41,7 @@ const lifecycle: Lifecycle = {
       // An open process: the statement is named, its exact shift is withheld.
       largestShift: {text: 'Regional communities should share infrastructure funding.', shift: null}}},
   counts: {participants: 12, openFlags: 1, featuredStatements: 4},
-  capabilities: {advancePhase: true, pause: true, publish: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
+  capabilities: {advancePhase: true, pause: true, publish: false, endParticipation: false, editSettings: true, useAdvancedPhases: true, initializePhase6: false, archive: true, previewReport: true},
   links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
 };
 
@@ -165,7 +165,7 @@ const moderatorLifecycle: Lifecycle = {
   operator: {roleLabel: 'Moderator'},
   phase: {...lifecycle.phase, activeKeys: ['submission', 'informed_voting']},
   schedule: {canSchedule: true, scheduledAt: '2026-11-01T12:00:00Z', targetKey: 'argument_mapping', targetLabel: 'Arguments', frozen: false},
-  capabilities: {advancePhase: false, pause: false, publish: false, editSettings: false, useAdvancedPhases: false, initializePhase6: false, archive: false, previewReport: false},
+  capabilities: {advancePhase: false, pause: false, publish: false, endParticipation: false, editSettings: false, useAdvancedPhases: false, initializePhase6: false, archive: false, previewReport: false},
 };
 
 test.each([
@@ -548,7 +548,8 @@ const earlyLifecycle: Lifecycle = {
   ...lifecycle,
   publicationReadiness: {windowOpen: false, preconditions: [{id: 'cleanup_reviewed_results', label: 'Reviewed preliminary results', met: null, note: null}],
     earlyClose: {route: 'short_results', skippedPhases: [{key: 'argument_mapping', label: 'Arguments'}, {key: 'informed_voting', label: 'Informed vote'}]}},
-  capabilities: {...lifecycle.capabilities, publish: true},
+  // As the server sends it: End participation here, Publish only in the Report window.
+  capabilities: {...lifecycle.capabilities, publish: false, endParticipation: true},
 };
 
 /** The Report phase with its window open, where Publish is offered (#770: only here). */
@@ -556,6 +557,7 @@ const reportLifecycle: Lifecycle = {
   ...earlyLifecycle,
   phase: {...lifecycle.phase, currentIndex: 2, activeKeys: ['public_results'], transition: null},
   publicationReadiness: {...earlyLifecycle.publicationReadiness, windowOpen: true, earlyClose: null},
+  capabilities: {...lifecycle.capabilities, publish: true, endParticipation: false},
 };
 
 test('Publish is offered only in the Report window; before it, End participation takes the shorter route (#770)', async () => {
@@ -678,8 +680,8 @@ test('a moderator has no Ending the consultation section', async () => {
 });
 
 test('without the publish capability the Publish report row offers no form, even with an early route', async () => {
-  // The server computes capabilities.publish (an unmet readiness row, say); the page follows it.
-  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false}});
+  // The server computes capabilities.publish (false outside the Report window); the page follows it.
+  serve(earlyLifecycle);
   const {container} = renderConsole();
   const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
   expect(container.querySelector('.cleanup-publish-form')).toBeNull();
@@ -754,22 +756,54 @@ test('a page that is out of date reads the lifecycle again after End participati
   }
 });
 
-test('End participation is offered only with an early route and the publish capability', async () => {
-  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false}});
+test('End participation is offered only with an early route and the endParticipation capability', async () => {
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, endParticipation: false}});
   renderConsole();
   await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
   expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull();
 });
 
 test('End participation without a confirmed featured statement shows the unmet point, linked to Featured, and is disabled', async () => {
-  // The server refuses featured_unconfirmed and sets capabilities.publish false (#738, #770).
-  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: false},
+  // The server refuses featured_unconfirmed and sets capabilities.endParticipation false (#738, #770).
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, endParticipation: false},
     publicationReadiness: {...earlyLifecycle.publicationReadiness, preconditions: [{id: 'all_featured', label: 'POINT FEATURED', met: false, note: null}]}});
   renderConsole();
   const button = await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000});
   expect(button).toBeDisabled();
   const row = button.closest<HTMLElement>('.danger-row')!;
   expect(within(row).getByRole('link', {name: testMessages['precond-all_featured']!})).toHaveAttribute('href', '/admin/conversations/7/moderation/featured');
+});
+
+test('before the Report phase End participation follows endParticipation, not publish', async () => {
+  // A payload from before the separate capability: publish true, endParticipation false.
+  serve({...earlyLifecycle, capabilities: {...earlyLifecycle.capabilities, publish: true, endParticipation: false}});
+  const {container} = renderConsole();
+  const link = await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull();
+  // Publish needs the Report window as well as the capability.
+  expect(container.querySelector('.cleanup-publish-form')).toBeNull();
+  expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
+});
+
+test('each button follows its own capability: End participation in Featured selection, Publish in Report', async () => {
+  serve(earlyLifecycle);
+  const first = renderConsole();
+  expect(await screen.findByRole('button', {name: END_BUTTON}, {timeout: 10_000})).toBeEnabled();
+  expect(first.container.querySelector('.cleanup-publish-form')).toBeNull();
+  first.unmount();
+
+  serve(reportLifecycle);
+  const second = renderConsole();
+  await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(second.container.querySelector('.cleanup-publish-form')).not.toBeNull();
+  expect(screen.queryByRole('button', {name: END_BUTTON})).toBeNull();
+});
+
+test('in the Report window without the publish capability there is no Publish form', async () => {
+  serve({...reportLifecycle, capabilities: {...reportLifecycle.capabilities, publish: false}});
+  const {container} = renderConsole();
+  await screen.findByRole('link', {name: PRELIMINARY_LINK}, {timeout: 10_000});
+  expect(container.querySelector('.cleanup-publish-form')).toBeNull();
 });
 
 test('a Report window without an informed voting round says why Publish is not offered (#770)', async () => {

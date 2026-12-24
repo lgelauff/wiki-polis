@@ -9,7 +9,7 @@ import {FinalReportLegacyPage} from '../legacy/final-report-page';
 import {LegacyShell} from '../legacy/legacy-shell';
 
 /** The server's 409 for a preview it will not build now: a `?route=` that is no longer the
- *  route publishing early would set, or `?mode=final` while Publish is not offered (#738).
+ *  route End participation would set, or `?mode=final` while Publish is not offered (#738).
  *  The link was right when the console made it; the consultation has moved on since. */
 function isPreviewUnavailable(error: unknown): boolean {
   return error instanceof ApiContractError && error.code === 'conflict';
@@ -39,7 +39,7 @@ export function AdminReportPreviewPage({conversationId}: {conversationId: number
   // access boundary; while loading, the page shows nothing, as a suspended page does.
   // A 409 does not: the boundary rethrows what it does not know, and with no boundary
   // above it the whole page went blank (production, 2026-12-21). It is said here instead.
-  // `?route=` previews the shorter route that publishing early would set (#738).
+  // `?route=` previews the shorter route that End participation would set (#738).
   // `?mode=final` is the final report preview: what Publish would publish now (#738).
   const params = new URLSearchParams(useLocation().search);
   const route = params.get('route') ?? undefined;
