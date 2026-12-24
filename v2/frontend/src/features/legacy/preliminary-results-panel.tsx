@@ -52,7 +52,7 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);
   return <div className="landing-section results-section">
-    <TestMinimumsBanner report={data} />
+    <TestMinimumsBanner lowered={data.dataAvailability.lowerMinimums} />
     <div className="results-block p6-results-block">
       <div className="p6-results-header">
         <p className="results-label">{msg('conv-tab-preliminary')}</p>

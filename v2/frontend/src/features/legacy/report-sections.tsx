@@ -8,7 +8,7 @@ import {phaseLabel} from '../../i18n/server-labels';
 import {richHtml} from '../../i18n/rich-html';
 import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
-import {FlowCard, SMALL_MOVE} from './report-flows';
+import {FlowCard, smallCountLimit} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 import {wordDiff} from './text-diff';
 import {statementNumber} from '../../statement-number';
@@ -20,9 +20,8 @@ type Round = 'initial' | 'informed';
 
 /** Staging only (#741): results built with minimums lowered for testing say so at the top,
  *  in the page and in its saved copies, so they cannot pass for a real report. */
-export function TestMinimumsBanner({report}: {report: Report}) {
+export function TestMinimumsBanner({lowered}: {lowered: components['schemas']['LowerMinimums'] | undefined}) {
   const msg = useMessage();
-  const lowered = report.dataAvailability.lowerMinimums;
   if (!lowered) return null;
   return <p className="report-preview-banner" role="note"
     dangerouslySetInnerHTML={richHtml(msg('report-test-minimums-banner', lowered.responses, lowered.groupMembers))} />;
@@ -478,7 +477,7 @@ function ChangedResponses({report}: {report: Report}) {
     || byNumber(left, right));
   const card = ({statement, change}: typeof rows[number]) => <FlowCard key={statement.statementId} change={change}
     statement={statement} floor={report.dataAvailability.responseFloor} personal={report.dataAvailability.personalLens}
-    number={<StatementNumber statement={statement} />} shift={<ShiftNumber statement={statement} />} />;
+    limit={smallCountLimit(report)} number={<StatementNumber statement={statement} />} shift={<ShiftNumber statement={statement} />} />;
   return <>
     <h3 className="report-section-sub-heading" id="report-changed">{msg('report-changed-heading')} <span className="report-hl-phases">
       <PhaseSymbol phase="submission" /><span aria-hidden="true">→</span><PhaseSymbol phase="informed_voting" /></span></h3>
@@ -534,7 +533,7 @@ export function ReadingGuide({report}: {report: Report}) {
     </div>
     {report.answerChanges && <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-changed-heading')}</h4>
-      <p className="muted">{msg('report-example-flow-body', SMALL_MOVE, report.dataAvailability.responseFloor)}</p>
+      <p className="muted">{msg('report-example-flow-body', smallCountLimit(report), report.dataAvailability.responseFloor)}</p>
     </div>}
     <div className="report-example">
       <h4 className="report-section-sub-heading">{msg('report-example-table-heading')}</h4>

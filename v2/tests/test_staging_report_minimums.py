@@ -14,7 +14,9 @@ from cachelib.file import FileSystemCache
 
 from app import create_app
 from db import FeaturedStatement, PublishedReport, db
-from services import meta_report, opinion_results, reporting_rules
+import app as app_module
+from services import answer_views, meta_report, opinion_results, reporting_rules
+from services.intermediate_results import build_intermediate_results
 from services.polis_math import OpinionGroup, RoundOpinionMath
 from tests.test_published_report_stored import CONFIRMED, _polis, _report
 
@@ -25,7 +27,13 @@ NOT_STAGING = {'TOOL_NAME': '', 'TOOLFORGE_TOOL_NAME': '', 'WIKI_POLIS_ENV': ''}
 
 def _minimums():
     return (reporting_rules.min_total(), reporting_rules.min_group_members(),
-            reporting_rules.min_cell(), reporting_rules.lowered_minimums())
+            reporting_rules.min_cell(), reporting_rules.min_intermediate_participants(),
+            reporting_rules.min_own_responses(), reporting_rules.lowered_minimums())
+
+
+PRODUCTION = (10, 10, 5, 25, 10, None)
+LOWERED = {'responses': 3, 'groupMembers': 3, 'smallCount': 1,
+           'intermediateParticipants': 3, 'ownResponses': 3}
 
 
 def _app(tmp_path, env, **config):
@@ -47,37 +55,35 @@ def _app(tmp_path, env, **config):
 def test_production_ignores_the_setting(tmp_path, env):
     app = _app(tmp_path, env)
     with app.app_context():
-        assert _minimums() == (10, 10, 5, None)
+        assert _minimums() == PRODUCTION
 
 
 def test_the_setting_cannot_be_switched_on_through_the_app_config(tmp_path):
     app = _app(tmp_path, {SETTING: '1'}, REPORTING_STAGING_MINIMUMS=True)
     with app.app_context():
-        assert _minimums() == (10, 10, 5, None)
+        assert _minimums() == PRODUCTION
 
 
 @pytest.mark.parametrize('env', [{'WIKI_POLIS_ENV': 'staging'}, {'TOOL_NAME': 'wiki-polis-dev'}])
 def test_staging_keeps_the_minimums_without_the_setting(tmp_path, env):
     app = _app(tmp_path, env)
     with app.app_context():
-        assert _minimums() == (10, 10, 5, None)
+        assert _minimums() == PRODUCTION
 
 
 @pytest.mark.parametrize('env', [{'WIKI_POLIS_ENV': 'staging'}, {'TOOL_NAME': 'wiki-polis-dev'}])
 def test_staging_with_the_setting_lowers_the_minimums(tmp_path, env):
     app = _app(tmp_path, {SETTING: '1', **env})
     with app.app_context():
-        lowered = {'responses': 3, 'groupMembers': 3, 'smallCount': 1}
-        assert _minimums() == (3, 3, 1, lowered)
+        assert _minimums() == (3, 3, 1, 3, 3, LOWERED)
 
 
 def test_outside_an_app_the_minimums_are_unchanged():
-    assert _minimums() == (10, 10, 5, None)
+    assert _minimums() == PRODUCTION
 
 
 # ── The lowered minimums reach the report (staging, setting on) ───────────────
 
-LOWERED = {'responses': 3, 'groupMembers': 3, 'smallCount': 1}
 # Three test users answered each statement.
 THREE = {1: {'n_agree': 2, 'n_disagree': 1, 'n_pass': 0, 'n_voters': 3},
          2: {'n_agree': 1, 'n_disagree': 1, 'n_pass': 1, 'n_voters': 3}}
@@ -145,3 +151,59 @@ def test_without_the_lowered_minimums_three_responses_stay_hidden(app, admin_cli
     assert 'lowerMinimums' not in stored.full_payload['dataAvailability']
     assert all(statement['initial']['belowFloor'] for statement in stored.full_payload['statements'])
     assert 'lowerMinimums' not in _report(admin_client, THREE)['dataAvailability']
+
+
+# ── Owner Q10 (2026-12-24): the 25 and 10 minimums follow on staging ────────
+
+def test_intermediate_groups_of_three_people_show_only_with_the_lowered_minimums(app):
+    math = _groups(3, 3)
+    assert opinion_results.opinion_groups(math, {7: 'Seven'}, intermediate=True) == []
+    app.config['REPORTING_STAGING_MINIMUMS'] = True
+    shown = opinion_results.opinion_groups(math, {7: 'Seven'}, intermediate=True)
+    assert len(shown) == 2
+    assert all(group['memberCount'] is None for group in shown)
+
+
+def test_the_answer_pairs_are_offered_from_three_people_only_with_the_lowered_minimums(app):
+    assert not answer_views.breakdown_offered(3)
+    assert answer_views.breakdown_offered(25)
+    app.config['REPORTING_STAGING_MINIMUMS'] = True
+    assert answer_views.breakdown_offered(3)
+    assert not answer_views.breakdown_offered(2)
+
+
+class _Conversation:
+    id = 1
+    polis_id = 'p1'
+    phase6_polis_conversation_id = 'p6'
+    slug = 'staging'
+    title = 'Staging'
+
+
+@pytest.mark.parametrize('lowered, own, expected', [
+    (False, 3, False), (False, 10, True), (True, 3, True), (True, 2, False),
+])
+def test_a_participants_own_tables_need_three_responses_only_with_the_lowered_minimums(app, lowered, own, expected):
+    app.config['REPORTING_STAGING_MINIMUMS'] = lowered
+
+    class _Client:
+        def get_own_response_count(self, conversation_ids, subject):
+            return own
+
+    with patch.object(app_module, '_progress_subject', return_value='subject'), \
+            patch.object(app_module, '_polis_server_client', return_value=_Client()), \
+            app.test_request_context():
+        assert app_module._gave_enough_responses_for_tables(_Conversation(), object()) is expected
+
+
+def _intermediate():
+    return build_intermediate_results(
+        conversation=_Conversation(), results=None, polis_stats=None,
+        self_link='/self', conversation_link='/conversation', about_link='/about',
+    )
+
+
+def test_the_intermediate_results_carry_the_lowered_minimums_only_when_lowered(app):
+    assert 'lowerMinimums' not in _intermediate()
+    app.config['REPORTING_STAGING_MINIMUMS'] = True
+    assert _intermediate()['lowerMinimums'] == LOWERED

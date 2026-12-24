@@ -72,7 +72,7 @@ def opinion_groups(math, texts, *, preview=False, intermediate=False):
     if not preview and small_group:
         # Exact sizes of the remaining groups and the round total could reveal a small group.
         return []
-    if intermediate and math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS:
+    if intermediate and math.participant_count < reporting_rules.min_intermediate_participants():
         return []
     projected = []
     for index, group in enumerate(math.groups, start=1):

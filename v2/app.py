@@ -3915,7 +3915,7 @@ def _gave_enough_responses_for_tables(conv: Conversation, participant: Participa
             conv.id, type(exc).__name__,
         )
         return False
-    return count is not None and count >= reporting_rules.MIN_OWN_RESPONSES
+    return count is not None and count >= reporting_rules.min_own_responses()
 
 
 def _with_own_answers(

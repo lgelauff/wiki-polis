@@ -14,7 +14,7 @@ def build_intermediate_results(
         if polis_stats and isinstance(polis_stats.get('n_participants'), int)
         else None
     )
-    return {
+    payload = {
         'slug': conversation.slug,
         'title': conversation.title,
         'state': 'ready' if results else 'pending',
@@ -30,3 +30,8 @@ def build_intermediate_results(
             'about': about_link,
         },
     }
+    # Staging only (#741): groups shown with lowered minimums say so, like the report.
+    lowered = reporting_rules.lowered_minimums()
+    if lowered:
+        payload['lowerMinimums'] = lowered
+    return payload
