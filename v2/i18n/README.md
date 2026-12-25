@@ -25,12 +25,12 @@ to catalogue copy instead
 
 | Piece | State |
 |---|---|
-| `en.json` + `qqq.json` (1093 messages, 100% documented; 608 offered to translators, 485 held back) | committed |
+| `en.json` + `qqq.json` (1471 messages on 2026-12-21, 100% documented; 828 offered to translators, 643 held back) | committed |
 | `i18n.py` resolver (fallback, `$1`, `{{PLURAL:}}`, `qqx`, RTL direction) | committed |
 | Per-request locale negotiation (`g.locale`, `g.dir`) | committed |
 | `GET /api/v1/i18n/<locale>` — the catalogue as JSON | committed |
 | React SPA reads it via `banana-i18n` | participant interface; not yet the help pages and admin console (see above) |
-| Locales offered to users (`ENABLED_LOCALES`) | English and Dutch (`nl.json`, 522 of 1139 messages, 2026-12-03) |
+| Locales offered to users (`ENABLED_LOCALES`) | English and Dutch (`nl.json`, 484 of 1471 messages, 2026-12-21) |
 
 `ENABLED_LOCALES` defaults to `en,nl` when unset (`app.py`), so the language switcher is visible
 and Dutch is live wherever the variable is left alone. Most keys were authored against the
@@ -212,9 +212,8 @@ Audited clean — none of these is wrapped in `msg()`:
 - derived-statement provenance data (TIDs, similarity scores)
 
 Also left as data by design: **enum/config identifiers** shown verbatim (`public`,
-`invite_only`, `demo`, phase-route keys), env-var names (`POLIS_DATABASE_URL`), and the Polis
-web component (`particiapp-web-components.js`, vendored at deploy) which carries its own English
-— a separate upstream i18n concern.
+`invite_only`, `demo`, phase-route keys), env-var names (`POLIS_DATABASE_URL`), and the texts of
+the voting service itself.
 
 ### Interface strings defined in Python data structures
 

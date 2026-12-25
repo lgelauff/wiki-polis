@@ -5,6 +5,11 @@
 > **connection-churn avoidance**, and end-to-end **latency/throughput under real network +
 > TLS to the VPS**. Output: a go / no-go for ~1000 participants, plus the pool/thread numbers.
 
+> ⚠️ **The load generator doesn't work against the current app** (checked in the code on
+> 2026-12-21). `synthetic_traffic.py` calls the `/proxy/particiapi/…` and
+> `/c/<slug>/statements/new` routes, which were removed with the old frontend. It has to be
+> moved to `/api/v1/*` before this plan can be run ([#130](https://github.com/lgelauff/wiki-polis/issues/130)).
+
 ## Why staging, not local
 
 A local run understates the change because loopback has ~no per-connection cost (no TLS, no

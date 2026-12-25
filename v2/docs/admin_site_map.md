@@ -6,7 +6,9 @@
 > and a site admin without a role in a local build of that commit, on a consultation with
 > access by access code and one with an invitation list.
 > The signed-out sentence under **Roles** was updated afterwards, for the 401 on every admin
-> API call (2026-10-09); that is checked by the test suite, not yet in a browser.
+> API call (2026-10-09); that is checked by the test suite, not yet in a browser. The rows for
+> the report preview, reminders, the updates download and correcting a featured statement were
+> added on 2026-12-21 from the code, not checked in a browser.
 
 Where every admin page lives, who may open it, and where the old addresses lead. The
 routes are defined in `v2/frontend/src/app.tsx`; the server serves them as app pages
@@ -47,7 +49,7 @@ role.
 
 | Sidebar | Tab | Address | Organizer | Moderator | Site admin |
 |---|---|---|---|---|---|
-| Overview | (none) | `…/<id>` | phase stepper and statistics; readiness and Move on; scheduling the next phase; roles (list); configuration; "Ending the consultation" with only End participation (early, onto a shorter route), publishing the final report (from the Report phase) and the report preview; no links to other pages | phase stepper and statistics; no phase controls, only "Only an organizer or site admin can change phases" and, when a transition is scheduled, when the next phase starts; roles (list) | as organizer, plus Pause, the advanced phase controls, adding and removing roles, and in "Ending the consultation" also delete, archive and reopen |
+| Overview | (none) | `…/<id>` | phase stepper and statistics; readiness and Move on; scheduling the next phase; roles (list); configuration; "Ending the consultation" with only End participation (early, onto a shorter route), publishing the final report (from the Report phase) and the report preview; no links to other pages | phase stepper and statistics; no phase controls, only "Only an organizer or site admin can change phases" and, when a transition is scheduled, when the next phase starts; roles (list) | as organizer, plus reminders to staff and to participants, the lists of who agreed to updates, Pause, the advanced phase controls, adding and removing roles, and in "Ending the consultation" also delete, archive and reopen |
 | Settings | Basics | `…/settings` → `…/settings/basics` | edit, one Save | read-only (strict moderation as text) | edit, one Save; also the Practice Environment section |
 | | Access | `…/settings/access` | edit, one Save; the eligibility policy is chosen from canivote's list, with its rules in plain words under it | read-only (the policy, its label and its rules as text) | edit, one Save |
 | | Invitations | `…/settings/invitations` (always a tab) | the list, Remove, and adding. While access is not an invitation list the tab looks the same but its content is greyed: a "not in effect" note on top, adding disabled, the list muted; Remove still works | the list with usernames, read-only (greyed the same way when not in effect) | as organizer |
@@ -55,10 +57,11 @@ role.
 | | Roles | `…/settings/roles` | the list | the list | the list, and change roles |
 | Moderation | Queue | `…/moderation` → `…/moderation/queue` | approve, hide | approve, hide | as organizer |
 | | Flags | `…/moderation/flags` | mark as handled, with a note | mark as handled, with a note | as organizer |
-| | Featured | `…/moderation/featured` | add by statement number, remove; hide, unhide or delete arguments | the same | as organizer |
+| | Featured | `…/moderation/featured` | add by statement number, remove; correct the text between the voting rounds; hide, unhide or delete arguments | the same, without correcting the text | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
-| Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open) | the same | as organizer |
+| Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open); mark a seed statement as meta | the same | as organizer |
 | | Participants | `…/content/participants` | usernames; on wiki-based access the labels Invited, Eligible and No longer eligible, with the day of the check and, when the policy list is already cached, the rules not met; block, unblock; withdraw the access of a participant who joined with an access code (by pseudonym; the page shows nothing about the code) | pseudonyms only, no labels; block, unblock | as organizer |
+| (none) | Report preview | `…/report-preview` (linked from "Ending the consultation" on the Overview) | the report as it stands before publication; after publication the link opens the published report | access page | as organizer |
 | (none) | Delete | `…/termination` (no console page links to it; the Overview has its own Delete) | access page | access page | the delete page; deletes only a consultation with no valid votes |
 
 ## Old addresses (bookmarks keep working)

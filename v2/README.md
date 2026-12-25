@@ -35,6 +35,7 @@ Following the classes and naming rules in
 | `spec_architecture.md` | deliberate spec | Technical architecture, components, data flow, technology decisions |
 | `spec_design-principles.md` | deliberate spec | Stable design rules — not to be re-debated per feature |
 | `spec_accessibility.md` | deliberate spec | Accessibility conventions; states plainly that they are unenforced today |
+| `spec_results-access.md` | deliberate spec | Who can see which results, when, and which figures are withheld |
 | `ref_data-model.md` | tracks-code | Database schema reference (derived from `db.py`) |
 | `ref_polis-data-model.md` | tracks-code (external) | Polis's own Postgres schema, and how wiki-polis writes into it |
 | `ref_polis-routing.md` | tracks-code (external) | How a Polis conversation id is derived and routed |
@@ -42,6 +43,8 @@ Following the classes and naming rules in
 | `docs/ref_toolforge-compliance.md` | tracks-code | Toolforge and Wikimedia compliance requirements, how each is met, and which test enforces it |
 | `docs/route_authorization_matrix.md` | tracks-code | Which route requires which authorization. Verified against a named commit; see its banner for how to keep it true |
 | `docs/admin_site_map.md` | tracks-code | Every admin console page: its address, who can open it, what each role sees, and where the old addresses lead |
+| `docs/ref_rate-limits.md` | tracks-code | The rate limit of every route, and why |
+| `docs/guide_reminder-run.md` | operational | The reminder run: the scheduled job, and what to do when it is stuck |
 | `docs/documentation-standards.md` | operational | Doc lifespans, naming rules, and the canonical-source map |
 | `openapi.json` | contract | The browser/API contract. The SPA's TypeScript types are generated from it |
 | `log_changelog.md` | append-only | What was built, and when. Never edited retroactively |
@@ -65,6 +68,7 @@ Following the classes and naming rules in
 > [`/guidance`](../guidance/) —
 > [`../guidance/guide_organizer.md`](../guidance/guide_organizer.md),
 > [`../guidance/pub_participant-help.md`](../guidance/pub_participant-help.md),
+> [`../guidance/guide_sourcing-statements.md`](../guidance/guide_sourcing-statements.md),
 > [`../guidance/statement-helper-prompt.md`](../guidance/statement-helper-prompt.md).
 > `pub_privacy.md` and the participant help page change only with human review.
 
@@ -81,11 +85,13 @@ Following the classes and naming rules in
 | `embedding_sidecar/` | Optional FastAPI + sentence-transformers service for statement similarity |
 | `static/` | Flask-served assets: `img/`, `fonts/`, `redesign.css`, `style.css`, and `spa/` (the built bundle, git-ignored) |
 | `ops/` | uWSGI config (`uwsgi.ini`), Postgres/ToolsDB backup scripts, Loki/Grafana config, and the load/smoke/repair tooling |
-| `docs/` | Documentation standards and the route authorization matrix |
+| `docs/` | Documentation standards, the route and rate-limit tables, the admin site map, the reminder run |
 | `docs/screenshots/` | Screenshots: `01`–`07` illustrate features; `issue*` / `pr*` are before/after shots attached to issues and PRs |
 | `reference/` | External API references |
 | `adr/` | Architecture decision records |
 | `figures/` | Diagrams |
+| `tools/` | Scripts you run yourself: sending an update to people who agreed to it, the report and statistics tools |
+| `bin/` | Wrappers for the scheduled jobs |
 
 `cache/`, `tmp/`, `archive/`, `private/` and `design_handoff_propose_and_arguments/` are
 git-ignored, so they are absent from a fresh clone.
