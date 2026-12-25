@@ -33,7 +33,7 @@ function lifecycle(groups: Group[]): Lifecycle {
     publicationReadiness: {windowOpen: false, earlyClose: null, preconditions: []},
     statistics: {upstreamUnavailable: false, groups, informedVoting: null},
     counts: {participants: 12, openFlags: 0, featuredStatements: 4},
-    capabilities: {advancePhase: false, pause: false, publish: false, editSettings: false, useAdvancedPhases: false, initializePhase6: false, archive: false, previewReport: false},
+    capabilities: {advancePhase: false, pause: false, publish: false, endParticipation: false, editSettings: false, useAdvancedPhases: false, initializePhase6: false, archive: false, previewReport: false},
     links: {self: '/api/v1/admin/conversations/7', participantView: '/c/community-strategy', moderation: '/admin/conversations/7/flags', statements: '/admin/conversations/7/statements', settings: '/admin/conversations/7/settings', termination: '/admin/conversations/7/termination'},
   };
 }
