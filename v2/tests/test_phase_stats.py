@@ -349,3 +349,35 @@ def test_no_warning_when_pg_not_configured(admin_client, conv):
     with patch('app._polis_server_client', return_value=server):
         stats = _stats(admin_client, conv)
     assert stats['upstreamUnavailable'] is False
+
+
+# ── Tile identifiers for the catalogue (#454) ───────────────────────────────────
+
+def _tile_message_ids():
+    """Tile identifiers the SPA maps to messages (server-labels.ts, TILE_LABEL_MESSAGES)."""
+    import re
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / 'frontend/src/i18n/server-labels.ts').read_text()
+    block = re.search(r'const TILE_LABEL_MESSAGES[^{]*\{(.*?)\n\};', text, re.S)
+    assert block, 'TILE_LABEL_MESSAGES not found in server-labels.ts'
+    return set(re.findall(r"^\s*'?([a-z_]+)'?\s*:", block.group(1), re.M))
+
+
+@pytest.mark.parametrize('key', ['preparation', 'submission', 'featured_selection',
+                                 'argument_mapping', 'cleanup', 'informed_voting',
+                                 'public_results'])
+def test_every_tile_has_an_identifier_the_spa_translates(app, conv, key):
+    # The label is the server's English and only a fallback: the SPA translates a tile by
+    # its `key`, with `params` (numbers) for the message. A tile without one, or with an
+    # identifier the SPA has no message for, would reach the page in English.
+    from app import _phase_tiles
+    polis = {'n_participants': 5, 'n_votes': 40, 'n_statements': 9, 'n_seed': 2,
+             'avg_votes': 8.0, 'median_votes': 7}
+    phase6 = {'n_participants': 4, 'n_votes': 12}
+    known = _tile_message_ids()
+    tiles = _phase_tiles(conv, key, polis, phase6)
+    assert tiles
+    for tile in tiles:
+        assert tile.get('key') in known, tile
+        assert all(isinstance(p, (int, float)) for p in tile['params']), tile
+        assert tile.get('noteParams') is None or tile.get('note'), tile
