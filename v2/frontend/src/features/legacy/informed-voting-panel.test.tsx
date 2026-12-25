@@ -552,3 +552,31 @@ test('a failed new vote on a card answered earlier shows the error and keeps the
   // The answer on record is still the earlier one.
   expect(pressed(32)).toEqual({agree: 'false', pass: 'false', disagree: 'true'});
 });
+
+test('the card shows the phase as a symbol when a tab names it, and in words when no tab does (#727)', async () => {
+  renderAsQqx();
+  const {unmount} = renderPanel(workspace({tabs: [
+    {key: 'arguments', label: '', dataHref: ''}, {key: 'informed-voting', label: '', dataHref: ''},
+  ]} as Partial<Workspace>), [unanswered]);
+  await screen.findByText(STATEMENT);
+  const header = () => document.querySelector<HTMLElement>('.p6-card-header .stmt-meta-left')!;
+  expect(within(header()).getByRole('img', {name: '(phase-label-informed_voting)'})).toHaveAttribute('tabindex', '0');
+  expect(header()).not.toHaveTextContent('conv-p6-label');
+  unmount();
+
+  renderPanel(workspace(), [unanswered]);
+  await screen.findByText(STATEMENT);
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(header()).toHaveTextContent('(conv-p6-label)');
+  expect(within(header()).queryByRole('img')).toBeNull();
+});
+
+test('the + and − before the argument headings stay out of their names (#727)', async () => {
+  renderAsQqx();
+  renderPanel(workspace(), [unanswered]);
+  await screen.findByText(STATEMENT);
+
+  const signs = ['(conv-arg-col-for)', '(conv-arg-col-against)'].map((name) => (
+    screen.getByRole('heading', {level: 3, name}).querySelector('[aria-hidden="true"]')?.textContent));
+  expect(signs).toEqual(['+', '−']);
+});

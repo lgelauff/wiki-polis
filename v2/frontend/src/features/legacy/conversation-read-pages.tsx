@@ -9,6 +9,7 @@ import {
   moderationLogQuery,
 } from '../../api/queries';
 import {LegacyShell} from './legacy-shell';
+import {PhaseMark} from './phase-symbol';
 import {ResultsAccessBoundary} from '../results/results-access-boundary';
 import {InternalLink} from '../../internal-link';
 import {intlLocale, useDateFormat} from '../../i18n/dates';
@@ -83,7 +84,10 @@ export function ConversationAboutLegacyPage() {
         <div className="landing-section" style={{marginTop: '1.5rem'}}>
           <h2 className="section-heading">{msg('about-status-heading')}</h2>
           <p><strong>{msg('about-status-label')}</strong> {data.status === 'archived' ? msg('about-status-closed') : data.status === 'paused' ? msg('about-status-paused') : msg('about-status-open')}</p>
-          <p><strong>{msg('about-phase-label', data.phases.length)}</strong> {listOf(locale, data.phases.map((phase) => phaseLabel(msg, phase.key, phase.label)))}</p>
+          <p><strong>{msg('about-phase-label', data.phases.length)}</strong> {withNodes(
+            listOf(locale, data.phases.map((_, index) => nodeSlot(index))),
+            ...data.phases.map((phase) => <span className="about-phase"><PhaseMark phase={phase.key} />{phaseLabel(msg, phase.key, phase.label)}</span>),
+          )}</p>
           {transition && (
             <p dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition',
               escapeHtml(phaseLabel(msg, transition.target, transition.targetLabel)),
