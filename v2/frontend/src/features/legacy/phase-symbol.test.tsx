@@ -1,9 +1,11 @@
 import {Suspense} from 'react';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {QueryClientProvider} from '@tanstack/react-query';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, expect, test} from 'vitest';
 
 import {PhaseMark, PhaseSymbol} from './phase-symbol';
 import {MessageProvider} from '../../i18n/messages';
+import {createQueryClient} from '../../query-client';
 import {renderAsQqx} from '../../test/i18n';
 
 beforeEach(() => renderAsQqx());
@@ -11,9 +13,13 @@ beforeEach(() => renderAsQqx());
 const NAME = '(phase-label-argument_mapping)';
 
 function renderSymbol() {
-  render(<Suspense fallback={null}><MessageProvider locale="qqx">
-    <PhaseSymbol phase="argument_mapping" /><p>elsewhere</p>
-  </MessageProvider></Suspense>);
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <Suspense fallback={null}>
+        <MessageProvider locale="qqx"><PhaseSymbol phase="argument_mapping" /><p>elsewhere</p></MessageProvider>
+      </Suspense>
+    </QueryClientProvider>,
+  );
   return screen.findByRole('img', {name: NAME});
 }
 
@@ -34,8 +40,7 @@ test('a symbol standing alone is a focusable image named after its phase, not a 
 test('focus shows the name on the side with room; Escape puts it away and keeps the focus', async () => {
   const symbol = await renderSymbol();
   symbol.getBoundingClientRect = () => DOMRect.fromRect({x: 10, y: 0, width: 24, height: 24});
-  fireEvent.focus(symbol);
-  symbol.focus();
+  act(() => symbol.focus());
   expect(nameShown(symbol)).toBe(true);
   expect(symbol).toHaveClass('report-sym--tip-right');
 
@@ -44,9 +49,9 @@ test('focus shows the name on the side with room; Escape puts it away and keeps 
   expect(symbol).toHaveFocus();
 
   // Coming back to it shows the name again.
-  symbol.blur();
+  act(() => symbol.blur());
   symbol.getBoundingClientRect = () => DOMRect.fromRect({x: 600, y: 0, width: 24, height: 24});
-  symbol.focus();
+  act(() => symbol.focus());
   expect(nameShown(symbol)).toBe(true);
   expect(symbol).toHaveClass('report-sym--tip-left');
 });
