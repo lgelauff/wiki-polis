@@ -388,7 +388,7 @@ TAGS:
     - adminconv-confirm-archive
     - adminconv-confirm-delete
     - adminconv-confirm-publish
-    - adminconv-confirm-publish-early
+    - adminconv-confirm-end-participation
     - adminconv-confirm-reopen
     - adminconv-countdown-days
     - adminconv-countdown-hours
@@ -407,6 +407,8 @@ TAGS:
     - adminconv-doc-title
     - adminconv-due-now
     - adminconv-edit
+    - adminconv-end-participation
+    - adminconv-end-participation-desc
     - adminconv-freeze
     - adminconv-frozen
     - adminconv-informed-voting-label
@@ -457,7 +459,7 @@ TAGS:
     - adminconv-preview-report-final
     - adminconv-preview-report-preliminary
     - adminconv-preview-unavailable
-    - adminconv-publish-early
+    - adminconv-report-no-informed-vote
     - adminconv-publish-irrev
     - adminconv-publish-report
     - adminconv-publish-unavailable

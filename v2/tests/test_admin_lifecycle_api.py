@@ -135,6 +135,7 @@ def test_scoped_moderator_lifecycle_capabilities_are_read_only(
         'advancePhase': False,
         'pause': False,
         'publish': False,
+        'endParticipation': False,
         'editSettings': False,
         'useAdvancedPhases': False,
         'initializePhase6': False,

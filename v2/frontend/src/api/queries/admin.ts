@@ -419,6 +419,18 @@ export async function createAdminPublication(
   }))).data;
 }
 
+/** End participation early (#770): the shorter route to the Report window, nothing published. */
+export async function createAdminParticipationEnd(
+  conversationId: number,
+  body: components['schemas']['AdminParticipationEndRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/admin/conversations/{conversationId}/participation-end', {
+    params: {path: {conversationId}}, body,
+    headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
 export const adminSettingsQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-settings', conversationId],
   queryFn: async () => (await requireApiData(api.GET(

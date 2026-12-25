@@ -66,7 +66,7 @@ Moderator and organizer rights hold for their own consultation only. Today a sit
 | Meta statements per opinion group in the report after close | no, even when they joined | yes | yes | — |
 | Preview the report before it is published | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
 | Publish the report at the end (this closes the consultation) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
-| Publish the report early, which closes the consultation (from Featured selection or Cleanup, onto a shorter route) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes |
+| End participation early (from Featured selection or Cleanup, onto a shorter route to the Report phase; publishes nothing) | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738); as End participation 2026-12-24, in [#770](https://github.com/lgelauff/wiki-polis/issues/770))* | yes | yes |
 | **Danger section** | | | | |
 | See the danger section ("Ending the consultation") | no | yes *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))* | yes | yes |
 | Archive and reopen | no | no | yes | yes |
@@ -389,7 +389,7 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 | 6 | Informed vote | `phase_informed_voting` (+ `phase6_polis_conversation_id`) | second clean vote round on featured statements; requires a one-time **initialise** |
 | 7 | Report | `phase_public_results` | joined participants can see preliminary results after informed voting ends |
 
-**Phase routes.** The sequence above is one of three named routes, chosen at conversation creation (`phase_route`). It cannot be edited afterward, but it can be shortened later from the danger section (see *Publishing early* below); a longer route is never possible:
+**Phase routes.** The sequence above is one of three named routes, chosen at conversation creation (`phase_route`). It cannot be edited afterward, but it can be shortened later from the danger section (see *Ending participation early* below); a longer route is never possible:
 - `default_7` — the full 7-step path above.
 - `no_informed_vote` — Explore → Featured selection → Arguments → Cleanup → Report (skips the informed vote).
 - `short_results` — Explore → Featured selection → Report (a short path with no argument layer).
@@ -400,7 +400,7 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 
 **Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — a site admin explicitly publishes the final report as a deliberate action (organizers too *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))*).
 
-**Publishing early** ([#738](https://github.com/lgelauff/wiki-polis/issues/738)). In Featured selection and in Cleanup, "Publish the report" in the danger section ("Ending the consultation") is available before the Report phase. It takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one. The row names the rounds that will be dropped; it has the same readiness checklist and confirmation as publishing at the end, and warns that the dropped rounds can't be added back. Publishing early sets `phase_route` to the shorter route, moves to the Report phase and publishes in one step, exactly as at the end: the report filter is snapshotted and the identity-reveal clock starts. From then on the consultation is the shorter route in every respect: the report, its timeline and its method describe only the rounds that ran. The report preview linked from the row (`?route=`) shows the report as it would be published early. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase and `conversation.close`. Like publishing at the end, it is open to the consultation's organizers and to site admins (owner, 2026-12-20); a moderator gets neither the row nor the action.
+**Ending participation early** ([#770](https://github.com/lgelauff/wiki-polis/issues/770); owner, 2026-12-24). Publishing is only offered in the Report phase: every route is end participation, review in Report, publish. In Featured selection and in Cleanup, "End participation" in the danger section ("Ending the consultation") takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one (`POST /api/v1/admin/conversations/{id}/participation-end`). The row names the rounds that will be dropped and the confirmation warns that they can't be added back. It sets `phase_route` to the shorter route and moves to the Report phase, publishing nothing: the consultation stays active and unpublished with the Report window open, and the team publishes from there as at the end. From Featured selection it needs a confirmed featured statement. The preliminary report preview linked from the Publish row (`?route=`) shows the report on that shorter route. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase. It is open to the consultation's organizers and to site admins; a moderator gets neither the row nor the action. The publication API publishes only from the Report window (owner, 2026-12-24): its request has no `phaseRoute`, a request with one is refused as invalid (400 `validation_failed`), and a publish from any other phase answers 409 `publication_unavailable`. Nothing changes either way.
 
 Two control surfaces:
 
@@ -421,11 +421,12 @@ Transitions and phase-critical mutations are protected by **hard guards** (block
 | Readiness checklist | "Move on" POST with any unchecked / unmet precondition | "Confirm every readiness check before moving on." / "A readiness condition is not met yet…" |
 | Non-linear state in simple mode | Simple advance while multiple flags are on | "Phases are in a custom state — use Advanced controls to adjust." |
 | Already final | Simple advance at public results | "Already at the final phase (public results)." |
-| Publishing early — route | Publish with a `phaseRoute` other than the shorter route offered now: outside Featured selection and Cleanup, a route that is not shorter, or a non-linear state | 409 `route_not_shorter` |
-| Publishing early — status | Publish early on a closed or archived conversation | 409 `conversation_closed` |
-| Publishing early — readiness | Publish early with an unconfirmed readiness check | 409 `readiness_unconfirmed` |
-| Publishing early — featured | Publish early from Featured selection with no confirmed featured statement (owner, 2026-12-21); the Publish checklist shows the point as not met, linked to Featured statements | 409 `featured_unconfirmed` |
-| Publishing — role | Publish, early or at the end, as a moderator or as an organizer of another consultation | HTTP 403 (the consultation's organizers and site admins only) |
+| Publishing — window | Publish outside the Report window: there is no early publish (owner, 2026-12-24) | 409 `publication_unavailable`; a request with a `phaseRoute` is 400 `validation_failed` |
+| Publishing — status | Publish on a closed or archived conversation | 409 `conversation_closed` |
+| Publishing — readiness | Publish with an unconfirmed readiness check | 409 `readiness_unconfirmed` |
+| Ending participation early — route | End participation with a `phaseRoute` other than the shorter route offered now: outside Featured selection and Cleanup, a route that is not shorter, or a non-linear state | 409 `route_not_shorter` |
+| Ending participation early — featured | End participation from Featured selection with no confirmed featured statement (owner, 2026-12-21) | 409 `featured_unconfirmed` |
+| Publishing — role | Publish or end participation as a moderator or as an organizer of another consultation | HTTP 403 (the consultation's organizers and site admins only) |
 | Report preview — role | Open the report preview as a moderator or as an organizer of another consultation | HTTP 403 (the consultation's organizers and site admins only; an unknown id is 404 for site admins only) |
 | Phase 6 init — status | Initialise on a closed or paused conversation | "Cannot initialise Phase 6 on a closed or paused conversation." |
 | Phase 6 init — toggle | Initialise without informed-voting enabled | "Enable the Informed voting toggle first, then initialise." |

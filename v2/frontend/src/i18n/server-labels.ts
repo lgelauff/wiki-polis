@@ -224,7 +224,7 @@ export const roleLabel = (msg: Message, id: string | null | undefined) =>
 
 /** The points of the Publish final report checklist, by the id the lifecycle read sends in
  *  `publicationReadiness.preconditions` (`app._PUBLICATION_READINESS`, plus
- *  `phase6_initialized`, and `all_featured` when publishing early from Featured selection). The server still sends an English label beside each id; it is
+ *  `phase6_initialized`, and `all_featured` when ending participation from Featured selection). The server still sends an English label beside each id; it is
  *  only the fallback for an id this table does not know. */
 const PUBLICATION_READINESS_MESSAGES: Record<string, string> = {
   cleanup_reviewed_results: 'adminconv-cleanup-li1',
