@@ -716,7 +716,7 @@ moves the file, which is not normally needed.
 > **Budget four to five minutes.** `deploy.sh` is not instant and gives little output
 > while it works, so it reads as hung when it is not. Most of the time is the React
 > build: on a Toolforge bastion there is no `npm`, so the script opens an ephemeral
-> `node20` runtime shell and runs `npm ci` plus `npm run build` inside it. Dependency
+> `node22` runtime shell and runs `npm ci` plus `npm run build` inside it. Dependency
 > sync, `toolforge jobs load` and the webservice restart account for the rest.
 > When the lock files are unchanged, the installs are skipped (see
 > [Skipped installs](#skipped-installs) below) and only the build itself remains.
@@ -842,18 +842,19 @@ scheduled transitions stay silently paused until the database is at head: run
 
 The script also builds the React frontend on every deploy. When `npm` is available it builds
 directly; on a Toolforge bastion, where application runtimes are intentionally absent, it
-automatically opens an ephemeral `node20` runtime shell and builds there. Toolforge mounts the
+automatically opens an ephemeral `node22` runtime shell and builds there. Toolforge mounts the
 tool's shared home directory into that shell, so the resulting `v2/static/spa` assets are ready
 for the Python webservice restart. No manual npm or partial-deployment recovery step is needed.
 
-### Node 20 build shell (2026-10-23)
+### Node 22 build shell
 
-A Node security release on 2026-10-20 (relayed via a WMCS notice) fixed Node 22.23.4, 24.22.1
-and 26.12.1. Node 20 reached end of life in April 2026 and gets no fix, so the `node20` shell
-that `deploy.sh` opens stays below the patched versions. Toolforge only offers the runtimes WMCS
-ships: on 2026-10-23 its registry had `toolforge-node20-*` images and no node22 or node24 ones.
-Last checked on 2026-10-23; #536 part a (2026-12) did not check again and kept `node20`.
-Check on the bastion with `toolforge jobs images`, which lists the available runtime images.
+`deploy.sh` builds in Toolforge's `node22` image, which WMCS added on 2026-11-04
+([T443499](https://phabricator.wikimedia.org/T443499)). Before that it used `node20`, which has been
+end of life since April 2026. Toolforge only offers the runtimes WMCS ships; on 2026-12-25 Wikitech
+listed no node24. Check on the bastion with `toolforge jobs images`.
+
+The Node security release of 2026-10-20 fixed 22.23.4. WMCS decides which 22.x the image has; see it with
+`toolforge webservice --backend=kubernetes node22 shell -- node --version`.
 
 The exposure is limited because the shell is **build-only**: it runs `v2/bin/build-spa.sh`
 (`npm ci` unless the lock file is unchanged, then `npm run build`) with the tool's home mounted, and exits. It starts no server
@@ -862,9 +863,8 @@ registry download, pinned by the integrity hashes in `v2/frontend/package-lock.j
 itself is served by the Python webservice. CI (`.github/workflows/test.yml`) builds and tests
 with the exact patched Node 24.22.1.
 
-Switch `deploy.sh` (and `v2/tests/test_deploy_script.py`) to a node22 or node24 runtime as soon as
-WMCS ships one for Toolforge with a patched Node. The build needs Node `^20.19.0 || >=22.12.0`
-(vite's `engines` range).
+The build needs Node 22.12.0 or later (vite's `engines` range). The strictest 22.x range in the lock
+file is 22.22.2 (jsdom, tests only); on an older 22.x, `npm ci` warns about it but does not stop.
 
 ### Buildservice status
 
@@ -1073,7 +1073,7 @@ export DATABASE_URL
 | `pip install` breaks uWSGI | Always install inside `toolforge webservice python3.13 shell` |
 | OAuth callback fails silently | `uwsgi.ini` must have `[uwsgi]` section header + `buffer-size = 65536`; without the header uWSGI ignores the file |
 | `webservice restart` fails | Must run from `~`, not from inside the repo |
-| Frontend build dies with "JavaScript heap out of memory" in the `node20` shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
+| Frontend build dies with "JavaScript heap out of memory" in the Node shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
 | A change to `deploy.sh` itself had no effect on the deploy that brought it | bash keeps reading the copy of the script it started with. `deploy.sh` now notices when the checkout changed it and restarts itself once (`DEPLOY_REEXEC=1`), pinned to the same revision with `--expect` |
 | `error: Your local changes to the following files would be overwritten by checkout: v2/frontend/src/api/schema.ts` | The frontend build regenerates that tracked file in place (`api:generate`). `deploy.sh` now restores it before switching revisions. Any other file named in that message is a local edit: commit, stash or discard it by hand, then deploy again |
 | No SQLite CLI on Toolforge | Use `python3 -c 'import sqlite3; ...'` if needed |
