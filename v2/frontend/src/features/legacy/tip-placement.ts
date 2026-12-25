@@ -1,7 +1,7 @@
 // Where a label or panel that hangs from a small trigger opens, so that it stays on screen:
 // the content flag (#254) and the phase symbol's name (#727).
 
-// Matches the panel's width in static/style.css (.content-flag form, .content-flag-thanks).
+// Matches the widths in static/style.css (.content-flag form, .content-flag-thanks, .report-sym::after).
 const PANEL_WIDTH = 220;
 const EDGE_GAP = 8;
 // Narrower than this, the reason picker and the Send button no longer fit.

@@ -23,7 +23,7 @@ export function PhaseMark({phase}: {phase: string}) {
 /** The symbol standing alone, always in its circle, for a phase the screen already names in
  *  words (#727). It is an image and not a button: it does nothing but say its name, on hover
  *  (`title`), on keyboard focus and on a tap. The name under it is drawn by CSS on :focus,
- *  so it also works in the saved report, which has no script. The script here keeps it on
+ *  so the name also shows in the saved report, which has no script. The script here keeps it on
  *  screen and lets Escape, or a press elsewhere, put it away (WCAG 1.4.13). */
 export function PhaseSymbol({phase}: {phase: string}) {
   const msg = useMessage();
@@ -45,8 +45,7 @@ export function PhaseSymbol({phase}: {phase: string}) {
   return <span ref={ref} className={`report-sym${side}`} role="img" aria-label={name} title={name} data-name={name} tabIndex={0}
     style={shown && tip.width !== undefined ? {'--tip-width': `${tip.width}px`} as CSSProperties : undefined}
     onPointerDown={(event) => {
-      if (event.pointerType === 'mouse') return;
-      event.currentTarget.focus();
+      event.currentTarget.focus();  // not every phone moves focus on a tap
       show(event.currentTarget);  // already focused, its name put away: show it again
     }}
     onFocus={(event) => show(event.currentTarget)}

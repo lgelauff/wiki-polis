@@ -6,6 +6,7 @@ import {beforeEach, expect, test} from 'vitest';
 import {PhaseMark, PhaseSymbol} from './phase-symbol';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
+import {reportHtml} from './report-snapshot';
 import {renderAsQqx} from '../../test/i18n';
 
 beforeEach(() => renderAsQqx());
@@ -47,6 +48,9 @@ test('focus shows the name on the side with room; Escape puts it away and keeps 
   fireEvent.keyDown(symbol, {key: 'Escape'});
   expect(nameShown(symbol)).toBe(false);
   expect(symbol).toHaveFocus();
+  // A click on it while it still has the focus shows the name again.
+  fireEvent.pointerDown(symbol, {pointerType: 'mouse'});
+  expect(nameShown(symbol)).toBe(true);
 
   // Coming back to it shows the name again.
   act(() => symbol.blur());
@@ -72,4 +76,12 @@ test('beside a name the symbol is decoration, and a phase without a symbol gets 
   expect(container.querySelector('[tabindex], [title], [aria-label]')).toBeNull();
   rerender(<PhaseMark phase="featured_selection" />);
   expect(container).toBeEmptyDOMElement();
+});
+
+test('a name put away on this screen still shows in the saved report', async () => {
+  const symbol = await renderSymbol();
+  act(() => symbol.focus());
+  fireEvent.keyDown(symbol, {key: 'Escape'});
+  const saved = new DOMParser().parseFromString(reportHtml(document.body, {title: '', note: ''}), 'text/html');
+  expect(saved.querySelector('.report-sym')!.className).toBe('report-sym');
 });

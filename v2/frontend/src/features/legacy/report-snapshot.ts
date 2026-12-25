@@ -32,6 +32,11 @@ export function reportHtml(root: HTMLElement, {title, note}: {title: string; not
   clone.querySelectorAll('a[href]').forEach((node) => {
     node.setAttribute('href', new URL(node.getAttribute('href')!, doc.location.href).href);
   });
+  // Where a phase symbol's name was shown, or that it was put away, is this screen's state (#727).
+  clone.querySelectorAll('.report-sym').forEach((node) => {
+    node.classList.remove('report-sym--tip-off', 'report-sym--tip-left', 'report-sym--tip-right');
+    node.removeAttribute('style');
+  });
   const html = doc.documentElement;
   const lang = escapeHtml(html.getAttribute('lang') ?? 'en');
   const dir = escapeHtml(html.getAttribute('dir') ?? 'ltr');
