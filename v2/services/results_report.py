@@ -282,6 +282,11 @@ def build_results_report(
         payload['context']['sources'] = sources
     if preview or (conversation.closed_at and not informed_in_route):
         payload['dataAvailability']['informedRound'] = informed_round
+    # Staging only (#741): built with lowered minimums, so the page says it is a test. Kept
+    # in the stored copy, whose figures were built with them.
+    lowered = reporting_rules.lowered_minimums()
+    if lowered:
+        payload['dataAvailability']['lowerMinimums'] = lowered
     return payload
 
 

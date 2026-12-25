@@ -3,6 +3,7 @@ import {useId, useState, type CSSProperties} from 'react';
 import type {components} from '../../api/schema';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {smallCountLimit} from './report-flows';
 import {mostDivisive} from './report-sections';
 import {answerLabel} from './results-support-line';
 
@@ -19,17 +20,16 @@ function tableAnswerLabel(msg: ReturnType<typeof useMessage>, choice: Choice) {
 /** The order of rows and columns the server uses for each table shape. */
 const GRID = ['agree', 'pass', 'disagree'] as const;
 const QUADRANTS = ['agree', 'disagree'] as const;
-/** In the opinion landscape a box of fewer people shows "fewer than" this (#729). */
-const SMALL_BOX = 5;
 
 /** A cross table of answers as an HTML table, which is its own text equivalent. `own` is
  *  the viewer's own cell (row answer, column answer), marked by a label and a border.
  *  Before close each cell is a band of ten points, after close a whole percent. `shaded`
  *  is the opinion landscape's grid (#729): each box in a neutral grey as dark as its share,
- *  and a box of 1-4 people as "fewer than 5", without its share. */
-function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = false}: {
+ *  and a box of 1-4 people as "fewer than 5", without its share. `smallBox` is that 5 (#729),
+ *  lowered on staging only (#741, ``smallCountLimit``). */
+function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = false, smallBox}: {
   table: Table; order: readonly Choice[]; label: string; rowTitle: string; columnTitle: string;
-  own: readonly [Choice, Choice] | null; shaded?: boolean;
+  own: readonly [Choice, Choice] | null; shaded?: boolean; smallBox: number;
 }) {
   const msg = useMessage();
   const locale = useLocale();
@@ -50,12 +50,12 @@ function AnswerTable({table, order, label, rowTitle, columnTitle, own, shaded = 
         {order.map((columnChoice, column) => {
           const mine = own !== null && own[0] === rowChoice && own[1] === columnChoice;
           const count = table.counts?.[row]?.[column];
-          const small = shaded && count !== undefined && count > 0 && count < SMALL_BOX;
+          const small = shaded && count !== undefined && count > 0 && count < smallBox;
           const share = table.percentages![row]![column]!;
           const style = shaded && !small && typeof share === 'number' ? {'--share': share} as CSSProperties : undefined;
           return <td key={columnChoice} className={`lens-cell${mine ? ' lens-cell--own' : ''}${shaded ? ' lens-cell--shaded' : ''}`} style={style}>
             {small
-              ? <span className="lens-cell-share">{msg('results-count-under', formatCount(locale, SMALL_BOX))}</span>
+              ? <span className="lens-cell-share">{msg('results-count-under', formatCount(locale, smallBox))}</span>
               : <>
                 <span className="lens-cell-share">{format(share)}</span>
                 {table.counts && <span className="lens-cell-count">{msg('conv-participant-count', count!)}</span>}
@@ -156,7 +156,7 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
       {table.base === null
         ? <p className="muted lens-note">{msg('results-tally-few', report.dataAvailability.responseFloor)}</p>
         : <>
-          <AnswerTable table={table} order={order} label={heading} own={own} shaded={landscape}
+          <AnswerTable table={table} order={order} label={heading} own={own} shaded={landscape} smallBox={smallCountLimit(report)}
             rowTitle={byId.get(rows)?.statement ?? ''} columnTitle={byId.get(columns)?.statement ?? ''} />
           <p className="muted lens-note">{withPass && !landscape
             ? msg('results-lens-pair-base-grid', baseText(table.base))

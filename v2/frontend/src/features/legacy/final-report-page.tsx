@@ -13,11 +13,11 @@ import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
 import {evenestPair, ResultsAnswerPairs} from './results-answer-tables';
-import {SMALL_MOVE} from './report-flows';
+import {smallCountLimit} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
 import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
-import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
+import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber, TestMinimumsBanner} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -244,7 +244,7 @@ function MetaStatementsByGroup({report}: {report: Report}) {
 
 /** A preview comes before the final report, so it states the rule for bands (the sentence
  *  the preliminary results use) and leaves out the shift column's explanation. */
-function Methodology({informed, preview, floor}: {informed: InformedRound; preview: boolean; floor: number}) {
+function Methodology({informed, preview, floor, smallMove}: {informed: InformedRound; preview: boolean; floor: number; smallMove: number}) {
   const msg = useMessage();
   return <div id="methodology">
     <h3 className="report-section-sub-heading">{msg('report-methodology-heading')}</h3>
@@ -256,7 +256,7 @@ function Methodology({informed, preview, floor}: {informed: InformedRound; previ
       {!preview && <>
         <h4 className="report-section-sub-heading">{msg('report-methodology-paired-heading')}</h4>
         <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-paired-shift', floor)}</p>
-        <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-paired-changed', SMALL_MOVE)}</p>
+        <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-paired-changed', smallMove)}</p>
       </>}
       <h4 className="report-section-sub-heading">{msg('report-methodology-delta-heading')}</h4>
       <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-methodology-delta-body')}</p>
@@ -334,7 +334,7 @@ function HowToRead({report}: {report: Report}) {
           : outputMethod(msg, contextOutput, report.context.method)}</dd></div>
       </dl>
     </div>
-    {report.resultsAvailable && <Methodology informed={informed} preview={preview} floor={report.dataAvailability.responseFloor} />}
+    {report.resultsAvailable && <Methodology informed={informed} preview={preview} floor={report.dataAvailability.responseFloor} smallMove={smallCountLimit(report)} />}
     {(report.resultsAvailable || report.participation.matchedRounds != null) && <ParticipationSummary report={report} />}
   </section>;
 }
@@ -480,6 +480,7 @@ export function FinalReportLegacyPage({report: served}: {report: Report}) {
     <span>{msg('report-crumb')}</span>
   </span>}>
     <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
+      <TestMinimumsBanner lowered={report.dataAvailability.lowerMinimums} />
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
       {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}

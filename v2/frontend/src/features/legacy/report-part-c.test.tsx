@@ -178,3 +178,13 @@ test('Highlights say so when no statement gained support, and leave groups out w
   expect(within(part).getByText('(report-hl-gained-none)')).toBeInTheDocument();
   expect(part.textContent).not.toContain('(report-hl-groups');
 });
+
+test('with minimums lowered on staging a small box in the landscape shows its count (#741)', async () => {
+  const lowerMinimums = {responses: 3, groupMembers: 3, smallCount: 1, intermediateParticipants: 3, ownResponses: 3};
+  renderReport({...base, dataAvailability: {...base.dataAvailability, lowerMinimums}});
+  const part = await sectionOf('report-landscape-heading');
+
+  const cells = [...part.querySelectorAll('td.lens-cell')] as HTMLElement[];
+  expect(cells.some((cell) => cell.textContent!.includes('results-count-under'))).toBe(false);
+  expect(cells[1]).toHaveTextContent('(conv-participant-count: 3)');
+});

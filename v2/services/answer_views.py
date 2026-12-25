@@ -12,8 +12,9 @@ Both are counts over many people. This module only shapes counts that the Polis 
 already aggregated; it never sees a participant's row. The rules applied to the answer
 pairs (the answer changes follow their own, below):
 
-- a view is offered only when at least ``MIN_BREAKDOWN_PARTICIPANTS`` (25) people took
-  part, the results-access spec's threshold for breakdowns. Below it the view is absent;
+- a view is offered only when at least ``reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS`` (25)
+  people took part, the results-access spec's threshold for breakdowns. Below it the view is absent.
+  Staging can lower it for testing (#741, ``reporting_rules.min_intermediate_participants``);
 - a table whose own base is below the reporting floor (10) is withheld, like any figure;
 - no single cell is suppressed (owner, 2026-12-10), and there is no rule for small rows
   or columns (owner, 2026-12-11): a table is shown whole or not at all;
@@ -27,7 +28,6 @@ from fractions import Fraction
 
 from services import reporting_rules
 
-MIN_BREAKDOWN_PARTICIPANTS = reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS
 
 # Raw Polis votes in the order the tables use: agree, pass, disagree.
 # Polis stores an agree as -1 and a disagree as 1 (a pass is 0).
@@ -37,7 +37,7 @@ _QUADRANT_ORDER = (-1, 1)
 
 def breakdown_offered(participants: int | None) -> bool:
     """Whether a consultation with this many participants may show a cross table."""
-    return participants is not None and participants >= MIN_BREAKDOWN_PARTICIPANTS
+    return participants is not None and participants >= reporting_rules.min_intermediate_participants()
 
 
 def _matrix(cells: dict, order: tuple[int, ...]) -> list[list[int]]:
