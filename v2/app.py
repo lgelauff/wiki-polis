@@ -3851,13 +3851,11 @@ def _report_contributions(conv) -> dict:
             initial = _responses(conv.polis_id, _published_tids(rows), explore_pids)
         p6 = conv.phase6_polis_conversation_id
         p6_rows = _statement_rows(p6)
-        # A statement left out of the report takes its arguments with it (#783), whether it
-        # is hidden or was never part of the informed round.
+        # A statement left out of the report takes its arguments with it (#783).
         arguments = sum(count for tid, count in (
             db.session.query(featured_tid, db.func.count(Argument.id))
             .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
-            .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False),
-                    featured_tid.isnot(None))
+            .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False))
             .group_by(featured_tid)
         ) if tid not in saved.excluded_tids)
         return {

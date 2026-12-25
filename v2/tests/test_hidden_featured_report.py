@@ -229,19 +229,6 @@ def test_a_report_published_before_this_rule_keeps_its_statements(admin_client, 
     assert _listed(_get(admin_client, RESULTS)) == [1, 2, 3]
 
 
-def test_arguments_of_a_statement_outside_the_informed_round_are_not_counted(
-    admin_client, review, polis,
-):
-    db.session.add(FeaturedStatement(
-        conversation_id=review.id, polis_statement_id=4, statement_text='Text 4',
-        confirmed_by_admin=True, arguments=[Argument(side='pro', body='Argument 4')],
-    ))
-    db.session.commit()
-    report = _get(admin_client, _preview_url(review, '?mode=final'))
-    assert _listed(report) == [1, 2, 3]
-    assert report['contributions']['arguments'] == 3
-
-
 def test_without_an_informed_vote_the_argument_count_follows_the_explore_round(
     admin_client, review, polis,
 ):
