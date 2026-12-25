@@ -9,16 +9,21 @@ import {richHtml} from '../../i18n/rich-html';
 import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {FlowCard, SMALL_MOVE} from './report-flows';
-import {PHASE_SYMBOL, PhaseMark, PhaseSymbol} from './phase-symbol';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 import {wordDiff} from './text-diff';
 import {statementNumber} from '../../statement-number';
+import {PHASE_SYMBOL, PhaseMark, PhaseSymbol} from './phase-symbol';
+
+export {PhaseSymbol};
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
 type Round = 'initial' | 'informed';
 
+/** The phases the report names, each with its symbol (#720). The other route phases
+ *  (featured selection, clean-up) are the organizers' steps and get no pill. */
+const REPORT_PHASES = Object.keys(PHASE_SYMBOL);
 const ROUND_PHASE: Record<Round, string> = {initial: 'submission', informed: 'informed_voting'};
 
 /** Lists in Highlights stop at three statements; lists in Responses at five, the rest behind "more". */
@@ -189,7 +194,7 @@ export function ReportTimeline({report}: {report: Report}) {
     argument_mapping: [count('report-timeline-arguments', made?.arguments), featured],
     informed_voting: [participants(report.participation.informedRound), count('report-timeline-responses', made?.responses.informed), featured],
   };
-  const phases = (report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.state !== 'not_started');
+  const phases = (report.phases ?? []).filter((phase) => REPORT_PHASES.includes(phase.key) && phase.state !== 'not_started');
   if (phases.length === 0) return null;
   return <ol className="report-steps" aria-label={msg('report-timeline-aria')}>
     {phases.map((phase, index) => {
@@ -497,7 +502,7 @@ export function ReadingGuide({report}: {report: Report}) {
       <li><span className="report-swatch report-swatch--disagree" aria-hidden="true" />{msg('report-badge-disagree')}</li>
       <li><span className="report-clear-majority-mark report-clear-majority-mark--for" aria-hidden="true">✓</span>{msg('report-clear-majority-for-mark')}</li>
       <li><span className="report-clear-majority-mark report-clear-majority-mark--against" aria-hidden="true">✗</span>{msg('report-clear-majority-against-mark')}</li>
-      {Object.keys(PHASE_SYMBOL).map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
+      {REPORT_PHASES.map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
     </ul>
     {report.statements.some(isCorrected) && <p className="muted report-rule">{msg('report-howto-corrected')}</p>}
     <h3 className="report-section-sub-heading">{msg('report-examples-heading')}</h3>
