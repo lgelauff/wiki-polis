@@ -19,7 +19,7 @@ detail that matters for agents is **how to use tier 3 responsibly**, below.
 - **When:** pure logic, helpers, routes that don't need the real backend.
 - **How:** the canonical CI command is `cd v2 && uv sync && uv run pytest`, but that only
   works once the environment is set up. `v2/app.py` calls `create_app()` at **import**
-  time (`app.py:6135`) and `v2/tests/conftest.py` imports it, so merely *collecting* the
+  time (the last lines of the file) and `v2/tests/conftest.py` imports it, so merely *collecting* the
   suite runs the production startup guards. From a clean checkout, set three variables
   first:
 
@@ -35,9 +35,9 @@ detail that matters for agents is **how to use tier 3 responsibly**, below.
   `FLASK_DEBUG=1` is the one that is not obvious: it is the only thing that satisfies the
   four `not app.debug and not app.testing and not _migration_mode` startup guards
   (`TRUSTED_HOSTS`, Redis-backed rate-limit storage, the rate-limit key prefix, and the
-  rate-limit identity secret — `app.py:5428-5482`). Without it you get three consecutive
-  `RuntimeError`s naming whichever variable is missing first — `DATABASE_URL`
-  (`app.py:5303`), then `SECRET_KEY` (`app.py:5314`), then `TRUSTED_HOSTS` — none of which
+  rate-limit identity secret — all in `create_app()`). Without it you get three consecutive
+  `RuntimeError`s naming whichever variable is missing first — `DATABASE_URL`, then
+  `SECRET_KEY`, then `TRUSTED_HOSTS` — none of which
   mention that the fix is a debug flag. `app.testing` does not help: it is only true
   inside the per-test app, which is built too late to help collection.
 - **Install path:** `uv sync` only. The dev tools are in the PEP 735 `[dependency-groups]`
@@ -117,14 +117,14 @@ Check each changed screen as every role that can reach it, not only as the user'
 | Role | Identity | How it gets the role |
 |---|---|---|
 | Site admin, organizer | the user's own Wikimedia account | already configured |
-| Moderator only | `dev-user-3` | joins the consultation once, then gets Moderator under Settings › Roles from an organizer |
+| Moderator only | `dev-user-3` | joins the consultation once, then gets Moderator under Settings › Roles from a site admin |
 | Participant | `dev-user-1`, `dev-user-2` | join the consultation |
 
 - Plan the identities per check up front and ask the user to switch logins in batches.
 - Confirm the deployed commit before trusting a result: the short hash is in the footer of the
   participant pages (for example `/consultations`), not in the admin console's footer.
 - Addresses: Admin home is `/admin`, the site admin dashboard is `/site-admin` (see
-  `v2/docs/admin_site_map.md` once #542 is merged).
+  `v2/docs/admin_site_map.md`).
 - A browser extension limited to the staging site cannot read other sites or the OAuth page. If
   every page times out when a script runs, check the extension's site access before suspecting
   the app.

@@ -2,6 +2,12 @@
 
 **Status:** Accepted (v2) · **Date:** 2026-05
 
+> **Later change:** the Polis server is meant to run from our own image with a one-line fix
+> ([#594](https://github.com/lgelauff/wiki-polis/issues/594); the runbook says how to check
+> which image a stack runs), and Particiapi carries the
+> trusted-subject change of [`ref_cross-device-identity.md`](../ref_cross-device-identity.md).
+> See [`guide_deployment.md`](../guide_deployment.md). The rest of this decision stands.
+
 ## Context
 
 v1 wrapped a *hosted* pol.is conversation in an alpha embed behind Wikimedia OAuth. That

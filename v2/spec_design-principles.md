@@ -24,7 +24,7 @@ These are stable. They should not be re-debated in each session; challenge them 
 ## Wikimedia integration
 
 11. **Wikimedia OAuth and single-consultation access codes.** A code account belongs to one consultation and has no Wikimedia username.
-12. **xid bridges identities.** Wikimedia user ID → SHA-256 xid → Polis participant.
+12. **xid bridges identities.** Wikimedia user ID → keyed hash (HMAC) xid → Polis participant.
 13. **Moderation follows Polis model.** Statement-level moderation (hide/show), not user silencing.
 
 ## Build discipline

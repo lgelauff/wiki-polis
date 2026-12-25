@@ -88,7 +88,11 @@ export function PrivacyPage() {
           <p>
             A figure based on fewer than 10 responses is left out. Opinion groups from the Explore round are shown before
             close only if at least 25 people took part and every group has at least 10 people. The organizer decides when
-            results open and publishes the final report, which closes the consultation; nobody can join after that.
+            results open and publishes the final report, which closes the consultation; nobody can join after that. The
+            published report is stored as it was at that moment. The stored copy holds totals and the texts shown in the
+            report, including the statements and arguments participants wrote, but not usernames or individual votes. If
+            a site administrator later has the report made again, the
+            earlier versions are kept, and only site administrators can read them.
           </p>
           <p>Make sure to not give away your identity in the way you phrase your statements and arguments though.</p>
         </div>

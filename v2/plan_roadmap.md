@@ -41,16 +41,11 @@ retention commitment (decision D-PRIV), pending legal/comms review.
   application-service boundaries, generated TypeScript contracts, and a strangler
   migration to React. Dependency order and issue map: [`plan_spa-foundation.md`](plan_spa-foundation.md).
 
-- **Blueprint refactor** — **done.** `app.py` decomposed into `proxy_bp` / `admin_bp` /
-  `participant_bp`; `_register_routes` complexity 177→33. Steps 1–4 (PR #88), 5–6 (#97),
-  7 (#98), 8 (#99), 9 (#100); issues #89–93 closed. See
-  [`log_changelog.md`](log_changelog.md).
+- **Blueprint refactor** — **done**, and since overtaken: the browser API now lives in
+  `api/v1.py` and `api/admin_routes.py`. See [`log_changelog.md`](log_changelog.md).
 - **Soak harness follow-up**
-  ([#130](https://github.com/lgelauff/wiki-polis/issues/130)) — `synthetic_traffic.py`
-  soaks the proxy/vote path, but its `act_submit` step broke after the same-origin CSRF
-  validation landed (#106) and the accept step doesn't establish a Participation, so
-  `statements/new` returns 401 and is not exercised. Fix the accept step so
-  statement-submit gets soak coverage too.
+  ([#130](https://github.com/lgelauff/wiki-polis/issues/130)) — `synthetic_traffic.py` still calls the proxy and form routes that were removed with
+  the old frontend, so it can't test the current app. Move it to `/api/v1/*`.
 - **Testing strategy / CI** — decision pending (D-TEST); recommendation in
   `.claude/testing-strategy-recommendations.md`. Leaning toward a CI gate on PRs plus
   coverage for the untested risky paths (proxy, reveal-window timing, Polis-Postgres
@@ -62,18 +57,9 @@ retention commitment (decision D-PRIV), pending legal/comms review.
 
 ## 4. Product / UX
 
-- **Internationalisation** — the foundation shipped 2026-09-12 (PRs
-  [#357](https://github.com/lgelauff/wiki-polis/pull/357),
-  [#369](https://github.com/lgelauff/wiki-polis/pull/369)): an 872-key English catalogue in
-  translatewiki format, the resolver, locale negotiation, `GET /api/v1/i18n/<locale>`, and
-  four screens wired. **Dutch is required within a week of 2026-09-12.** Because only those
-  four screens read the catalogue, Dutch is a wiring problem before it is a translation one:
-  the 15 participant components carrying literal English come first, and the admin console is
-  deferred. Sequence, the catalogue's 551 unreferenced keys (298 of which an unwired component
-  still requires), and the 38 English strings currently shipped from Python are in
-  [`plan_i18n.md`](plan_i18n.md). **translatewiki freezes key names once translators begin**,
-  so reconciliation follows the wiring that establishes reachability, and the support request
-  is filed only once the catalogue is reconciled.
+- **Internationalisation** — the participant interface reads its text from the message
+  catalogue, in English and Dutch. What is left, in order, is in
+  [`plan_i18n.md`](plan_i18n.md); the current state is in [`i18n/README.md`](i18n/README.md).
 
 - **Voting** — done: "change vote" reopens + resubmits to Polis
   ([#69](https://github.com/lgelauff/wiki-polis/issues/69)), the three-action footer
@@ -122,11 +108,11 @@ retention commitment (decision D-PRIV), pending legal/comms review.
   results report ([#122](https://github.com/lgelauff/wiki-polis/issues/122)), and the
   "Done" completion screen after all cards are voted/skipped
   ([#128](https://github.com/lgelauff/wiki-polis/issues/128)).
-- **Return engagement** — notifications (talk page / email), "new since last visit".
+- **Return engagement** — reminders to participants exist as a dry run
+  ([#576](https://github.com/lgelauff/wiki-polis/issues/576)); sending them for real, and "new
+  since last visit", are still open.
 - **Analytics export** — structured export of votes / clusters / arguments.
-- **Admin & ops** — ban participant
-  ([#60](https://github.com/lgelauff/wiki-polis/issues/60)), per-conversation
-  participants tab ([#42](https://github.com/lgelauff/wiki-polis/issues/42)), statement
-  advising module ([#56](https://github.com/lgelauff/wiki-polis/issues/56)), centralised
+- **Admin & ops** — blocking participants and the participants page are done; still listed:
+  statement advising module ([#56](https://github.com/lgelauff/wiki-polis/issues/56)), centralised
   log aggregation ([#49](https://github.com/lgelauff/wiki-polis/issues/49)),
   buildservice migration ([#55](https://github.com/lgelauff/wiki-polis/issues/55)).

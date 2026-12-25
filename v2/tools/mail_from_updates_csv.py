@@ -2,9 +2,9 @@
 """Mail the people in an updates download personally, or post on their talk pages,
 from your own computer.
 
-The organizer downloads "who agreed to updates" for a consultation (the CSV of #323) and
+A site admin downloads "who agreed to updates" for a consultation (the CSV of #323) and
 runs this on their own machine. The mail or post still comes from the Proto bot account,
-not from the organizer's own account: it logs in with the bot's bot password. Logging in,
+not from the site admin's own account: it logs in with the bot's bot password. Logging in,
 sending and posting go through the platform's own wiki client (services/wiki_bot.py), so a
 mail or post made from here leaves the wiki exactly as one the platform makes: the same API
 calls, the same retry on a busy wiki, the same reason codes. What this adds is only what a
