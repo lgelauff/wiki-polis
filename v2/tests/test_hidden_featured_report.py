@@ -210,9 +210,10 @@ def test_a_published_report_changes_only_when_regenerated(admin_client, review, 
     polis.hidden = {HIDDEN}
     assert _get(admin_client, RESULTS) == published
     # A regeneration that cannot read the hidden statements leaves it as it was.
-    polis.unreadable = {EXPLORE}
-    assert admin_client.post(f'{RESULTS}/regeneration').status_code == 503
-    assert _get(admin_client, RESULTS) == published
+    for unreadable in (EXPLORE, INFORMED):
+        polis.unreadable = {unreadable}
+        assert admin_client.post(f'{RESULTS}/regeneration').status_code == 503
+        assert _get(admin_client, RESULTS) == published
     polis.unreadable = set()
     assert admin_client.post(f'{RESULTS}/regeneration').status_code == 200
     _assert_left_out(_get(admin_client, RESULTS))
@@ -226,3 +227,31 @@ def test_a_report_published_before_this_rule_keeps_its_statements(admin_client, 
     db.session.commit()
     polis.hidden = {HIDDEN}
     assert _listed(_get(admin_client, RESULTS)) == [1, 2, 3]
+
+
+def test_arguments_of_a_statement_outside_the_informed_round_are_not_counted(
+    admin_client, review, polis,
+):
+    db.session.add(FeaturedStatement(
+        conversation_id=review.id, polis_statement_id=4, statement_text='Text 4',
+        confirmed_by_admin=True, arguments=[Argument(side='pro', body='Argument 4')],
+    ))
+    db.session.commit()
+    report = _get(admin_client, _preview_url(review, '?mode=final'))
+    assert _listed(report) == [1, 2, 3]
+    assert report['contributions']['arguments'] == 3
+
+
+def test_without_an_informed_vote_the_argument_count_follows_the_explore_round(
+    admin_client, review, polis,
+):
+    review.phase_route = 'no_informed_vote'
+    review.phase6_polis_conversation_id = None
+    # One more argument on another statement, so that the two rounds' ids give other counts.
+    other = FeaturedStatement.query.filter_by(polis_statement_id=1).one()
+    db.session.add(Argument(featured_statement_id=other.id, side='con', body='Argument 1b'))
+    db.session.commit()
+    polis.hidden = {HIDDEN}
+    report = _get(admin_client, _preview_url(review, '?mode=final'))
+    _assert_left_out(report)
+    assert report['contributions']['arguments'] == 3
