@@ -249,9 +249,10 @@ When a 5xx is reported (by a soak run, monitoring, or a user), work outside-in:
      proxy** returned the 5xx (usually 503) because the webservice pod was momentarily
      unavailable/saturated. The app never saw it. Transient; if frequent, raise the
      uwsgi `processes`/`threads` in `~/www/python/uwsgi.ini`.
-2. **App or voting backend?** Flask calls Particiapi and Polis itself. When a call fails, the
-   API answers with a 5xx and an error code in the JSON body (for example
-   `phase_preparation_failed`, 502). Look for the traceback or warning with the same
+2. **App or voting backend?** Flask calls Particiapi and Polis itself. When a vote, a
+   submission or a phase change fails there, the API answers with a 5xx and an error code in the
+   JSON body (for example `upstream_unavailable`, 502). Some results pages answer 200 and say
+   the results are unavailable instead. Look for the traceback or warning with the same
    `request_id` (timestamp must match the incident!). If it shows a failed call to
    Particiapi or Polis → check the backend.
 3. **Backend (VPS).** SSH to `wiki-polis-backend`; `docker ps` — anything restarting /
@@ -542,10 +543,13 @@ own computer, through the bot account.
   page is public.
 - **Which wiki.** The default is `nlwiki`; set another with `--wiki`.
 - **Only people who still have statements to answer:** add `--skip-finished`.
-- **If a run stops,** start the same command again. A log beside the CSV keeps track of who was
-  handled, so nobody gets the same message twice.
-- The CSV holds usernames. Don't open and re-save it in a spreadsheet program (that changes
-  usernames), don't share it, and delete it when you're done.
+- **If a run stops,** start the same command again, with the CSV in the same folder and the
+  subject and message unchanged. The log beside the CSV (`updates-….log`) records who was
+  handled, and those people are skipped. If the script says some sends have no outcome, check
+  by hand whether those people got the message: they are not sent it again.
+- The CSV and the log both hold usernames. Don't open and re-save the CSV in a spreadsheet
+  program (that changes usernames), don't share either file, and delete both when the whole
+  send is finished.
 
 All options are explained at the top of `v2/tools/mail_from_updates_csv.py`.
 

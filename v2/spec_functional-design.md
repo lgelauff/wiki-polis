@@ -117,7 +117,7 @@ Who can take part is one of five choices on Settings › Access:
 - **Anyone with a Wikimedia account**
 - **Only people on the invitation list** — explicitly invited Wikimedia usernames
 - **Anyone with an access code** — see *Vouchers* under [Login and identity](#login-and-identity)
-- **A policy based on wiki activity** — at join time the app asks an external eligibility service (canivote) whether the account meets the chosen policy (`eligibility_event_id` holds its id) and admits only people who do. The last answer per participant and policy is kept in `eligibility_verdicts`. `eligibility_label` names the requirement for prospective participants. The gate applies only under this choice.
+- **A policy based on wiki activity** — at join time the app asks an external eligibility service (canivote) whether the account meets the chosen policy (`eligibility_event_id` holds its id) and admits people who do. Anyone on the invitation list is admitted too, without that check. The last answer per participant and policy is kept in `eligibility_verdicts`. `eligibility_label` names the requirement for prospective participants. The gate applies only under this choice.
 - **Anyone, including people who are not logged in** (demo, the Practice Environment) — a demonstration conversation; joining participants are marked as demo accounts and kept out of real analysis. Only a site admin can move a consultation into or out of it.
 
 Participants must explicitly accept a conversation before entering it. The acceptance screen shows the intro text and asks for confirmation. This is a deliberate friction point — participants should understand what they are joining.
@@ -140,7 +140,7 @@ Statement moderation maps to three Polis `mod` values:
 
 Moving an approved statement to **pending** (`mod=0`) or **hidden** (`mod=-1`) removes it from participants' vote queues. Both actions are equivalent from the argument mapping perspective — if the statement is the last featured statement and argument mapping is active, both are blocked.
 
-Statements are presented to participants one at a time, in the order Polis's own routing picks them ([`ref_polis-routing.md`](ref_polis-routing.md)). *(pending — an order of our own, chosen to maximise the information gained from each vote and reduce order effects, is not implemented)*
+Statements are presented to participants one at a time, in an order the app sets: meta statements first, then seed statements, then the rest. Within each of these the order is random but fixed per participant, and rewordings of the same statement are kept apart. Polis's own routing ([`ref_polis-routing.md`](ref_polis-routing.md)) is not used. *(pending — an order chosen to maximise the information gained from each vote is not implemented)*
 
 ---
 
@@ -245,7 +245,7 @@ Results surfaces follow the consultation lifecycle:
 - **Intermediate results tab** — after Explore voting ends and until the consultation closes, joined participants see Phase 2 results. Opinion groups require at least 25 participants and at least 10 people in every group.
 - **Preliminary results tab** — after informed voting ends and before close, joined participants see provisional consensus and contention from that round. Aggregate cross-round comparisons belong in the final Report.
 - **Final report** (`/c/<slug>/report`) — at close, the full report is available to joined participants, organizers and site admins. Everyone else can see eligible percentages and shifts. The server withholds figures that fall below the reporting floor.
-- **Report preview** (site admins and the consultation's organizers, `/admin/conversations/<id>/report-preview`, the per-group table of the meta statements included) — before publication, a provisional view of finished phases using the live moderation filter. Opening the preview is audited as `report.preview`. After publication, the link opens the published report.
+- **Report preview** (site admins and the consultation's organizers, `/admin/conversations/<id>/report-preview`, the per-group table of the meta statements included) — before publication, a provisional view of finished phases using the live moderation filter. A second one, **Preview final report** (`?mode=final`), shows the report as Publish would publish it now, with whole percentages, exact counts and shifts. Opening the preview is audited as `report.preview`. After publication, the link opens the published report.
 
 **The published report is a stored copy** ([#759](https://github.com/lgelauff/wiki-polis/issues/759)). Publishing builds the report once and stores it (`published_reports`); the report page is served from that copy, so moderation after publication does not change what readers see. Only a site admin can regenerate it from the current data. A regeneration adds a new version, which replaces the published one and carries its date, and it is listed in the public moderation log. Site admins can read the earlier versions. A participant's own answers are never stored: they are added per request. A report published before copies were stored, or whose copy failed, is computed live, and the page tells organizers and site admins so.
 

@@ -65,9 +65,10 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
   when Polis had no groups). The published report builds its meta statements from it;
   without it the report reads Polis live (B3-P20 a).
 - **Who can take part (#427):** `gated` bool=F · `gating_type` str(32) nullable (the kind of
-  gate, e.g. `wiki_based`) · `access_request_text` nullable · `announce`, `information`,
-  `results_shared` and `show_usernames`, all bool=F (what people outside a gated consultation
-  may see).
+  gate, e.g. `wiki_based`) · `access_request_text` nullable · `announce` bool=F (lists a gated
+  consultation on the home page while people can still join) · `information`, `results_shared`
+  and `show_usernames`, all bool=F: stored by the settings endpoint, but nothing reads them.
+  They restrict nothing; the final report is public whatever `results_shared` says.
 - `statement_moderation_policy` str(20)='moderate' (`moderate`|`auto_approve`; NULL only on
   older rows, which take over the current Polis setting when first reconciled): whether new
   participant statements wait for approval.
@@ -538,7 +539,8 @@ exclusion sets applied uniformly across all result surfaces:
    Explore round, after it ends and before close.
 2. **Preliminary results and the final report** (`GET /api/v1/conversations/<slug>/results`,
    `_results_report_api_payload`): the informed round before close; after close the report,
-   served from `published_reports`. Figures come from `_build_phase6_results`, or from
+   served from the newest `published_reports` row, or computed live when there is none
+   (published before #759, or the copy failed). Figures come from `_build_phase6_results`, or from
    `_build_explore_results` when there was no informed vote.
 3. **Report preview** (`/admin/conversations/<id>/report-preview`): for organizers and site
    admins, before publication.

@@ -49,7 +49,7 @@ There are two ways to advance, both on the consultation's **Overview** page in t
 - **Move on (guided, the normal path).** A "Move on to *<next phase>* →" box walks you one step forward. It spells out the consequences (what opens, what closes, what's irreversible) and shows a **readiness checklist** you must confirm before the button enables. Some items are machine-checked (e.g. "at least one featured statement selected" shows a met / not-met badge); the rest are judgement calls you tick off. The server re-checks everything on submit, so the checklist is a real gate, not just a reminder.
 - **Advanced phase controls (global admin only).** An "Advanced phase controls" panel exposes each phase as an independent on/off toggle, including moving **backward**. Use this only when you deliberately need a non-linear state; it opens automatically if the conversation is already in one. The guided **Move on** step can be taken by an organizer; the advanced toggles and any backward move are restricted to a global admin, and conversation moderators see phase controls read-only.
 
-**Scheduling.** You can also set a date and time (UTC) for the next step on the Overview. You can cancel it until it runs.
+**Scheduling.** On the Overview you can set a date and time (UTC) for the *end* of Explore, Arguments or Informed opinion. Opening one of those phases is always done by hand. A scheduled move runs without the checklist; if a machine-checked item is not met at that time, the move is not made and stays on hold. You can cancel it until it runs.
 
 **Pause / Resume** is separate from phases: it temporarily disables voting without starting the identity-reveal clock, and is fully reversible. Pausing before informed voting is a good way to buy time to re-invite participants. Only a site admin can pause and resume, so ask one.
 
@@ -90,8 +90,8 @@ Then fill in the settings yourself:
   reminded.
 - **Settings › Access:** who can take part. Either anyone with a Wikimedia account, only
   people on the **invitation list**, anyone with an **access code**, or people who meet a
-  policy based on **wiki activity**. (A practice consultation, open to people who are not
-  logged in, is set by a site admin.)
+  policy based on **wiki activity** (people on the invitation list can then take part too).
+  (A practice consultation, open to people who are not logged in, is set by a site admin.)
 - **Settings › Invitations** or **Access codes:** the list of usernames, or the codes to
   hand out. New codes are shown once, so download them when you make them.
 
@@ -232,9 +232,10 @@ with k-means into **opinion groups** [1]. Read two things:
 - **Division** — statements one group backs and another rejects (e.g. 95% vs 20%). Still
   useful, but not consensus.
 
-**Small samples:** opinion groups are shown to participants only when at least 25 people took
-part and every group has at least 10 members. Any figure based on fewer than 10 answers is
-left out. *The 25 figure is a provisional choice of ours; it requires literature review.*
+**Small samples:** in the intermediate results, opinion groups are shown only when at least 25
+people took part and every group has at least 10 members. In the final report only the 10 per
+group applies. Any figure based on fewer than 10 answers is left out. *The 25 figure is a
+provisional choice of ours; it requires literature review.*
 Don't over-read groupings from few participants.
 
 ## 6. Feature statements and the argument layer
@@ -263,8 +264,12 @@ with the **Cleanup phase** in step 5, which comes *before* the informed vote.)
 - Moderate any flagged statements from the informed voting round.
 - If someone broke the rules, you can **block** them under **Moderation › People**. The
   moderation log records it. Blocking stops them from taking part, but **does not remove the
-  votes they already cast**: those still count in the report. Hiding a statement does leave
-  that statement out.
+  votes they already cast**: those still count in the report. Hiding a statement
+  leaves it out only of a report **without** an informed vote. After an informed vote, hiding a
+  featured statement does **not** take it out of the report. To take it out, remove it under
+  **Moderation › Featured**, preferably while the informed vote is still open. If you remove it
+  later, it leaves the report's list of statements, but its text can still appear in the
+  description of an opinion group. Removing it also deletes its arguments.
 - When you are satisfied, publish the final report (section 8).
 
 > **Don't rush this step.** The report is stored as it is when you publish. Moderation
@@ -277,11 +282,13 @@ with the **Cleanup phase** in step 5, which comes *before* the informed vote.)
 | **Intermediate results** (from Explore) | after Explore ends, until close | joined participants |
 | **Preliminary results** (from the informed vote) | after the informed vote ends, until close | joined participants |
 | **Report preview** | before you publish | organizers and site admins |
-| **Final report** at `/c/<slug>/report` | after you publish | everyone; joined participants, organizers and site admins see more detail, such as counts and opinion groups |
+| **Final report** at `/c/<slug>/report` | after you publish | everyone; joined participants, organizers and site admins see more detail, such as counts and, after an informed vote, opinion groups |
 
-Before you publish, percentages are shown as bands of ten points (for example 50–60%), and
-the shift between the two rounds is not shown. After you publish, they are whole percentages.
-Joined participants see their own answers marked. The exact rules are in
+Before you publish, participants and the **Preliminary report** show percentages as bands of
+ten points (for example 50–60%), and no shift between the two rounds. **Preview final report**,
+linked from the Overview where publishing is possible, shows organizers and site admins the
+report as it would be published, with whole percentages, counts and shifts. After an informed
+vote, joined participants see their own answers marked. The exact rules are in
 [Results access and reporting](../v2/spec_results-access.md).
 
 Participants are not notified automatically when the final report goes live. Consider posting
@@ -318,10 +325,11 @@ earlier versions.
 The page names the phases that will not take place. They can't be added back later.
 
 **Reports without an informed vote** list every approved statement from Explore, not only the
-featured ones. Meta statements are listed separately.
+featured ones. Meta statements are listed separately. These reports show no opinion groups.
 
 **Ending without a report.** A site admin can **archive** a consultation. That stops it
-without publishing anything.
+without publishing anything. Joined participants keep the results they could already see, and
+a site admin can reopen it.
 
 **Revealing a username.** From 30 days after close, and for 30 days, a participant may
 *voluntarily and permanently* attach their Wikimedia username to their pseudonym. That reveal
@@ -341,7 +349,7 @@ Not every consultation needs every phase. There are three routes:
 |---|---|---|
 | **Default 7-step path** | all of them | first opinions, arguments, and a second opinion after reading the arguments |
 | **Arguments, no informed opinion round** | Explore, Featured selection, Arguments, Cleanup, Report | opinions and arguments, but no measure of whether the arguments changed anyone's mind |
-| **Short path to report** | Explore, Featured selection, Report | an opinion poll with opinion groups |
+| **Short path to report** | Explore, Featured selection, Report | an opinion poll. Opinion groups are shown only before you publish (in the intermediate results and the preliminary report), not in the final report |
 
 If you're unsure, take the longer route: you can still switch to a shorter one by publishing
 early, but never to a longer one.

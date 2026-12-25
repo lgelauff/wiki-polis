@@ -332,9 +332,9 @@ A successful response returns JSON with a `uid`. Store the email and password in
 ### Embedding sidecar (optional, for semantic similarity)
 
 The semantic-similarity sidecar runs on the VPS as a separate container. The Flask app
-uses it to compare a new statement or rewording with existing ones. It is optional and
-intentionally not a Toolforge dependency: without it the app compares texts with a simpler
-built-in method.
+uses it for one thing: scoring how close a rewording is to its original. It is optional and
+intentionally not a Toolforge dependency: without it the app uses a simpler built-in score.
+The check for similar existing statements never uses the sidecar.
 
 ```bash
 cd ~/wiki-polis/v2/embedding_sidecar
@@ -344,8 +344,12 @@ curl -fsS http://127.0.0.1:8015/health
 
 Expose it only on loopback or the private Docker/VPS network. To use it, set
 `STATEMENT_SIMILARITY_URL` on Toolforge to the full address of its similarity endpoint,
-for example `http://<vps-private-ip>:8015/similarity`. The similarity checks themselves are
-off until a threshold is set (see the `STATEMENT_*_MIN_SIMILARITY` variables below).
+for example `http://<vps-private-ip>:8015/similarity`. The compose file publishes the port on
+loopback only. For Toolforge to reach it, change `127.0.0.1:8015:8015` to
+`<vps-private-ip>:8015:8015` in `docker-compose.embedding.yaml`, recreate the container, and
+allow the port only from Toolforge. Once the address is set, every submitted rewording is sent
+to the sidecar; participants are asked to confirm one only when
+`STATEMENT_DERIVATIVE_MIN_SIMILARITY` is set too (see the variables below).
 The HTTP contract is documented in `embedding_sidecar/README.md`.
 
 ### Backups
@@ -938,19 +942,19 @@ The chain is linear except for one fork (rows 29 onwards are linear again): rows
 | 27 | `c1d2e3f4a5b6` | **Merge revision** of `b0c1d2e3f4a5` + `6a7090c4c5d7` — no schema change (PR #439). |
 | 28 | `d3e4f5a6b7c8` | Adds the `voucher_batches` and `voucher_codes` tables (codes stored only as an HMAC; at most one code per participant) (PR #442). |
 | 29 | `e1f2a3b4c5d6` | Stores the fixed access answers of practice (demo) consultations on every demo conversation. |
-| 30 | `a7b8c9d0e1f2` | Adds the `reminders` and `reminder_deliveries` tables (#577). |
-| 31 | `b8c9d0e1f2a3` | Rewrites stored plain text clean instead of HTML-escaped (#616). |
+| 30 | `a7b8c9d0e1f2` | Adds the `reminders` and `reminder_deliveries` tables, and `conversations.reminder_wiki` and `reminder_talk_names_consultation` (#577). |
+| 31 | `b8c9d0e1f2a3` | Rewrites five stored plain-text columns (arguments, ban summaries, flag notes) clean instead of HTML-escaped, and widens `arguments.body` from 280 to 1000 (#616). Dump the affected rows first (query in the migration). |
 | 32 | `c9d0e1f2a3b4` | Adds `voucher_batches.link_resume_until` (#412). |
 | 33 | `d0e1f2a3b4c5` | Adds `participations.consent_at` and `consent_version` (#517). |
 | 34 | `e2f3a4b5c6d7` | Adds the `eligibility_verdicts` table, one verdict per account and policy (#406 part a). |
 | 35 | `f3a4b5c6d7e8` | Adds the `reminder_optins` table (reminder choices per channel and message type) (#576 part b). |
-| 36 | `a5b6c7d8e9f1` | Adds the state for accounts wiki-mail cannot reach: one talk-page note, then a pause (#579). |
+| 36 | `a5b6c7d8e9f1` | Adds the `reminder_mail_states` table (accounts wiki-mail cannot reach: one talk-page note, then a pause) and the delivery status `delayed_not_emailable`; widens `reminder_deliveries.status` to 32 (#579). |
 | 37 | `b6c7d8e9f0a1` | Adds `reminders.staff_run`: a staff run counts as a reminder of its own (#576). |
 | 38 | `c7d8e9f0a1b2` | Adds `conversations.reminder_channels`, chosen by the organizer. |
 | 39 | `d8e9f0a1b2c3` | Adds `conversations.new_statements_closed` (#304 part a). |
 | 40 | `ec8d7db6715c` | Adds `conversations.short_title` (#688). |
 | 41 | `e9f0a1b2c3d4` | Adds the `statement_revisions` table (corrections of featured statements) (#600). |
-| 42 | `9461d309d17e` | Stores introduction and closing texts as Markdown (#631 part a). |
+| 42 | `9461d309d17e` | Rewrites stored introduction and closing texts from HTML to Markdown (#631 part a). **On a database below this row, check first:** `flask --app app db upgrade e9f0a1b2c3d4`, then `flask --app app markdown-check` (read-only); fix the texts it lists, then upgrade to the head. |
 | 43 | `4a0816c3d9e2` | Adds the `copied_statements` table (where a duplicated consultation's statements came from) (#408). |
 | 44 | `b759c0de0001` | Adds the `published_reports` table (the report as stored at publication) (#759). **Current head.** |
 
@@ -1019,6 +1023,11 @@ tail -50 /data/project/wiki-polis/uwsgi.log | grep -v lseek
 ```
 
 ### If something goes wrong — rollback
+
+**A downgrade can delete data.** From the current head, one step drops `published_reports`: all
+stored reports and their earlier versions. Read the migration's docstring first and dump the
+tables it touches. Often rolling back only the code is enough; the docstring says when the
+downgrade is needed too.
 
 To undo the last migration:
 
@@ -1131,11 +1140,11 @@ export DATABASE_URL
 | `LOKI_QUEUE_SIZE` | optional | Async log shipping queue size; default `1000` |
 | `LOKI_TIMEOUT` | optional | Loki POST timeout in seconds; default `2.0` |
 | `WIKI_POLIS_ENV` | optional | Environment label for logs and staging-only operational gates, e.g. `staging` or `prod` |
-| `STATEMENT_SIMILARITY_URL` | optional | Full URL of the embedding sidecar's similarity endpoint, for example `http://<vps-private-ip>:8015/similarity`. Unset or unreachable → the built-in text comparison. (`EMBEDDING_SIDECAR_URL` is read only by the smoke test `microservice_smoke.py`, not by the app) |
+| `STATEMENT_SIMILARITY_URL` | optional | Full URL of the embedding sidecar's similarity endpoint, for example `http://<vps-private-ip>:8015/similarity`. Used only to score a rewording against its original. Unset or unreachable → the built-in score. (`EMBEDDING_SIDECAR_URL` is read only by the smoke test `microservice_smoke.py`, not by the app) |
 | `STATEMENT_SIMILARITY_TIMEOUT` | optional | Seconds to wait for the sidecar; default `1.5` |
 | `STATEMENT_DERIVATIVE_MIN_SIMILARITY` | optional | Below this score (0 to 1) a participant is asked to confirm a suggested rewording; default `0` = off |
-| `STATEMENT_DUPLICATE_MIN_SIMILARITY` | optional | From this score on, the check before submitting shows the participant a similar existing statement; advice only; default `0` = off |
-| `STATEMENT_SIBLING_MIN_SIMILARITY` | optional | The same, for a rewording compared with other rewordings of the same statement; default `0` = off |
+| `STATEMENT_DUPLICATE_MIN_SIMILARITY` | optional | From this score on, the check before submitting shows the participant a similar existing statement; advice only; default `0` = off. Uses the built-in comparison, never the sidecar |
+| `STATEMENT_SIBLING_MIN_SIMILARITY` | optional | The same, for a rewording compared with other rewordings of the same statement; default `0` = off. Uses the built-in comparison, never the sidecar |
 | `XID_HASH_SECRET` | recommended (prod) | Key for the participant identifier sent to the voting service. Unset → `SECRET_KEY` is used. It is used only when an account is first seen: existing accounts keep the identifier they have |
 | `PHASE6_RESULTS_CACHE_TTL` | optional | Seconds that result figures are kept in memory; default `30` |
 | `TOOLSDB_POOL_TIMEOUT` | optional | Seconds to wait for a free ToolsDB connection; default `10` |
