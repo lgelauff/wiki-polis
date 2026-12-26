@@ -154,9 +154,9 @@ function LanguageSwitcher({locales, active, msg}: {
   );
 }
 
-/** The four sections of the console. The page inside the frame names the one it is on;
+/** Sections of the console. The page inside the frame names the one it is on;
  *  the frame is what marks it, and what builds the sidebar and the breadcrumb from it. */
-export type AdminSection = 'overview' | 'settings' | 'moderation' | 'content';
+export type AdminSection = 'overview' | 'settings' | 'moderation' | 'content' | 'log';
 
 /** Where a page sits: inside one consultation, or at site level (Admin home, or the site
  *  admin dashboard).
@@ -214,6 +214,9 @@ export function AdminShell({announcer, children, data, gatingType, home, section
       badge: data.counts.openFlags > 0 ? msg('adminconv-open-count', data.counts.openFlags) : null},
     {id: 'content', label: msg('admin-shell-content'), href: data.links.statements},
   ] : [];
+  if (data?.capabilities.editSettings) {
+    sections.push({id: 'log', label: msg('admin-log-heading'), href: `/admin/conversations/${data.conversation.id}/log`});
+  }
   const current = sections.find((item) => item.id === section);
   // The breadcrumb is title / section / sub-page, and the last crumb is the page itself:
   // the trail a screen reader reads back is the one that ends where the reader is.

@@ -126,6 +126,7 @@ ROUTE_ACCESS = {
     # Consultation-scoped admin acts.
     ('GET', _CONV): MODERATOR,
     ('GET', f'{_CONV}/activity'): ORGANIZER,
+    ('GET', f'{_CONV}/audit'): ORGANIZER,
     ('DELETE', _CONV): SITE_ADMIN,
     ('GET', f'{_CONV}/termination'): SITE_ADMIN,
     ('PUT', f'{_CONV}/pause'): SITE_ADMIN,

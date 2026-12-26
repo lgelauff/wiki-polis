@@ -105,7 +105,7 @@ afterEach(() => {
   restoreViewport = null;
 });
 
-test('the sidebar names the four sections and points each at the fixture href', async () => {
+test('the sidebar names the available sections and points each at the fixture href', async () => {
   serveSession();
   renderShell();
 
@@ -118,8 +118,17 @@ test('the sidebar names the four sections and points each at the fixture href', 
   // points at the consultation's own page.
   expect(within(nav).getByRole('link', {name: 'Overview'})).toHaveAttribute('href', '/admin/conversations/7');
   expect(within(nav).getByRole('link', {name: 'Overview'})).toHaveAttribute('aria-current', 'page');
+  expect(within(nav).getByRole('link', {name: 'Log'})).toHaveAttribute('href', '/admin/conversations/7/log');
   // No sub-page links: a leaf is reached from the page it belongs to, not from the frame.
   expect(within(nav).queryByRole('link', {name: /Participants|Invitations|Roles|Featured/})).toBeNull();
+});
+
+test('a moderator never sees the private log link', async () => {
+  serveSession();
+  renderShell({data: {...lifecycle, operator: {roleLabel: 'Moderator'},
+    capabilities: {...lifecycle.capabilities, editSettings: false}}});
+  const nav = await screen.findByRole('navigation', {name: 'Admin sections'});
+  expect(within(nav).queryByRole('link', {name: 'Log'})).toBeNull();
 });
 
 test('the moderation badge counts the open flags', async () => {

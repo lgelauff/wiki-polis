@@ -35,6 +35,7 @@ const ResultsRoute = lazy(() => loadResultsPage().then((module) => ({default: mo
 
 const AdminCatalogRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminCatalogRoute})));
 const AdminHomeRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminHomeRoute})));
+const AdminLogRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminLogRoute})));
 const AdminLifecycleRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminLifecycleRoute})));
 const AdminSettingsIndexRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSettingsIndexRoute})));
 const AdminSectionIndexRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminSectionIndexRoute})));
@@ -111,6 +112,7 @@ function DeferredRoutes() {
       <Route path="/admin" element={<AdminHomeRoute />} />
       <Route path="/site-admin" element={<AdminCatalogRoute />} />
       <Route path="/admin/conversations/:conversationId" element={<AdminLifecycleRoute />} />
+      <Route path="/admin/conversations/:conversationId/log" element={<AdminLogRoute />} />
       <Route path="/admin/conversations/:conversationId/settings" element={<AdminSettingsIndexRoute />} />
       <Route path="/admin/conversations/:conversationId/settings/basics" element={<AdminSettingsBasicsRoute />} />
       <Route path="/admin/conversations/:conversationId/settings/access" element={<AdminSettingsAccessRoute />} />
@@ -150,6 +152,7 @@ function DeferredRoutes() {
       {/* The old dashboard address: the dashboard lives at /site-admin now (#538). */}
       <Route path="/app/admin" element={<Navigate replace to="/site-admin" />} />
       <Route path="/app/admin/conversations/:conversationId" element={<AdminLifecycleRoute />} />
+      <Route path="/app/admin/conversations/:conversationId/log" element={<AdminLogRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings" element={<AdminSettingsIndexRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings/basics" element={<AdminSettingsBasicsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/settings/access" element={<AdminSettingsAccessRoute />} />

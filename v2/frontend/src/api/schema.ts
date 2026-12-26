@@ -1124,6 +1124,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Consultation log for organizers and site admins */
+        get: operations["getAdminAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/activity": {
         parameters: {
             query?: never;
@@ -2624,6 +2643,33 @@ export interface components {
                     [key: string]: number;
                 };
             }[];
+        };
+        /** @enum {string} */
+        AuditCategory: "roles" | "settings" | "access" | "phases" | "moderation" | "communications";
+        AdminAudit: {
+            categories: components["schemas"]["AuditCategory"][];
+            /** @description Site administrator without a local organizer role. */
+            limited: boolean;
+            /** @description Only redacted moderation rows in this selection. Kept apart from timestamped changes. */
+            publicModeration: boolean;
+            actors: {
+                id: number;
+                name: string;
+            }[];
+            events: {
+                /** Format: date-time */
+                at: string | null;
+                actor: string | null;
+                /** @enum {string} */
+                actorKind: "account" | "system" | "site_admin" | "unknown";
+                category: components["schemas"]["AuditCategory"];
+                action: string;
+                targetType: string | null;
+                targetId: string | null;
+                outcome: string;
+            }[];
+            page: number;
+            hasNext: boolean;
         };
         AdminActivity: {
             informedVisible: boolean;
@@ -8319,6 +8365,79 @@ export interface operations {
             };
             /** @description The batch could not be saved; nothing was imported */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminAudit: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["AuditCategory"];
+                actor?: number;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 50 actions, newest first. Staff accounts in the selected category are available as filters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminAudit"];
+                    };
+                };
+            };
+            /** @description Invalid filter or page */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

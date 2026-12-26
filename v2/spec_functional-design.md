@@ -383,6 +383,9 @@ Admins can:
 
 Statement and argument moderation happens in the wiki-polis admin UI, not the Polis interface: moderators approve or hide items from the moderation queue, participants can **flag** a statement or argument (categories: personal attack, privacy, off-topic, other) into a per-consultation review queue that moderators resolve (mark as handled), and a consultation's moderators can **block** a participant from it and unblock them. The moderation log is visible to joined participants before close and becomes public at close with participant pseudonyms and event times removed. Whether new statements wait for approval (**strict moderation**, on Settings › Basics) is a setting: only an organizer or site admin can change it; moderators see it read-only.
 
+**Consultation log** ([#549](https://github.com/lgelauff/wiki-polis/issues/549)). Organizers can filter staff actions by category and account and export the current page as CSV. Statement IDs are zero-based in exports and one-based on screen. The log shows item identifiers only and never includes submissions, votes, flag reports or private notes. Site administrators without a local organizer role can read changes to roles, settings, access and phases. After close, they can select Moderation to read the published decisions separately, without event times or affected account IDs. The moderation log is available at both `/c/<slug>/log` and `/c/<slug>/moderation-log`. Settings › Basics explains automatic publication at close under [the results-access rules](spec_results-access.md).
+
+
 ---
 
 ## Phase control
