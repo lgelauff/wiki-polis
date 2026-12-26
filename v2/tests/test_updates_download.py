@@ -174,19 +174,21 @@ def _sign_in(client, world, who, monkeypatch):
     login(client, world[who].mw_username)
 
 
-@pytest.mark.parametrize('who, status', [
-    ('signed out', 401), ('organizer', 403), ('moderator', 403), ('both', 403),
-    ('access-code account', 403),
+@pytest.mark.parametrize('who, status, code', [
+    ('signed out', 401, 'unauthorized'),
+    ('organizer', 403, 'forbidden'),
+    ('moderator', 403, 'forbidden'),
+    ('both', 403, 'forbidden'),
+    ('access-code account', 403, 'logout_required'),
 ])
 def test_everyone_but_a_site_admin_is_refused_without_any_of_the_data(
-        client, world, monkeypatch, who, status):
+        client, world, monkeypatch, who, status, code):
     _sign_in(client, world, who, monkeypatch)
     conv = world['here']
     answers = [client.get(STATE.format(conv.id))]
     answers += [client.post(FILES.format(conv.id), json={'file': file})
                 for file in (*updates_download.FILES, 'no-such-file')]
     answers.append(client.post(FILES.format(conv.id)))
-    code = 'unauthorized' if status == 401 else 'forbidden'
     for response in answers:
         assert response.status_code == status
         assert response.mimetype == 'application/json'
