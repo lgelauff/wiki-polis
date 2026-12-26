@@ -123,6 +123,7 @@ ROUTE_ACCESS = {
     ('PUT', f'{_ADMIN}/labels/<int:label_id>'): SITE_ADMIN,
     ('DELETE', f'{_ADMIN}/labels/<int:label_id>'): SITE_ADMIN,
     ('PUT', f'{_CONV}/labels'): SITE_ADMIN,
+    ('PUT', f'{_CONV}/listing'): SITE_ADMIN,
     ('POST', f'{_ADMIN}/global-admin-grants'): SITE_ADMIN,
     ('PUT', f'{_ADMIN}/global-admins/<int:participant_id>'): SITE_ADMIN,
     ('GET', f'{_ADMIN}/reminder-test'): SITE_ADMIN,
@@ -268,6 +269,7 @@ BODIES = {
     ('POST', f'{_ADMIN}/labels'): {'name': 'Pilot', 'kind': 'shared', 'colour': 'blue'},
     ('PUT', f'{_ADMIN}/labels/<int:label_id>'): {'name': 'Review', 'kind': 'site_admin', 'colour': 'green'},
     ('PUT', f'{_CONV}/labels'): {'labelIds': []},
+    ('PUT', f'{_CONV}/listing'): {'listing': 'following'},
     ('POST', f'{_ADMIN}/global-admin-grants'): {'username': 'someone'},
     ('PUT', f'{_ADMIN}/global-admins/<int:participant_id>'): {'granted': False},
     ('POST', f'{_ADMIN}/reminder-test-sends'): {

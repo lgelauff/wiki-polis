@@ -777,3 +777,11 @@ export async function putConversationLabels(conversationId: number, labelIds: nu
     params: {path: {conversationId}}, body: {labelIds}, headers: {'X-CSRFToken': csrfToken},
   }))).data;
 }
+
+export async function putDashboardListing(
+  conversationId: number, listing: components['schemas']['DashboardListing'], csrfToken: string,
+) {
+  return (await requireApiData(api.PUT('/admin/conversations/{conversationId}/listing', {
+    params: {path: {conversationId}}, body: {listing}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}

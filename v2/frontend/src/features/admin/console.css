@@ -1845,3 +1845,9 @@
     padding-block: .5rem;
   }
 }
+
+.admin-shell .dashboard-details {
+  color: var(--shell-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

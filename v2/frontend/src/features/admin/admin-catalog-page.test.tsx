@@ -10,7 +10,7 @@ import {App} from '../../app';
 import {AdminCatalogPage} from './admin-catalog-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {adminCatalogFixture, testMessages} from '../../test/handlers';
+import {adminCatalogFixture, dashboardFixture, testMessages} from '../../test/handlers';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {server} from '../../test/server';
 
@@ -20,7 +20,7 @@ const CATALOG_URL = new URL('/api/v1/admin', globalThis.location.origin).toStrin
 
 function row(id: number, overrides: Partial<Row> = {}): Row {
   return {
-    labels: [], automaticLabels: {phases: [], sizes: null},
+    dashboard: dashboardFixture, labels: [], automaticLabels: {phases: [], sizes: null},
     id, slug: `consultation-${id}`, title: `Consultation ${id}`,
     accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z',
     links: {participant: `/c/consultation-${id}`, manage: `/admin/conversations/${id}`},
@@ -256,34 +256,50 @@ test('a 403 on the catalogue shows the boundary, not the page', async () => {
   expect(screen.queryByRole('heading', {name: 'Site admin dashboard'})).toBeNull();
 });
 
-test('the two "Also coming" lines are muted English and nothing else', async () => {
-  serve([row(1)]);
+test('dashboard details show the phase, snapshot counts, organizers, last action and code usage', async () => {
+  serve([row(1, {
+    automaticLabels: {phases: [], sizes: {
+      participants: 10, responses: 50, statements: null, takenAt: '2026-09-04T12:00:00Z',
+    }},
+    dashboard: {...dashboardFixture, phases: ['featured_selection'], joined: 18,
+      respondents: 14, responses: 55, organizers: ['Alice', 'Bob'], lastActionAt: '2026-09-03T08:30:00Z',
+      codeUse: {issued: 16, used: 12, accepted: 23, invalid: 4}},
+  })]);
   renderPage();
-  await screen.findByRole('heading', {name: 'Site admin dashboard', level: 1});
-
-  // The page's own lines; the console frame carries one of its own in the sidebar.
-  const lines = within(document.querySelector<HTMLElement>('.admin-page')!).getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(2);
-  expect(lines.map((line) => line.textContent)).toEqual([
-    'Also coming: phase, participation counts, organizers, last action, and following or hiding'
-    + ' a consultation — not available yet (#664)',
-    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#664)',
-  ]);
-  for (const line of lines) {
-    // The one "Also coming" component and class of the whole console, outside its frame too.
-    expect(line).toHaveClass('admin-shell__coming');
-    expect(line).toHaveAttribute('lang', 'en');
-    // `<main tabindex="-1">` is the frame's skip target, not a control these lines live in.
-    expect(line.closest('a, button')).toBeNull();
-    expect(line).not.toHaveAttribute('tabindex');
-    expect(line.parentElement?.closest('a, button, [tabindex]:not(main)')).toBeNull();
-  }
-  // Last on the page, after everything that works.
-  const page = lines[0]!.parentElement!;
-  expect(Array.from(page.children).slice(-2)).toEqual(lines);
+  const item = await screen.findByRole('row', {name: /Consultation 1/});
+  expect(item).toHaveTextContent(testMessages['phase-label-featured_selection']!);
+  expect(item).toHaveTextContent('18 joined · 14 responded · 55 responses');
+  expect(item).toHaveTextContent('Organizers: Alice, Bob');
+  expect(item).toHaveTextContent('12 of 16 codes used');
+  expect(item).toHaveTextContent('Since counting began: 23 accepted, 4 invalid');
+  expect(item.querySelector('time')).toHaveAttribute('datetime', '2026-09-03T08:30:00Z');
+  expect(item.closest('.admin-page')).not.toHaveTextContent('Also coming:');
 });
 
-test('under a key-id catalogue the page is all keys and the two coming lines', async () => {
+test('following sorts first in the group and hiding can be reversed', async () => {
+  const requests: string[] = [];
+  const first = row(1);
+  const second = row(2);
+  serve([first, second]);
+  server.use(http.put(`${CATALOG_URL}/conversations/2/listing`, async ({request}) => {
+    const {listing} = await request.json() as {listing: components['schemas']['DashboardListing']};
+    requests.push(listing);
+    return HttpResponse.json({data: {...adminCatalogFixture(), conversations: [first,
+      {...second, dashboard: {...second.dashboard, listing}}]}});
+  }));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', {name: 'Follow — Consultation 2'}));
+  await screen.findByRole('button', {name: 'Unfollow — Consultation 2'});
+  expect(within(conversationsTable()).getAllByRole('row')[1]).toHaveTextContent('Consultation 2');
+  fireEvent.click(screen.getByRole('button', {name: 'Hide — Consultation 2'}));
+  fireEvent.click(await screen.findByText('Hidden by me', {selector: 'summary'}));
+  expect(within(conversationsTable()).queryByText('Consultation 2')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Restore — Consultation 2'}));
+  await waitFor(() => expect(within(conversationsTable()).getAllByRole('row')[2]).toHaveTextContent('Consultation 2'));
+  expect(requests).toEqual(['following', 'hidden', 'normal']);
+});
+
+test('under a key-id catalogue the dashboard is all keys and data', async () => {
   renderAsQqx();
   serve([row(1)]);
   const {container} = renderPage('provider');
@@ -295,9 +311,6 @@ test('under a key-id catalogue the page is all keys and the two coming lines', a
   expect(untranslatedCopy([page], [
     // The fixture's own words: participant data is never keyed.
     'Consultation 1', 'consultation-1', 'Config admin', 'adminuser', '— adminuser', 'Full consultation',
-    'Also coming: phase, participation counts, organizers, last action, and following or hiding'
-    + ' a consultation — not available yet (#664)',
-    'Also coming: access code use, correct and wrong codes per consultation — not available yet (#664)',
   ])).toEqual([]);
 });
 test('the dashboard sits in the console frame, with no consultation sections in it', async () => {

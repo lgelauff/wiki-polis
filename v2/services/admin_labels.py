@@ -43,13 +43,18 @@ def all_labels():
         ConsultationLabel.kind, ConsultationLabel.name_key)]
 
 
-def visible_labels(conversations, *, site_admin, phases):
+def snapshots_by_id(ids):
+    return {row.conversation_id: row for row in ConsultationCounts.query.filter(
+        ConsultationCounts.conversation_id.in_(ids))}
+
+
+def visible_labels(conversations, *, site_admin, phases, snapshots=None):
     """Only call with authorized conversations. Two bulk reads, no Polis calls."""
     by_id = {conv.id: conv for conv in conversations}
     if not by_id:
         return {}
-    snapshots = {row.conversation_id: row for row in ConsultationCounts.query.filter(
-        ConsultationCounts.conversation_id.in_(by_id))}
+    if snapshots is None:
+        snapshots = snapshots_by_id(by_id)
     result = {
         cid: {'labels': [], 'automaticLabels': automatic_labels(conv, phases(conv), snapshots.get(cid))}
         for cid, conv in by_id.items()

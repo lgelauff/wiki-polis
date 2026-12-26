@@ -74,6 +74,17 @@ class FeaturePreference(db.Model):
     enabled = db.Column(db.Boolean, nullable=False)
 
 
+class DashboardPreference(db.Model):
+    """One site admin's choice to follow or hide a consultation (#664)."""
+    __tablename__ = 'dashboard_preferences'
+
+    participant_id = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                               primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                primary_key=True)
+    listing = db.Column(db.String(12), nullable=False)
+
+
 class Conversation(db.Model):
     __tablename__ = 'conversations'
     __table_args__ = (
@@ -122,6 +133,9 @@ class Conversation(db.Model):
     show_usernames = db.Column(db.Boolean, nullable=False, default=False,
                                server_default=sa.false())
     access_request_text = db.Column(db.Text, nullable=True)
+    # Aggregate entry counters since deployment (#664). No codes or people.
+    code_entries_accepted = db.Column(db.BigInteger, nullable=False, server_default='0')
+    code_entries_invalid = db.Column(db.BigInteger, nullable=False, server_default='0')
     # Local default for future participant statements. Nullable only for legacy rows:
     # their current upstream strict_moderation value is adopted on first reconciliation.
     statement_moderation_policy = db.Column(

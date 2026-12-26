@@ -257,6 +257,30 @@ Dashboard, Admin home and the console header all display the highest threshold
 reached in each group. A size filter includes larger consultations. Below ten the
 group has no chip. A missing snapshot is distinct from a successful zero count.
 
+### `dashboard_preferences` and dashboard activity (#664)
+
+A site admin with a local account can follow or hide a consultation on their own
+dashboard. Following sorts it first within its group. Hiding moves it to the
+collapsible “Hidden by me” group. Restoring the default deletes the preference.
+A choice has no effect on access, notifications or another admin's view. The
+composite key references the account and consultation with cascading deletion.
+
+Joined is the live count of participations. Respondents and responses use the
+same snapshot as the automatic labels. Last action is the latest recorded join,
+participant engagement or successful consultation audit event. Engagement updates
+are throttled, so this time can lag a recent participant action. The dashboard
+names only assigned organizers and does not identify who acted last.
+
+The access code summary distinguishes lifetime issued and ever-redeemed codes
+(including later withdrawals) from entry counters, which start at zero on deployment.
+`conversations.code_entries_accepted` increments for successful code sign-ins,
+including repeat sign-ins. `code_entries_invalid` increments for the generic invalid
+answer, including revoked, expired-unused or unavailable codes. Empty and too-short
+inputs, switch confirmations, expired resume links and requests blocked by the rate
+limiter do not count as invalid entries. A successful retry counts once. The service
+stores only aggregate totals, without codes, people, addresses or attempt histories.
+Counter write failures are logged and never block sign-in.
+
 ### `statement_revisions` — spelling and grammar (#600, #757)
 One row per correction, ordered by `id`. Each records the consultation, Explore
 statement id, old and new wording, organizer and time. The first old wording and
@@ -502,6 +526,7 @@ a new type needs no migration). Unique `(participation_id, channel, reminder_typ
 - `admin_roles.granted_by`, `audit_events.actor_participant_id`,
   `audit_events.conversation_id` → **SET NULL** (the audit trail must outlive a deleted
   participant or conversation).
+- `consultation_labels.created_by` → **SET NULL** (labels outlive the account).
 - `reminders.created_by_id` → **SET NULL** (a reminder outlives the account that made it).
 - `reminder_deliveries.participation_id` → **SET NULL** (the row keeps counting in the totals).
 - `reminder_mail_states.participant_id` → **CASCADE** (the row is about the person only).

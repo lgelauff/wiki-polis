@@ -47,6 +47,7 @@ from services.admin_featured import (
     FeaturedSourceUnavailable, FeaturedStatementIsMeta, FeaturedStatementNotFound,
     LastFeaturedSelectionProtected,
 )
+from services.admin_dashboard import LISTINGS
 from services.admin_labels import DuplicateLabel, InvalidLabel, SharingUnconfirmed, all_labels
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
@@ -110,6 +111,7 @@ def register_admin_routes(
     limiter,
     resolve_admin_catalog: Callable[[], dict],
     require_admin_labels: Callable,
+    set_dashboard_listing: Callable[[int, str], dict],
     resolve_admin_home: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
     grant_global_admin: Callable[[dict], dict],
@@ -238,6 +240,14 @@ def register_admin_routes(
     def put_admin_conversation_labels(conversation_id: int):
         return _label_change(lambda commands: commands.replace(
             conversation_id, request.get_json(silent=True)))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/listing')
+    def put_dashboard_listing(conversation_id: int):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'listing'}
+                or body['listing'] not in LISTINGS):
+            return error_response('validation_failed', 'Choose how to list this consultation.', 400)
+        return _no_store(jsonify({'data': set_dashboard_listing(conversation_id, body['listing'])}))
 
     @bp.get('/admin/home')
     def get_admin_home():

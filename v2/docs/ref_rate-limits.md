@@ -175,11 +175,6 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | Method | Route | Limit | What a call costs |
 |---|---|---|---|
 | GET | `/api/v1/admin` | no limit, because staff only (site admin), and it is a local read | local |
-| GET | `/api/v1/admin/labels` | no limit, because staff only (site admin) | local label settings |
-| POST | `/api/v1/admin/labels` | no limit, because staff only (site admin) | local label settings |
-| PUT | `/api/v1/admin/labels/<int:label_id>` | no limit, because staff only (site admin) | local label settings |
-| DELETE | `/api/v1/admin/labels/<int:label_id>` | no limit, because staff only (site admin) | local label settings |
-| PUT | `/api/v1/admin/conversations/<int:conversation_id>/labels` | no limit, because staff only (site admin) | local label settings |
 | GET | `/api/v1/admin/home` | no limit, because staff only (any role), and it runs once per console visit | local; Polis Postgres count of pending statements |
 | GET | `/api/v1/admin/eligibility-policies` | no limit, because staff only (organizer), and canivote's list is cached per process | canivote on a cache miss |
 | POST | `/api/v1/admin/conversations` | no limit, because staff only (site admin), and each call is a deliberate create | creates a Polis conversation |
@@ -238,6 +233,12 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | limit: 6 per minute | runs the reminder batch for one reminder, in dry run; takes the run lock |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/updates-download` | no limit, because staff only (site admin), and it is a local read of two counts | local |
 | POST | `/api/v1/admin/conversations/<int:conversation_id>/updates-downloads` | limit: 6 per minute | local read; hands out usernames and writes an audit row per download (#323) |
+| GET | `/api/v1/admin/labels` | no limit, because site admins only read the local label library | local |
+| POST | `/api/v1/admin/labels` | no limit, because only site admins create labels | local write |
+| PUT | `/api/v1/admin/labels/<int:label_id>` | no limit, because only site admins edit labels | local write |
+| DELETE | `/api/v1/admin/labels/<int:label_id>` | no limit, because only site admins delete labels | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/labels` | no limit, because only site admins assign labels | local write |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/listing` | no limit, because a site admin sets a personal preference | local write |
 | POST | `/api/v1/admin/global-admin-grants` | no limit, because staff only (site admin), and it grants one person | local write |
 | PUT | `/api/v1/admin/global-admins/<int:participant_id>` | no limit, because staff only (site admin), and it sets one person | local write |
 | GET | `/api/v1/admin/reminder-test` | no limit, because staff only (site admin), and it is a local read | local |

@@ -115,6 +115,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Follow, hide or restore a consultation on the caller's own dashboard */
+        put: operations["putDashboardListing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/home": {
         parameters: {
             query?: never;
@@ -1877,6 +1896,26 @@ export interface components {
                 catalog: components["schemas"]["AdminCatalog"];
             };
         };
+        /** @enum {string} */
+        DashboardListing: "normal" | "following" | "hidden";
+        DashboardDetails: {
+            /** @description Private to this account. Null for a configured site admin without a local account. */
+            listing: components["schemas"]["DashboardListing"] | null;
+            phases: string[];
+            organizers: string[];
+            joined: number;
+            respondents: number | null;
+            responses: number | null;
+            /** Format: date-time */
+            lastActionAt: string | null;
+            /** @description Lifetime issued and used codes. Accepted and invalid entries are counted from deployment onwards. */
+            codeUse: {
+                issued: number;
+                used: number;
+                accepted: number;
+                invalid: number;
+            } | null;
+        };
         AdminCatalogResponse: {
             data: components["schemas"]["AdminCatalog"];
         };
@@ -1904,6 +1943,7 @@ export interface components {
                 };
                 labels: components["schemas"]["ConsultationLabel"][];
                 automaticLabels: components["schemas"]["AutomaticLabels"];
+                dashboard: components["schemas"]["DashboardDetails"];
             }[];
             /** @description Site admins set in the server configuration (usernames); the app cannot remove them. A username here is not repeated in globalAdmins: an app grant for a configured username is shown once, as configured, and cannot be removed in the app; once the username is taken out of the server configuration, that grant is listed in globalAdmins again and can be removed. */
             configuredAdmins: string[];
@@ -5159,6 +5199,70 @@ export interface operations {
                 };
             };
             /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putDashboardListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    listing: components["schemas"]["DashboardListing"];
+                };
+            };
+        };
+        responses: {
+            /** @description Updated dashboard */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogResponse"];
+                };
+            };
+            /** @description Invalid listing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin account required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation missing */
             404: {
                 headers: {
                     [name: string]: unknown;

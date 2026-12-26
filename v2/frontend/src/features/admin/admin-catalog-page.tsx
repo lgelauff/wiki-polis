@@ -13,7 +13,7 @@ import {
 } from '../../api/queries';
 import {LabelManager, LabelPicker} from './admin-label-controls';
 import {ConsultationLabels, useLabelFilter} from './consultation-labels';
-import {AdminComing} from './admin-coming';
+import {DashboardCodeUse, DashboardDetails, DashboardListing} from './admin-dashboard-details';
 import {AdminReminderTest} from './admin-reminder-test';
 import {AdminShell} from './admin-shell';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
@@ -84,8 +84,12 @@ function ConversationRow({conversation, onDuplicate, catalog, csrfToken, filter}
       <td>
         <InternalLink href={conversation.links.participant}>{conversation.title}</InternalLink>
         <ConsultationLabels row={conversation} filter={filter} />
+        <DashboardDetails row={conversation} />
       </td>
-      <td>{accessKindLabel(msg, conversation.accessPolicy, conversation.gatingType)}</td>
+      <td>
+        {accessKindLabel(msg, conversation.accessPolicy, conversation.gatingType)}
+        <DashboardCodeUse usage={conversation.dashboard.codeUse} />
+      </td>
       {/* The status is a word, not a badge: plain text in the spec's words. */}
       <td>{statusLabel(msg, conversation.status)}</td>
       <td>
@@ -105,6 +109,7 @@ function ConversationRow({conversation, onDuplicate, catalog, csrfToken, filter}
         <button type="button" className="admin-row__text-button" onClick={() => onDuplicate(conversation)}>
           {msg('admin-btn-duplicate')}<span className="sr-only">{` — ${conversation.title}`}</span>
         </button>
+        <DashboardListing row={conversation} csrfToken={csrfToken} />
       </td>
     </tr>
   );
@@ -318,12 +323,16 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const {filtered, filter, bar} = useLabelFilter(data.conversations);
   const renderRow = (conversation: Row) => <ConversationRow key={conversation.id} conversation={conversation}
     catalog={data} csrfToken={csrfToken} filter={filter} onDuplicate={(row) => { void startDuplicate(row); }} />;
-  const practice = filtered.filter((row) => row.accessPolicy === 'demo');
-  const archived = filtered.filter(
+  const hidden = filtered.filter((row) => row.dashboard.listing === 'hidden');
+  // Stable sort preserves newest-first within each part of the list.
+  const visible = filtered.filter((row) => row.dashboard.listing !== 'hidden')
+    .sort((a, b) => Number(b.dashboard.listing === 'following') - Number(a.dashboard.listing === 'following'));
+  const practice = visible.filter((row) => row.accessPolicy === 'demo');
+  const archived = visible.filter(
     (row) => row.accessPolicy !== 'demo' && row.status === 'archived',
   );
   const adminCount = data.configuredAdmins.length + data.globalAdmins.length;
-  const consultations = filtered.filter(
+  const consultations = visible.filter(
     (row) => row.accessPolicy !== 'demo' && row.status !== 'archived',
   );
 
@@ -337,6 +346,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         <h1>{msg('admin-site-dashboard')}</h1>
 
         <h2 id="admin-convs-heading">{msg('admin-convs-heading')}</h2>
+        {data.conversations.some((row) => row.dashboard.listing !== null) &&
+          <p className="admin-note">{msg('admin-dashboard-list-hint')}</p>}
         {bar}
         <div className="admin-table-wrap">
           <table className="admin-table consultation-table" aria-labelledby="admin-convs-heading">
@@ -353,6 +364,9 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
           {archived.map(renderRow)}
         </Group>}
 
+        {hidden.length > 0 && <Group label={msg('admin-dashboard-hidden')} count={hidden.length}>
+          {hidden.map(renderRow)}
+        </Group>}
 
         <LabelManager catalog={data} csrfToken={csrfToken} />
 
@@ -444,10 +458,6 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         </details>
 
         <AdminReminderTest csrfToken={csrfToken} />
-
-        {/* What is not built yet, last on the page (see `AdminComing`). */}
-        <AdminComing what="phase, participation counts, organizers, last action, and following or hiding a consultation" issue={664} />
-        <AdminComing what="access code use, correct and wrong codes per consultation" issue={664} />
       </div>
     </AdminShell>
   );
