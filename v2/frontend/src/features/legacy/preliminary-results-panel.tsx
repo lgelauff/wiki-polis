@@ -5,6 +5,7 @@ import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {PhaseSymbol} from './phase-symbol';
 import {ReportExplanation, useExpandOnPrint} from './report-explanation';
 import {ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
@@ -62,7 +63,8 @@ export function PreliminaryResults({data}: {data: components['schemas']['Results
   return <div ref={panel} className="landing-section results-section">
     <div className="results-block p6-results-block">
       <div className="p6-results-header">
-        <p className="results-label">{msg('conv-tab-preliminary')}</p>
+        {/* Preliminary results cover only the informed round (#568, #727). */}
+        <p className="results-label">{msg('conv-tab-preliminary')} <PhaseSymbol phase="informed_voting" /></p>
         {data.publication === 'preliminary' && <span className="p6-results-badge p6-results-badge--preliminary">{msg('conv-p6-badge-prelim')}</span>}
         {data.participation.informedRound !== null && <span className="muted" style={{fontSize: 12}}>{typeof data.participation.informedRound === 'number'
           ? msg('conv-participant-count', data.participation.informedRound)

@@ -95,6 +95,11 @@ test('preliminary results rank the informed-vote clear majority and contention w
   const contentionSection = divisive.closest<HTMLElement>('.report-section')!;
   expect(within(contentionSection).getByText('Statement 3')).toBeVisible();
   expect(within(contentionSection).queryByText('Statement 2')).not.toBeInTheDocument();
+  const symbol = screen.getByRole('img', {name: 'Informed opinion'});
+  fireEvent.click(symbol);
+  expect(symbol).toHaveFocus();
+  expect(symbol).toHaveAttribute('data-name', 'Informed opinion');
+  expect(screen.queryByRole('img', {name: 'Explore'})).toBeNull();
   expect(screen.queryByRole('columnheader', {name: 'Initial vote'})).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', {name: 'Shift'})).not.toBeInTheDocument();
 });

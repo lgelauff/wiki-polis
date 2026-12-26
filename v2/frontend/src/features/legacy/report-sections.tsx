@@ -9,6 +9,7 @@ import {phaseLabel} from '../../i18n/server-labels';
 import {richHtml} from '../../i18n/rich-html';
 import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
+import {OwnNumber} from './report-own-number';
 import {ReportExplanation} from './report-explanation';
 import {FlowCard, SMALL_MOVE} from './report-flows';
 import {percentMidpoint, rankClearMajority} from './statement-rankings';
@@ -102,12 +103,14 @@ export function byNumber(left: {statement: Statement; order: number}, right: {st
 }
 
 /** The statement's number, as organizers see it (#N). */
-export function StatementNumber({statement}: {statement: Pick<Statement, 'number' | 'statement' | 'originalStatement'>}) {
+export function StatementNumber({statement}: {statement: Pick<Statement, 'number' | 'statement' | 'originalStatement' | 'viewerSubmitted'>}) {
   const msg = useMessage();
   const locale = useLocale();
   // A corrected statement (#600) carries a letter, as in "#14a": derived, nothing stored.
-  return statement.number === null ? null
-    : <span className="report-num">{msg('report-statement-number', formatCount(locale, statementNumber(statement.number)) + (isCorrected(statement) ? 'a' : ''))}</span>;
+  if (statement.number === null) return null;
+  const number = msg('report-statement-number', formatCount(locale, statementNumber(statement.number)) + (isCorrected(statement) ? 'a' : ''));
+  return <span className="report-num">{statement.viewerSubmitted
+    ? <OwnNumber label={msg('report-own-statement')}>{number}</OwnNumber> : number}</span>;
 }
 
 /** Whether the page shows the moderation note (#report-moderation): it sits in the
@@ -369,7 +372,9 @@ export function ResponseCard({report, statement, marked = false}: {report: Repor
     <CorrectedNote statement={statement} />
     {rounds.map((round) => <div className="report-card-round" key={round}>
       {shownRounds(report).length > 1 && <PhaseSymbol phase={ROUND_PHASE[round]} />}
-      <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor} /></div>
+      <div className="report-card-bar"><LegacyVoteBar tally={tallyOf(statement, round)!} floor={floor}
+        own={!report.dataAvailability.personalLens ? null
+          : round === 'informed' ? statement.viewerChoice : statement.personalDelta?.initial ?? null} /></div>
     </div>)}
   </div>;
 }

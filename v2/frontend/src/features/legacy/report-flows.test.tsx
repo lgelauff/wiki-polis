@@ -5,7 +5,8 @@ import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
-import {FinalReportLegacyPage} from './final-report-page';
+import {reportHtml} from './report-snapshot';
+import {FinalReportLegacyPage, publishedArguments} from './final-report-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {renderAsQqx} from '../../test/i18n';
@@ -161,6 +162,9 @@ test('a reader who joined sees their own two responses under the flow', async ()
   const cards = await flowCards();
   expect(cards.flatMap((card) => [...card.querySelectorAll('.report-flow-you')].map((line) => line.textContent)))
     .toEqual(['(report-changed-you: (report-badge-disagree), (report-badge-agree))']);
+  const bands = document.querySelectorAll('.report-flow-band--own');
+  expect(bands).toHaveLength(1);
+  expect(bands[0]).toHaveClass('report-flow-band--disagree');
 });
 
 test('without the change counts there is no flow section', async () => {
@@ -180,4 +184,58 @@ test('a statement card shows its number and, only where the server sent one, its
   expect(card('(report-statement-number: 8)').querySelector('.report-card-shift [aria-hidden]')).toHaveTextContent('+30');
   expect(card('(report-statement-number: 6)').querySelector('.report-card-shift')).toHaveAttribute('title', '(report-card-shift-down: 40)');
   expect(card('(report-statement-number: 3)').querySelector('.report-card-shift')).toBeNull();
+});
+
+test('the private HTML marks only submitted numbers, the matching shares and an unambiguous argument', async () => {
+  const personal: Report = {
+    ...base,
+    viewer: {...base.viewer, participating: true},
+    dataAvailability: {...base.dataAvailability, personalLens: true},
+    statements: base.statements.map((each) => each.featuredStatementId === 1 ? {
+      ...each, viewerSubmitted: true, viewerChoice: 'agree',
+      personalDelta: {initial: 'pass', informed: 'agree', changed: true},
+      arguments: {for: ['Other', 'Two', 'Three', 'Beyond the first three'], against: ['Against']},
+      viewerArguments: {for: 3},
+    } : each),
+  };
+  renderReport(personal);
+  await flowCards();
+  const report = document.querySelector<HTMLElement>('.report-page')!;
+  const number = report.querySelector('.report-num mark')!;
+  expect(number).toHaveTextContent('(report-own-statement)');
+  expect(number).toHaveTextContent('(report-statement-number: 8)');
+  expect(number).not.toHaveTextContent('Statement 1.');
+  const shares = [...report.querySelectorAll('[aria-labelledby="report-responses"] .p6-bar-label mark')];
+  expect(shares).toHaveLength(2);
+  expect(shares[0]).toHaveTextContent('20%');
+  expect(shares[1]).toHaveTextContent('70%');
+  const rank = report.querySelector('.p6-arg-item mark')!;
+  expect(rank).toHaveTextContent('(report-own-argument) 4');
+  expect(rank.parentElement).toHaveTextContent('Beyond the first three');
+  expect(rank).not.toHaveTextContent('Beyond the first three');
+  expect(report).toHaveTextContent('(report-own-note)');
+  const copy = reportHtml(report, {title: 'The report', note: 'Source'});
+  expect(copy).toContain('(report-own-argument)');
+  expect(copy).toContain('report-flow-band--own');
+  expect(copy).toContain('(report-own-statement)');
+  expect(publishedArguments(personal)).toEqual([{
+    statement: 'Statement 1.', for: ['Other', 'Two', 'Three', 'Beyond the first three'], against: ['Against'],
+  }]);
+});
+
+test('withheld figures cannot be marked, and a kept response draws no movement', async () => {
+  renderReport({
+    ...base, dataAvailability: {...base.dataAvailability, personalLens: true},
+    statements: base.statements.map((row) => row.featuredStatementId === 2 ? {
+      ...row, initial: {counts: null, percentages: null, belowFloor: true},
+      personalDelta: {initial: 'agree', informed: 'pass', changed: true},
+    } : row.featuredStatementId === 3 ? {
+      ...row, personalDelta: {initial: 'agree', informed: 'agree', changed: false},
+    } : row),
+  });
+  await flowCards();
+  expect(screen.getByText('(report-kept-you: (report-badge-agree))')).toBeVisible();
+  expect(document.querySelector('.report-flow-band--own')).toBeNull();
+  expect(document.querySelector('.p6-bar-label.muted mark')).toBeNull();
+  expect(screen.queryByText(/report-changed-you/)).toBeNull();
 });

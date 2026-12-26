@@ -43,12 +43,14 @@ export async function putInformedVote(
 
 export const resultsReportQuery = (slug: string, anonymous = false) => queryOptions({
   queryKey: anonymous ? ['results-report', slug, 'anonymous'] : ['results-report', slug],
-  queryFn: async () => (
+  queryFn: async ({signal}) => (
     await requireApiData(api.GET('/conversations/{slug}/results', {
-      params: {path: {slug}, query: anonymous ? {anon: 1} : {}},
+      params: {path: {slug}, query: anonymous ? {anon: 1} : {}}, signal, cache: 'no-store',
     }))
   ).data,
-  staleTime: 30_000,
+  // A personal HTML report belongs only to its current reader.
+  gcTime: anonymous ? 30_000 : 0,
+  staleTime: anonymous ? 30_000 : 0,
 });
 
 /** Site admins only (#759): rebuild the stored published report from today's data. */
