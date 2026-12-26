@@ -196,3 +196,30 @@ def test_pdf_migration_is_additive_and_cascades():
             assert conn.exec_driver_sql('SELECT count(*) FROM published_report_pdfs').scalar() == 0
             migration.downgrade()
             assert conn.exec_driver_sql('SELECT id FROM published_reports').scalar() == 2
+
+
+@pytest.mark.skipif(not os.environ.get('REPORT_PDF_TEST_PYTHON'), reason='optional offline renderer')
+def test_multi_page_highlights_keep_captions_attached_to_their_tagged_tables(
+        app, admin_client, conversation):
+    """A caption previously broke onto a page without its table and aborted tagging."""
+    _publish(admin_client, conversation)
+    version = PublishedReport.query.one()
+    report = version.public_payload
+    rows = report['statements']
+    prompts = [
+        'Opening the café and computer room on Wednesdays would help people who cannot get '
+        'to a library on the weekend.',
+        'Library branches should extend their Sunday hours by opening the reading room to '
+        'everyone before the main book collections open.',
+    ]
+    version.public_payload = {
+        **report, 'title': 'Public library opening hours (synthetic example)',
+        'statements': [{**rows[i % 2], 'number': i, 'statementId': i,
+                        'statement': f'{prompts[i % 2]} (Example {i + 1})'} for i in range(32)],
+    }
+    db.session.commit()
+    _enable(app, 'job')
+    app.config['REPORT_PDF_PYTHON'] = os.environ['REPORT_PDF_TEST_PYTHON']
+    result = app.test_cli_runner().invoke(args=['render-report-pdfs'])
+    assert result.exit_code == 0, result.output
+    assert admin_client.get(_url(version)).data.startswith(b'%PDF-')
