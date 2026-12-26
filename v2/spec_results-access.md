@@ -118,3 +118,36 @@ The export uses the selected version, including any wording corrections in
 that version. It omits original wording, author and viewer fields, group rows,
 raw responses and individual votes. Preview and preliminary results have no
 such download. The separate decision on releasing individual data is #231.
+
+## Earlier contributions after access loss (#407)
+
+An expired invitation, failed eligibility recheck or withdrawn code prevents
+further action. It does not withdraw earlier answers or preferences. The same
+holds for moderation bans. Submitted text and subsequent votes on it survive.
+There is no organizer control to change historical results.
+
+[The two-round rehearsal](tests/test_contribution_invalidation.py) runs the
+actual tally and matched-person queries on two invented voters. The example
+uses different local numbers for the same person in each round.
+
+| Explore IDs omitted | Informed IDs omitted | People still matched |
+| --- | --- | ---: |
+| None | None | 2 |
+| 7 | 7 | 0 |
+| 7 | 9 | 1 |
+
+A future implementation needs a reversible, audited decision per membership,
+two separately resolved sets of round IDs and a matching set of local argument
+voters. The decision must lock at close and survive later identity unlinking.
+Exclude only the selected votes and preferences. Keep submitted statements,
+rewordings and arguments. Removing the last response yields no publishable
+percentage, never a zero percent share.
+
+The earlier idea of retaining the old clusters conflicts with #660.
+Even the third row above cannot be published using the original clusters.
+Before enabling removal, a replacement calculation must use the same selected
+population for opinion groups, comparisons, family totals and all other
+summaries. A request to recompute the full population cannot establish this.
+The publication decision also needs to cover earlier copies and whether a
+statement with no remaining responses is listed. No previously published
+version is rewritten by changing access.
