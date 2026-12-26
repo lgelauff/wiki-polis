@@ -54,9 +54,12 @@ def conv(app):
 
 
 @pytest.fixture
-def approved(monkeypatch):
+def approved(app, monkeypatch):
     """The bot is approved for automatic sends on nlwiki."""
+    from db import ReminderWikiApproval
     monkeypatch.setattr(reminder_wikis, 'AUTOMATED_SEND_WIKIS', {'nlwiki': '#581'})
+    db.session.add(ReminderWikiApproval(wiki='nlwiki', reference='#581'))
+    db.session.commit()
 
 
 def _person(**fields):

@@ -6091,7 +6091,7 @@ def _staff_reminder_state_api_payload(conv_id: int) -> dict:
     state = staff_reminder_state(conv, admin_usernames=ADMIN_USERS,
                                  phase_key=_current_stage_key(conv),
                                  active_phases=_active_phases)
-    state['sendAvailable'] = (_reminder_bot_logins_set()
+    state['sendAvailable'] = (state['automatedSendApproved'] and _reminder_bot_logins_set()
                               and _reminder_message_settings() is not None)
     return state
 
@@ -9175,6 +9175,23 @@ def create_app(test_config: dict | None = None) -> Flask:
         return ''.join(ch if ch.isprintable() and ch != '\\'
                        else ch.encode('unicode_escape').decode('ascii')
                        for ch in text)
+
+    @app.cli.command('reminder-wiki')
+    @click.argument('wiki', type=click.Choice(reminder_wikis.known_wikis()))
+    @click.argument('action', type=click.Choice(['approve', 'revoke']))
+    @click.option('--by', required=True, help='Wikimedia username of the site admin.')
+    def reminder_wiki_cmd(wiki, action, by):
+        """Confirm or withdraw the reviewed sending approval for a wiki. Sends nothing."""
+        actor = Participant.query.filter_by(
+            mw_username=by, account_kind=ACCOUNT_KIND_WIKIMEDIA, is_demo=False,
+        ).one_or_none()
+        if not can_send_reminders(actor, None, admin_usernames=ADMIN_USERS):
+            raise click.ClickException('--by must name a site admin.')
+        try:
+            reminder_wikis.set_approval(wiki, enabled=action == 'approve', actor_id=actor.id)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(f'{wiki}: ' + ('approved' if reminder_wikis.is_approved(wiki) else 'disabled'))
 
     @app.cli.command('identity-inventory')
     @click.option('--days', type=click.IntRange(1, 36500), required=True,

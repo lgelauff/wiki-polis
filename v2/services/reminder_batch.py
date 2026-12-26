@@ -61,7 +61,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
 from db import (
-    Conversation, Participation, Reminder, ReminderDelivery, REMINDER_CHANNELS,
+    Conversation, Participation, Reminder, ReminderDelivery, ReminderMailSlot, REMINDER_CHANNELS,
     REMINDER_DELAYED_NOT_EMAILABLE, REMINDER_DELIVERY_STATUSES, REMINDER_FAILURE_REASONS,
     REMINDER_NOTE_STATUSES, db,
 )
@@ -205,6 +205,9 @@ def run_batch(
     who = _narrowed(audience)
 
     with single_flight() as lock:
+        ReminderMailSlot.query.filter(ReminderMailSlot.expires_at <= now).delete(
+            synchronize_session=False)
+        db.session.commit()
         result.stale_claims = _settle_stale_claims(now)
         due = _due_reminders(day, approved, reminder_id, result,
                              staff_run=audience is not None)
@@ -512,20 +515,32 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
         if not lock.held():
             log.error('reminders: the run lost its lock; stopping before the next message')
             raise LockLost()
+        channel = group.channel
+        # Commit a live email reservation together with the existing claim. If a
+        # process dies before recording the outcome, the slot stays occupied.
+        slot = None
+        if channel == 'email' and room > 0 and isinstance(sender, LiveSender):
+            slot = ReminderMailSlot(expires_at=now + timedelta(hours=24))
+            db.session.add(slot)
         rows = _claim(group.rows, now)
         if not rows:
+            if slot is not None:
+                db.session.delete(slot)
+                db.session.commit()
             continue
-        channel = group.channel
         live, gone = _still_due(rows, channel, who, active_phases, over_threshold)
         for row, outcome in gone:
             _finish([row], outcome, now, result)
         if not live:
+            if slot is not None:
+                db.session.delete(slot)
             db.session.commit()
             continue
         wiki = live[0].reminder.conversation.reminder_wiki
         held_back = _held_back(group, wiki, live, room, day_start, result,
                                staff_run=staff_run)
         if held_back is not None:
+            outcome = held_back
             _finish(live, held_back, now, result)
         else:
             outcome = _attempt(lambda: sender.send(
@@ -544,6 +559,8 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
             if channel == 'email' and _may_have_gone_out(outcome):
                 room -= 1
             _settle(live, outcome, now, result)
+        if slot is not None and not _may_have_gone_out(outcome):
+            db.session.delete(slot)
         db.session.commit()
 
 
@@ -730,7 +747,11 @@ def home_wiki_locked(conversation_id: int, now: datetime) -> bool:
 
 
 def mail_room_today(now: datetime, email_cap: int) -> int:
-    """Remaining slots under the daily cap. A combined mail counts once per person."""
+    """Enforce the UTC-day rule and a second 24-hour limit on live mail.
+
+    The same live mail appears in both populations, so take the stricter limit.
+    Unlike delivery rows these reservations are unaffected by next-day unlinking.
+    """
     used = (
         db.session.query(sa.func.count(sa.distinct(Participation.participant_id)))
         .select_from(ReminderDelivery)
@@ -738,7 +759,8 @@ def mail_room_today(now: datetime, email_cap: int) -> int:
         .filter(ReminderDelivery.channel == 'email', _counts_today(_day_start(now)))
         .scalar()
     )
-    return max(email_cap - used, 0)
+    reserved = ReminderMailSlot.query.filter(ReminderMailSlot.expires_at > now).count()
+    return max(email_cap - max(used, reserved), 0)
 
 
 def _delivery_order(groups: list[_Group]) -> list[_Group]:

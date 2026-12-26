@@ -600,3 +600,13 @@ def test_the_fake_client_matches_the_real_one():
         real = inspect.signature(getattr(WikiBotClient, name))
         fake = inspect.signature(getattr(FakeClient, name))
         assert list(real.parameters) == list(fake.parameters), name
+
+
+def test_unapproved_fallback_is_not_contacted(app):
+    local = FakeClient('nlwiki', emailable=False)
+    sender, made = _sender({('nlwiki', 'email'): local},
+                           destination_allowed=lambda wiki: wiki == 'nlwiki')
+    outcome = _send(sender, 'email')
+    assert outcome == Outcome('failed', reason='api_error', error_code='wiki_not_approved')
+    assert made == [('nlwiki', 'email')]
+    assert local.sent == []

@@ -83,11 +83,13 @@ class DryRunSender:
 class LiveSender:
     def __init__(self, *, client_for: ClientFor, messages: MessageSettings,
                  approved: dict[str, str] | None = None,
+                 destination_allowed: Callable[[str], bool] | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic):
         self._client_for = client_for
         self._messages = messages
         self._approved = approved
+        self._destination_allowed = destination_allowed
         self._sleep = sleep
         self._clock = clock
         self._clients: dict[tuple[str, str], object] = {}
@@ -130,6 +132,8 @@ class LiveSender:
         """Both kinds of talk post use the same opt-outs, spacing and error handling.
         Only an account check can fall back to Meta, never a failed write."""
         try:
+            if self._destination_allowed and not self._destination_allowed(wiki):
+                return Outcome('failed', reason='api_error', error_code='wiki_not_approved')
             if channel != 'email':
                 return self._talk(wiki, username, message)
 
@@ -137,6 +141,8 @@ class LiveSender:
             can_mail = client.mail_status(username)
             if can_mail is not True and wiki != FALLBACK_WIKI:
                 wiki = FALLBACK_WIKI
+                if self._destination_allowed and not self._destination_allowed(wiki):
+                    return Outcome('failed', reason='api_error', error_code='wiki_not_approved')
                 if wiki in self._mail_blocked:
                     return Outcome('failed', reason=BLOCKED, sent_via=wiki)
                 client = self._client(wiki, 'email')

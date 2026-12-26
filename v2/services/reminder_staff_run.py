@@ -151,9 +151,11 @@ def run_staff_send(
     confirm step; if they no longer hold, nothing is recorded or sent.
     ``client_for`` and ``messages`` are None when the server is not set up to send.
     """
-    if client_for is None or messages is None:
+    if (client_for is None or messages is None
+            or not reminder_wikis.is_approved(conversation.reminder_wiki)):
         raise SendUnavailable()
-    with LiveSender(client_for=client_for, messages=messages) as sender:
+    with LiveSender(client_for=client_for, messages=messages,
+                    destination_allowed=reminder_wikis.is_approved) as sender:
         return _staff_run(
             conversation, reminder_type, sender=sender, phase_key=phase_key, now=now,
             triggered_by=triggered_by, admin_usernames=admin_usernames,

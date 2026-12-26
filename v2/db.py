@@ -898,6 +898,22 @@ class Reminder(db.Model):
                                    cascade='all, delete-orphan', passive_deletes=True)
 
 
+class ReminderWikiApproval(db.Model):
+    """The site admin confirms one particular reviewed bot approval (#725)."""
+    __tablename__ = 'reminder_wiki_approvals'
+
+    wiki = db.Column(db.String(64), primary_key=True)
+    reference = db.Column(db.String(512), nullable=False)
+
+
+class ReminderMailSlot(db.Model):
+    """Anonymous live-mail reservations. No link to a person or delivery (#589)."""
+    __tablename__ = 'reminder_mail_slots'
+
+    id = db.Column(db.Integer, primary_key=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+
+
 class ReminderDelivery(db.Model):
     __tablename__ = 'reminder_deliveries'
     __table_args__ = (
