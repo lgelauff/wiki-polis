@@ -70,7 +70,8 @@ test('renders the pending output state from the typed contract', async () => {
 
   // The status is a lowercase message; the capital letter comes from CSS on .output-status-value.
   expect(await screen.findByText('provisional · pending', {selector: '.output-status-value'})).toBeVisible();
-  expect(screen.getByText('The detailed clustering charts have not been built yet.')).toBeVisible();
+  expect(screen.getByText(testMessages['output-initial-clustering-pending']!)).toBeVisible();
+  expect(screen.queryByText('Shared maintenance matters.')).not.toBeInTheDocument();
 });
 
 const url = (path: string) => new URL(path, globalThis.location.origin).toString();
@@ -128,6 +129,47 @@ test('the About page maps the scheduled phase and output names from their identi
   expect(outputs.at(-1)).toBe('Report — pending');
   // An unknown statistic shows a dash, announced as "unknown", with its unit in the plural.
   expect(document.querySelector('.stat-row > span')!.textContent).toBe('—unknownparticipants');
+});
+
+test.each([true, false])('the initial output explains the refusal from each endpoint (joined %s)', async (joined) => {
+  const conflict = () => HttpResponse.json({error: {code: 'conflict'}}, {status: 409});
+  server.use(
+    http.get(url('/api/v1/conversations/:slug/outputs/:outputKey'), () => joined ? HttpResponse.json({data: {
+      slug: 'community-strategy', title: 'Community strategy',
+      output: {key: 'initial-clustering', status: 'provisional', ready: true},
+    }}) : conflict()),
+    http.get(url('/api/v1/conversations/community-strategy/intermediate-results'), conflict),
+  );
+  renderRoute('/app/parity/conversations/community-strategy/outputs/initial-clustering');
+  const message = joined ? testMessages['conv-results-unavailable'] : testMessages['results-join-required'];
+  expect(await screen.findByText(message!)).toBeVisible();
+  expect(screen.queryByText(testMessages['results-not-open']!)).not.toBeInTheDocument();
+});
+
+test('the ready initial output shares the joined results and contrasts representative responses', async () => {
+  const statement = 'Use a shared budget';
+  server.use(
+    http.get(url('/api/v1/conversations/:slug/outputs/:outputKey'), () => HttpResponse.json({data: {
+      slug: 'community-strategy', title: 'Community strategy',
+      output: {key: 'initial-clustering', status: 'provisional', ready: true},
+    }})),
+    http.get(url('/api/v1/conversations/community-strategy/intermediate-results'), () => HttpResponse.json({data: {
+      state: 'ready', smallSample: false, participantCount: {lower: 25, upper: 29},
+      consensus: [{choice: 'agree', statement: 'Hold an annual meeting', percentage: {lower: 90, upper: 100}}],
+      breakingPoints: [{statement, agreeGroup: 2, disagreeGroup: 1}],
+      groups: [
+        {label: 'A', positions: [{statement, choice: 'disagree', percentage: {lower: 60, upper: 70}}]},
+        {label: 'B', positions: [{statement, choice: 'agree', percentage: {lower: 80, upper: 90}}]},
+      ],
+    }})),
+  );
+  renderRoute('/app/parity/conversations/community-strategy/outputs/initial-clustering');
+  expect(await screen.findByRole('heading', {name: /Consensus and breaking points/})).toBeVisible();
+  expect(screen.getByText(/Hold an annual meeting/)).toBeVisible();
+  expect(screen.getByText('For “Use a shared budget”, Polis highlighted agreement in Group 2 and disagreement in Group 1.')).toBeVisible();
+  const profiles = document.querySelectorAll('.results-group-heading + .results-text');
+  expect(profiles[0]).toHaveTextContent(/Use a shared budget.*60%.*70%.*disagree/);
+  expect(profiles[1]).toHaveTextContent(/Use a shared budget.*80%.*90%.*agree/);
 });
 
 test('the output page maps its phase and status from identifiers', async () => {

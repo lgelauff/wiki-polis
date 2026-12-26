@@ -18,6 +18,7 @@ function results(overrides: Partial<Results> = {}): Results {
   return {
     slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: {lower: 0, upper: 4}, smallSample: true,
     consensus: [{choice: 'agree', statement: STATEMENTS[0]!, percentage: {lower: 80, upper: 90}}, {choice: 'disagree', statement: STATEMENTS[1]!, percentage: {lower: 0, upper: 10}}],
+    breakingPoints: [],
     // The server's own labels, deliberately not what the catalogue says.
     groups: [
       {label: 'SERVER GROUP A', positions: [{choice: 'agree', statement: STATEMENTS[2]!, percentage: {lower: 90, upper: 100}}]},

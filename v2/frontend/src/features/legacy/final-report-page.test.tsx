@@ -89,7 +89,7 @@ test('renders the final report from the catalogue English', async () => {
   // Participant- and organizer-authored content is never routed through the catalogue.
   expect(screen.getByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getAllByText('Regional communities should share infrastructure funding.')[0]).toBeVisible();
-  expect(screen.getByText('"Shared maintenance matters."')).toBeVisible();
+  expect(screen.getByText('Shared maintenance matters.', {selector: 'bdi'})).toBeVisible();
 });
 
 test('renders report text from the catalogue, not from source literals', async () => {
@@ -138,6 +138,8 @@ test('opinion groups are numbered from the catalogue, not the server label', asy
   // Catches the server's group label rendering in place of report-group-label.
   expect((await screen.findAllByText(/Group 1/, {selector: '.results-group-heading'}))[0]).toBeInTheDocument();
   expect(document.body.textContent).not.toContain('SERVER GROUP');
+  expect(document.querySelector('.results-group-heading + .results-text'))
+    .toHaveTextContent('Of this group’s responses to “Shared maintenance matters.”, 82% were “agree”.');
 });
 
 test('under nl, the whole percentages from the server are written the Dutch way', async () => {

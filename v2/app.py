@@ -1433,12 +1433,12 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
         texts = opinion_results.statement_texts(rows, excluded_tids=hidden.excluded_tids)
         texts = with_latest(texts, corrections(db.session, conv.id))
         consensus = opinion_results.consensus(math, texts)
-        groups = opinion_results.opinion_groups(math, texts, intermediate=True)
+        groups, differences = opinion_results.intermediate_groups(math, texts)
         if consensus or groups:
             results = {
                 'consensus': consensus,
-                'groups': [{'label': group['label'], 'positions': group['positions']}
-                           for group in groups],
+                'groups': groups,
+                'breakingPoints': differences,
                 'smallSample': math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS,
             }
     return results, polis_stats

@@ -19,11 +19,11 @@ function ResultsJoinRequired({slug}: {slug: string}) {
 }
 
 /** The results are not open yet (409). Say so instead of leaving the page blank. */
-function ResultsNotOpen() {
+function ResultsNotOpen({intermediate}: {intermediate: boolean}) {
   const msg = useMessage();
   return <LegacyShell>
     <div className="container" style={{maxWidth: 700}}>
-      <p className="muted" role="status">{msg('results-not-open')}</p>
+      <p className="muted" role="status">{intermediate ? msg('conv-results-unavailable') : msg('results-not-open')}</p>
     </div>
   </LegacyShell>;
 }
@@ -31,7 +31,7 @@ function ResultsNotOpen() {
 /** Wraps a page whose data the server guards like the results (the report, the moderation
  *  log): a refusal becomes a message in the page instead of a blank one. */
 export class ResultsAccessBoundary extends Component<
-  {slug: string; children: ReactNode},
+  {slug: string; children: ReactNode; conflict?: 'join' | 'intermediate'},
   {error: unknown | null}
 > {
   state: {error: unknown | null} = {error: null};
@@ -48,7 +48,9 @@ export class ResultsAccessBoundary extends Component<
       return <ResultsJoinRequired slug={this.props.slug} />;
     }
     if (this.state.error instanceof ApiContractError && this.state.error.code === 'conflict') {
-      return <ResultsNotOpen />;
+      return this.props.conflict === 'join'
+        ? <ResultsJoinRequired slug={this.props.slug} />
+        : <ResultsNotOpen intermediate={this.props.conflict === 'intermediate'} />;
     }
     if (this.state.error) throw this.state.error;
     return this.props.children;

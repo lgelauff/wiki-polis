@@ -68,6 +68,7 @@ test('a report without meta statements has neither section', async () => {
 test('the overall answers are shown without the per-group section when the server sends only those', async () => {
   renderReport({...base, metaStatements: overall});
   expect(await screen.findByRole('heading', {name: '(report-meta-heading)'}, {timeout: 5000})).toBeVisible();
+  expect(screen.getByText('(report-meta-excluded: 1)')).toBeVisible();
   expect(screen.getByText(META)).toBeVisible();
   expect(screen.queryByRole('heading', {name: '(report-meta-by-group-heading)'})).not.toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
