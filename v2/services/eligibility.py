@@ -165,20 +165,15 @@ def _log_failure(policy_id, *, status=None, exception_class=None, retry_after=No
 
 
 def _log_indeterminate(policy_id: str, participant_id: int, unmeasured: list[dict],
-                       kept: str | None = None) -> None:
-    metrics = []
-    for rule in unmeasured:
-        if rule['metric'] and rule['metric'] not in metrics:
-            metrics.append(rule['metric'])
-    if kept:
-        current_app.logger.warning(
-            'eligibility re-check indeterminate, kept %s policy=%s participant_id=%s '
-            'metrics=%s', kept, policy_id, participant_id, ','.join(metrics) or 'unknown',
-        )
-        return
+                       *, conversation_id: int | None, kept: str | None = None) -> None:
+    # The cache is shared across consultations. Only record the one that made
+    # the live request. Reusing the verdict elsewhere is not another failure.
+    metrics = dict.fromkeys(rule['metric'] for rule in unmeasured if rule['metric'])
+    action = f're-check indeterminate, kept {kept}' if kept else 'check indeterminate'
     current_app.logger.warning(
-        'eligibility check indeterminate policy=%s participant_id=%s metrics=%s',
-        policy_id, participant_id, ','.join(metrics) or 'unknown',
+        'eligibility %s policy=%s participant_id=%s metrics=%s',
+        action, policy_id, participant_id, ','.join(metrics) or 'unknown',
+        extra={'conversation_id': conversation_id},
     )
 
 
@@ -307,7 +302,7 @@ def _save(row: EligibilityVerdict, now: datetime) -> None:
 def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent: str,
                       now: datetime | None = None, keep_last: bool = False,
                       ask: bool = True, cap_kept: bool = True,
-                      admit_fresh: bool = True) -> Decision:
+                      admit_fresh: bool = True, conversation_id: int | None = None) -> Decision:
     """Return the decision for ``participant`` under ``policy_id``, asking canivote if due.
 
     ``keep_last``: when canivote cannot answer now (a failed call, ``retry_at`` or the
@@ -364,7 +359,7 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
         row.retry_at = now + REFUSAL_REUSE
         decision = _last_or_unavailable(row, keep_last, now, cap_kept)
         _log_indeterminate(policy_id, participant.id, _rules(criteria, None),
-                           kept='eligible')
+                           conversation_id=conversation_id, kept='eligible')
         _save(row, now)
         return decision
     row.verdict = payload['verdict']
@@ -374,7 +369,8 @@ def check_eligibility(participant, policy_id: str, *, base_url: str, user_agent:
     row.retry_at = None
     decision = _decision(row)
     if row.verdict == 'indeterminate':
-        _log_indeterminate(policy_id, participant.id, row.unmeasured_rules)
+        _log_indeterminate(policy_id, participant.id, row.unmeasured_rules,
+                           conversation_id=conversation_id)
     _save(row, now)
     return decision
 
