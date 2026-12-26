@@ -504,6 +504,23 @@ TAGS:
     - adminconv-tag-opens
     - adminconv-tag-undo
     - adminconv-th-role
+    - adminconv-tile-avg-votes
+    - adminconv-tile-candidate-statements
+    - adminconv-tile-con-arguments
+    - adminconv-tile-contributors
+    - adminconv-tile-featured-recommended
+    - adminconv-tile-featured-selected
+    - adminconv-tile-featured-statements
+    - adminconv-tile-informed-votes
+    - adminconv-tile-median-votes
+    - adminconv-tile-pro-arguments
+    - adminconv-tile-rating-arguments
+    - adminconv-tile-responded
+    - adminconv-tile-responded-explore
+    - adminconv-tile-statements
+    - adminconv-tile-statements-seeded
+    - adminconv-tile-voted-this-round
+    - adminconv-tile-votes-cast
     - adminconv-undo-text
     - adminconv-unfreeze
     - adminconv-use-advanced

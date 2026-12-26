@@ -26,7 +26,7 @@ import {useAnnouncer} from './admin-announcer';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
-import {accessPolicyLabel, phaseLabel, publicationReadinessLabel, routeLabel} from '../../i18n/server-labels';
+import {accessPolicyLabel, phaseLabel, publicationReadinessLabel, routeLabel, tileLabel, tileNote} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {intlLocale, useDateFormat} from '../../i18n/dates';
 import {AdminParticipantReminder} from './admin-participant-reminder';
@@ -130,12 +130,15 @@ function PhaseStatistics({data}: {data: Lifecycle}) {
       <span dangerouslySetInnerHTML={richHtml(msg('adminconv-stats-warning'))} />
     </div>}
     {shown.map((group, groupIndex) => <Fragment key={group.key}>
-      {!data.phase.linear && <div id={`psg-${groupIndex + 1}`} className="phase-stats-group-label">{group.label}</div>}
+      {!data.phase.linear && <div id={`psg-${groupIndex + 1}`} className="phase-stats-group-label">{phaseLabel(msg, group.key, group.label)}</div>}
       <dl className={`phase-stats${data.phase.linear ? '' : ' phase-stats--grouped'}`} aria-labelledby={data.phase.linear ? undefined : `psg-${groupIndex + 1}`}>
-        {group.tiles.map((tile) => <div key={`${tile.label}-${String(tile.value)}`}>
-          <dt className="phase-stat-value">{tile.value}{tile.unit && <span className="unit">{tile.unit}</span>}</dt>
-          <dd className="phase-stat-label">{tile.label}{tile.note && <div className="phase-stat-note">{tile.note}</div>}</dd>
-        </div>)}
+        {group.tiles.map((tile) => {
+          const note = tileNote(msg, tile);
+          return <div key={tile.key}>
+            <dt className="phase-stat-value">{tile.value}{tile.unit && <span className="unit">{tile.unit}</span>}</dt>
+            <dd className="phase-stat-label">{tileLabel(msg, tile)}{note && <div className="phase-stat-note">{note}</div>}</dd>
+          </div>;
+        })}
       </dl>
     </Fragment>)}
     {summary && <div className="phase-stats phase-stats--p6" style={{marginTop: '.75rem', paddingTop: '.75rem', borderTop: '1px solid var(--hairline)'}}>

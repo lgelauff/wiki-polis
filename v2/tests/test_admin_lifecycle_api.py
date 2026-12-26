@@ -106,11 +106,11 @@ def test_lifecycle_contract_exposes_phase_statistics(
         'key': 'submission',
         'label': 'Explore',
         'tiles': [
-            {'value': 9, 'label': 'people who responded', 'unit': None, 'note': None},
-            {'value': 27, 'label': 'votes cast', 'unit': None, 'note': None},
-            {'value': 4, 'label': 'statements (1 seed)', 'unit': None, 'note': None},
-            {'value': 3, 'label': 'avg votes / person', 'unit': None, 'note': None},
-            {'value': 2, 'label': 'median votes / person', 'unit': None, 'note': None},
+            {'key': 'responded', 'value': 9, 'params': [9], 'label': 'people who responded', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'votes_cast', 'value': 27, 'params': [27], 'label': 'votes cast', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'statements', 'value': 4, 'params': [4, 1], 'label': 'statements (1 seed)', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'avg_votes', 'value': 3, 'params': [3], 'label': 'avg votes / person', 'unit': None, 'note': None, 'noteParams': None},
+            {'key': 'median_votes', 'value': 2, 'params': [2], 'label': 'median votes / person', 'unit': None, 'note': None, 'noteParams': None},
         ],
     }]
 
