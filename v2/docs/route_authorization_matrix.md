@@ -283,10 +283,10 @@ Served by `_serve_canonical_spa_request` from `_SPA_ROUTE_PATTERNS`
 Anchored with `fullmatch`, so nothing else 404s into the shell.
 
 ```
-/  /demo  /consultations  /help  /help/statements  /help/arguments  /privacy  /reminders
-/help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
+/  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
+/help  /help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
 /admin  /site-admin  /admin/conversations/<id>
 .../settings  .../settings/basics  .../settings/access  .../settings/invitations
 .../settings/vouchers  .../settings/roles  .../termination  .../report-preview
