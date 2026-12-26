@@ -1,3 +1,5 @@
+import {saveFile} from './save-file';
+
 /** A username can begin with a spreadsheet formula. Neutralize before quoting. */
 function cell(value: string | null) {
   if (value === null) return '';
@@ -11,12 +13,5 @@ export function csv(rows: (string | null)[][]) {
 
 /** Hand the browser a file built from the visible rows without another request. */
 export function downloadCsv(filename: string, text: string) {
-  const address = URL.createObjectURL(new Blob([text], {type: 'text/csv;charset=utf-8'}));
-  const anchor = document.createElement('a');
-  anchor.href = address;
-  anchor.download = filename;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(address);
+  saveFile(new Blob([text], {type: 'text/csv;charset=utf-8'}), filename);
 }

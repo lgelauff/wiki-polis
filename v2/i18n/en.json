@@ -826,6 +826,7 @@
     "admin-config-meta": "Background question",
     "admin-switch-consultation": "Switch consultation",
     "admin-switch-empty": "You have no other consultations to manage.",
+    "admin-log-action-conversation-import": "Configuration imported",
     "admin-label-slug": "Slug (URL-safe, immutable)",
     "admin-slug-title": "Lowercase letters, numbers, and hyphens only — no spaces or special characters (e.g. climate-2026)",
     "admin-label-title": "Title",

@@ -825,6 +825,7 @@
 	"admin-config-meta": "Label for a seed asking about the participant, separate from policy statements.",
 	"admin-switch-consultation": "Expandable list of other consultations the current operator can manage.",
 	"admin-switch-empty": "Shown when there are no other consultations in the operator’s list.",
+	"admin-log-action-conversation-import": "Recorded when the site administrator starts a new consultation from an exported configuration.",
 	"admin-label-slug": "Form label for the conversation slug.",
 	"admin-slug-title": "Tooltip/validation hint for the slug field.",
 	"admin-label-title": "Form label for the conversation title.\n{{Identical|Title}}",

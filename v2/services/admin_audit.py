@@ -14,7 +14,8 @@ PAGE_SIZE = 50
 _SITE_CATEGORIES = {
     'roles': ('role.grant', 'role.revoke'),
     'settings': (
-        'conversation.create', 'conversation.duplicate', 'conversation.settings.update',
+        'conversation.create', 'conversation.duplicate', 'conversation.import',
+        'conversation.settings.update',
         'conversation.reminder_channels.set', 'conversation.new_statements_closed.set',
         'recommendations.set', moderation_log.POLICY_CHANGE,
     ),
