@@ -154,9 +154,9 @@ test('a single-consultation account gets one link to log in with another account
   renderLane();
   await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
 
-  // The existing login route, with the way back to this page (#432).
+  // A Wikimedia login would replace the current account without confirmation.
   const link = screen.getByRole('link', {name: '(home-single-account-login-more)'});
-  expect(link).toHaveAttribute('href', '/login?next=%2Fconsultations');
+  expect(link).toHaveAttribute('href', '/switch-account');
   expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'quiet-otter', 'Aug 2026', '1 Oct 2026, 12:00 UTC'])).toEqual([]);
 });
 

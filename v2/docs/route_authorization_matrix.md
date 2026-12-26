@@ -67,6 +67,13 @@ Two properties these preserve, both worth keeping in mind when reviewing a chang
 
 ### Error codes
 
+`403 logout_required` is checked before dispatch for an access-code account (#514).
+It applies to practice, the admin console, Wikimedia-only actions and private endpoints
+outside the account's own consultation. Public introductions, public reports and public
+moderation logs remain readable under the same rules as for a signed-out visitor.
+Code entry has its own account-switch confirmation. A direct login request goes to
+`/switch-account` for the same choice. The session remains active until the user confirms.
+
 `401 unauthorized` means no Flask session. `403 forbidden` means a role check failed.
 On the admin API the two are told apart by `_refuse_admin()`: every admin guard above
 (`_is_global_admin()` checks in the admin payloads, `_require_mod_for_conv`,
@@ -77,7 +84,7 @@ console sends a signed-out visitor to the login (`?next=`) instead of its access
 `GET /api/v1/admin/home` treats a practice session the same way.
 `403 access_required` means the conversation's access policy refused you. `409 conflict`
 means you passed the checks but the conversation is not in a phase that permits the
-action. The distinction between the two 403s is deliberate and the SPA depends on it:
+action. The distinction between these 403s is deliberate and the SPA depends on it:
 `access_required` is what triggers the join flow rather than an error.
 
 **Ordering caveat for security review:** the API blueprints validate the request body
@@ -278,7 +285,7 @@ Served by `_serve_canonical_spa_request` from `_SPA_ROUTE_PATTERNS`
 Anchored with `fullmatch`, so nothing else 404s into the shell.
 
 ```
-/  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
+/  /demo  /consultations  /switch-account  /help/statements  /help/arguments  /privacy  /reminders
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /help  /help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
@@ -354,11 +361,11 @@ Every restricted route is then called; what is checked differs per half.
 signed out, a practice session, logged in without a role, an access-code account of
 consultation B, an organizer of B, the moderator of A, the organizer of A, and a site admin.
 Writes are sent schema-valid bodies. A refusal must match the status and error code exactly
-(401 `unauthorized` or 403 `forbidden`). A caller the rule lets through is only checked for
+(401 `unauthorized`, 403 `forbidden` or 403 `logout_required`). A caller the rule lets through is only checked for
 "not 401 and not 403".
 
-**The three own-account routes** are called signed out (401), as a practice session and
-as an access-code account (403 `forbidden`), and as a joined participant (let through).
+**The three own-account routes** are called signed out (401), as a practice session (403 `forbidden`),
+as an access-code account (403 `logout_required`), and as a joined participant (let through).
 That one person never reaches another's settings is tested in
 `tests/test_reminder_settings.py`; that "check again" only ever acts on the caller's own
 pause is tested in `tests/test_reminder_mail_check.py`.
@@ -367,11 +374,12 @@ pause is tested in `tests/test_reminder_mail_check.py`.
 G (access-code gate) by the callers who may not enter it: signed out, a practice session,
 logged in without a role, an access-code account of B, and a site admin. The two signed-in
 routes (`participation-entry`, `pseudonym-suggestions`) are called on G by the signed-out
-caller only. Refusals must match exactly (401 `unauthorized` or 403 `access_required`). On public consultation A, one
+caller and the access-code account of B. Refusals must match exactly (401 `unauthorized`,
+403 `access_required` or 403 `logout_required`). On public consultation A, one
 allowed caller per rule (the joined participant, a signed-in caller without a role, or a
 signed-out reader) is checked for "not 401 and not 403", and a practice session is checked
 against its answer as recorded today. Four answers are recorded as answered today, with the
-owner question still open (#551): the two signed-in routes refusing no signed-in caller, a
+owner question still open (#551): the two signed-in routes accepting Wikimedia callers, a
 practice session on a public consultation, a site admin refused on G's participant routes,
 and a signed-out visitor of G's workspace getting `access_required` rather than 401. An API
 route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the six listed in

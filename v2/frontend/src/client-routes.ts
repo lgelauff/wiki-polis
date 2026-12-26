@@ -55,7 +55,7 @@ function temporaryPathToCanonical(pathname: string): string | null {
 }
 
 export function isCanonicalClientPath(pathname: string): boolean {
-  if (['/', '/demo', '/consultations', '/help/statements', '/help/arguments', '/privacy', '/reminders', '/admin', '/site-admin'].includes(pathname)) return true;
+  if (['/', '/demo', '/consultations', '/switch-account', '/help/statements', '/help/arguments', '/privacy', '/reminders', '/admin', '/site-admin'].includes(pathname)) return true;
   if (/^\/accept\/[^/]+$/.test(pathname)) return true;
   if (['/help', '/help/participation', '/help/phases', '/help/reports', '/help/organizing', '/help/moderating'].includes(pathname)) return true;
   if (/^\/c\/[^/]+(?:\/(?:about|moderation-log|report|reveal|v|outputs\/[^/]+))?$/.test(pathname)) return true;

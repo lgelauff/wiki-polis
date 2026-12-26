@@ -8,6 +8,7 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {maintenanceCopy} from '../../maintenance';
 import {LegacyShell} from './legacy-shell';
+import {LogoutChoice} from './logout-choice';
 import {LoginPrompt, useFocusOnArrival} from './login-prompt';
 
 type Consultation = components['schemas']['ReminderSettingsConsultation'];
@@ -71,7 +72,7 @@ function Page({children}: {children: ReactNode}) {
 
 function NoReminders() {
   const msg = useMessage();
-  return <Page><p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, maxWidth: 520}}>{msg('reminder-settings-voucher')}</p></Page>;
+  return <LogoutChoice notice={msg('reminder-settings-voucher')} />;
 }
 
 function OwnReminderSettings({csrfToken, emailable}: {csrfToken: string; emailable: boolean}) {
