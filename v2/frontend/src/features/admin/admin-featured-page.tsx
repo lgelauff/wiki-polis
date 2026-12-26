@@ -226,8 +226,9 @@ function SelectedRow({
  *  disagree and pass counts are all withheld (null), so the share cannot be worked back from
  *  the counts (#233); only the total stays. Otherwise the share is a whole percent, marked at
  *  the mark share. The server applies the floor and rounds; the page only shows the result. */
-function CandidateRow({candidate, guidance, pending, onConfirm}: {
+function CandidateRow({candidate, guidance, rank, pending, onConfirm}: {
   candidate: Candidate;
+  rank: number | null;
   guidance: Workspace['guidance'];
   pending: boolean;
   onConfirm: () => void;
@@ -243,6 +244,7 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
   </>;
   return (
     <tr>
+      {rank !== null && <td className="admin-num">{rank}</td>}
       <td className="admin-num">{displayStatementNumber(candidate.statementId)}</td>
       <td>
         {candidate.text}
@@ -251,16 +253,16 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
       {/* A seed statement is marked with a check that names itself. */}
       <td>{candidate.seed && <span title={msg('featured-th-seed')} aria-label={msg('featured-th-seed')} role="img">✓</span>}</td>
       <td className="admin-num">{count(candidate.votes.agree)}</td>
-      <td className="admin-num">{count(candidate.votes.disagree)}</td>
       <td className="admin-num">{count(candidate.votes.pass)}</td>
+      <td className="admin-num">{count(candidate.votes.disagree)}</td>
       <td className="admin-num">{candidate.votes.total}</td>
-      <td className="admin-num">
+      {rank === null && <td className="admin-num">
         {agreementPercent === null
           ? few
           : percentage(agreementPercent, {digits: 0})}
         {/* A high agree share is marked with a symbol that names itself. */}
         {agreementMarked && <> <span title={markLabel} aria-label={markLabel} role="img">▲</span></>}
-      </td>
+      </td>}
       <td>
         <button type="button" className="admin-row__text-button" disabled={pending} onClick={onConfirm}
           aria-label={rowName(msg('featured-btn-confirm'), `#${displayStatementNumber(candidate.statementId)}`)}>
@@ -268,6 +270,76 @@ function CandidateRow({candidate, guidance, pending, onConfirm}: {
         </button>
       </td>
     </tr>
+  );
+}
+
+type View = 'all' | 'clearMajority' | 'strongMajority' | 'divided';
+
+/** The server orders the eligible statement IDs. Changing the view is a local read,
+ *  independent of confirmation. The existing Agreement column excludes no opinion,
+ *  so only show it on the unranked list. */
+function FeaturedCandidates({candidates, guidance, pending, onConfirm}: {
+  candidates: Candidate[];
+  guidance: Workspace['guidance'];
+  pending: boolean;
+  onConfirm: (id: number) => void;
+}) {
+  const msg = useMessage();
+  const percentage = usePercentFormat();
+  const percent = (n: number) => percentage(n, {digits: 0});
+  const noteId = useId();
+  const [view, setView] = useState<View>('all');
+  const {advice} = guidance;
+  const {clearMajorityPercent: line, marginPoints} = advice;
+  const ranked = view !== 'all';
+  const byId = new Map(candidates.map((row) => [row.statementId, row]));
+  const rows = ranked ? advice[view].flatMap((id) => byId.get(id) ?? []) : candidates;
+  const rule = {
+    all: msg('featured-agreement-note', guidance.agreementFloor),
+    clearMajority: msg('featured-advice-clear-rule', percent(line), percent(line - marginPoints), percent(line + marginPoints)),
+    strongMajority: msg('featured-advice-strong-rule'),
+    divided: msg('featured-advice-divided-rule'),
+  }[view];
+
+  return (
+    <>
+      <h2>{msg('featured-suggestions-heading')}</h2>
+      {!candidates.length ? <p className="admin-empty">{msg('featured-suggestions-empty')}</p> : <>
+        <label className="admin-sort">
+          {msg('featured-advice-label')}
+          <select value={view} aria-describedby={noteId} onChange={(event) => setView(event.target.value as View)}>
+            <option value="all">{msg('featured-advice-all')}</option>
+            <option value="clearMajority">{msg('featured-advice-clear')}</option>
+            <option value="strongMajority">{msg('featured-advice-strong')}</option>
+            <option value="divided">{msg('featured-advice-divided')}</option>
+          </select>
+        </label>
+        <p className="admin-note" id={noteId} aria-live="polite">
+          {rule}
+          {ranked && <> {msg('featured-advice-minimum', advice.minimumResponses, guidance.agreementFloor)}</>}
+        </p>
+        {!rows.length ? <p className="admin-empty" role="status">{msg('featured-advice-empty')}</p> : (
+          <div className="admin-table-wrap">
+            <table className="admin-table" aria-describedby={noteId}>
+              <thead><tr>
+                {ranked && <th className="admin-num">{msg('featured-advice-rank')}</th>}
+                <th>{msg('featured-th-number')}</th><th>{msg('featured-th-text')}</th><th>{msg('featured-th-seed')}</th>
+                <th className="admin-num">{msg('featured-th-agree')}</th><th className="admin-num">{msg('report-col-no-opinion')}</th>
+                <th className="admin-num">{msg('featured-th-disagree')}</th><th className="admin-num">{msg('featured-th-votes')}</th>
+                {!ranked && <th className="admin-num">{msg('featured-th-agreement')}</th>}
+                <th>{msg('admin-th-actions')}</th>
+              </tr></thead>
+              <tbody>
+                {rows.map((candidate, i) => (
+                  <CandidateRow key={candidate.statementId} candidate={candidate} guidance={guidance}
+                    rank={ranked ? i + 1 : null} pending={pending} onConfirm={() => onConfirm(candidate.statementId)} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </>}
+    </>
   );
 }
 
@@ -287,7 +359,6 @@ export function AdminFeaturedPage({conversationId, csrfToken}: {
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const manualErrorId = useId();
-  const agreementNoteId = useId();
   function refresh() {
     void queryClient.invalidateQueries({queryKey: options.queryKey});
   }
@@ -354,36 +425,9 @@ export function AdminFeaturedPage({conversationId, csrfToken}: {
 
         {/* Without the statistics database there are no suggestions: the section is left
             out rather than shown with a note about configuration. Adding by number still works. */}
-        {data.dataAvailability.candidates && <h2>{msg('featured-suggestions-heading')}</h2>}
-        {!data.dataAvailability.candidates ? null : data.candidates.length === 0 ? (
-          <p className="admin-empty">{msg('featured-suggestions-empty')}</p>
-        ) : (
-          // A table: the response counts are compared down the columns.
-          <>
-          <p className="admin-note" id={agreementNoteId}>{msg('featured-agreement-note', data.guidance.agreementFloor)}</p>
-          <div className="admin-table-wrap">
-          <table className="admin-table" aria-describedby={agreementNoteId}>
-            <thead><tr>
-              <th>{msg('featured-th-number')}</th><th>{msg('featured-th-text')}</th><th>{msg('featured-th-seed')}</th>
-              <th className="admin-num">{msg('featured-th-agree')}</th><th className="admin-num">{msg('featured-th-disagree')}</th>
-              <th className="admin-num">{msg('conv-vote-pass')}</th><th className="admin-num">{msg('featured-th-votes')}</th>
-              <th className="admin-num">{msg('featured-th-agreement')}</th>
-              <th>{msg('admin-th-actions')}</th>
-            </tr></thead>
-            <tbody>
-              {data.candidates.map((candidate) => (
-                <CandidateRow
-                  key={candidate.statementId}
-                  candidate={candidate}
-                  guidance={data.guidance}
-                  pending={selection.isPending}
-                  onConfirm={() => select(candidate.statementId, 'system')}
-                />
-              ))}
-            </tbody>
-          </table>
-          </div>
-          </>
+        {data.dataAvailability.candidates && (
+          <FeaturedCandidates candidates={data.candidates} guidance={data.guidance}
+            pending={selection.isPending} onConfirm={(id) => select(id, 'system')} />
         )}
 
         <h2>{msg('featured-addnumber-heading')}</h2>

@@ -227,38 +227,6 @@ _STATEMENT_FLAGS_SQL = """
     WHERE z.zinvite = %s AND c.tid = %s
 """
 
-_FEATURED_CANDIDATES_SQL = """
-    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
-    vote_stats AS (
-      SELECT
-        v.tid,
-        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote = -1)::int  AS n_agree,
-        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  1)::int  AS n_disagree,
-        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  0)::int  AS n_pass,
-        COUNT(DISTINCT v.pid)::int                            AS n_votes
-      FROM votes_latest_unique v, z WHERE v.zid = z.zid GROUP BY v.tid
-    )
-    SELECT
-      c.tid,
-      c.txt,
-      c.is_seed,
-      COALESCE(vs.n_agree,    0) AS n_agree,
-      COALESCE(vs.n_disagree, 0) AS n_disagree,
-      COALESCE(vs.n_pass,     0) AS n_pass,
-      COALESCE(vs.n_votes,    0) AS n_votes
-    FROM comments c
-    JOIN z ON c.zid = z.zid
-    LEFT JOIN vote_stats vs ON c.tid = vs.tid
-    -- A meta statement asks about the participant, not the topic: never featured (#415).
-    WHERE c.active = TRUE AND c.mod >= 0 AND c.is_meta = FALSE
-    ORDER BY
-      c.is_seed DESC,
-      (COALESCE(vs.n_votes, 0) - COALESCE(vs.n_pass, 0) >= 3) DESC,
-      COALESCE(vs.n_agree, 0)::float
-        / NULLIF(COALESCE(vs.n_votes, 0) - COALESCE(vs.n_pass, 0), 0) DESC NULLS LAST
-    LIMIT %s
-"""
-
 # The Polis system account (Q173, owner 2026-12-12). Proto creates every Polis
 # conversation with one system account, the conversation's owner (conversations.owner).
 # Seeding a statement through the moderator path casts an author pass from the owner's
@@ -274,6 +242,38 @@ def _not_system_account(pid: str, zid: str) -> str:
         f' WHERE sc.zid = {zid} AND sp.pid = {pid})'
     )
 
+
+# Rank the complete Explore list. A seed's automatic pass must not move a
+# statement over the response minimum, or change the share used by the report.
+_FEATURED_CANDIDATES_SQL = f"""
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    vote_stats AS (
+      SELECT
+        v.tid,
+        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote = -1)::int  AS n_agree,
+        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  1)::int  AS n_disagree,
+        COUNT(DISTINCT v.pid) FILTER (WHERE v.vote =  0)::int  AS n_pass,
+        COUNT(DISTINCT v.pid)::int                            AS n_votes
+      FROM votes_latest_unique v, z
+      WHERE v.zid = z.zid AND {_not_system_account('v.pid', 'v.zid')}
+      GROUP BY v.tid
+    )
+    SELECT
+      c.tid,
+      c.txt,
+      c.is_seed,
+      COALESCE(vs.n_agree,    0) AS n_agree,
+      COALESCE(vs.n_disagree, 0) AS n_disagree,
+      COALESCE(vs.n_pass,     0) AS n_pass,
+      COALESCE(vs.n_votes,    0) AS n_votes
+    FROM comments c
+    JOIN z ON c.zid = z.zid
+    LEFT JOIN vote_stats vs ON c.tid = vs.tid
+    -- A meta statement asks about the participant, not the topic: never featured (#415).
+    WHERE c.active = TRUE AND c.mod = 1 AND c.is_meta = FALSE
+    ORDER BY c.tid
+    LIMIT %s
+"""
 
 # Per-statement vote counts for a Phase 6 (informed voting) conversation.
 # Uses votes_latest_unique (one vote per participant per statement) — the same
@@ -1226,11 +1226,11 @@ class PolisServerClient:
         return pending, approved, hidden
 
     def get_featured_candidates(self, zinvite: str,
-                                max_statements: int = 20) -> list[dict] | None:
+                                max_statements: int | None = None) -> list[dict] | None:
         """Return candidate statements for featuring, or None if unavailable.
 
         Each item: {tid, text, is_seed, n_agree, n_disagree, n_pass, n_votes}.
-        Seeds always appear first; remainder ranked by agree rate.
+        All approved, non-meta statements in Explore order by default.
         Returns None when db_url is absent or the query fails.
         """
         if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):

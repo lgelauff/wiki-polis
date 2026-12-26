@@ -3,6 +3,11 @@ import {http, HttpResponse} from 'msw';
 import type {components} from '../api/schema';
 import catalogue from '../../../i18n/en.json';
 
+export const emptyFeaturedAdvice: components['schemas']['AdminFeaturedWorkspace']['guidance']['advice'] = {
+  minimumResponses: 10, clearMajorityPercent: 70, marginPoints: 10,
+  clearMajority: [], strongMajority: [], divided: [],
+};
+
 type Role = 'moderator' | 'organizer';
 
 function lifecycleFixture(schedule = {canSchedule: true, scheduledAt: null as string | null, targetKey: null as string | null, targetLabel: null as string | null, frozen: false}): components['schemas']['AdminLifecycle'] {
@@ -142,7 +147,7 @@ export const handlers = [
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     selected: [{featuredId: 61, statementId: 12, text: 'An approved seed statement.', systemSuggested: true, provenance: null, arguments: [{id: 71, side: 'pro', body: 'A useful supporting argument.', proposerPseudonym: 'quiet-otter', hidden: false, createdAt: '2026-08-13T10:00:00Z'}]}],
     candidates: [{statementId: 13, text: 'A candidate preserving another viewpoint.', seed: false, votes: {agree: null, pass: null, disagree: null, total: 6, agreementPercent: null, agreementMarked: false}, provenance: null}],
-    dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false}, guidance: {recommendedCount: 15, note: 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
+    dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false}, guidance: {recommendedCount: 15, note: 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.', agreementFloor: 10, agreementMarkShare: 0.7, advice: emptyFeaturedAdvice}, capabilities: {manage: true, correctText: false},
     links: {self: '/api/v1/admin/conversations/7/featured-statements', lifecycle: '/admin/conversations/7'},
   }})),
   http.put(new URL('/api/v1/admin/conversations/7/featured-statements/:statementId', globalThis.location.origin).toString(), ({params}) => HttpResponse.json({data: {featuredId: 62, statementId: Number(params.statementId), changed: true, links: {featured: '/api/v1/admin/conversations/7/featured-statements'}}})),

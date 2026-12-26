@@ -303,3 +303,57 @@ def test_featured_split_is_shown_from_the_floor(admin_client, conversation):
         'agree': 7, 'pass': 0, 'disagree': 3, 'total': 10,
         'agreementPercent': 70, 'agreementMarked': True,
     }
+
+
+def _featured_advice(admin_client, conversation, responses):
+    server = MagicMock()
+    server.get_featured_candidates.return_value = [
+        {**_candidate(tid), 'n_agree': agree, 'n_pass': passed, 'n_disagree': disagree,
+         'n_votes': agree + passed + disagree}
+        for tid, agree, passed, disagree in responses
+    ]
+    with patch('app._polis_server_client', return_value=server):
+        data = admin_client.get(
+            f'/api/v1/admin/conversations/{conversation.id}/featured-statements',
+        ).get_json()['data']
+    assert data['selected'] == []
+    return data['guidance']['advice']
+
+
+def test_advice_ranks_both_sides_in_explore_order_and_counts_no_opinion(admin_client, conversation):
+    # Rows arrive out of order. 2 and 3 tie on 70% agree (14/20 and 7/10),
+    # and both edges of the 60–80% range count on either side.
+    responses = [
+        (7, 5, 10, 5), (6, 5, 0, 5), (5, 9, 0, 1), (4, 8, 0, 2),
+        (3, 7, 0, 3), (2, 14, 2, 4), (1, 2, 0, 8), (0, 6, 0, 4),
+        (8, 7, 1, 2),  # ten responses, but a withheld split: absent from every view
+    ]
+    advice = _featured_advice(admin_client, conversation, responses)
+    assert advice == {
+        'minimumResponses': 10, 'clearMajorityPercent': 70, 'marginPoints': 10,
+        'clearMajority': [2, 3, 0, 1, 4],
+        'strongMajority': [5, 4, 2, 3, 0, 6, 7, 1],
+        'divided': [6, 7, 0, 3, 2, 1, 4, 5],
+    }
+    assert _featured_advice(admin_client, conversation, reversed(responses)) == advice
+
+
+def test_advice_keeps_ten_response_minimum_even_with_a_lower_floor(
+    admin_client, conversation, app, monkeypatch,
+):
+    monkeypatch.setitem(app.config, 'REPORTING_MIN_TOTAL', 1)
+    advice = _featured_advice(admin_client, conversation, [(1, 6, 0, 3), (2, 7, 1, 2)])
+    assert advice['clearMajority'] == advice['strongMajority'] == advice['divided'] == [2]
+
+
+def test_advice_tracks_the_report_line_without_rounding(admin_client, conversation, monkeypatch):
+    from fractions import Fraction
+
+    from services import reporting_rules
+
+    monkeypatch.setattr(reporting_rules, 'CLEAR_MAJORITY_BANDED_SHARE', Fraction(3, 4))
+    advice = _featured_advice(admin_client, conversation, [
+        (0, 649, 0, 351), (1, 13, 0, 7), (2, 3, 0, 9), (3, 851, 0, 149),
+    ])
+    assert advice['clearMajorityPercent'] == 75
+    assert advice['clearMajority'] == [2, 1]

@@ -1657,7 +1657,20 @@
         "candidates": {"type": "array", "items": {"$ref": "#/components/schemas/AdminFeaturedCandidate"}},
         "dataAvailability": {"type": "object", "required": ["candidates"], "additionalProperties": false, "properties": {"candidates": {"type": "boolean"}}},
         "phase": {"type": "object", "required": ["argumentMappingActive", "informedVotingLive"], "additionalProperties": false, "properties": {"argumentMappingActive": {"type": "boolean"}, "informedVotingLive": {"type": "boolean"}}},
-        "guidance": {"type": "object", "required": ["recommendedCount", "note", "agreementFloor", "agreementMarkShare"], "additionalProperties": false, "properties": {"recommendedCount": {"type": "integer", "minimum": 1}, "note": {"type": "string"}, "agreementFloor": {"type": "integer", "minimum": 1}, "agreementMarkShare": {"type": "number", "minimum": 0, "maximum": 1}}},
+        "guidance": {"type": "object", "required": ["recommendedCount", "note", "agreementFloor", "agreementMarkShare", "advice"], "additionalProperties": false, "properties": {
+          "recommendedCount": {"type": "integer", "minimum": 1},
+          "note": {"type": "string"},
+          "agreementFloor": {"type": "integer", "minimum": 1},
+          "agreementMarkShare": {"type": "number", "minimum": 0, "maximum": 1},
+          "advice": {"type": "object", "description": "Ranked candidate statement IDs by goal. Only visible splits meeting the response minimum, with ties in statement order. Every response counts, including no opinion.", "required": ["minimumResponses", "clearMajorityPercent", "marginPoints", "clearMajority", "strongMajority", "divided"], "additionalProperties": false, "properties": {
+            "minimumResponses": {"type": "integer", "minimum": 1},
+            "clearMajorityPercent": {"type": "integer", "minimum": 0, "maximum": 100},
+            "marginPoints": {"type": "integer", "minimum": 0, "maximum": 100},
+            "clearMajority": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+            "strongMajority": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+            "divided": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+          }}
+        }},
         "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},

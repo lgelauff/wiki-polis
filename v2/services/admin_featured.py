@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import timezone
+from fractions import Fraction
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -53,6 +54,47 @@ def agreement(agree: int, disagree: int, *, floor: int, mark_share: float) -> tu
     services.reporting_rules.agreement.
     """
     return reporting_rules.agreement(agree, disagree, floor=floor, mark_share=mark_share)
+
+
+_MIN_ADVICE_RESPONSES = 10
+_MAJORITY_MARGIN_POINTS = 10
+
+
+def _selection_advice(candidates: list[dict]) -> dict:
+    """Rank the visible Explore counts, including no opinion in every denominator.
+
+    Compute from the projected rows so even the order cannot disclose a withheld
+    split. Exact fractions keep both edges inclusive and equal scores tied. The
+    second sort key is Explore order (statement number), independent of fetch order.
+    """
+    line = reporting_rules.CLEAR_MAJORITY_BANDED_SHARE
+    margin = Fraction(_MAJORITY_MARGIN_POINTS, 100)
+    near, strong, divided = [], [], []
+    for row in candidates:
+        votes = row['votes']
+        total = votes['total']
+        if total < _MIN_ADVICE_RESPONSES or votes['agree'] is None:
+            continue
+        tid = row['statementId']
+        agree = Fraction(votes['agree'], total)
+        disagree = Fraction(votes['disagree'], total)
+        distance = min(abs(agree - line), abs(disagree - line))
+        if distance <= margin:
+            near.append((distance, tid))
+        strong.append((-agree, tid))
+        divided.append((abs(agree - disagree), tid))
+
+    def ordered(scores):
+        return [tid for _, tid in sorted(scores)]
+
+    return {
+        'minimumResponses': _MIN_ADVICE_RESPONSES,
+        'clearMajorityPercent': int(line * 100),
+        'marginPoints': _MAJORITY_MARGIN_POINTS,
+        'clearMajority': ordered(near),
+        'strongMajority': ordered(strong),
+        'divided': ordered(divided),
+    }
 
 
 def build_featured_workspace(
@@ -139,6 +181,7 @@ def build_featured_workspace(
             'note': 'Preserve meaningful viewpoints; agreement percentage is descriptive, not a selection score.',
             'agreementFloor': agreement_floor,
             'agreementMarkShare': agreement_mark_share,
+            'advice': _selection_advice(projected_candidates),
         },
         # Correcting a statement's text (#600): organizers and site admins, between the
         # voting rounds and before the informed vote exists.

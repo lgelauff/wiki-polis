@@ -257,8 +257,15 @@ def test_featured_candidates_expose_passes_and_total_votes():
     )
     row = (7, 'Candidate', False, 4, 2, 3, 9)
 
-    with patch.object(client, '_pg_query', return_value=[row]):
+    with patch.object(client, '_pg_query', return_value=[row]) as query:
         candidates = client.get_featured_candidates('abc123')
+
+    # LIMIT NULL is unbounded in PostgreSQL. Otherwise seeds and high-agreement
+    # rows would crowd out divided statements before the advice sees them.
+    sql, params, _ = query.call_args.args
+    assert params == ('abc123', None)
+    assert 'c.active = TRUE AND c.mod = 1 AND c.is_meta = FALSE' in sql
+    assert 'ORDER BY c.tid' in sql
 
     assert candidates == [{
         'tid': 7,

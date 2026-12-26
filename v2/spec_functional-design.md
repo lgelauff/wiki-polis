@@ -253,9 +253,13 @@ These toggles default to off. The guided "Move on" flow follows the selected rou
 
 Featured statements are the statements that appear in the argument mapping tab. They are not surfaced anywhere else in the conversation.
 
-The system suggests which statements to feature based on cluster analysis — for example, statements that most strongly divide clusters, or that are most representative of a specific cluster's position. The admin reviews these suggestions and confirms or dismisses each one. Admins can also manually feature a statement regardless of the system's suggestions.
+An organizer chooses statements from the approved Explore statements or adds one by number. Nothing is selected automatically. Three optional views rank the statements using Explore responses, including no opinion (#726).
 
-This keeps curation grounded in the data rather than editorial intuition, while preserving admin control over what enters the argument layer.
+- **Is there a clear majority?** List statements whose agree or disagree share is within 10 percentage points of the report’s 70% line, closest first.
+- **Aim for a strong majority.** List the highest agree shares first.
+- **Learn why people disagree.** List the smallest gaps between agree and disagree shares first.
+
+Each list requires at least 10 responses and a visible breakdown under the reporting floor. The system account’s automatic seed response does not count. Ties follow Explore statement number. Confirmed statements stay in their own list.
 
 ---
 
