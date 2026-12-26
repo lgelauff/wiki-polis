@@ -650,7 +650,22 @@ export async function deleteAdminFeaturedSelection(
   ))).data;
 }
 
-/** Correct a typo in a featured statement between the voting rounds (#600). */
+/** Correct spelling or grammar in an approved statement (#757). */
+export async function putAdminStatementText(
+  conversationId: number,
+  statementId: number,
+  body: components['schemas']['AdminFeaturedTextRequest'],
+  csrfToken: string,
+) {
+  return (await requireApiData(api.PUT(
+    '/admin/conversations/{conversationId}/statements/{statementId}/text',
+    {
+      params: {path: {conversationId, statementId}}, body,
+      headers: {'X-CSRFToken': csrfToken},
+    },
+  ))).data;
+}
+
 export async function putAdminFeaturedText(
   conversationId: number,
   featuredId: number,

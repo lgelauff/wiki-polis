@@ -185,8 +185,8 @@ global-admin-only, except two reads: the admin home (any role in at least one co
 and the eligibility policies (organizer of at least one). Conversation-scoped acts are
 moderator-or-better, and some routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
-settings, statement-moderation policy, Phase 6 initialization, adding or removing
-invitations, the five access-code writes, publishing the final report (early or at the end)
+settings, statement-moderation policy, statement corrections, Phase 6 initialization,
+adding or removing invitations, the five access-code writes, publishing the final report (early or at the end)
 and the report preview (owner, 2026-12-20). Scheduling a transition is a phase control
 like moving on, so an organizer may do it (`_set_admin_schedule_api_payload`; the
 lifecycle's `canSchedule` is true only for a caller who can organize). Pausing, archiving
@@ -251,7 +251,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-statements` | GET | moderator | moderator or global admin | `_admin_featured_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-statements/<int:statement_id>` | PUT | moderator | moderator or global admin | `_select_admin_featured_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>` | DELETE | moderator | moderator or global admin | `_remove_admin_featured_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | PUT | organizer | organizer of this consultation or global admin (not a moderator), and only between the voting rounds before the informed vote exists (409 otherwise) | `_correct_admin_featured_text_api_payload` |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | PUT | organizer | organizer or site admin, approved statement in this consultation, any phase | `_correct_admin_statement_text_api_payload` |
+| `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/text` | PUT | organizer | organizer or site admin, approved statement in this consultation, any phase. Requires verified moderation status. No edits to votes or stored reports | `_correct_admin_statement_text_api_payload` |
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | PUT | moderator | moderator or global admin | `_set_admin_featured_argument_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | DELETE | moderator | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/flags` | GET | moderator | moderator or global admin | `_admin_flag_queue_api_payload` (app.py) |

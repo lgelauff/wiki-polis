@@ -22,6 +22,7 @@ import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {useRowFocus} from './admin-row-focus';
+import {useStatementCorrection} from './statement-correction';
 import {StatementActions} from './admin-statement-actions';
 import {FamilyContext, StatementProvenance, familyIndent} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
@@ -114,9 +115,11 @@ function sortStatements(rows: Statement[], all: Statement[], sort: Sort): BasedO
  *  suffix (what "↳ #N", Featured's add by number and "Corrects statement #" refer to),
  *  where it came from, its votes and what can be done to it. The row's id is the target of
  *  "↳ #N" on the rows derived from it. */
-function StatementRow({conversationId, statement, depth, context, sourceShown, csrfToken, move, onMeta, onError}: {
+function StatementRow({conversationId, slug, canCorrect, statement, depth, context, sourceShown, csrfToken, move, onMeta, onError}: {
   conversationId: number;
   statement: Statement;
+  slug: string;
+  canCorrect: boolean;
   depth: number;
   context: Statement | null;
   sourceShown: boolean;
@@ -126,6 +129,10 @@ function StatementRow({conversationId, statement, depth, context, sourceShown, c
   onError: (message: string) => void;
 }) {
   const msg = useMessage();
+  const correction = useStatementCorrection({
+    conversationId, slug, csrfToken, canCorrect: canCorrect && statement.moderation === 'approved',
+    statementId: statement.id, initialText: statement.text,
+  });
   // Once someone else has responded, a meta change is said first and confirmed (2026-11-07).
   const [confirming, setConfirming] = useState(false);
   const meta = useMutation({
@@ -201,10 +208,11 @@ function StatementRow({conversationId, statement, depth, context, sourceShown, c
         conversationId={conversationId}
         csrfToken={csrfToken}
         withUnmoderate
-        leading={toggle}
+        leading={<>{toggle}{correction.button}</>}
         onMoved={move}
         onError={(error) => onError(moderationError(msg, error))}
       />
+      {correction.editor}
       {confirming && (
         <div className="admin-row__note" role="alert">
           <p>{msg('stmts-meta-warn-responses', displayStatementNumber(statement.id))}</p>
@@ -499,6 +507,8 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                 key={statement.id}
                 conversationId={conversationId}
                 statement={statement}
+                slug={data.conversation.slug}
+                canCorrect={data.capabilities.correctText === true}
                 depth={depth}
                 context={context}
                 sourceShown={!!statement.provenance
