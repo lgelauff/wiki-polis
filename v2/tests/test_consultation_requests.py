@@ -66,6 +66,7 @@ def test_approval_is_atomic_and_cannot_be_replayed(client, participant, admin_pa
         assert client.post(CREATE, json={**body, 'slug': 'replay'}).status_code == 409
         create.assert_not_called()
     assert AuditEvent.query.filter_by(operation='consultation_request.approve').count() == 1
+    assert AuditEvent.query.filter_by(operation='role.grant', conversation_id=created.id).count() == int(grant)
 
 
 def test_failed_creation_leaves_request_actionable(client, participant, admin_participant, conversation):
