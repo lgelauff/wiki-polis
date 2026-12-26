@@ -361,10 +361,10 @@ def test_similarity_has_its_own_ceiling_without_spending_the_submission_budget(l
     assert client.post(root + 'statements', json={}).status_code == 400
 
 
-def test_thirty_full_draft_checks_share_one_budget(limited_app):
+def test_twenty_four_full_draft_checks_share_one_budget(limited_app):
     client = limited_app.test_client()
     check = '/api/v1/conversations/example/statement-checks/'
-    for _ in range(30):
-        for name in ('contact', 'question', 'framing', 'similar'):
+    for _ in range(24):
+        for name in ('contact', 'question', 'framing', 'topic', 'similar'):
             assert client.post(check + name, json={}).status_code == 400
     assert client.post(check + 'question', json={}).status_code == 429

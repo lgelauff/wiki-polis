@@ -696,13 +696,30 @@ test('privacy and phrasing are optional tips and never silently change a submiss
   await waitFor(() => expect(posted).toEqual([draft]));
 });
 
+test('topic advice leaves the original intact until the author chooses the edited text', async () => {
+  const draft = 'Dr Lane, please consider longer opening hours.';
+  const {field, heading, posted} = await openCheckStep({
+    topic: {noticed: true, suggestion: 'please consider longer opening hours.'},
+  }, draft);
+  expect(heading).toHaveAccessibleName('(conv-check-topic)');
+  expect(field).toHaveValue(draft);
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit-suggestion)'}));
+  const replacement = 'The library should stay open later.';
+  fireEvent.change(screen.getByLabelText('(conv-check-edit-suggestion)'), {target: {value: replacement}});
+  expect(field).toHaveValue(draft);
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-use)'}));
+  expect(field).toHaveValue(replacement);
+  expect(field).toHaveFocus();
+  expect(posted).toEqual([]);
+});
+
 test.each(['saved', 'switch', 'unavailable'])('skips all optional requests with checks off or unknown (%s)', async (mode) => {
   const requests: string[] = [];
   serve(workspace, {
     ...explore,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true},
     newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
-    statementChecks: ['question', 'similar'],
+    statementChecks: ['question', 'framing', 'contact', 'topic', 'similar'],
   });
   const preferences = (choice: boolean) => HttpResponse.json({data: {
     writingTips: {default: true, choice: null}, statementChecks: {default: true, choice},

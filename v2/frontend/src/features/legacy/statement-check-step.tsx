@@ -18,6 +18,7 @@ const MESSAGES: Record<Criterion, string> = {
   question: 'conv-check-question',
   framing: 'conv-check-framing',
   contact: 'conv-check-contact',
+  topic: 'conv-check-topic',
   label: 'conv-check-label',
   'one-claim': 'conv-check-one-claim',
   neutral: 'conv-check-neutral',

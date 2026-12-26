@@ -126,8 +126,9 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 
 Draft checks run in parallel. The browser allows **four seconds for the whole group**,
 keeps completed hints and drops timed-out or refused checks. Submit has a separate
-budget of 20 requests per minute. At most four checks currently run per draft, so
-120 requests allow 30 complete checks per minute, including ten extra editing passes.
+budget of 20 requests per minute. English, Dutch and French offer up to five checks
+(question, framing, contact details, topic and optional similarity). The shared 120
+requests allow 24 complete passes per minute, or 30 when similarity is disabled.
 Only similarity reads other statements. Its own ceiling of 30 per minute prevents
 one client spending the entire 120 on comparisons (#694).
 
@@ -147,8 +148,9 @@ The draft never goes to the statistics database. The query reads no votes.
   immediately because an older statement cannot win a tie.
 
 From `v2`, run `python -m tools.benchmark_draft_checks`. The table shows median CPU
-milliseconds over three runs on one development machine using Python 3.12. Inputs
-are synthetic. Near-matches differ in the last seven characters of a 280-character
+milliseconds over three runs on one development machine using Python 3.12. The
+historical measurements predate the topic check. Current English runs include four
+local checks. Inputs are synthetic. Near-matches differ in the last seven characters of a 280-character
 draft. The benchmark includes generating the candidate rows but excludes HTTP and
 database time. It does not measure concurrent production capacity.
 

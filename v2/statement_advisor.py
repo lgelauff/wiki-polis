@@ -67,7 +67,7 @@ _CLAIM_CUES = re.compile(
     re.IGNORECASE,
 )
 # Coordinating/subordinating cues that can join two independent claims.
-_COMPOUND_SPLIT = re.compile(r"\b(and|but|because|whereas|while|;)\b", re.IGNORECASE)
+_COMPOUND_SPLIT = re.compile(r"(\b(?:and|but|because|whereas|while)\b|;)", re.IGNORECASE)
 
 # Loaded / evaluative language that biases toward an answer (neutrality).
 _LOADED_TERMS = {
@@ -76,10 +76,15 @@ _LOADED_TERMS = {
     "disgraceful", "silences", "silencing", "destroys", "destroying", "evil",
     "stupid", "idiotic", "blatant", "blatantly", "egregious",
 }
+# The same adjective can describe an observable defect or safety hazard.
+_LITERAL_USE = re.compile(
+    r"\b(?:broken\s+(?:links?|windows?|lights?)|corrupt\s+(?:files?|data)"
+    r"|toxic\s+(?:waste|chemicals?|substances?))\b", re.IGNORECASE,
+)
 # Vague aspiration cues with no falsifiable content (concreteness).
 _VAGUE_TERMS = {
     "better", "healthier", "healthy", "good", "great", "nicer", "improved",
-    "improve", "inclusive", "welcoming", "stronger", "more", "less",
+    "improve", "inclusive", "welcoming", "stronger",
 }
 # Absolute quantifiers that usually over-broaden a claim (scope).
 _ABSOLUTE_TERMS = {
@@ -110,8 +115,7 @@ _PERSONAL_PRONOUNS = {"i", "you", "he", "she", "it", "we", "they"}
 
 
 def _short_label(words: list[str]) -> bool:
-    return (len(words) == 2 and words[0] not in _PERSONAL_PRONOUNS
-            and _NOUN_ENDING.fullmatch(words[1]) is not None)
+    return len(words) == 2 and _NOUN_ENDING.fullmatch(words[1]) is not None
 
 
 def _title_case(text: str) -> bool:
@@ -130,7 +134,7 @@ def looks_like_title(text: str, words: list[str] | None = None) -> bool:
     if not stripped or not stripped[-1].isalnum() or _CLAIM_CUES.search(stripped):
         return False
     words = _words(stripped) if words is None else words
-    return bool(words and (
+    return bool(words and words[0] not in _PERSONAL_PRONOUNS and (
         _title_case(stripped)
         or _TITLE_OPENERS.match(stripped)
         or _short_label(words)
@@ -168,7 +172,9 @@ def _check_atomicity(text: str) -> Flag:
 
 
 def _check_neutrality(text: str, words: list[str]) -> Flag:
-    hits = sorted({w for w in words if w in _LOADED_TERMS})
+    if _LITERAL_USE.search(text):
+        words = _words(_LITERAL_USE.sub(" ", text))
+    hits = sorted(_LOADED_TERMS.intersection(words))
     if hits:
         return Flag(CheckId.NEUTRALITY, Severity.WARN,
                     f"Loaded phrasing ({', '.join(hits)}) may push toward an answer. Describe the situation neutrally.")
@@ -176,7 +182,8 @@ def _check_neutrality(text: str, words: list[str]) -> Flag:
 
 
 def _check_concreteness(text: str, words: list[str]) -> Flag:
-    has_vague = any(w in _VAGUE_TERMS for w in words)
+    # “We need more admins” identifies what to change. “We need more” does not.
+    has_vague = bool(_VAGUE_TERMS.intersection(words) or (words and words[-1] in {"more", "less"}))
     has_concrete = bool(re.search(r"\d", text)) or len(words) >= 12
     if has_vague and not has_concrete:
         return Flag(CheckId.CONCRETENESS, Severity.WARN,
