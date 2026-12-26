@@ -114,6 +114,7 @@ def build_admin_lifecycle(
             'targetKey': schedule['scheduled_target'],
             'targetLabel': schedule['scheduled_label'],
             'frozen': schedule['frozen'],
+            'closeStatementsEarly': bool(conversation.scheduled_close_statements),
         },
         'publicationReadiness': publication_readiness,
         'statistics': statistics,
@@ -295,7 +296,7 @@ def initialize_phase6(
 def set_phase_schedule(
     *, conversation, transition: dict | None, schedulable: bool,
     scheduled_at: datetime | None, frozen: bool, now: datetime,
-    clear_schedule, session, audit,
+    clear_schedule, session, audit, close_statements_early: bool = False,
 ) -> bool:
     """Converge the pending transition schedule on one desired representation."""
     current_at = conversation.scheduled_transition_at
@@ -322,6 +323,8 @@ def set_phase_schedule(
     # and only the cancel above stays open (a no-op there).
     if not conversation.active or not schedulable or transition is None:
         raise ScheduleUnavailable()
+    if close_statements_early and transition['source']['key'] != 'submission':
+        raise ScheduleUnavailable()
     if scheduled_at <= now:
         raise ScheduleInPast()
     target = transition['target']['key']
@@ -329,15 +332,18 @@ def set_phase_schedule(
         current_at != scheduled_at
         or conversation.scheduled_transition_target != target
         or bool(conversation.scheduled_transition_frozen) != frozen
+        or bool(conversation.scheduled_close_statements) != close_statements_early
     )
     if changed:
         conversation.scheduled_transition_at = scheduled_at
         conversation.scheduled_transition_target = target
         conversation.scheduled_transition_frozen = frozen
+        conversation.scheduled_close_statements = close_statements_early
         session.commit()
         audit(
             'phase.schedule.set', conv_id=conversation.id,
             target_type='phase', target_id=target, frozen=frozen,
+            close_statements_early=close_statements_early,
         )
     else:
         session.commit()

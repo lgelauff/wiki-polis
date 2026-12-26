@@ -633,6 +633,15 @@
   margin-top: 2px;
 }
 .schedule-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.schedule-close-statements {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-basis: 100%;
+  max-width: 46ch;
+  font-size: 13px;
+  cursor: pointer;
+}
 
 /* ── 8. Locked controls (explain-why) ───────────────────────────────────────*/
 

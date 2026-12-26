@@ -998,6 +998,7 @@
 	"adminconv-use-advanced": "Tells an admin to use Advanced mode to fix a custom phase state.",
 	"adminconv-admin-can-adjust": "Tells a non-admin that a site admin can fix the phase state.",
 	"adminconv-schedule-title": "Title of the schedule card. $1 is the name of the phase the transition is scheduled for.",
+	"adminconv-schedule-close-statements": "Optional checkbox when scheduling the end of Explore. It stops participants from adding new statements one day before the end. They can still vote and suggest new wordings for existing statements.",
 	"adminconv-no-schedule": "Shown when no transition is scheduled.",
 	"adminconv-frozen": "Appended when a scheduled transition is frozen.",
 	"adminconv-utc-timestamp": "Hidden label for the schedule datetime input.",

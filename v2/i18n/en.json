@@ -999,6 +999,7 @@
     "adminconv-use-advanced": "Use Advanced below to adjust.",
     "adminconv-admin-can-adjust": "A site admin can adjust this.",
     "adminconv-schedule-title": "Schedule wind-down to $1",
+    "adminconv-schedule-close-statements": "Close new statements 24 hours before Explore ends. Voting and rewording stay open.",
     "adminconv-no-schedule": "No scheduled transition set.",
     "adminconv-frozen": "frozen",
     "adminconv-utc-timestamp": "UTC timestamp",

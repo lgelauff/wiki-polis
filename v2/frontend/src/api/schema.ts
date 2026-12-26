@@ -2508,6 +2508,8 @@ export interface components {
             /** Format: date-time */
             scheduledAt: string | null;
             frozen: boolean;
+            /** @description On an Explore schedule only, close new statements once 24 hours before the transition. Defaults to false. */
+            closeStatementsEarly?: boolean;
         };
         AdminScheduleResponse: {
             data: {
@@ -2570,6 +2572,8 @@ export interface components {
                 scheduledAt: string | null;
                 targetKey: string | null;
                 targetLabel: string | null;
+                /** @description True while the early closure is pending. */
+                closeStatementsEarly?: boolean;
                 frozen: boolean;
             };
             publicationReadiness: {

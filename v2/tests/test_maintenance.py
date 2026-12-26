@@ -10,7 +10,7 @@ import maintenance
 from db import AdminRole, db
 from tests.conftest import login
 
-_EMPTY_RUN = {'fired': 0, 'aborted': 0, 'skipped': 0, 'failed': 0}
+_EMPTY_RUN = {'fired': 0, 'aborted': 0, 'statements_closed': 0, 'skipped': 0, 'failed': 0}
 _WRITE_METHODS = ('POST', 'PUT', 'PATCH', 'DELETE')
 
 

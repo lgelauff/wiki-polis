@@ -51,6 +51,17 @@ There are two ways to advance, both in the conversation's admin panel:
 
 **Pause / Resume** is separate from phases: it temporarily disables voting without starting the identity-reveal clock, and is fully reversible. Pausing before informed voting is a good way to buy time to re-invite participants.
 
+**Closing new statements before Explore ends.** To give participants time to vote on
+late proposals, tick **Close new statements 24 hours before Explore ends** when you set
+the transition time in Overview. Voting and rewording suggestions stay open. The
+scheduler checks every five minutes. If you set or unfreeze a schedule with less
+than a day left, it closes new statements on the next run.
+
+Moving the transition moves the deadline. Freezing or cancelling the transition also
+freezes or cancels a pending closure. Once the closure has run, changing the schedule
+won't reopen submissions. You can reopen them in **Settings → Basics**. The next
+scheduler run will respect that choice.
+
 **Seed statements lock.** You can add and import seed statements during Preparation and while Submission is on. Once any later phase is on and Submission is off, seeding is locked; turning Submission back on (global admin, advanced controls) reopens it. Once the conversation is closed, seeding is locked for good.
 
 The guards that block or warn on these transitions (hard and soft) are catalogued in [`spec_functional-design.md`](../v2/spec_functional-design.md#phase-control-and-transition-guards).

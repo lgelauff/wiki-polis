@@ -1675,6 +1675,7 @@ def _clear_scheduled_transition(conv) -> None:
     conv.scheduled_transition_at = None
     conv.scheduled_transition_target = None
     conv.scheduled_transition_frozen = False
+    conv.scheduled_close_statements = False
 
 
 def _normalise_utc(value: datetime | None) -> datetime | None:
@@ -1773,7 +1774,7 @@ def _process_due_scheduled_transitions(now: datetime | None = None) -> dict:
         Conversation.scheduled_transition_frozen.is_(False),
     ).order_by(Conversation.id).all()]
     db.session.rollback()                     # end the read; no row is held while we work
-    counts = {'fired': 0, 'aborted': 0, 'skipped': 0, 'failed': 0}
+    counts = {'fired': 0, 'statements_closed': 0, 'aborted': 0, 'skipped': 0, 'failed': 0}
     for conv_id in candidate_ids:
         try:
             counts[_process_one_scheduled_transition(conv_id, now)] += 1
@@ -1787,15 +1788,30 @@ def _process_due_scheduled_transitions(now: datetime | None = None) -> dict:
 def _process_one_scheduled_transition(conv_id: int, now: datetime) -> str:
     """Lock one conversation, re-check that its schedule is still due, act, and commit.
 
-    Returns 'fired', 'aborted' or 'skipped'. The re-check is what makes an overlapping run
+    Returns 'fired', 'statements_closed', 'aborted' or 'skipped'.
+    The re-check is what makes an overlapping run
     harmless: by the time it holds the lock, the first run has cleared or frozen the schedule.
     """
     conv = (Conversation.query.filter_by(id=conv_id)
             .with_for_update().populate_existing().first())
     scheduled_at = _normalise_utc(conv.scheduled_transition_at) if conv else None
     if (conv is None or not conv.active or conv.scheduled_transition_frozen
-            or scheduled_at is None or scheduled_at > now):
+            or scheduled_at is None):
         db.session.rollback()                 # release the lock; nothing to do
+        return 'skipped'
+    if scheduled_at > now:
+        # Keep the transition itself scheduled. Consume this option in the same commit
+        # as the closure, so an organizer can then reopen without the next run undoing it.
+        if conv.scheduled_close_statements and scheduled_at - now <= timedelta(hours=24):
+            ctx = _transition_context(conv)
+            if (_is_schedulable_transition(ctx) and ctx['source']['key'] == 'submission'
+                    and ctx['target']['key'] == conv.scheduled_transition_target):
+                conv.scheduled_close_statements = False
+                changed = update_new_statements_closed(
+                    conversation=conv, closed=True, session=db.session, audit=record_audit,
+                )
+                return 'statements_closed' if changed else 'skipped'
+        db.session.rollback()
         return 'skipped'
     ctx = _transition_context(conv)
     if (
@@ -6876,11 +6892,15 @@ def _set_admin_schedule_api_payload(conv_id: int, body: dict) -> dict:
     )
     if body['scheduledAt'] is not None and scheduled_at is None:
         raise ScheduleInPast()
+    # A scheduler run may have consumed the early closure or moved the phase.
+    # Resolve the transition only after locking and refreshing the conversation.
+    db.session.refresh(conv, with_for_update=True)
     context = _schedule_context(conv)
     changed = set_phase_schedule(
         conversation=conv, transition=context['transition'],
         schedulable=context['can_schedule'], scheduled_at=scheduled_at,
         frozen=body['frozen'], now=datetime.now(timezone.utc),
+        close_statements_early=body.get('closeStatementsEarly', False),
         clear_schedule=_clear_scheduled_transition,
         session=db.session, audit=record_audit,
     )
@@ -8775,6 +8795,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         click.echo(
             'Scheduled transitions: '
             f'{result["fired"]} fired, {result["aborted"]} aborted, '
+            f'{result["statements_closed"]} closed new statements, '
             f'{result["skipped"]} not due or already handled, {result["failed"]} failed.'
         )
         if result['failed']:

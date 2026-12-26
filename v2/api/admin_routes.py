@@ -1247,11 +1247,12 @@ def register_admin_routes(
     def put_admin_conversation_schedule(conversation_id: int):
         body = request.get_json(silent=True)
         if (not isinstance(body, dict)
-                or set(body) != {'scheduledAt', 'frozen'}
-                or body.get('scheduledAt') is not None
-                and not isinstance(body.get('scheduledAt'), str)
-                or not isinstance(body.get('frozen'), bool)
-                or body.get('scheduledAt') is None and body.get('frozen') is True):
+                or not {'scheduledAt', 'frozen'} <= set(body) <= {
+                    'scheduledAt', 'frozen', 'closeStatementsEarly'}
+                or body['scheduledAt'] is not None and not isinstance(body['scheduledAt'], str)
+                or not isinstance(body['frozen'], bool)
+                or not isinstance(body.get('closeStatementsEarly', False), bool)
+                or body['scheduledAt'] is None and (body['frozen'] or body.get('closeStatementsEarly'))):
             return error_response(
                 'validation_failed',
                 'Use a date-time and frozen state, or null to cancel.', 400,

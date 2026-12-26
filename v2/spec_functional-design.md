@@ -398,6 +398,12 @@ A conversation moves through a linear sequence of phases, each backed by a boole
 
 **Scheduled transitions.** An organizer or site admin can schedule a future phase advance (`scheduled_transition_at` / `scheduled_transition_target`); a Toolforge cron job (`phase-scheduler`, running `flask process-phase-schedules`) applies it. A pending schedule can be frozen or cancelled. An archived consultation has no schedules: archiving cancels a pending one, and a schedule cannot be set or frozen while the consultation is archived.
 
+When scheduling the end of Explore, the organizer can choose to close new participant
+statements 24 hours early. This is off by default. The first scheduler run in the final day
+sets the same flag as Settings → Basics. Votes and rewording suggestions stay open. A frozen
+or cancelled schedule cannot trigger the closure. The closure runs once, so an organizer
+can reopen submissions by hand without changing the phase schedule.
+
 **Closing is irreversible** and starts the identity-reveal clock. It does not happen automatically — a site admin explicitly publishes the final report as a deliberate action (organizers too *(decided 2026-12-20, in [#738](https://github.com/lgelauff/wiki-polis/issues/738))*).
 
 **Publishing early** ([#738](https://github.com/lgelauff/wiki-polis/issues/738)). In Featured selection and in Cleanup, "Publish the report" in the danger section ("Ending the consultation") is available before the Report phase. It takes the shorter route that ends at the current phase: from Featured selection `short_results`, from Cleanup `no_informed_vote`, and only when that route is shorter than the current one. The row names the rounds that will be dropped; it has the same readiness checklist and confirmation as publishing at the end, and warns that the dropped rounds can't be added back. Publishing early sets `phase_route` to the shorter route, moves to the Report phase and publishes in one step, exactly as at the end: the report filter is snapshotted and the identity-reveal clock starts. From then on the consultation is the shorter route in every respect: the report, its timeline and its method describe only the rounds that ran. The report preview linked from the row (`?route=`) shows the report as it would be published early. The audit log records `phase.route.shorten`, then `phase.advance` to the Report phase and `conversation.close`. Like publishing at the end, it is open to the consultation's organizers and to site admins (owner, 2026-12-20); a moderator gets neither the row nor the action.

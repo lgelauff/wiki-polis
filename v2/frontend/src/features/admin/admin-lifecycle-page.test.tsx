@@ -654,3 +654,42 @@ test('without an early route the Publish report row stays unavailable before the
   expect(within(link.closest<HTMLElement>('.danger-row')!).getByRole('button', {name: testMessages['adminconv-publish-report']!})).toBeDisabled();
   expect(screen.queryByRole('link', {name: FINAL_LINK})).toBeNull();
 });
+
+test('the Explore schedule lets organizers opt in to an early closure and keeps it when frozen', async () => {
+  serve({...lifecycle, schedule: {...lifecycle.schedule, canSchedule: true}});
+  const writes: unknown[] = [];
+  server.use(http.put(SCHEDULE_URL, async ({request}) => {
+    const body = await request.json() as components['schemas']['AdminScheduleRequest'];
+    writes.push(body);
+    return HttpResponse.json({data: {changed: true, lifecycle: {
+      ...lifecycle, schedule: {...lifecycle.schedule, canSchedule: true, ...body},
+    }}});
+  }));
+  const {container} = renderConsole();
+  const option = await screen.findByRole('checkbox', {
+    name: testMessages['adminconv-schedule-close-statements']!,
+  });
+  const card = within(container.querySelector<HTMLElement>('.schedule-card')!);
+  expect(option).not.toBeChecked();
+  fireEvent.change(card.getByLabelText(testMessages['adminconv-scheduled-aria']!), {target: {value: '2030-01-03T11:00'}});
+  fireEvent.click(option);
+  fireEvent.click(card.getByRole('button', {name: testMessages['adminconv-set']!}));
+  const freeze = await card.findByRole('button', {name: testMessages['adminconv-freeze']!});
+  expect(option).toBeChecked();
+  fireEvent.click(freeze);
+  await card.findByRole('button', {name: testMessages['adminconv-unfreeze']!});
+  expect(writes).toEqual([
+    {scheduledAt: '2030-01-03T11:00:00.000Z', frozen: false, closeStatementsEarly: true},
+    {scheduledAt: '2030-01-03T11:00:00.000Z', frozen: true, closeStatementsEarly: true},
+  ]);
+  expect(option).toBeChecked();
+});
+
+test('scheduling the end of Arguments has no early statement closure option', async () => {
+  serve({...lifecycle, phase: {...lifecycle.phase, transition: {
+    ...lifecycle.phase.transition!, source: {key: 'argument_mapping', label: 'Arguments'},
+  }}, schedule: {...lifecycle.schedule, canSchedule: true}});
+  renderConsole();
+  await screen.findByLabelText(testMessages['adminconv-scheduled-aria']!);
+  expect(screen.queryByRole('checkbox', {name: testMessages['adminconv-schedule-close-statements']!})).toBeNull();
+});
