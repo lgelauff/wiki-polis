@@ -64,7 +64,8 @@ export async function embedPhaseSymbols(html: string): Promise<string> {
   await Promise.all(Array.from(paths, async (path) => {
     try {
       const response = await fetch(path, {signal: AbortSignal.timeout(3000)});
-      if (response.ok) embedded.set(path, `url("data:image/svg+xml,${encodeURIComponent(await response.text())}")`);
+      // Base64 needs no quotes, so it cannot end an attribute wherever the address stood.
+      if (response.ok) embedded.set(path, `url(data:image/svg+xml;base64,${btoa(await response.text())})`);
     } catch {
       // Offline or too slow: the report matters more than its symbols.
     }

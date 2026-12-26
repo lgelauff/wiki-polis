@@ -301,8 +301,8 @@ test('the HTML file carries the phase symbols its styles use', async () => {
     style.remove();
   }
   expect(downloads[0]).not.toContain('/static/img/phases/');
-  const data = /--phase-symbol-url:\s*url\("data:image\/svg\+xml,([^"]+)"\)/.exec(downloads[0]!);
-  expect(decodeURIComponent(data![1]!)).toBe(svg);
+  const data = /--phase-symbol-url:\s*url\(data:image\/svg\+xml;base64,([^)]+)\)/.exec(downloads[0]!);
+  expect(atob(data![1]!)).toBe(svg);
 });
 
 test('a phase symbol that cannot be loaded keeps its address; the others are embedded', async () => {
@@ -313,5 +313,5 @@ test('a phase symbol that cannot be loaded keeps its address; the others are emb
   );
   // Without quotes, as the build writes them.
   const html = await embedPhaseSymbols(['explore', 'report', 'dataset'].map((name) => `url(/static/img/phases/${name}.svg)`).join(' '));
-  expect(html).toBe('url("data:image/svg+xml,%3Csvg%2F%3E") url(/static/img/phases/report.svg) url(/static/img/phases/dataset.svg)');
+  expect(html).toBe('url(data:image/svg+xml;base64,PHN2Zy8+) url(/static/img/phases/report.svg) url(/static/img/phases/dataset.svg)');
 });
