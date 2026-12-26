@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {useLocation} from 'react-router-dom';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
@@ -27,7 +27,7 @@ import {FamilyContext, StatementProvenance, familyIndent} from './admin-provenan
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
-import {countCharacters, fitsLimit} from '../../text-rules';
+import {StatementCounter, statementLength} from '../legacy/statement-length';
 import {displayStatementNumber, statementIdFromNumber} from '../../statement-number';
 
 type Workspace = components['schemas']['AdminStatementWorkspace'];
@@ -38,6 +38,30 @@ type Status = Statement['moderation'];
  *  belongs to the form; toasts are for row actions. */
 type Feedback = {id: number; error: boolean; message: string};
 
+
+type Advice = components['schemas']['AdminSeedAdviceResponse']['data']['advice'];
+const ADVICE_MESSAGES: Record<Advice[number]['checks'][number], string> = {
+  atomicity: 'conv-check-one-claim',
+  neutrality: 'conv-check-neutral',
+  concreteness: 'conv-check-specific',
+  scope: 'stmts-advice-scope',
+  form: 'stmts-advice-form',
+};
+
+/** Shown before anything is added. A blank line in an import takes a line
+ *  number in the box but no position in the submitted statements array. */
+function SeedAdvice({advice, rows}: {advice: Advice; rows?: {row: number}[]}) {
+  const msg = useMessage();
+  const note = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { note.current?.focus(); }, [advice]);
+  return <div className="admin-status">
+    <p tabIndex={-1} ref={note}>{msg('stmts-advice-intro')}</p>
+    <ul>{advice.map(({row, checks}) => <li key={row}>
+      {rows && <strong>{msg('stmts-advice-line', rows[row - 1]?.row ?? row)} </strong>}
+      {checks.map(check => msg(ADVICE_MESSAGES[check])).join(' ')}
+    </li>)}</ul>
+  </div>;
+}
 
 /** A form's result lines, at the form. */
 function FormFeedback({lines}: {lines: Feedback[]}) {
@@ -259,11 +283,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const [seedText, setSeedText] = useState('');
   // A seed over the limit is kept as typed, never cut (#558); Add waits until it fits.
-  const seedCharacters = countCharacters(seedText);
-  const seedOverLimit = Math.max(0, seedCharacters - 280);
-  // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
-  const seedFits = fitsLimit(seedText, 280);
-  const seedTooBig = !seedFits && seedOverLimit === 0 && seedCharacters > 0;
+  const seedLength = statementLength(seedText);
   const [derivedFrom, setDerivedFrom] = useState('');
   const [seedMeta, setSeedMeta] = useState(false);
   const [importText, setImportText] = useState('');
@@ -280,12 +300,16 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   }
 
   const seedMutation = useMutation({
-    mutationFn: () => postAdminSeedStatement(
+    mutationFn: (review: boolean) => postAdminSeedStatement(
       conversationId,
-      {text: seedText, derivedFromId: derivedFrom === '' ? null : statementIdFromNumber(Number(derivedFrom)), isMeta: seedMeta},
+      {text: seedText, derivedFromId: derivedFrom === '' ? null : statementIdFromNumber(Number(derivedFrom)), isMeta: seedMeta, review},
       csrfToken,
     ),
     onSuccess: (receipt) => {
+      if ('advice' in receipt) {
+        setSeedFeedback([]);
+        return;
+      }
       let error = false;
       let message = msg('flash-seed-added');
       if (receipt.provenanceRecorded === false) {
@@ -314,11 +338,18 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     },
   });
 
+  const seedAdvice = seedMutation.data && 'advice' in seedMutation.data ? seedMutation.data.advice : null;
+
   const importMutation = useMutation({
-    mutationFn: (statements: string[]) => postAdminStatementImport(
-      conversationId, {statements}, csrfToken,
+    gcTime: 0,
+    mutationFn: (body: components['schemas']['AdminStatementImportRequest']) => postAdminStatementImport(
+      conversationId, body, csrfToken,
     ),
     onSuccess: (receipt) => {
+      if ('advice' in receipt) {
+        setImportFeedback([]);
+        return;
+      }
       const messages: Omit<Feedback, 'id'>[] = [];
       const skipped = receipt.outcome.skippedExisting;
       const failed = receipt.outcome.failedUpstream;
@@ -343,6 +374,8 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     },
     onError: () => setImportFeedback(lines([{error: true, message: msg('adminconv-command-failed')}])),
   });
+
+  const importAdvice = importMutation.data && 'advice' in importMutation.data ? importMutation.data.advice : null;
 
   function moveStatement(statement: Statement, status: Status) {
     queryClient.setQueryData<Workspace>(options.queryKey, moveInWorkspace(statement, status));
@@ -374,24 +407,28 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
     announcer.announce(meta ? msg('flash-meta-marked', displayStatementNumber(statement.id)) : msg('flash-meta-unmarked', displayStatementNumber(statement.id)));
   }
 
+  const importRows = importText.split(/\r?\n/)
+    .map((text, index) => ({row: index + 1, text: text.trim()}))
+    .filter(({text}) => text);
+
   function submitImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const rows = importText.split(/\r?\n/)
-      .map((text, index) => ({row: index + 1, text: text.trim()}))
-      .filter(({text}) => text);
-    if (rows.length > data.seeding.maxStatementsPerImport) {
+    if (importMutation.isPending) return;
+    if (importRows.length > data.seeding.maxStatementsPerImport) {
       setImportFeedback(lines([{
         error: true,
-        message: msg('flash-import-rejected-rows', rows.length, data.seeding.maxStatementsPerImport),
+        message: msg('flash-import-rejected-rows', importRows.length, data.seeding.maxStatementsPerImport),
       }]));
       return;
     }
     const seen = new Set<string>();
     const errors: Omit<Feedback, 'id'>[] = [];
-    rows.forEach(({row, text}) => {
-      if (text.length > data.seeding.maxCharactersPerStatement) {
-        errors.push({error: true, message: msg('flash-import-row-error', row,
-          msg('stmts-import-too-long', text.length, data.seeding.maxCharactersPerStatement))});
+    importRows.forEach(({row, text}) => {
+      const length = statementLength(text, data.seeding.maxCharactersPerStatement);
+      if (length.invalid) {
+        errors.push({error: true, message: msg('flash-import-row-error', row, length.over
+          ? msg('stmts-import-too-long', length.count, data.seeding.maxCharactersPerStatement)
+          : msg('conv-composer-too-big'))});
       } else if (seen.has(text)) {
         errors.push({error: true, message: msg('flash-import-row-error', row, msg('stmts-import-duplicate'))});
       }
@@ -404,7 +441,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
       }]));
       return;
     }
-    importMutation.mutate(rows.map(({text}) => text));
+    importMutation.mutate({statements: importRows.map(({text}) => text), review: !importAdvice});
   }
 
   const needle = search.trim().toLowerCase();
@@ -524,7 +561,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
           <>
             <h2>{msg('stmts-seed-heading')}</h2>
             <div className="admin-form">
-              <form onSubmit={(event) => { event.preventDefault(); if (seedFits) seedMutation.mutate(); }}>
+              <form onSubmit={(event) => { event.preventDefault(); if (seedLength.fits && !seedMutation.isPending) seedMutation.mutate(!seedAdvice); }}>
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <label className="admin-field">{msg('stmts-seed-label')}
                   <textarea
@@ -533,9 +570,10 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                     id="seed-txt"
                     required
                     aria-describedby="seed-count"
-                    aria-invalid={seedOverLimit > 0 || seedTooBig || undefined}
+                    aria-invalid={seedLength.invalid || undefined}
+                    readOnly={seedMutation.isPending}
                     value={seedText}
-                    onChange={(event) => setSeedText(event.target.value)}
+                    onChange={(event) => { seedMutation.reset(); setSeedText(event.target.value); }}
                   />
                 </label>
                 <label className="admin-field admin-field--short">
@@ -558,9 +596,12 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                   />
                   {msg('stmts-seed-meta-label')}
                 </label>
+                {seedAdvice && <SeedAdvice advice={seedAdvice} />}
                 <div className="admin-form__actions">
-                  <button type="submit" className="admin-button admin-button--primary" disabled={seedMutation.isPending || !seedFits}>{msg('stmts-seed-submit')}</button>
-                  <span id="seed-count" className="admin-form__count">{seedOverLimit > 0 ? msg('conv-composer-over-limit', seedOverLimit) : seedTooBig ? msg('conv-composer-too-big') : `${seedCharacters} / 280`}</span>
+                  <button type="submit" className="admin-button admin-button--primary" disabled={seedMutation.isPending || !seedLength.fits}>
+                    {seedAdvice ? msg('stmts-advice-add') : msg('stmts-seed-submit')}
+                  </button>
+                  <StatementCounter id="seed-count" length={seedLength} />
                 </div>
                 <FormFeedback lines={seedFeedback} />
               </form>
@@ -574,13 +615,16 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
                   <textarea
                     name="statement_texts"
                     rows={8}
-                    maxLength={data.seeding.maxStatementsPerImport * (data.seeding.maxCharactersPerStatement + 1)}
+                    readOnly={importMutation.isPending}
                     value={importText}
-                    onChange={(event) => setImportText(event.target.value)}
+                    onChange={(event) => { importMutation.reset(); setImportText(event.target.value); }}
                   />
                 </label>
+                {importAdvice && <SeedAdvice advice={importAdvice} rows={importRows} />}
                 <div className="admin-form__actions">
-                  <button type="submit" className="admin-button admin-button--primary" disabled={importMutation.isPending}>{msg('stmts-import-submit')}</button>
+                  <button type="submit" className="admin-button admin-button--primary" disabled={importMutation.isPending}>
+                    {importAdvice ? msg('stmts-advice-import') : msg('stmts-import-submit')}
+                  </button>
                 </div>
                 <FormFeedback lines={importFeedback} />
               </form>

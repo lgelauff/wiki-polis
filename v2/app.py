@@ -150,7 +150,7 @@ from services.admin_statements import (
     StatementModerationUpstreamFailed,
     ModerationPolicySaveFailed, ModerationPolicyUpstreamFailed,
     ModerationPolicyVerificationUnavailable,
-    SeedImportValidationFailed, SeedStatementValidationFailed,
+    SeedAdvice, SeedImportValidationFailed, SeedStatementValidationFailed,
     StatementMetaUpstreamFailed,
     add_seed_statement, build_statement_workspace, import_seed_statements,
     moderate_statement, resolved_moderation_policy, set_statement_meta,
@@ -6745,6 +6745,7 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
     result = import_seed_statements(
         conversation=conv,
         candidates=body['statements'],
+        review=body.get('review', False),
         existing_buckets=existing,
         strip_formula_prefixes=strip_formula_prefixes,
         bulk_add_seeds=_polis_server_client().bulk_add_seeds,
@@ -6755,6 +6756,8 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
             'statement.seed_import', conv_id=conv.id, **detail,
         ),
     )
+    if isinstance(result, SeedAdvice):
+        return {'advice': result.findings}
     return {
         'outcome': {
             'imported': result.imported,
@@ -6780,6 +6783,7 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
         conversation=conv,
         text=body['text'],
         derived_from_id=body['derivedFromId'],
+        review=body.get('review', False),
         statement_text_map=_statement_text_map,
         add_seed=_polis_server_client().add_seed,
         record_provenance=record_statement_provenance,
@@ -6809,6 +6813,8 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
             target_type='statement', target_id=statement_id, meta=True,
         ),
     )
+    if isinstance(result, SeedAdvice):
+        return {'advice': result.findings}
     return {
         'statementId': result.statement_id,
         'derivedFromId': result.derived_from_id,

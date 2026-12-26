@@ -348,7 +348,7 @@ test('the seed form can add a meta statement, and says when the mark failed', as
   fireEvent.submit(text.closest('form')!);
 
   await waitFor(() => expect(bodies).toEqual([
-    {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true},
+    {text: 'I would stand as a candidate', derivedFromId: null, isMeta: true, review: true},
   ]));
   expect(await screen.findByText(m('flash-seed-added-meta-failed', 43))).toBeVisible();
 });
@@ -434,4 +434,61 @@ test('an organizer can correct an approved nonfeatured statement in place', asyn
   fireEvent.click(screen.getByRole('button', {name: new RegExp(m('admin-moderation-state-unmoderated'))}));
   expect(await screen.findByText('Statement text 14.')).toBeVisible();
   expect(screen.queryByText(m('featured-correct-button'))).toBeNull();
+});
+
+test('seed advice can be edited away or accepted without changing the author’s text', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({});
+  server.use(http.post(STATEMENTS_URL, async ({request}) => {
+    const body = await request.json() as {text: string; review: boolean};
+    bodies.push(body);
+    if (body.review) return HttpResponse.json({data: {advice: [{row: 1, checks: ['scope']}]}});
+    return HttpResponse.json({data: {
+      statementId: null, derivedFromId: null, provenanceRecorded: null, metaRecorded: null,
+      links: {statements: STATEMENTS_URL},
+    }}, {status: 201});
+  }));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  const box = await screen.findByLabelText(m('stmts-seed-label'));
+  const add = () => fireEvent.click(screen.getByRole('button', {name: m('stmts-seed-submit')}));
+  fireEvent.change(box, {target: {value: 'Every proposal needs discussion.'}});
+  add();
+  expect(await screen.findByText(m('stmts-advice-scope'))).toBeVisible();
+  await waitFor(() => expect(screen.getByText(m('stmts-advice-intro'))).toHaveFocus());
+  expect(box).toHaveValue('Every proposal needs discussion.');
+  expect(bodies).toHaveLength(1);
+  const updated = 'Every major proposal needs discussion.';
+  fireEvent.change(box, {target: {value: updated}});
+  expect(screen.queryByText(m('stmts-advice-scope'))).toBeNull();
+  add();
+  fireEvent.click(await screen.findByRole('button', {name: m('stmts-advice-add')}));
+  await waitFor(() => expect(box).toHaveValue(''));
+  expect(bodies.slice(1)).toEqual([true, false].map(review => ({
+    text: updated, derivedFromId: null, isMeta: false, review,
+  })));
+});
+
+test('bulk advice points to the pasted line and preserves all lines when confirmed', async () => {
+  const bodies: unknown[] = [];
+  serveWorkspace({});
+  server.use(http.post(url('/api/v1/admin/conversations/7/statement-imports'), async ({request}) => {
+    const body = await request.json() as {statements: string[]; review: boolean};
+    bodies.push(body);
+    if (body.review) return HttpResponse.json({data: {advice: [{row: 2, checks: ['form']}]}});
+    return HttpResponse.json({data: {
+      outcome: {imported: 2, skippedExisting: 0, skippedDuplicateInput: 0, failedUpstream: 0},
+      links: {statements: STATEMENTS_URL},
+    }});
+  }));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  const box = await screen.findByLabelText(m('stmts-import-label'));
+  const statements = ['First statement.', 'Should we have a second?'];
+  fireEvent.change(box, {target: {value: statements.join('\n\n')}});
+  fireEvent.click(screen.getByRole('button', {name: m('stmts-import-submit')}));
+  const line = await screen.findByText(m('stmts-advice-line', 3));
+  expect(line.closest('li')).toHaveTextContent(m('stmts-advice-form'));
+  expect(box).toHaveValue(statements.join('\n\n'));
+  fireEvent.click(screen.getByRole('button', {name: m('stmts-advice-import')}));
+  await waitFor(() => expect(box).toHaveValue(''));
+  expect(bodies).toEqual([{statements, review: true}, {statements, review: false}]);
 });

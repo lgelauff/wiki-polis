@@ -2360,7 +2360,22 @@ export interface components {
                 };
             };
         };
+        /**
+         * @description If true, check English drafts before writing. Return advice instead of writing when a check notices something. Resubmit with false to accept the original wording.
+         * @default false
+         */
+        AdminSeedReview: boolean;
+        AdminSeedAdviceResponse: {
+            data: {
+                advice: {
+                    /** @description One-based index in the submitted statements. Always one for a single seed. */
+                    row: number;
+                    checks: ("form" | "atomicity" | "neutrality" | "concreteness" | "scope")[];
+                }[];
+            };
+        };
         AdminSeedStatementRequest: {
+            review?: components["schemas"]["AdminSeedReview"];
             /** @description At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped. */
             text: string;
             derivedFromId: number | null;
@@ -2380,6 +2395,7 @@ export interface components {
             };
         };
         AdminStatementImportRequest: {
+            review?: components["schemas"]["AdminSeedReview"];
             statements: string[];
         };
         AdminStatementImportResponse: {
@@ -9755,6 +9771,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Review requested and issues noticed. No statement was added. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSeedAdviceResponse"];
+                };
+            };
             /** @description Seed statement receipt */
             201: {
                 headers: {
@@ -10068,13 +10093,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Import outcome */
+            /** @description Import outcome, or advice with no writes if review was requested and issues were noticed. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminStatementImportResponse"];
+                    "application/json": components["schemas"]["AdminStatementImportResponse"] | components["schemas"]["AdminSeedAdviceResponse"];
                 };
             };
             /** @description Invalid import */

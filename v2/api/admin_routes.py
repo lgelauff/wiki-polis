@@ -979,7 +979,8 @@ def register_admin_routes(
     @limiter.limit('5 per minute')
     def post_admin_statement_import(conversation_id: int):
         body = request.get_json(silent=True)
-        if (not isinstance(body, dict) or set(body) != {'statements'}
+        if (not isinstance(body, dict) or not {'statements'} <= set(body) <= {'statements', 'review'}
+                or not isinstance(body.get('review', False), bool)
                 or not isinstance(body['statements'], list)):
             return error_response(
                 'validation_failed', 'Provide a statements array.', 400,
@@ -1004,7 +1005,8 @@ def register_admin_routes(
         body = request.get_json(silent=True)
         # isMeta is optional, so a page loaded before this release can still add seeds.
         if (not isinstance(body, dict)
-                or not {'text', 'derivedFromId'} <= set(body) <= {'text', 'derivedFromId', 'isMeta'}
+                or not {'text', 'derivedFromId'} <= set(body) <= {'text', 'derivedFromId', 'isMeta', 'review'}
+                or not isinstance(body.get('review', False), bool)
                 or not isinstance(body.get('isMeta', False), bool)
                 or not isinstance(body['text'], str)
                 or (body['derivedFromId'] is not None
@@ -1028,7 +1030,7 @@ def register_admin_routes(
             )
         except SeedStatementUpstreamFailed as exc:
             return error_response('upstream_unavailable', exc.message, 502)
-        return _no_store(jsonify({'data': data})), 201
+        return _no_store(jsonify({'data': data})), 200 if 'advice' in data else 201
 
     @bp.put('/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/meta')
     def put_admin_statement_meta(conversation_id: int, statement_id: int):
