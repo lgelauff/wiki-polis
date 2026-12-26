@@ -101,6 +101,36 @@ if ! flock -n 9; then
   exit 1
 fi
 
+# The owner switches each tool independently after moving its published domain.
+# Never infer the backend from a failed API call or silently start a second service.
+USE_JOBS=0
+if [[ -f "$HOME/.wiki-polis-jobs-webservice" ]]; then
+  USE_JOBS=1
+  toolforge jobs show webservice >/dev/null
+fi
+
+run_deploy_job() {
+  local step=$1 image=$2 receipt
+  shift 2
+  receipt=$(mktemp -d "$HOME/.wiki-polis-deploy.XXXXXXXX")
+  # Only the generated basename is passed to the container. No credentials in
+  # command arguments, logs or files. Do not retry a failed migration.
+  if ! toolforge jobs run "proto-deploy-$step" --image "$image" --mount all \
+      --command "bash ./wiki-polis/v2/bin/deploy-job.sh $step ${receipt##*/}" \
+      --retry 0 "$@" --wait 1200 || [[ ! -f "$receipt/success" ]]; then
+    echo "!!  Deploy step $step failed. Check toolforge jobs logs proto-deploy-$step before retrying." >&2
+    return 1
+  fi
+  rm -f -- "$receipt/success"
+  rmdir -- "$receipt"
+}
+
+step_started=$SECONDS
+record_time() {
+  echo "    $1 took $((SECONDS - step_started))s"
+  step_started=$SECONDS
+}
+
 echo "==> Resolving deployment revision..."
 cd ~/wiki-polis
 if [ -n "$PULL_REQUEST" ]; then
@@ -169,6 +199,7 @@ echo "    Branch : $CURRENT_BRANCH"
 echo "    Source : $DEPLOY_LABEL"
 echo "    Last   : $LAST_HASH $LAST_MSG ($LAST_AGO)"
 
+record_time "Resolve and check out"
 echo "==> Syncing dependencies (v2)..."
 # Skip both pip installs when requirements-deploy.txt, pyproject.toml, the
 # venv's Python and what is installed in the venv are all unchanged since the
@@ -192,8 +223,11 @@ else
   wiki_polis_write_stamp "$PIP_STAMP" "$(wiki_polis_pip_hash "$PIP_VENV" "${PIP_INPUTS[@]}")"
 fi
 
+record_time "Python dependencies"
 echo "==> Building React frontend..."
-if command -v npm >/dev/null 2>&1; then
+if [[ "$USE_JOBS" == 1 ]]; then
+  run_deploy_job build node22 --mem 2Gi
+elif command -v npm >/dev/null 2>&1; then
   # Same script as the Node pod below: it skips `npm ci` when the lock file is unchanged.
   bash ~/wiki-polis/v2/bin/build-spa.sh
 elif command -v toolforge >/dev/null 2>&1; then
@@ -218,7 +252,11 @@ fi
 # Set the public Polis URL so result links point to this deployment, not pol.is:
 #   toolforge envvars create POLIS_PUBLIC_URL 'https://wiki-polis.toolforge.org'
 
-if [ "$MIGRATE" -eq 1 ]; then
+record_time "Frontend build"
+if [[ "$MIGRATE" == 1 && "$USE_JOBS" == 1 ]]; then
+  echo "==> Running database migrations in a Toolforge job..."
+  run_deploy_job migrate python3.13
+elif [ "$MIGRATE" -eq 1 ]; then
   echo "==> Running database migrations..."
   # Load all Toolforge envvars so the app can start. Envvars are the single
   # source of truth — no manual list to maintain here.
@@ -238,6 +276,7 @@ if [ "$MIGRATE" -eq 1 ]; then
   echo "    Migrations done."
 fi
 
+record_time "Migration step"
 echo "==> Reconciling scheduled jobs (Toolforge jobs framework)..."
 # Idempotent: re-asserts the schedule defined in jobs.yaml on every deploy.
 # Non-fatal (a jobs failure must not block the web deploy) but LOUD — an earlier soft
@@ -256,8 +295,16 @@ if ! cmp -s "$HOME/wiki-polis/v2/ops/uwsgi.ini" "$HOME/www/python/uwsgi.ini"; th
   echo "!!  ~/www/python/uwsgi.ini differs from v2/ops/uwsgi.ini: uWSGI may log access codes. Copy it (guide_deployment.md 'Add uwsgi.ini') before handing out links." >&2
 fi
 
+record_time "Scheduled jobs"
 echo "==> Restarting web service..."
 cd ~
-toolforge webservice --backend=kubernetes python3.13 restart
+if [[ "$USE_JOBS" == 1 ]]; then
+  toolforge jobs restart webservice
+  # Restart alone silently succeeds for a missing job.
+  toolforge jobs show webservice >/dev/null
+else
+  toolforge webservice --backend=kubernetes python3.13 restart
+fi
+record_time "Restart command"
 
 echo "==> Done."

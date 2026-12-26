@@ -34,6 +34,12 @@ Do not rely on a root-level `Procfile` until the legacy top-level `app.py`, `db.
 
 ## Staging pilot
 
+These start and stop commands assume a legacy tool. For a
+[webservice job](webservice-jobs.md), prepare a separate job definition with the
+tested buildservice image and web command. Switch only during the approved
+staging window. Reload the saved Python definition to roll back. Never run
+two published services on the same tool.
+
 Run only as `wiki-polis-dev`:
 
 ```bash

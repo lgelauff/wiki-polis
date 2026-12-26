@@ -1,5 +1,11 @@
 # Deployment Guide
 
+For each tool, check whether `~/.wiki-polis-jobs-webservice` exists first.
+Follow [Webservice jobs](ops/webservice-jobs.md) for staging cutover, the
+replacement template, logs, status, resource limits and rollback. Existing
+tools use their original service until the owner completes the cutover.
+The interactive Python debug shell is still needed for initial setup.
+
 wiki-polis v2 runs as two separate services:
 
 ```
@@ -444,7 +450,12 @@ The canonical config lives in the repo at [`v2/ops/uwsgi.ini`](ops/uwsgi.ini) (r
 ```bash
 # on the tool account (after `become wiki-polis`, and again after `become wiki-polis-dev`)
 cp ~/wiki-polis/v2/ops/uwsgi.ini ~/www/python/uwsgi.ini
-cd ~ && toolforge webservice restart
+cd ~
+if test -f ~/.wiki-polis-jobs-webservice; then
+  toolforge jobs restart webservice
+else
+  toolforge webservice restart
+fi
 ```
 
 Copy the whole file. Do not write a shorter one by hand: without the `log-format` line uWSGI logs the full address of every request, access codes included.
@@ -562,6 +573,8 @@ exit
 
 # start from the bastion
 cd ~   # webservice commands must run from home directory
+# Legacy provisioning only. For a prepared jobs service use
+# toolforge jobs load ~/webservice.yaml instead (see the cutover guide).
 toolforge webservice python3.13 start
 ```
 
@@ -741,7 +754,11 @@ If the deploy includes database migrations, run them **before** restarting (see 
 source ~/wiki-polis/v2/ops/toolforge-account-guard.sh || exit 1
 wiki_polis_require_tool_account 'manual webservice restart' || exit 1
 cd ~   # webservice commands must run from home directory
-toolforge webservice restart
+if test -f ~/.wiki-polis-jobs-webservice; then
+  toolforge jobs restart webservice
+else
+  toolforge webservice restart
+fi
 ```
 
 Or use the deploy script (which handles all steps):
@@ -878,6 +895,10 @@ Dockerfile/build context passes. See `ops/toolforge-buildservice.md`.
 
 ## Database migrations
 
+For a tool running as a webservice job, use `deploy.sh` with `--migrate`
+on the bastion. The one-off Python job receives Toolforge envvars directly.
+The shell instructions below remain available for manual diagnosis.
+
 There are two ways to run Alembic migrations. **The supported path is `bash ~/wiki-polis/deploy.sh --migrate`** (see below) — it handles the environment for you. The manual webservice-shell path is documented after it as a fallback / for ad-hoc upgrades.
 
 The underlying constraint: `toolforge envvars` (including `DATABASE_URL`) are injected into the webservice pod, not into bastion sessions, **and** the app's production startup runs checks (TRUSTED_HOSTS, distributed rate-limit storage) that also depend on pod-only values. So a bare `flask db upgrade` on the bastion fails twice over — first on `DATABASE_URL`, then on those startup checks.
@@ -989,7 +1010,11 @@ Run this from the **bastion** (not inside the webservice shell):
 source ~/wiki-polis/v2/ops/toolforge-account-guard.sh || exit 1
 wiki_polis_require_tool_account 'manual post-migration restart' || exit 1
 cd ~
-toolforge webservice restart
+if test -f ~/.wiki-polis-jobs-webservice; then
+  toolforge jobs restart webservice
+else
+  toolforge webservice restart
+fi
 ```
 
 ### Verify

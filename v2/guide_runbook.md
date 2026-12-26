@@ -12,7 +12,7 @@ These already live in the deployment guide; this runbook is the day-2 entry poin
 them:
 
 - **Deploy a new version** → [Ongoing deploys](guide_deployment.md#ongoing-deploys) (or `bash ~/wiki-polis/deploy.sh`).
-- **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (must run inside the webservice shell).
+- **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (use `deploy.sh --migrate` for a [jobs service](ops/webservice-jobs.md)).
 - **Toolforge quirks** → [Toolforge gotchas](guide_deployment.md#toolforge-gotchas).
 - **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
 
@@ -541,7 +541,7 @@ afterward. Candidates to rotate on a schedule or on suspected compromise: `SECRE
 production incident — treat them as a starting point, not a tested procedure.
 
 - **App down (Toolforge):** check `/health`; `tail` the uwsgi log; restart from the
-  home directory — `cd ~ && toolforge webservice restart`.
+  home directory. Use `toolforge jobs restart webservice` after the [cutover](ops/webservice-jobs.md), or `toolforge webservice restart` on a legacy service.
 - **Particiapi / Polis unreachable:** SSH to the VPS; `docker ps` (are all services
   healthy?); restart with `docker-compose restart polis-server` or the whole stack.
   While Particiapi is unreachable the Flask proxy returns 502 and voting fails.

@@ -433,7 +433,7 @@ class _FakeDeploy:
             'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n'
         ))
 
-    def run(self, *, pip_fails=False, self_changes=False):
+    def run(self, *, pip_fails=False, self_changes=False, migrate=False):
         self.log.write_text('', encoding='utf-8')
         hashes = self.tmp_path / 'git-hashes'
         hashes.unlink(missing_ok=True)
@@ -448,7 +448,7 @@ class _FakeDeploy:
             'FAKE_SELF_CHANGES': '1' if self_changes else '',
         })
         result = subprocess.run(
-            ['bash', str(self.deploy), 'main'],
+            ['bash', str(self.deploy), 'main'] + (['--migrate'] if migrate else []),
             cwd=self.tmp_path, env=env, capture_output=True, text=True,
         )
         return result, self.log.read_text(encoding='utf-8').splitlines()
@@ -535,3 +535,79 @@ def test_the_self_restart_keeps_the_deploy_lock(tmp_path):
     assert 'restarting with the new version' in result.stdout
     assert lines.count('git fetch --prune origin') == 2
     assert deploy.pip_calls(lines) == ['-r', '--no-deps -e']
+
+
+def _use_webservice_job(deploy, *, fail_step=''):
+    (deploy.home / '.wiki-polis-jobs-webservice').touch()
+    shutil.copyfile(REPO_ROOT / 'v2/bin/deploy-job.sh',
+                    deploy.home / 'wiki-polis/v2/bin/deploy-job.sh')
+    _fake_tool(deploy.home / 'www/python/venv/bin', 'flask', (
+        'test "$PWD" = "$HOME/wiki-polis/v2" && test "$MIGRATION_MODE" = 1 || exit 1\n'
+        'echo "flask $*" >> "$DEPLOY_TEST_LOG"\n'
+    ))
+    _fake_tool(deploy.bin_dir, 'toolforge', (
+        'echo "toolforge $*" >> "$DEPLOY_TEST_LOG"\n'
+        'if [ "$1 $2" = "jobs run" ]; then\n'
+        '  while [ "$1" != "--command" ]; do shift; done\n'
+        '  cd "$HOME" || exit 1\n'
+        '  set -- $2; step=$3\n'
+        f'  if [ "$step" != "{fail_step}" ]; then "$@"; fi\n'
+        'fi\n'
+    ))
+
+
+def test_jobs_deploy_uses_injected_envvars_and_restarts_only_the_job(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    _use_webservice_job(deploy)
+    result, lines = deploy.run(migrate=True)
+    assert result.returncode == 0, result.stderr
+    jobs = [line for line in lines if line.startswith('toolforge jobs run')]
+    assert len(jobs) == 2
+    assert 'proto-deploy-build --image node22' in jobs[0] and '--mem 2Gi' in jobs[0]
+    assert 'proto-deploy-migrate --image python3.13' in jobs[1]
+    assert all('--mount all' in line and '--retry 0' in line and '--wait 1200' in line for line in jobs)
+    assert not any(line.startswith(('toolforge envvars', 'toolforge webservice')) for line in lines)
+    assert lines[-2:] == ['toolforge jobs restart webservice', 'toolforge jobs show webservice']
+    assert 'Restart command took' in result.stdout
+    assert lines.count('flask --app app db upgrade') == 1
+    assert lines.count('npm run build') == 1
+    assert not any(path.is_dir() for path in deploy.home.glob('.wiki-polis-deploy.*'))
+
+
+@pytest.mark.parametrize('step', ['build', 'migrate'])
+def test_jobs_deploy_requires_a_success_receipt_before_restart(tmp_path, step):
+    deploy = _FakeDeploy(tmp_path)
+    _use_webservice_job(deploy, fail_step=step)
+    result, lines = deploy.run(migrate=True)
+    assert result.returncode != 0
+    assert f'Deploy step {step} failed' in result.stderr
+    assert not any('restart' in line for line in lines)
+
+
+def test_jobs_deploy_without_migrate_does_not_run_flask(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    _use_webservice_job(deploy)
+    result, lines = deploy.run()
+    assert result.returncode == 0, result.stderr
+    assert not any('proto-deploy-migrate' in line or line.startswith('flask ') for line in lines)
+
+
+def test_missing_webservice_job_aborts_before_checkout(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    _use_webservice_job(deploy)
+    _fake_tool(deploy.bin_dir, 'toolforge', 'echo "$*" >> "$DEPLOY_TEST_LOG"\nexit 1\n')
+    result, lines = deploy.run()
+    assert result.returncode != 0
+    assert lines == ['jobs show webservice']
+
+
+@pytest.mark.parametrize('failed_program', ['npm', 'flask'])
+def test_failing_job_command_cannot_write_a_success_receipt(tmp_path, failed_program):
+    deploy = _FakeDeploy(tmp_path)
+    _use_webservice_job(deploy)
+    bindir = deploy.bin_dir if failed_program == 'npm' else deploy.home / 'www/python/venv/bin'
+    _fake_tool(bindir, failed_program, 'exit 1\n')
+    result, lines = deploy.run(migrate=True)
+    assert result.returncode != 0
+    assert not any('restart' in line for line in lines)
+    assert not list(deploy.home.glob('.wiki-polis-deploy.*/success'))

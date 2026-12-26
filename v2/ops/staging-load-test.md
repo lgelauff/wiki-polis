@@ -28,7 +28,10 @@ real server. This plan measures those.
 
 1. **Deploy the scaling branch** to `wiki-polis-dev` (`bash ~/wiki-polis/deploy.sh <branch>`).
 2. **Install the threaded uWSGI config** on the staging tool: copy `v2/ops/uwsgi.ini` to
-   `~/www/python/uwsgi.ini`, then `toolforge webservice restart` (raise pod memory too:
+   `~/www/python/uwsgi.ini`. After [cutover](webservice-jobs.md), set the memory
+   and CPU in `~/webservice.yaml` and reload the definition or run
+   `toolforge jobs restart webservice` for an unchanged definition.
+   On a legacy tool use `toolforge webservice restart` (raise pod memory too:
    `toolforge webservice --mem 2Gi --cpu 1 python3.13 start`).
 3. **Fix already in place:** the soak-submit coverage check (#130) — so `submit` is exercised
    and a run where it silently 401/404s fails loudly.
