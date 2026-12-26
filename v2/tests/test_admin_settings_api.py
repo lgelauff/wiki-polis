@@ -561,3 +561,31 @@ def test_a_moderator_cannot_set_announce(client, participant, conversation):
 
     assert response.status_code == 403
     assert conversation.announce is False
+
+
+def test_setup_preserves_omitted_fields_and_allows_clearing_goal(admin_client, conversation):
+    from app import _recommendation_profile
+    from db import Reminder
+
+    url = f'/api/v1/admin/conversations/{conversation.id}/settings'
+    body = _settings_body(conversation)
+    response = admin_client.put(url, json=dict(
+        body, homeWiki='nlwiki', homeLanguage='FR', argumentTarget=9,
+    ))
+    assert response.status_code == 200
+    stored = response.get_json()['data']['settings']['conversation']
+    assert stored['homeWiki'] == 'nlwiki'
+    assert stored['homeLanguage'] == 'fr'
+    assert stored['argumentTarget'] == 9
+    assert {row['id'] for row in stored['wikiOptions']} >= {'nlwiki', 'metawiki'}
+    assert admin_client.put(url, json=body).status_code == 200
+    assert _recommendation_profile(conversation)['arguments_per_featured'] == 9
+    assert admin_client.put(url, json=dict(body, argumentTarget=None)).status_code == 200
+    assert conversation.recommended_quantities == {'tier': 'medium'}
+
+    db.session.add(Reminder(conversation_id=conversation.id, reminder_type='phase_opened',
+                            send_day=datetime.now(timezone.utc).date()))
+    db.session.commit()
+    assert admin_client.get(url).get_json()['data']['conversation']['homeWikiLocked']
+    assert admin_client.put(url, json=dict(body, homeWiki='metawiki')).status_code == 409
+    assert conversation.reminder_wiki == 'nlwiki'

@@ -13,6 +13,7 @@ import {
   putAdminSettings,
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
+import {ConsultationSetup, setupFields, type Setup} from './consultation-setup';
 import {AdminComing} from './admin-coming';
 import {InternalLink} from '../../internal-link';
 import {MarkdownTextEditor} from './lazy-markdown-text-editor';
@@ -116,7 +117,7 @@ function admissionLabel(msg: Message, admission: Admission): string {
  *  kept above the routes, per query client and per consultation, and a tab picks it up
  *  again when it mounts: an edit on Basics survives a look at Access and back. A Save takes
  *  the saved tab's fields out of the draft; the other tab's unsaved edits stay. */
-type Draft = {
+type Draft = Setup & {
   title?: string;
   shortTitle?: string;
   introMarkdown?: string;
@@ -135,7 +136,7 @@ type Draft = {
 /** The fields each tab shows and saves. A Save sends the server's current value for every
  *  other field, never this page's copy of it. */
 const TAB_FIELDS = {
-  basics: ['title', 'shortTitle', 'introMarkdown', 'outroMarkdown', 'accessPolicy', 'tier'],
+  basics: ['homeWiki', 'homeLanguage', 'argumentTarget', 'title', 'shortTitle', 'introMarkdown', 'outroMarkdown', 'accessPolicy', 'tier'],
   access: ['admission', 'announce', 'eligibilityEventId', 'eligibilityLabel'],
 } as const satisfies Record<'basics' | 'access', readonly (keyof Draft)[]>;
 
@@ -161,6 +162,7 @@ function storedBody(settings: Settings) {
   return {
     title: conversation.title,
     shortTitle: conversation.shortTitle ?? '',
+    ...setupFields(conversation),
     introMarkdown: conversation.introMarkdown,
     outroMarkdown: conversation.outroMarkdown,
     accessPolicy: conversation.accessPolicy,
@@ -460,6 +462,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
       if (draft.eligibilityLabel !== undefined) edits.eligibilityLabel = draft.eligibilityLabel;
     } else {
       if (draft.title !== undefined) edits.title = draft.title;
+      Object.assign(edits, setupFields(draft));
       if (draft.shortTitle !== undefined) edits.shortTitle = draft.shortTitle;
       if (draft.introMarkdown !== undefined) edits.introMarkdown = draft.introMarkdown;
       if (draft.outroMarkdown !== undefined) edits.outroMarkdown = draft.outroMarkdown;
@@ -716,9 +719,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
   const announce = draft.announce ?? (data.conversation.gated && data.conversation.announce);
   const selectedTier = data.recommendations.tiers.find((option) => option.key === tier);
   // What is not built yet, said last on the page (see `AdminComing`).
-  const coming = tab === 'basics' ? [
-    {what: 'the language the consultation is written in', issue: 513},
-  ] : practice ? [] : [
+  const coming = tab === 'basics' || practice ? [] : [
     ...(gated ? [COMING_VISIBILITY, COMING_REVEAL] : []),
   ];
   // A partial save -- the settings went through, the moderation policy did not -- says
@@ -757,6 +758,8 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
                 <SettingHtml label={msg('admin-label-intro-markdown')} html={data.conversation.introHtml} className="intro-text" />
                 <SettingHtml label={msg('admin-label-outro-markdown')} html={data.conversation.outroHtml} className="outro-text" />
               </>}
+              <ConsultationSetup options={data.conversation.wikiOptions} disabled={!canEdit}
+                wikiLocked={data.conversation.homeWikiLocked ?? false} value={{...data.conversation, ...draft}} onChange={edit} />
               {/* Admin-written texts meant for publication are CC0, like participants'
                   contributions; the deed link is built as on the join screen. */}
               <p className="settings-hint" dangerouslySetInnerHTML={richHtml(msg('admin-settings-basics-licence', '<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">' + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from services.consultation_setup import wiki_options
 from services.access import conversation_gating_type, is_gated_conversation
 from services.text_rules import clean_text
 
@@ -69,6 +70,7 @@ def build_admin_catalog(
             'username': row.mw_username,
             'self': actor_id is not None and row.id == actor_id,
         } for row in global_admins if row.mw_username not in configured],
+        'wikiOptions': wiki_options(),
         'phaseRoutes': [{
             'key': key,
             'label': route['label'],

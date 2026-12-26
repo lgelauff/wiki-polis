@@ -201,7 +201,7 @@ from services.reminder_messages import MessageSettings
 from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
                                          run_staff_send,
                                          staff_state as staff_reminder_state)
-from services import reminder_participant_run, reminder_wikis
+from services import consultation_setup, reminder_participant_run, reminder_wikis
 # The command's run: for participants, so in dry run (#576 part c). It takes no sender.
 from services.reminder_participant_run import run as run_reminder_batch
 from services import updates_download
@@ -1706,6 +1706,8 @@ def _recommendation_profile(conv) -> dict:
         tier = _DEFAULT_RECOMMENDATION_TIER
     profile = dict(_RECOMMENDATION_TIERS[tier])
     profile['tier'] = tier
+    if 'argument_target' in raw:
+        profile['arguments_per_featured'] = raw['argument_target']
     return profile
 
 
@@ -5574,6 +5576,12 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
                 raise DuplicateSeedStatementsUnavailable()
     copied = (duplicate_fields(source, access_policy=body['accessPolicy'])
               if source is not None else {})
+    copied.update(consultation_setup.setup_changes(body))
+    if 'argumentTarget' in body:
+        current = copied.get('recommended_quantities') or {}
+        copied['recommended_quantities'] = consultation_setup.quantities(
+            current.get('tier', _DEFAULT_RECOMMENDATION_TIER), current, body,
+        )
     moderation_policy = copied.get('statement_moderation_policy', 'moderate')
 
     def new_conversation(polis_id):
@@ -6359,10 +6367,20 @@ def _admin_eligibility_policies_api_payload() -> dict:
             'policies': policies or []}
 
 
+def _home_wiki_locked(conv_id: int) -> bool:
+    # A queued message must never be redirected by a later settings change.
+    return db.session.query(Reminder.query.filter(
+        Reminder.conversation_id == conv_id,
+        db.or_(Reminder.recorded_at.is_(None),
+               Reminder.deliveries.any(ReminderDelivery.status == 'pending')),
+    ).exists()).scalar()
+
+
 def _admin_settings_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
     can_edit = _can_organize(conv)
     return build_admin_settings(
+        home_wiki_locked=_home_wiki_locked(conv_id),
         conversation=conv,
         recommendation_tiers=_RECOMMENDATION_TIERS,
         recommendation_profile=_recommendation_profile(conv),
@@ -6996,6 +7014,8 @@ def _delete_admin_conversation_api_payload(conv_id: int) -> dict:
 
 def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
+    if body.get('homeWiki', conv.reminder_wiki) != conv.reminder_wiki and _home_wiki_locked(conv_id):
+        abort(409, description='The home wiki cannot change while reminders are queued.')
     access_policy = body['accessPolicy']
     if access_policy is None:
         # The field set without the legacy alias: a demo item stays demo (a gate on it is
@@ -7023,6 +7043,7 @@ def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
         eligibility_policies=_eligibility_policies,
         eligibility_configured=_eligibility_configured(),
         short_title=body.get('shortTitle'),
+        setup=body,
     )
     return {
         'changed': result.changed,
