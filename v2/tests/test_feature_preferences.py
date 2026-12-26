@@ -15,34 +15,35 @@ URL = '/api/v1/feature-preferences'
 OFF = {'feature': 'writingTips', 'enabled': False}
 
 
-def _assert_tips(response, choice):
+def _assert_preferences(response, choice, *, grouped=None):
+    choices = {'writingTips': choice, 'groupRewordings': grouped}
     assert response.status_code == 200
     assert response.headers['Cache-Control'] == 'no-store'
     assert 'Cookie' in response.vary
     assert response.get_json() == {'data': {
-        'writingTips': {'default': True, 'choice': choice},
-        'groupRewordings': {'default': False, 'choice': None},
+        key: {'default': default, 'choice': choices.get(key)}
+        for key, default in DEFAULTS.items()
     }}
 
 
 def test_choices_follow_the_account_across_sessions(app, auth_client, participant, admin_participant):
     # No consultation or participation is needed. Reading defaults creates no row.
-    _assert_tips(auth_client.get(URL), None)
+    _assert_preferences(auth_client.get(URL), None)
     assert FeaturePreference.query.count() == 0
     for _ in range(2):
-        _assert_tips(auth_client.put(URL, json=OFF), False)
+        _assert_preferences(auth_client.put(URL, json=OFF), False)
 
     # The fixture's app context outlives each request. Clear its cached participant
     # when moving to another browser.
     other = app.test_client()
     g.pop('participant', None)
     login(other, admin_participant.mw_username)
-    _assert_tips(other.get(URL, query_string={'participant_id': participant.id}), None)
+    _assert_preferences(other.get(URL, query_string={'participant_id': participant.id}), None)
     g.pop('participant', None)
     login(other, participant.mw_username)
-    _assert_tips(other.get(URL), False)
-    _assert_tips(other.put(URL, json={**OFF, 'enabled': True}), True)
-    _assert_tips(auth_client.get(URL), True)
+    _assert_preferences(other.get(URL), False)
+    _assert_preferences(other.put(URL, json={**OFF, 'enabled': True}), True)
+    _assert_preferences(auth_client.get(URL), True)
     assert FeaturePreference.query.one().participant_id == participant.id
     assert AuditEvent.query.count() == 0
 
@@ -56,9 +57,9 @@ def test_access_codes_keep_distinct_choices_even_in_the_same_consultation(client
         g.pop('participant', None)
         with client.session_transaction() as session:
             session['xid'] = account.xid
-        _assert_tips(client.get(URL), None)
-        _assert_tips(client.put(URL, json=OFF), False)
-        _assert_tips(client.get(URL), False)
+        _assert_preferences(client.get(URL), None)
+        _assert_preferences(client.put(URL, json=OFF), False)
+        _assert_preferences(client.get(URL), False)
     assert FeaturePreference.query.count() == 2
 
 
@@ -81,7 +82,7 @@ def test_write_requires_the_session_csrf_token(app, auth_client):
     assert response.get_json()['error']['code'] == 'csrf_failed'
     assert FeaturePreference.query.count() == 0
     token = auth_client.get('/api/v1/session').get_json()['data']['csrfToken']
-    _assert_tips(auth_client.put(URL, json=OFF, headers={'X-CSRFToken': token}), False)
+    _assert_preferences(auth_client.put(URL, json=OFF, headers={'X-CSRFToken': token}), False)
 
 
 def test_openapi_lists_exactly_the_supported_features(client):
@@ -110,17 +111,14 @@ def test_migration_adds_only_account_preferences_and_cascades_on_deletion():
 
 
 def test_order_audit_records_only_changes_and_follows_account(app, auth_client, participant):
-    _assert_tips(auth_client.put(URL, json=OFF), False)
+    _assert_preferences(auth_client.put(URL, json=OFF), False)
     for enabled in (False, True, True):
         response = auth_client.put(URL, json={'feature': 'groupRewordings', 'enabled': enabled})
         assert response.get_json()['data']['groupRewordings']['choice'] is enabled
     other = app.test_client()
     g.pop('participant', None)
     login(other, participant.mw_username)
-    assert other.get(URL).get_json()['data'] == {
-        'writingTips': {'default': True, 'choice': False},
-        'groupRewordings': {'default': False, 'choice': True},
-    }
+    _assert_preferences(other.get(URL), False, grouped=True)
     assert other.put(URL, json={'feature': 'groupRewordings', 'enabled': False}).status_code == 200
     history = AuditEvent.query.order_by(AuditEvent.id).all()
     assert [row.detail for row in history] == [{'mode': 'family'}, {'mode': 'mixed'}]
