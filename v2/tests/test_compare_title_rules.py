@@ -42,3 +42,42 @@ def test_invalid_input_never_echoes_a_record_or_prints_partial_counts(monkeypatc
     out, err = capsys.readouterr()
     assert out == ''
     assert err == 'Invalid input. No comparison produced.\n'
+
+
+def test_paused_comparison_counts_only_supported_rules_and_echoes_no_input(monkeypatch, capsys):
+    rows = [
+        {'language': 'en-US', 'text': 'Private study rooms need more desks.', 'would_notice': ['specific']},
+        {'language': 'en', 'text': 'Library policy must change; fees must fall.', 'would_notice': []},
+        {'language': 'fr', 'text': 'Mon avis : ouvrir les portes.', 'would_notice': ['label']},
+        {'language': 'de', 'text': 'Mein Vorschlag: bessere Wege', 'would_notice': ['label']},
+    ]
+    monkeypatch.setattr(sys, 'argv', ['compare_title_rules', '--paused'])
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('\n'.join(map(json.dumps, rows))))
+    assert main() == 0
+    out, err = capsys.readouterr()
+    assert not err and all(row['text'] not in out for row in rows)
+    checks = json.loads(out)
+    assert checks['label'] == {'both': 1, 'previous_only': 0, 'current_only': 0, 'neither': 2}
+    assert checks['specific'] == {'both': 0, 'previous_only': 1, 'current_only': 0, 'neither': 1}
+    assert checks['one-claim'] == {'both': 0, 'previous_only': 0, 'current_only': 1, 'neither': 1}
+    assert checks['title']['neither'] == checks['neutral']['neither'] == 2
+
+
+@pytest.mark.parametrize('bad', [
+    {}, {'would_notice': 'title'}, {'would_notice': ['title', 'title']},
+    {'would_notice': ['question']}, {'would_notice': [{}]},
+    {'would_notice': [], 'statement_id': 3}, {'would_notice': [], 'logged_title': True},
+])
+def test_paused_comparison_requires_a_complete_deidentified_log_entry(monkeypatch, capsys, bad):
+    monkeypatch.setattr(sys, 'argv', ['compare_title_rules', '--paused'])
+    row = {'language': 'en', 'text': 'Private statement'}
+    records = [dict(row, would_notice=[]), dict(row, **bad)]
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('\n'.join(map(json.dumps, records))))
+    assert main() == 1
+    out, err = capsys.readouterr()
+    assert out == '' and err == 'Invalid input. No comparison produced.\n'
+
+
+def test_before_rule_keeps_the_historical_question_mark_behavior(monkeypatch, capsys):
+    assert _run(monkeypatch, json.dumps({'language': 'en', 'text': '“Library Hours?”'})) == 0
+    assert json.loads(capsys.readouterr().out)['before']['previous_only'] == 1
