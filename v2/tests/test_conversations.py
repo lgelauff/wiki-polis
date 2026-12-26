@@ -501,7 +501,8 @@ def test_canivote_indeterminate_is_logged_without_username(app, conv, participan
         result = _check_eligibility(app, conv, participant)
 
     assert result == (False, 'unavailable', {})
-    assert 'eligibility check indeterminate' in caplog.text
+    records = [r for r in caplog.records if 'eligibility check indeterminate' in r.getMessage()]
+    assert [r.conversation_id for r in records] == [conv.id]
     assert 'policy=policy-123' in caplog.text
     assert f'participant_id={participant.id}' in caplog.text
     assert 'metrics=registration_age' in caplog.text

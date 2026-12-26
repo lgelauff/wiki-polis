@@ -448,14 +448,15 @@ def test_indeterminate_after_eligible_is_a_failed_recheck_for_a_joined_person(
     day2 = NOW + timedelta(days=1)
 
     with patch(UPSTREAM, return_value=_answer('indeterminate')), caplog.at_level(logging.WARNING):
-        kept = _check(participant, day2, keep_last=True)
+        kept = _check(participant, day2, keep_last=True, conversation_id=17)
 
     assert kept.allowed is True
     row = _row(participant)
     assert (row.verdict, row.checked_at) == ('eligible', checked_at)
     assert row.attempted_at.replace(tzinfo=timezone.utc) == day2
     assert row.retry_at.replace(tzinfo=timezone.utc) == day2 + timedelta(hours=1)
-    assert 'kept eligible' in caplog.text
+    records = [r for r in caplog.records if 'kept eligible' in r.getMessage()]
+    assert [r.conversation_id for r in records] == [17]
     assert participant.mw_username not in caplog.text
 
     with patch(UPSTREAM, return_value=_answer('eligible')) as fake:

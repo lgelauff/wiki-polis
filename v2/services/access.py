@@ -280,7 +280,7 @@ def answer_wiki_based(conversation, participant, *, participation=None,
     # results or About are answered from their last stored verdict.
     decision = check_eligibility(
         participant, policy_id, base_url=base_url, user_agent=MW_USER_AGENT,
-        keep_last=joined,
+        keep_last=joined, conversation_id=getattr(conversation, 'id', None),
         ask=(may_ask and bool(base_url) and not closed and not shut_out
              and not stored_only),
         # R13's 7-day cap is for re-checks that fail; after close nothing is re-checked.
