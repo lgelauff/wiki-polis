@@ -1,3 +1,4 @@
+import {RecognitionControls} from './recognition';
 import {useQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -76,6 +77,7 @@ export function OwnContributions() {
         {item.paused && <span className="conv-chip">{msg('home-card-badge-paused')}</span>}
       </div>
       {item.statementFeatured && <p><span aria-hidden="true">✓ </span>{msg('home-contrib-featured')}</p>}
+      {item.recognitionSlug && <RecognitionControls slug={item.recognitionSlug} />}
       <ContributionCounts counts={item.counts} />
     </article>)}
   </section>;

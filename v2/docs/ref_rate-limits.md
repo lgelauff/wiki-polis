@@ -84,6 +84,9 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | PUT | `/api/v1/feature-preferences` | limit: 30 per minute | local write for one optional feature on the caller's account |
 | POST | `/api/v1/consultation-requests` | limit: 3 per hour | local request for a consultation |
 | PUT | `/api/v1/admin/consultation-requests/<int:request_id>` | limit: 60 per minute | local site administrator review |
+| GET | `/api/v1/contributions/<slug>/recognition` | limit: 30 per minute | Review the caller’s featured statements and grants. |
+| PUT | `/api/v1/contributions/<slug>/recognition` | limit: 30 per minute | Create or withdraw one grant after authentication. |
+| GET | `/api/v1/recognition` | limit: 30 per minute | Only the current, verified statement matching the bearer link. |
 | GET | `/api/v1/contributions` | limit: 30 per minute | Private counts across the caller’s joined consultations, with one two-second Polis aggregate query. |
 | GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
 | PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |

@@ -474,7 +474,7 @@ _OWN_FEATURED_SQL = _OWN_ROUNDS_SQL + f""",
         SELECT * FROM UNNEST(%s::text[], %s::int[], %s::text[], %s::int[])
             AS selection(zinvite, tid, informed, informed_tid)
     )
-    SELECT DISTINCT p.zinvite
+    SELECT DISTINCT p.zinvite, s.tid
     FROM pid_map p
     JOIN listed s ON s.zinvite = p.zinvite
     JOIN comments c ON c.zid = p.zid AND c.tid = s.tid AND c.pid = p.pid
@@ -1742,6 +1742,13 @@ class PolisServerClient:
         subjects: dict[str, str],
     ) -> set[str]:
         """Rounds with at least one approved, published selection by this caller."""
+        return {z for z, _ in self.get_own_featured_matches(candidates, subjects)}
+
+    def get_own_featured_matches(
+        self, candidates: list[tuple[str, int, str | None, int | None]],
+        subjects: dict[str, str],
+    ) -> set[tuple[str, int]]:
+        """Only exact matches, never a round-wide proxy for individual authorship."""
         if not self._db_url or not candidates:
             return set()
         if any(informed is not None and not _SAFE_ZINVITE.fullmatch(informed)
@@ -1755,7 +1762,7 @@ class PolisServerClient:
             _OWN_FEATURED_SQL, params + tuple(map(list, zip(*candidates))),
             'get_own_featured_rounds', timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
         )
-        return {z for z, in rows or ()}
+        return {(z, tid) for z, tid in rows or ()}
 
     def get_own_reaction_counts(
         self, subjects_by_zinvite: dict[str, str | None],

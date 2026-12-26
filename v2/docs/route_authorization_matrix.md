@@ -165,6 +165,9 @@ pseudonym.
 |---|---|---|---|---|
 | `/api/v1/consultation-requests` | POST | own account | Wikimedia account, one pending request | `consultation_requests.submit` |
 | `/api/v1/admin/consultation-requests/<int:request_id>` | PUT | site admin | Site administrators review requests | `_review_consultation_request` |
+| `/api/v1/contributions/<slug>/recognition` | GET | own account | Review the caller’s featured statements and grants. | `_recognition_api_payload` |
+| `/api/v1/contributions/<slug>/recognition` | PUT | own account | Create or withdraw one grant after authentication. | `_recognition_api_payload` |
+| `/api/v1/recognition` | GET | public | Only the current, verified statement matching the bearer link. | `_recognition_api_payload` |
 | `/api/v1/contributions` | GET | own account | Multi-consultation Wikimedia accounts only. No target parameter or staff override. Private counts for the caller’s own real consultations, without usernames, pseudonyms, or answers. | `_own_contributions_api_payload` → `own_contributions` |
 | `/api/v1/reminder-settings` | GET | own account | signed in with a Wikimedia account (401 signed out; 403 for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
 | `/api/v1/reminder-settings/<slug>` | PUT | own account | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |

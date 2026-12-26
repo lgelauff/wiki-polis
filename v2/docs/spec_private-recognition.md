@@ -12,7 +12,9 @@
 
 Show a single private acknowledgement per consultation after publication. Match an original submission or completed rewording to a confirmed selection by its consultation and Explore statement ID. Require that exact selection in the latest saved public final report. Verify the author against the consultation-specific account in Polis and check current approval in Explore and any mapped informed round. Withhold the message on missing evidence, including older reports with no saved public copy. Never infer authorship from similar text, a vote or a copied seed.
 
-Return only the acknowledgement. Store no award, vote value, author directory or cross-consultation profile. Recheck on each visit so a withdrawal or a change to the published selection takes effect.
+The overview returns the acknowledgement and a route to the author’s controls. Opening those controls previews each statement separately, with its published wording, the consultation title and the Wikimedia account name. No public attribution exists by default. Sharing requires a fresh confirmation for that statement after the disclosure warning. No wiki post or other delivery is made.
+
+A link can be read by anyone who receives it. Only the fragment of the link carries the random capability, and the browser presents it to the API in a header. Never log that header. The grant ties the membership and selection to the exact preview and report version. A read repeats the public selection and live authorship checks, including current moderation in both rounds. A new publication or a different preview invalidates the link. The author can withdraw it even if the statement is unavailable. Withdrawal deletes the grant and cannot recall copies. Treat grants as identity links during retention and removal. Never include them in reports, exports, public directories or audit events.
 
 ## Before any wider recognition
 

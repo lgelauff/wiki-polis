@@ -4,7 +4,7 @@ from collections import Counter
 from copy import deepcopy
 
 from db import (Argument, CommandReceipt, FeaturedStatement, Participant, Participation,
-                PublishedReport, db)
+                PublishedReport, RecognitionLink, db)
 from services.identity import own_consultations
 
 
@@ -72,9 +72,10 @@ def _published_selections(ids):
     latest = (db.select(db.func.max(PublishedReport.id))
               .where(PublishedReport.conversation_id.in_(ids))
               .group_by(PublishedReport.conversation_id))
-    reports = (db.session.query(PublishedReport.conversation_id, PublishedReport.public_payload)
+    reports = (db.session.query(PublishedReport.conversation_id, PublishedReport.id,
+                                PublishedReport.public_payload)
                .filter(PublishedReport.id.in_(latest)))
-    for cid, report in reports:
+    for cid, version, report in reports:
         if (not isinstance(report, dict) or report.get('publication') != 'final'
                 or report.get('resultsAvailable') is not True
                 or not isinstance(report.get('statements'), list)):
@@ -83,17 +84,19 @@ def _published_selections(ids):
             if not isinstance(row, dict):
                 continue
             selection, tid = row.get('featuredStatementId'), row.get('statementId')
-            if type(selection) is int and type(tid) is int and row.get('statement'):
-                yield cid, selection, tid
+            statement = row.get('statement')
+            if (type(selection) is int and type(tid) is int
+                    and isinstance(statement, str) and statement.strip()):
+                yield (cid, selection, tid), (version, statement)
 
 
-def _featured(polis, conversations, subjects, authored):
+def featured_candidates(conversations, subjects, authored):
     """Confirmation is private. Match the author's submissions to a published
     selection, then verify authorship and current approval in Polis (#486)."""
     eligible = {c.id: c for c in conversations
                 if c.closed_at and authored[c.id] and c.polis_id in subjects}
     if not eligible:
-        return set()
+        return {}
     selections = (db.session.query(FeaturedStatement.conversation_id, FeaturedStatement.id,
                                    FeaturedStatement.polis_statement_id,
                                    FeaturedStatement.phase6_polis_statement_id)
@@ -111,10 +114,9 @@ def _featured(polis, conversations, subjects, authored):
             continue
         own[cid, selection, tid] = (conv.polis_id, tid, informed, informed_tid)
     if not own:
-        return set()
+        return {}
     published = _published_selections({cid for cid, _, _ in own})
-    candidates = [own[key] for key in published if key in own]
-    return polis.get_own_featured_rounds(candidates, subjects) if candidates else set()
+    return {key: (own[key], preview) for key, preview in published if key in own}
 
 
 def own_contributions(participant: Participant, *, polis, subject, phases, link) -> dict:
@@ -128,19 +130,25 @@ def own_contributions(participant: Participant, *, polis, subject, phases, link)
     authored = _submissions(participant.id, (part for part, _ in joined))
     rounds, subjects = _rounds_and_subjects(participant, conversations, subject)
     reactions = _reactions(polis, rounds, subjects)
-    featured = _featured(polis, conversations, subjects, authored)
+    matches = featured_candidates(conversations, subjects, authored)
+    candidates = [pair for pair, _ in matches.values()]
+    featured = polis.get_own_featured_rounds(candidates, subjects) if candidates else set()
+    # Existing links must remain revocable even if the statement is no longer visible.
+    shared = {pid for pid, in db.session.query(RecognitionLink.participation_id).filter(
+        RecognitionLink.participation_id.in_([part.id for part, _ in joined]))}
     return {'consultations': [{
         'title': conv.title,
         'href': link(conv.slug),
         'phases': sorted(phases(conv)),
         'paused': bool(conv.paused),
         **({'statementFeatured': True} if conv.polis_id in featured else {}),
+        **({'recognitionSlug': conv.slug} if conv.polis_id in featured or part.id in shared else {}),
         'counts': {
             'reactions': reactions[conv.id],
             'statements': len(authored[conv.id]),
             'arguments': arguments.get(conv.id, 0),
         },
-    } for conv in conversations]}
+    } for part, conv in joined]}
 
 
 def mark_report_contributions(payload: dict, participation: Participation, *, built_at=None) -> None:

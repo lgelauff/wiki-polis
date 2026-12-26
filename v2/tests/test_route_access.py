@@ -10,7 +10,7 @@ from `docs/route_authorization_matrix.md` and checked against the code. The test
   does not place, or the table names a route the app no longer has, so a new route
   needs an access decision before it ships.
 * `test_only_the_listed_api_routes_are_open` fails when a route under ``/api/`` is placed
-  as PUBLIC or LOGIN_REQUIRED and is not one of the six in `OPEN_API_ROUTES`.
+  as PUBLIC or LOGIN_REQUIRED and is not one of the routes in `OPEN_API_ROUTES`.
 * `test_signed_in_routes_are_the_two_known_ones` fixes the SIGNED_IN set at the two routes
   it has today; a new SIGNED_IN route fails until the owner decides.
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
@@ -24,7 +24,7 @@ from `docs/route_authorization_matrix.md` and checked against the code. The test
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
-  - The three own-account routes (OWN_ACCOUNT) are called like participant routes:
+  - The own-account routes (OWN_ACCOUNT) are called like participant routes:
     signed out and practice sessions are refused (401 and 403
     ``forbidden``), and the joined participant is let through on A. That another person's
     settings are never found is in tests/test_reminder_settings.py, and that "check
@@ -199,6 +199,9 @@ ROUTE_ACCESS = {
     ('POST', '/api/v1/consultation-requests'): OWN_ACCOUNT,
     ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): SITE_ADMIN,
     ('GET', '/api/v1/contributions'): OWN_ACCOUNT,
+    ('GET', '/api/v1/contributions/<slug>/recognition'): OWN_ACCOUNT,
+    ('PUT', '/api/v1/contributions/<slug>/recognition'): OWN_ACCOUNT,
+    ('GET', '/api/v1/recognition'): PUBLIC,
     ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
     ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
     # "Check again" for the caller's own paused wiki-mail (#580): no id in the URL or body.
@@ -267,6 +270,7 @@ CONDITIONAL_ROUTES = {
 
 # A schema-valid body for every write, so the access check is what answers.
 BODIES = {
+    ('PUT', '/api/v1/contributions/<slug>/recognition'): {'action': 'revoke', 'selectionId': 1},
     ('POST', '/api/v1/consultation-requests'): {'title': 'Town', 'purpose': 'Discuss local changes'},
     ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): {'action': 'decline', 'reason': ''},
     ('POST', f'{_ADMIN}/conversations'): {
@@ -471,6 +475,7 @@ def test_every_route_has_an_access_rule(app):
 # The only API routes without an access decision. Listed one by one, not by prefix, so a
 # new route under /api/ fails the check however the rest of its path is spelled.
 OPEN_API_ROUTES = {
+    ('GET', '/api/v1/recognition'),  # Requires the author-issued 192-bit link capability.
     ('GET', '/api/v1/session'),
     ('GET', '/api/v1/i18n/<locale>'),
     ('GET', '/api/v1/openapi.json'),

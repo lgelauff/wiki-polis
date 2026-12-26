@@ -403,3 +403,48 @@ test('Practice does not offer a private overview even for a Wikimedia account', 
   fireEvent.click(screen.getByRole('link', {name: 'Consultations'}));
   expect(await screen.findByRole('button', {name: 'Your contributions'})).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('each link requires a preview, a fresh affirmative choice, and can be withdrawn', async () => {
+  const url = contributionsURL + '/archive-policy/recognition';
+  const content = {username: 'Example editor', title: 'Archive policy', statement: 'Keep archives searchable.'};
+  const item = {selectionId: 7, content, preview: 'a'.repeat(64)};
+  const token = 'b'.repeat(48);
+  const choices: unknown[] = [];
+  serveSession('authenticated');
+  server.use(everyState(), http.get(contributionsURL, () => HttpResponse.json(
+    {data: {consultations: [{...contributions[1], recognitionSlug: 'archive-policy'}]}})),
+    http.get(url, () => HttpResponse.json({data: {items: [
+      choices.length === 1 ? {...item, shared: true, token} : item,
+    ]}})),
+    http.put(url, async ({request}) => {
+      choices.push(await request.json());
+      return HttpResponse.json({data: {saved: true}});
+    }));
+  renderLane();
+  fireEvent.click(await screen.findByRole('button', {name: 'Your contributions'}));
+  fireEvent.click(await screen.findByText('Manage sharing of featured statements'));
+  expect(await screen.findByText(content.statement)).toBeInTheDocument();
+  expect(screen.getByText(/Others will be able to see which statement you wrote/)).toBeInTheDocument();
+  const share = screen.getByRole('button', {name: 'Create link'});
+  fireEvent.click(share);
+  expect(choices).toEqual([]);
+  fireEvent.click(screen.getByRole('checkbox', {name: /I agree to share/}));
+  fireEvent.click(share);
+  expect(await screen.findByLabelText('Link to share with others')).toHaveValue(location.origin + '/recognition#' + token);
+  expect(choices).toEqual([{action: 'share', selectionId: 7, preview: item.preview, confirmDisclosure: true}]);
+  fireEvent.click(screen.getByRole('button', {name: 'Deactivate link'}));
+  expect(await screen.findByRole('checkbox', {name: /I agree to share/})).not.toBeChecked();
+  expect(choices[1]).toEqual({action: 'revoke', selectionId: 7});
+});
+
+test('the public credit sends the fragment only in the recognition request header', async () => {
+  const token = 'c'.repeat(48);
+  server.use(http.get(new URL('/api/v1/recognition', location.origin).toString(), ({request}) => {
+    expect(request.headers.get('X-Recognition-Link')).toBe(token);
+    expect(request.url).not.toContain(token);
+    return HttpResponse.json({data: {title: 'Archives', username: 'Editor', statement: 'Keep archives searchable.'}});
+  }));
+  renderLane('/recognition#' + token);
+  expect(await screen.findByText('Keep archives searchable.')).toBeInTheDocument();
+  expect(screen.getByText(/Editor wrote this featured statement/)).toBeInTheDocument();
+});
