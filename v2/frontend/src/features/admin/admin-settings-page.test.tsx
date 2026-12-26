@@ -993,8 +993,9 @@ test('Basics has one Save button, at the bottom, and the Approval section has no
 
   await screen.findByRole('radio', {name: /^Moderate every statement/}, {timeout: 10_000});
   const buttons = within(screen.getByRole('main')).getAllByRole('button');
-  expect(buttons.map((button) => button.textContent)).toEqual(['Save']);
-  const save = buttons[0]!;
+  expect(buttons.map((button) => button.textContent)).toEqual(['Download saved configuration', 'Save']);
+  expect(buttons[0]).toHaveAttribute('type', 'button');
+  const save = buttons[1]!;
   // Every control on the tab is in the one form the Save submits, and none comes after it.
   const form = save.closest('form');
   expect(form).not.toBeNull();
