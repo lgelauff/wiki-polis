@@ -15,7 +15,7 @@ import {
 } from '../../api/queries';
 import {AdminComing} from './admin-coming';
 import {InternalLink} from '../../internal-link';
-import {MarkdownTextEditor} from './markdown-text-editor';
+import {MarkdownTextEditor} from './lazy-markdown-text-editor';
 import {AdminShell} from './admin-shell';
 import type {Announcer} from './admin-announcer';
 import {AdminTabStrip, type SectionTab} from './admin-tab-strip';
