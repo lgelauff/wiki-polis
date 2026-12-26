@@ -1007,14 +1007,24 @@ def _markup_violations(directory):
     for path in sorted(directory.glob('*.json')):
         if path.stem in (i18n.SOURCE_LOCALE, 'qqq'):
             continue
-        for key, text in json.loads(path.read_text(encoding='utf-8')).items():
-            if key == '@metadata' or not isinstance(text, str):
+        try:
+            messages = json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError, OSError, RecursionError):
+            found.append((path.name, 'catalogue', 'cannot read a JSON catalogue'))
+            continue
+        if not isinstance(messages, dict):
+            found.append((path.name, 'catalogue', 'expected a JSON object'))
+            continue
+        for key, text in messages.items():
+            if key == '@metadata':
                 continue
             if key not in en:
                 # Stale, not wrong: removing a message from en.json must not turn CI red until
                 # translatewiki's next export drops it. load() sets it aside either way.
                 continue
-            if (problem := i18n.markup_problem(text, en[key])) is not None:
+            if not isinstance(text, str):
+                found.append((path.name, key, 'expected a string'))
+            elif (problem := i18n.markup_problem(text, en[key])) is not None:
                 found.append((path.name, key, problem))
     return found
 
@@ -1041,6 +1051,17 @@ def test_the_translation_gate_reports_a_bad_delivered_file(tmp_path):
     assert violations[1][2].startswith('it adds markup') and 'onclick' in violations[1][2]
     # A key removed from English is not a violation: the gate must not block that change.
     assert not any(key == 'gone' for _, key, _ in violations)
+
+
+def test_translation_gate_reports_each_unreadable_catalogue_or_message(tmp_path):
+    (tmp_path / 'en.json').write_text('{"hello": "Hello"}', encoding='utf-8')
+    for locale, contents in [('de', '{'), ('es', '[]'), ('fr', '{"hello": null}')]:
+        (tmp_path / f'{locale}.json').write_text(contents, encoding='utf-8')
+    assert _markup_violations(tmp_path) == [
+        ('de.json', 'catalogue', 'cannot read a JSON catalogue'),
+        ('es.json', 'catalogue', 'expected a JSON object'),
+        ('fr.json', 'hello', 'expected a string'),
+    ]
 
 
 def _translation_annotation(filename, key, reason):
