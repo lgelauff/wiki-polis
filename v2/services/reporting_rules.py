@@ -67,9 +67,55 @@ MIN_OWN_RESPONSES = MIN_TOTAL
 MIN_CELL = 5
 PERCENT_BAND_WIDTH = 10
 
+# Staging only (#741; owner N24): the minimums a report uses when the app runs as staging
+# and STAGING_LOWER_REPORT_MINIMUMS is set, so the report can be tried with a few test
+# users. ``REPORTING_STAGING_MINIMUMS`` is set by ``create_app`` alone, from that setting
+# and the staging check; production never sets it. A report built with these minimums
+# carries them (``dataAvailability.lowerMinimums``), and the page says so. Owner Q10
+# (2026-12-24): the 25 participants of the intermediate groups and answer pairs, the 10 own
+# responses of a participant's cross tables, and the browser's "fewer than 5" for a small
+# move or landscape box are lowered too (``smallCount`` covers the last).
+STAGING_MINIMUMS = {'responses': 3, 'groupMembers': 3, 'smallCount': 1,
+                    'intermediateParticipants': 3, 'ownResponses': 3}
+
+
+def lowered_minimums() -> dict[str, int] | None:
+    """The lowered staging minimums when they are in use, else None."""
+    if has_app_context() and current_app.config.get('REPORTING_STAGING_MINIMUMS') is True:
+        return dict(STAGING_MINIMUMS)
+    return None
+
+
+def min_group_members() -> int:
+    """MIN_GROUP_MEMBERS, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['groupMembers'] if lowered else MIN_GROUP_MEMBERS
+
+
+def min_intermediate_participants() -> int:
+    """MIN_INTERMEDIATE_PARTICIPANTS, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['intermediateParticipants'] if lowered else MIN_INTERMEDIATE_PARTICIPANTS
+
+
+def min_own_responses() -> int:
+    """MIN_OWN_RESPONSES, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['ownResponses'] if lowered else MIN_OWN_RESPONSES
+
+
+def min_cell() -> int:
+    """MIN_CELL, or the lowered staging minimum."""
+    lowered = lowered_minimums()
+    return lowered['smallCount'] if lowered else MIN_CELL
+
 
 def min_total() -> int:
-    """REPORTING_MIN_TOTAL, default 10; never below 1."""
+    """REPORTING_MIN_TOTAL, default 10; never below 1. The lowered staging minimum when
+    that is in use."""
+    lowered = lowered_minimums()
+    if lowered:
+        return lowered['responses']
     value = current_app.config.get('REPORTING_MIN_TOTAL', MIN_TOTAL) if has_app_context() else MIN_TOTAL
     try:
         return max(1, int(value))

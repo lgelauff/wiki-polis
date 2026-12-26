@@ -259,6 +259,7 @@
     "report-method-preview-partial": "This preview is visible only to site admins and the organizers of this consultation. These are intermediate results: they use the current tallies of the rounds that have results so far and the current moderation decisions, which can still change. The published report can differ from this preview.",
     "report-method-final-explore": "This report uses the tallies and moderation exclusions from the Explore round.",
     "report-preview-banner": "<strong>Preview — not published.</strong> Only site admins and the organizers of this consultation can see this page. The numbers are live and can change until the report is published.",
+    "report-test-minimums-banner": "<strong>Test settings — not a real report.</strong> The minimums that protect participants are lowered for testing: figures are shown from $1 {{PLURAL:$1|response|responses}} and opinion groups from $2 {{PLURAL:$2|member|members}}.",
     "report-process-dates-tbd": "dates not recorded yet",
     "report-process-dates": "$1 – $2",
     "report-process-running-since": "since $1, running now",

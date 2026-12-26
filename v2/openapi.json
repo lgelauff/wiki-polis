@@ -3186,7 +3186,21 @@
           "smallSample": {"type": "boolean"},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},
           "groups": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultGroup"}},
-          "links": {"$ref": "#/components/schemas/IntermediateResultsLinks"}
+          "links": {"$ref": "#/components/schemas/IntermediateResultsLinks"},
+          "lowerMinimums": {"$ref": "#/components/schemas/LowerMinimums"}
+        }
+      },
+      "LowerMinimums": {
+        "type": "object",
+        "required": ["responses", "groupMembers", "smallCount", "intermediateParticipants", "ownResponses"],
+        "additionalProperties": false,
+        "description": "Staging only (#741): present when these results were built with minimums lowered for testing, so the page can say they are not a real report. Absent everywhere else, and always on production.",
+        "properties": {
+          "responses": {"type": "integer", "minimum": 1, "description": "Fewest responses a figure needs."},
+          "groupMembers": {"type": "integer", "minimum": 1, "description": "Fewest members an opinion group needs."},
+          "smallCount": {"type": "integer", "minimum": 1, "description": "Counts below this in a table per group, a move in the flows and a box in the opinion landscape are shown as \"fewer than\"."},
+          "intermediateParticipants": {"type": "integer", "minimum": 1, "description": "Fewest participants for intermediate opinion groups and the answer-pair tables."},
+          "ownResponses": {"type": "integer", "minimum": 1, "description": "Fewest own responses a participant needs to see the tables that cross two answers."}
         }
       },
       "IntermediateResultPosition": {
@@ -3276,6 +3290,7 @@
               "opinionGroups": {"type": "boolean"},
               "personalLens": {"type": "boolean", "description": "True when this response marks the reader's own answers: the reader joined and the answers could be read. A null viewerChoice then means the reader did not answer that statement."},
               "responseFloor": {"type": "integer", "minimum": 1, "description": "Fewest responses a tally needs to be shown, for the \"fewer than\" text of a tally with belowFloor."},
+              "lowerMinimums": {"$ref": "#/components/schemas/LowerMinimums"},
               "informedRound": {"type": "string", "enum": ["included", "pending", "skipped"], "description": "Informed round status in previews and published reports for routes that skip it. Included means the report has informed results; pending means the round has yet to finish; skipped means the process does not hold it."}
             }
           },
