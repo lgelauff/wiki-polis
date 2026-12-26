@@ -1,4 +1,5 @@
-import {useCallback, useState} from 'react';
+import type {components} from '../../api/schema';
+import {useCallback, useMemo, useState} from 'react';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import {adminFeaturedWorkspaceQuery, adminLifecycleQuery, adminSettingsQuery} from '../../api/queries';
@@ -9,6 +10,35 @@ import {ArgumentLine} from './admin-argument-line';
 import {contentTabs} from './admin-content-tabs';
 import {AdminShell} from './admin-shell';
 import {AdminTabStrip} from './admin-tab-strip';
+
+type Selection = components['schemas']['AdminFeaturedSelection'];
+
+/** Show lexical similarity as a suggestion. The moderator retains the original
+ *  text, authorship and ratings of each argument, including a hidden one. */
+export function possibleDuplicates(items: Selection['arguments']) {
+  const hints = new Map<number, string>();
+  const normalized = items.map((item) => {
+    const text = item.body.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    return {item, text, words: new Set(text.split(' '))};
+  });
+  for (const [index, a] of normalized.entries()) {
+    if (!a.text) continue;
+    for (let j = 0; j < index; j++) {
+      const b = normalized[j]!;
+      if (a.item.side !== b.item.side) continue;
+      if (a.text !== b.text) {
+        if (Math.min(a.words.size, b.words.size) < 5) continue;
+        let shared = 0;
+        for (const word of a.words) if (b.words.has(word)) shared++;
+        if (2 * shared / (a.words.size + b.words.size) < 0.85) continue;
+      }
+      hints.set(a.item.id, b.item.body);
+      if (!hints.has(b.item.id)) hints.set(b.item.id, a.item.body);
+      break;
+    }
+  }
+  return hints;
+}
 
 /** Use the same scoped argument list and commands as Moderation › Featured. */
 export function AdminArgumentsPage({conversationId, csrfToken}: {
@@ -21,10 +51,18 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
   const {data} = useSuspenseQuery(query);
   const {data: settings} = useSuspenseQuery(adminSettingsQuery(conversationId));
   const {data: lifecycle} = useSuspenseQuery(adminLifecycleQuery(conversationId));
+  const [search, setSearch] = useState('');
+  const [duplicates, setDuplicates] = useState(false);
   const [filter, setFilter] = useState('all');
   const [toast, setToast] = useState<LegacyToastMessage | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
-  const rows = data.selected.flatMap((parent) => parent.arguments.map((argument) => ({parent, argument})))
+  const term = search.trim().toLowerCase();
+  const candidates = useMemo(() => data.selected.flatMap((parent) => {
+    const similar = possibleDuplicates(parent.arguments);
+    return parent.arguments.map((argument) => ({parent, argument, hint: similar.get(argument.id)}));
+  }), [data.selected]);
+  const rows = candidates
+    .filter(({argument, hint}) => (!duplicates || hint) && argument.body.toLowerCase().includes(term))
     .filter(({parent, argument}) => filter === 'all' || (argument.hidden || parent.hidden) === (filter === 'hidden'))
     .sort((a, b) => b.argument.id - a.argument.id);
   return <AdminShell title={msg('adminconv-doc-title', lifecycle.conversation.title)}
@@ -36,6 +74,13 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
       <AdminTabStrip label={msg('admin-content-tabs-aria')} tabs={contentTabs(conversationId, msg)} current="arguments" />
       {data.selected.some((parent) => parent.arguments.length > 0) ? <>
         <div className="admin-toolbar">
+          <label className="admin-sort">{msg('admin-argument-search')}
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={duplicates} onChange={(event) => setDuplicates(event.target.checked)} />
+            {msg('admin-argument-duplicates')}
+          </label>
           <label className="admin-sort">{msg('admin-arguments-filter')}
             <select value={filter} onChange={(event) => setFilter(event.target.value)}>
               <option value="all">{msg('admin-arguments-all')}</option>
@@ -45,7 +90,7 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
           </label>
         </div>
         {rows.length ? <ul className="admin-rows">
-          {rows.map(({parent, argument}) => <li key={argument.id} className="admin-row">
+          {rows.map(({parent, argument, hint}) => <li key={argument.id} className="admin-row">
             <div className="admin-row__context">
               #{displayStatementNumber(parent.statementId)} <bdi>{parent.text}</bdi>
               {parent.hidden && <> · {msg('admin-arguments-parent-hidden')}</>}
@@ -55,6 +100,7 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
               <ArgumentLine argument={argument} conversationId={conversationId} csrfToken={csrfToken}
                 refresh={() => void client.invalidateQueries({queryKey: query.queryKey})}
                 showError={(message) => setToast({id: Date.now(), category: 'error', message})} />
+              {hint && <p className="admin-row__note">{msg('admin-argument-similar', hint)}</p>}
             </div>
           </li>)}
         </ul> : <p className="admin-empty" role="status">{msg('admin-arguments-empty')}</p>}
