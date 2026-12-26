@@ -232,6 +232,22 @@ test('progress circles and flag icons have readable names', async () => {
   expect(screen.getByText(BODIES[1]!).closest('.at-card')!.querySelector('summary')).toHaveAttribute('aria-label', 'Flag this argument for moderator review');
 });
 
+test('unclear wording can be flagged on a statement without voting and is absent on arguments', async () => {
+  serve(mapping());
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  const statement = document.querySelector<HTMLDetailsElement>('#fs-8 .content-flag--corner')!;
+  const argument = document.querySelector<HTMLDetailsElement>('[data-arg-id="92"] details.content-flag')!;
+  statement.open = true;
+  argument.open = true;
+  expect(within(statement).getByRole('option', {name: 'Unclear wording'})).toHaveValue('unclear');
+  expect(within(argument).queryByRole('option', {name: 'Unclear wording'})).toBeNull();
+  fireEvent.change(within(statement).getByRole('combobox'), {target: {value: 'unclear'}});
+  expect(within(statement).getByRole('textbox')).not.toBeRequired();
+  fireEvent.click(within(statement).getByRole('button', {name: 'Send'}));
+  expect(await within(statement).findByText(/Thanks for reporting/)).toBeInTheDocument();
+});
+
 test('the argument box names the character limit it enforces', async () => {
   serve(mapping());
   renderAsQqx();

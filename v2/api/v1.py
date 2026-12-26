@@ -35,7 +35,7 @@ from services.argument_commands import (
     ContributionGateClosed, ExistingArgumentConflict, HiddenArgument,
     InvalidArgument, PrioritizationUnavailable, PriorityBudgetExceeded,
 )
-from services.content_flags import InvalidFlag
+from services.content_flags import InvalidFlag, valid_flag_category
 from services.text_rules import clean_text, fits
 from services.identity_reveal import RevealUnavailable
 from services.reminders import REMINDER_TYPES
@@ -760,13 +760,10 @@ def create_api_v1_blueprint(
         body = request.get_json(silent=True)
         allowed = {'contentType', 'targetId', 'category', 'detail'}
         if (not isinstance(body, dict) or set(body) - allowed
-                or body.get('contentType') not in {'statement', 'argument'}
+                or not valid_flag_category(body.get('contentType'), body.get('category'))
                 or not isinstance(body.get('targetId'), int)
                 or isinstance(body.get('targetId'), bool)
                 or body.get('targetId', 0) < 0
-                or body.get('category') not in {
-                    'personal_attack', 'privacy', 'off_topic', 'other',
-                }
                 or ('detail' in body and body['detail'] is not None
                     and not isinstance(body['detail'], str))):
             return error_response(

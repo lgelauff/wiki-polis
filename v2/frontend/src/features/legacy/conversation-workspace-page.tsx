@@ -31,6 +31,7 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {choiceLabel, phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
+import {UnclearStatementFlag} from './unclear-statement-flag';
 import {LoginPrompt} from './login-prompt';
 import {isMaintenance, maintenanceCopy} from '../../maintenance';
 import {countCharacters, fitsLimit} from '../../text-rules';
@@ -540,6 +541,10 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         )}
 
         {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}
+        {rowShown && receipt && !accessLost && (
+          <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
+            csrfToken={csrfToken} disabled={loadingNext} />
+        )}
         {composer && <Composer mode={composer} data={data} newStatementUnlocked={!data.newStatement.closed && (thresholdUnlocked || data.newStatement.unlocked)} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">

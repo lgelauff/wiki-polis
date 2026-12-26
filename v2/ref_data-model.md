@@ -137,11 +137,13 @@ JSON nullable · `eligibility_status` str(16) nullable (deprecated) ·
 `id` PK · `conversation_id` FK (CASCADE) · `participant_id` FK→participants
 (**SET NULL**) · `content_type` enum(`statement`, `argument`) · `statement_tid`
 nullable · `argument_id` FK→arguments (CASCADE) nullable · `category`
-enum(`personal_attack`, `privacy`, `off_topic`, `other`) · `detail` nullable ·
+enum(`personal_attack`, `privacy`, `off_topic`, `other`, `unclear`) · `detail` nullable ·
 `status` enum(`open`, `resolved`) · `created_at` · `resolved_at` nullable ·
 `resolved_by_id` FK→participants (**SET NULL**) · `resolution_note` nullable.
 - Target invariant: statement flags store `statement_tid` and no `argument_id`;
   argument flags store `argument_id` and no `statement_tid`.
+- A statement can be flagged as `unclear` before voting or after any choice. This is
+  independent of the vote, and does not populate `statement_pass_signals`.
 - The admin queue does not display flagger identity; moderators review the target,
   reason, optional note, and timestamp.
 

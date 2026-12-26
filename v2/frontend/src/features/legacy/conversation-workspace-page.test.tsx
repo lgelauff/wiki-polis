@@ -160,6 +160,33 @@ test('renders the voting workspace from the catalogue English', async () => {
   expect(screen.getByText('Shape the future together.')).toBeVisible();
 });
 
+test.each(['Agree', 'Pass', 'Disagree'])('flagging unclear wording after %s sends only a flag', async label => {
+  const flags: unknown[] = [];
+  const votes: unknown[] = [];
+  serve(workspace);
+  server.use(
+    http.put(VOTE_URL, async ({request}) => {
+      const body = await request.json() as {choice: string};
+      votes.push(body);
+      return HttpResponse.json({data: {statementId: 12, choice: body.choice, passReason: null}});
+    }),
+    http.post(new URL('/api/v1/conversations/community-strategy/flags', globalThis.location.origin).toString(),
+      async ({request}) => {
+        flags.push(await request.json());
+        return HttpResponse.json({data: {created: true}}, {status: 201});
+      }),
+  );
+  renderWorkspace();
+  fireEvent.click(await screen.findByRole('button', {name: label}, {timeout: FIRST_RENDER_WAIT}));
+  const shortcut = await screen.findByRole('button', {name: 'Tell a moderator this statement is unclear'});
+  expect(flags).toEqual([]);
+  fireEvent.click(shortcut);
+  expect(await screen.findByText(testMessages['conv-flag-thanks']!)).toBeVisible();
+  expect(flags).toEqual([{contentType: 'statement', targetId: 12, category: 'unclear'}]);
+  expect(votes).toEqual([{choice: label.toLowerCase()}]);
+  expect(screen.getByText('Your response: ' + label)).toBeVisible();
+});
+
 test('renders the closed workspace from parameterised sentences', async () => {
   serve(closedWorkspace);
   renderWorkspace();
