@@ -3700,6 +3700,8 @@ export interface components {
                     href: string;
                     phases: string[];
                     paused: boolean;
+                    /** @description Present only for a verified featured submission by the caller in the published report. */
+                    statementFeatured?: boolean;
                     counts: components["schemas"]["ContributionCounts"];
                 }[];
             };

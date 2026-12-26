@@ -57,6 +57,7 @@
 	"home-mode-browse": "Toggle button to browse all consultations open to the user.",
 	"home-contrib-private": "Privacy note for the signed-in person’s contribution overview on the consultations page. Practice means the separate Practice Environment.",
 	"home-contrib-counting": "Explanation of the personal counts and check marks on the consultation list. Rewordings are alternative versions of existing statements.",
+	"home-contrib-featured": "Private accomplishment on the contributions page. Only the person who submitted the statement sees this message. No statement text or identifier is shown.",
 	"home-contrib-total": "Heading for the signed-in person’s combined counts across all real consultations they joined.",
 	"home-contrib-reactions": "Label above a count of the person’s responses to statements. Includes agree, disagree and pass, with no breakdown.",
 	"home-contrib-statements": "Label above the number of statements, including rewordings, submitted by the signed-in reader.",

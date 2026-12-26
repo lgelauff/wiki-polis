@@ -467,6 +467,26 @@ _OWN_REACTIONS_SQL = _OWN_ROUNDS_SQL + f"""
 """
 
 
+# Authorship belongs to the Explore round only. The mapped informed copy is
+# seeded by the system and has its own moderation decision. Return no item ids.
+_OWN_FEATURED_SQL = _OWN_ROUNDS_SQL + f""",
+    listed AS (
+        SELECT * FROM UNNEST(%s::text[], %s::int[], %s::text[], %s::int[])
+            AS selection(zinvite, tid, informed, informed_tid)
+    )
+    SELECT DISTINCT p.zinvite
+    FROM pid_map p
+    JOIN listed s ON s.zinvite = p.zinvite
+    JOIN comments c ON c.zid = p.zid AND c.tid = s.tid AND c.pid = p.pid
+    WHERE c.active AND c.mod = 1 AND c.is_seed IS NOT TRUE AND c.is_meta IS NOT TRUE
+      AND {_not_system_account('p.pid', 'p.zid')}
+      AND (s.informed IS NULL OR EXISTS (
+          SELECT 1 FROM zinvites z JOIN comments i ON i.zid = z.zid
+          WHERE z.zinvite = s.informed AND i.tid = s.informed_tid AND i.active AND i.mod = 1
+      ))
+"""
+
+
 def _own_round_params(subjects_by_zinvite: dict[str, str | None]) -> tuple | None:
     pairs = [(z, subject) for z, subject in subjects_by_zinvite.items()
              if _SAFE_ZINVITE.fullmatch(z or '') and subject]
@@ -1716,6 +1736,26 @@ class PolisServerClient:
         for p6_tid, explore_vote, informed_vote, people in rows:
             counts.setdefault(int(p6_tid), {})[(int(explore_vote), int(informed_vote))] = int(people)
         return counts
+
+    def get_own_featured_rounds(
+        self, candidates: list[tuple[str, int, str | None, int | None]],
+        subjects: dict[str, str],
+    ) -> set[str]:
+        """Rounds with at least one approved, published selection by this caller."""
+        if not self._db_url or not candidates:
+            return set()
+        if any(informed is not None and not _SAFE_ZINVITE.fullmatch(informed)
+               for _, _, informed, _ in candidates):
+            return set()
+        params = _own_round_params({z: subjects.get(z) for z, *_ in candidates})
+        if not params:
+            return set()
+        # Four parallel arrays for the published Explore and informed id pairs.
+        rows = self._pg_query(
+            _OWN_FEATURED_SQL, params + tuple(map(list, zip(*candidates))),
+            'get_own_featured_rounds', timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        return {z for z, in rows or ()}
 
     def get_own_reaction_counts(
         self, subjects_by_zinvite: dict[str, str | None],
