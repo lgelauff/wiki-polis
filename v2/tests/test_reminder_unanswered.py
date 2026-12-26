@@ -589,6 +589,9 @@ def test_the_command_line_run_looks_the_count_up_in_one_query_and_stays_a_dry_ru
         return {name: {'total': 40, 'voted': 40 - left[names[name]],
                        'remaining': left[names[name]]} for name in subjects}
 
+    from db import ReminderWikiApproval
+    db.session.add(ReminderWikiApproval(wiki='metawiki', reference='#582'))
+    db.session.commit()
     with patch('services.reminder_wikis.AUTOMATED_SEND_WIKIS', {'metawiki': '#582'}), \
          patch('app.PolisServerClient.get_statement_progress_for_participants', progress):
         result = app.test_cli_runner().invoke(args=['process-reminders'])

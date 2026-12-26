@@ -12,8 +12,9 @@
 `flask --app app process-reminders` (wrapper: `v2/bin/process-reminders.sh`) handles one UTC
 day. It hands out the participant reminders a super admin queued for that day (admin console,
 a consultation's overview, "Reminders to participants"), and only on wikis listed in
-`AUTOMATED_SEND_WIKIS` (`services/reminder_wikis.py`). A reminder on any other wiki waits for
-a super admin to run it by hand, from the same section or with `--reminder N --by Username`.
+`AUTOMATED_SEND_WIKIS` (`services/reminder_wikis.py`) with a matching site-admin confirmation.
+On other wikis only the manual dry run is available, from the same section or with
+`--reminder N --by Username`.
 
 Participant reminders are a dry run: the run records what it would send and calls no wiki
 (`services/reminder_participant_run.py`). Nothing a stuck or killed run leaves behind can
@@ -27,7 +28,24 @@ Exit codes: `0` done, or skipped (maintenance mode, paused); `1` done, but a rem
 wiki the bot does not know, or the bot was blocked; `2` refused, nothing changed (bad
 arguments, or another reminder run holds the lock); `3` the run broke off (see the log).
 
-## Delivery rules and open decisions (#589)
+## Confirming wiki approval (#725)
+
+After community approval and review of its reference in `AUTOMATED_SEND_WIKIS`, the tool
+operator records the site admin's decision in that deployment. Both checks are required
+even for live staff trials. Changing the reference invalidates the old confirmation.
+A fallback through Meta requires its own approval before any request to that wiki.
+
+```sh
+flask --app app reminder-wiki nlwiki approve --by 'Site admin name'
+flask --app app reminder-wiki nlwiki revoke --by 'Site admin name'
+```
+
+These commands run in the privileged tool shell. They verify the named site admin and
+record changes in the audit log. Neither command sends a message or enables a live
+participant sender. After an upgrade, wait at least 24 hours from the last live email
+before the first confirmation so the new rolling counter starts with an empty window.
+
+## Delivery rules (#589)
 
 A staff send and a participant dry run share one batch. The database lock protects the
 daily limits across separate reminders for the same person. A row claim alone protects
@@ -54,14 +72,15 @@ An unknown result consumes a slot as a precaution. Even if the consultation just
 closed, that claim stays linked through its UTC day. The next run can then unlink
 it under the usual retention rules.
 
-Two decisions remain with the owner before enabling participant delivery.
+The mail preview and batch use the smaller allowance under the UTC calendar day
+and the preceding 24 hours of live mail reservations. A combined message occupies
+one slot. Slots contain only an expiry and a local row key. They survive a crash,
+an uncertain outcome and next-day unlinking. A definite refusal releases its slot.
+The next active run clears expired reservations. This is a conservative local ceiling,
+independent of how Wikimedia counts its own limit.
 
-- The cap resets at midnight UTC for both the preview and the batch. Runs either
-  side of midnight can together use two days’ allowance. Confirm Wikimedia’s window
-  before choosing a rolling limit. A rolling count must also respect next-day
-  unlinking of unanswered-item rows.
-- The footer names Proto and Protowikibot. Wiki-mail links to the Proto contact page.
-  Decide whether to name an individual operator and which public link to use.
+The footer identifies Proto and Protowikibot, links to reminder settings and gives
+a public contact page for mail. No individual operator is identified.
 
 ## The job line
 

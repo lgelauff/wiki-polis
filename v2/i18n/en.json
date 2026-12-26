@@ -1713,7 +1713,7 @@
     "admin-staff-reminder-not-due": "No reminder is due for this consultation now.",
     "admin-staff-reminder-send-btn": "Send for real",
     "admin-staff-reminder-send-confirm": "Send this message for real to the staff who opted in? Wiki-mail: $1. Talk page: $2. Wiki: $3. A message that has gone out cannot be taken back.",
-    "admin-staff-reminder-send-unavailable": "Send for real is not available: the bot's logins or Proto's address are not set on this server.",
+    "admin-staff-reminder-send-unavailable": "Live sending requires approval for this wiki, the bot’s logins and Proto’s address.",
     "admin-staff-reminder-sending": "Sending…",
     "admin-staff-reminder-send-done": "Sending done: {{PLURAL:$1|one row|$1 rows}}.",
     "admin-staff-reminder-counts-changed": "Not sent: the number of staff who opted in has changed. Check the numbers and try again.",
