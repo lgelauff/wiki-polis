@@ -734,10 +734,10 @@ _LAST_ENGAGEMENT_THROTTLE = timedelta(minutes=5)
 class Phase6ResultsFilter:
     """Moderation exclusions applied uniformly across all Phase 6 result surfaces.
 
-    excluded_tids: Phase 6 Polis statement tids to suppress (statements hidden via
-      admin moderation after Phase 6 init, e.g. de-featured mid-round). Populated
-      from FeaturedStatement rows whose phase6_polis_statement_id has mod=-1 in the
-      Phase 6 Polis conversation.
+    excluded_tids: Polis statement tids to suppress, numbered as in the round the results
+      are built from. For Phase 6 results: the statements hidden in the Phase 6
+      conversation (e.g. de-featured mid-round) and the featured statements hidden in the
+      Explore round (#783, ``_with_explore_hidden``).
 
     excluded_pids: Polis participant pids to suppress (banned participants). Empty
       until issue #60 (ban participant) ships the admin UI; the field exists so
@@ -1259,9 +1259,42 @@ def _hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter:
     return _read_hidden_statements_filter(conv, zinvite) or Phase6ResultsFilter.empty()
 
 
+def _with_explore_hidden(
+    conv, informed: Phase6ResultsFilter, explore: Phase6ResultsFilter,
+) -> Phase6ResultsFilter:
+    """The informed round's filter, plus the featured statements hidden in Explore (#783).
+
+    The Statements page hides in the Explore round only, and the two rounds number their
+    statements and participants separately. So the Explore decision goes through the
+    featured statement's own record, and only the informed round's participants are kept.
+    A correction (#600) changes the text, not the number. Only hidden counts: a statement
+    still pending in Explore was featured by an organizer and stays in.
+    """
+    if not explore.excluded_tids:
+        return informed
+    hidden = {
+        informed_tid for explore_tid, informed_tid in db.session.query(
+            FeaturedStatement.polis_statement_id, FeaturedStatement.phase6_polis_statement_id,
+        ).filter(
+            FeaturedStatement.conversation_id == conv.id,
+            FeaturedStatement.phase6_polis_statement_id.isnot(None),
+        ) if explore_tid in explore.excluded_tids
+    }
+    return dataclasses.replace(informed, excluded_tids=informed.excluded_tids | hidden)
+
+
 def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
     """Build the current moderation filter for Phase 6 report surfaces."""
-    return _hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+    if not conv.phase6_polis_conversation_id:
+        return Phase6ResultsFilter.empty()
+    return _with_explore_hidden(
+        conv, _hidden_statements_filter(conv, conv.phase6_polis_conversation_id),
+        _hidden_statements_filter(conv, conv.polis_id),
+    )
+
+
+def _abort_moderation_unavailable():
+    abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
 
 
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
@@ -1269,7 +1302,7 @@ def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
         filt = _read_hidden_statements_filter(conv, conv.polis_id)
         texts = _explore_statement_texts(conv, cached=False) if filt is not None else None
         if filt is None or texts is None:
-            abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
+            _abort_moderation_unavailable()
         # The statements the report lists, saved with it (#760): moderation in Polis after
         # publication leaves the published list as it was.
         conv.report_filter_snapshot = {
@@ -1277,7 +1310,15 @@ def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
             'listed_tids': sorted(_listed_explore_tids(texts, filt)),
         }
         return filt
-    filt = _current_phase6_results_filter(conv)
+    filt = Phase6ResultsFilter.empty()
+    # Without an informed round there are no informed results to filter.
+    if conv.phase6_polis_conversation_id:
+        informed = _read_hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+        explore = _read_hidden_statements_filter(conv, conv.polis_id) if informed is not None else None
+        if informed is None or explore is None:
+            # Never published as if nothing were hidden (#783).
+            _abort_moderation_unavailable()
+        filt = _with_explore_hidden(conv, informed, explore)
     conv.report_filter_snapshot = filt.to_snapshot()
     return filt
 
@@ -3792,6 +3833,8 @@ def _report_contributions(conv) -> dict:
     explore_round = snapshot.get('round') == 'submission'
     explore_pids = saved.excluded_pids if explore_round else frozenset()
     informed = Phase6ResultsFilter.empty() if explore_round else saved
+    featured_tid = (FeaturedStatement.polis_statement_id if explore_round
+                    else FeaturedStatement.phase6_polis_statement_id)
     client = _polis_server_client()
 
     def _statement_rows(zinvite):
@@ -3821,15 +3864,16 @@ def _report_contributions(conv) -> dict:
             initial = _responses(conv.polis_id, _published_tids(rows), explore_pids)
         p6 = conv.phase6_polis_conversation_id
         p6_rows = _statement_rows(p6)
-        arguments = (
-            db.session.query(db.func.count(Argument.id))
+        # A statement left out of the report takes its arguments with it (#783).
+        arguments = sum(count for tid, count in (
+            db.session.query(featured_tid, db.func.count(Argument.id))
             .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
             .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False))
-            .scalar()
-        )
+            .group_by(featured_tid)
+        ) if tid not in saved.excluded_tids)
         return {
             'statements': statements,
-            'arguments': int(arguments or 0),
+            'arguments': arguments,
             'responses': {
                 'initial': initial,
                 'informed': (_responses(p6, _published_tids(p6_rows, informed.excluded_tids),
@@ -3838,7 +3882,8 @@ def _report_contributions(conv) -> dict:
             },
         }
     return _phase6_agg_cached(
-        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id), _read,
+        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id,
+         tuple(sorted(saved.excluded_tids))), _read,
         cacheable=lambda value: value['statements'] is not None,
     )
 
