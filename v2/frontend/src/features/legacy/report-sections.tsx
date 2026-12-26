@@ -8,6 +8,7 @@ import {phaseLabel} from '../../i18n/server-labels';
 import {richHtml} from '../../i18n/rich-html';
 import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
+import {ReportExplanation} from './report-explanation';
 import {FlowCard, SMALL_MOVE} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 import {wordDiff} from './text-diff';
@@ -514,22 +515,23 @@ export function ReadingGuide({report}: {report: Report}) {
       {Object.keys(PHASE_SYMBOL).map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
     </ul>
     {report.statements.some(isCorrected) && <p className="muted report-rule">{msg('report-howto-corrected')}</p>}
-    <h3 className="report-section-sub-heading">{msg('report-examples-heading')}</h3>
-    <div className="report-example">
-      <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
-      <p className="muted">{msg('report-example-card-body')}</p>
-      {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
-      {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor)}</p>}
-      {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
-    </div>
-    {report.answerChanges && <div className="report-example">
-      <h4 className="report-section-sub-heading">{msg('report-changed-heading')}</h4>
-      <p className="muted">{msg('report-example-flow-body', SMALL_MOVE, report.dataAvailability.responseFloor)}</p>
-    </div>}
-    <div className="report-example">
-      <h4 className="report-section-sub-heading">{msg('report-example-table-heading')}</h4>
-      <p className="muted">{msg('report-example-table-body')}</p>
-      {example && <div className="report-example-box" aria-hidden="true" inert><HighlightTable report={report} statements={[example]} side="agree" /></div>}
-    </div>
+    <ReportExplanation heading={msg('report-examples-heading')}>
+      <div className="report-example">
+        <h4 className="report-section-sub-heading">{msg('report-example-card-heading')}</h4>
+        <p className="muted">{msg('report-example-card-body')}</p>
+        {example?.number != null && <p className="muted">{msg('report-example-card-number')}</p>}
+        {report.statements.some((statement) => statement.agreementShift !== null) && <p className="muted">{msg('report-example-card-shift', report.dataAvailability.responseFloor)}</p>}
+        {example && <div className="report-example-box" aria-hidden="true" inert><ResponseCard report={report} statement={example} /></div>}
+      </div>
+      {report.answerChanges && <div className="report-example">
+        <h4 className="report-section-sub-heading">{msg('report-changed-heading')}</h4>
+        <p className="muted">{msg('report-example-flow-body', SMALL_MOVE, report.dataAvailability.responseFloor)}</p>
+      </div>}
+      <div className="report-example">
+        <h4 className="report-section-sub-heading">{msg('report-example-table-heading')}</h4>
+        <p className="muted">{msg('report-example-table-body')}</p>
+        {example && <div className="report-example-box" aria-hidden="true" inert><HighlightTable report={report} statements={[example]} side="agree" /></div>}
+      </div>
+    </ReportExplanation>
   </>;
 }

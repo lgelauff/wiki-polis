@@ -15,6 +15,7 @@ import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
+import {ReportExplanation, useExpandOnPrint} from './report-explanation';
 import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
 
@@ -209,6 +210,7 @@ function GroupCell({cell, smallCountLimit}: {cell: GroupCell; smallCountLimit: n
  *  site admins receive this block; for everyone else the server leaves it out. */
 function MetaStatementsByGroup({report}: {report: Report}) {
   const msg = useMessage();
+  const locale = useLocale();
   const block = report.metaStatementsByGroup;
   if (!block) return null;
   const heading = <h2 className="report-section-heading">{msg('report-meta-by-group-heading')}</h2>;
@@ -218,7 +220,10 @@ function MetaStatementsByGroup({report}: {report: Report}) {
   </div>;
   return <div className="report-section">
     {heading}
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-by-group-intro')}</p>
+    <p className="muted report-rule">{msg('report-meta-by-group-intro')}</p>
+    <ReportExplanation heading={msg('report-meta-privacy-heading')}>
+      <p className="muted report-rule">{msg('report-meta-privacy-rule', msg('results-count-under', formatCount(locale, block.smallCountLimit)))}</p>
+    </ReportExplanation>
     {block.statements.map((item, index) => item.status === 'withheld'
       ? <div className="report-stmt-row" key={index}>
         <p className="report-stmt-text">{item.statement}</p>
@@ -245,8 +250,7 @@ function MetaStatementsByGroup({report}: {report: Report}) {
  *  the preliminary results use) and leaves out the shift column's explanation. */
 function Methodology({informed, preview, floor}: {informed: InformedRound; preview: boolean; floor: number}) {
   const msg = useMessage();
-  return <div id="methodology">
-    <h3 className="report-section-sub-heading">{msg('report-methodology-heading')}</h3>
+  return <ReportExplanation id="methodology" heading={msg('report-methodology-heading')}>
     <h4 className="report-section-sub-heading">{msg('report-methodology-sources-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-aggregate-sources')}</p>
     <p className="muted" style={{fontSize: 13}}>{msg(preview ? 'conv-preliminary-methodology' : 'report-methodology-disclosure')}</p>
@@ -264,7 +268,7 @@ function Methodology({informed, preview, floor}: {informed: InformedRound; previ
     </>}
     <h4 className="report-section-sub-heading">{msg('report-methodology-clustering-heading')}</h4>
     <p className="muted" style={{fontSize: 13}}>{msg('report-methodology-clustering-body')}</p>
-  </div>;
+  </ReportExplanation>;
 }
 
 /** The sections in their fixed order (#724): Highlights, Responses, then the parts later
@@ -282,6 +286,7 @@ function ResultsBody({report}: {report: Report}) {
   const informed = informedRound(report);
   const preview = report.publication === 'preview';
   return <>
+    <p className="muted report-rule">{msg('report-response-floor', report.dataAvailability.responseFloor)}</p>
     <ReportHighlights report={report} />
     <ReportResponses report={report} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
@@ -404,6 +409,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
   const published = report.publication === 'final' && !report.notPublished;
   // The preview's tab title says it is a preview; the published report keeps the shell's.
   const shellTitle = preview ? {title: msg('output-doc-title', msg('report-subtitle-preview'), report.title)} : {};
+  useExpandOnPrint(reportRef);
   return <LegacyShell {...shellTitle} headerCrumb={<span className="header-crumb">
     <span className="header-crumb-sep">/</span>
     <span>{truncated(report.title, 40)}</span>

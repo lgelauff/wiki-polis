@@ -3820,6 +3820,9 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
 .report-swatch--agree { background: var(--agree); }
 .report-swatch--pass { background: var(--opinion-pass); box-shadow: inset 0 0 0 1px var(--opinion-pass-edge); }
 .report-swatch--disagree { background: var(--disagree); }
+.report-explanation { margin-block: .75rem; }
+.report-explanation > summary { cursor: pointer; min-height: 24px; }
+.report-explanation > summary > h3 { display: inline; }
 .report-example { margin-bottom: 1rem; }
 .report-example .muted { font-size: 13px; }
 .report-example-box { border: 1px dashed var(--border); border-radius: 6px; padding: 0 .8rem; }

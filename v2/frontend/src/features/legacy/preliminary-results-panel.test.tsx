@@ -1,6 +1,6 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -162,4 +162,21 @@ test('under qqx, the preliminary list states its 70% rule, not the final report\
 
   expect(screen.getByText('(report-clear-majority-rule-banded: 70%)')).toBeVisible();
   expect(screen.queryByText('(report-clear-majority-rule)')).not.toBeInTheDocument();
+});
+
+test('the preliminary response minimum stays visible and printing opens the rule for percentage ranges', async () => {
+  renderAsQqx();
+  serveResults([statement(1, null)]);
+  renderPanel('qqx');
+  expect(await screen.findByText(/report-response-floor: 10/)).toBeVisible();
+  expect(screen.getByText('(report-most-divisive)')).toBeVisible();
+  const bands = screen.getByText('(conv-preliminary-methodology)');
+  expect(bands).not.toBeVisible();
+  const browser = globalThis as unknown as Window;
+  fireEvent(browser, new Event('beforeprint'));
+  expect(bands).toBeVisible();
+  fireEvent(browser, new Event('afterprint'));
+  expect(bands).not.toBeVisible();
+  fireEvent.click(screen.getByText('(report-methodology-heading)'));
+  expect(bands).toBeVisible();
 });

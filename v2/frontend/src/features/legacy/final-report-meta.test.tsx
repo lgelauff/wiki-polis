@@ -86,7 +86,10 @@ test('the per-group table has headers, and hidden counts are shown as text', asy
     ],
   }});
   expect(await screen.findByRole('heading', {name: '(report-meta-by-group-heading)'}, {timeout: 5000})).toBeVisible();
+  expect(screen.getByText('(report-meta-by-group-intro)')).toBeVisible();
+  expect(screen.getByText('(report-meta-privacy-rule: (results-count-under: 5))')).not.toBeVisible();
   const table = screen.getByRole('table', {name: META});
+  expect(table).toBeVisible();
   expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
     '(conv-vote-agree)', '(report-col-no-opinion)', '(conv-vote-disagree)',
   ]);
