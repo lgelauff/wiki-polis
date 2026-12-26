@@ -4357,7 +4357,6 @@ def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
     # once so the anonymous download cannot inherit staff links or extra counts.
     can_organize = not anonymous and _can_organize(conv, participant)
     site_admin = not anonymous and _is_global_admin()
-    self_link = url_for('api_v1.get_results_report', slug=slug, anon=1 if anonymous else None)
     if conv.closed_at:
         Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
         participation = _results_participation(conv, participant)
@@ -4368,7 +4367,7 @@ def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
         if stored is not None:
             return _stored_report_payload(
                 conv, stored, participant, participation,
-                can_organize=can_organize, site_admin=site_admin, self_link=self_link,
+                can_organize=can_organize, site_admin=site_admin, anonymous=anonymous,
             )
     phases = _report_phase_timeline(conv)
     if not conv.closed_at:
@@ -4380,7 +4379,7 @@ def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
     payload = _build_results_report_payload(
         conv, participant=participant, participation=participation,
         can_organize=can_organize, phases=phases,
-        self_link=self_link,
+        self_link=url_for('api_v1.get_results_report', slug=slug, anon=1 if anonymous else None),
         conversation_link=_path_conversation(slug),
         identity_reveal_link=_path_conversation(slug, page='reveal') if reveal else None,
     )
@@ -4486,7 +4485,7 @@ def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
 
 def _stored_report_payload(
     conv, stored: PublishedReport, participant, participation, *,
-    can_organize: bool, site_admin: bool, self_link: str,
+    can_organize: bool, site_admin: bool, anonymous: bool,
 ) -> dict:
     """The stored final report (#759) for this reader.
 
@@ -4520,7 +4519,7 @@ def _stored_report_payload(
         'revealState': reveal['state'] if reveal else None,
     }
     links = {
-        'self': self_link,
+        'self': url_for('api_v1.get_results_report', slug=slug, anon=1 if anonymous else None),
         'conversation': _path_conversation(slug),
         'about': _path_conversation(slug, page='about'),
     }
@@ -4532,9 +4531,11 @@ def _stored_report_payload(
     earlier = (_published_report_versions(conv)
                .with_entities(PublishedReport.id, PublishedReport.built_at)
                .filter(PublishedReport.id < stored.id))
+    report_path = _path_conversation(slug, page='report')
+    suffix = '&anon=1' if anonymous else ''
     payload['earlierVersions'] = [
         {'id': row.id, 'builtAt': utc_iso(row.built_at),
-         'link': f"{_path_conversation(slug, page='report')}?version={row.id}"}
+         'link': f"{report_path}?version={row.id}{suffix}"}
         for row in earlier
     ]
     payload['links'] = links
@@ -4544,7 +4545,7 @@ def _stored_report_payload(
     return payload
 
 
-def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
+def _results_report_version_api_payload(slug: str, version_id: int, anonymous: bool = False) -> dict:
     """Read a dated snapshot without adding any of the reader's own data (#766).
 
     Participants, including moderators, see the public snapshot here. Only organizers
@@ -4557,11 +4558,12 @@ def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
     versions = _published_report_versions(conv)
     row = versions.filter_by(id=version_id).first_or_404()
     current_id = versions.with_entities(PublishedReport.id).limit(1).scalar()
-    payload = _stored_report_copy(row, full_view=_can_organize(conv))
+    payload = _stored_report_copy(row, full_view=not anonymous and _can_organize(conv))
     payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
     payload['links'] = {
-        'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id),
-        'conversation': _path_conversation(slug, page='report'),
+        'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id,
+                        anon=1 if anonymous else None),
+        'conversation': _path_conversation(slug, page='report') + ('?anon=1' if anonymous else ''),
         'about': _path_conversation(slug, page='about'),
     }
     payload['frozen'] = True

@@ -247,6 +247,13 @@ def test_readers_can_open_dated_versions_without_personal_overlays(
     role.role = 'organizer'
     db.session.commit()
     assert read_version(joined) == archived
+    g.pop('participant', None)
+    anonymous = joined.get(f'{RESULTS}?anon=1').get_json()['data']
+    assert anonymous['earlierVersions'][0]['link'] == earlier['link'] + '&anon=1'
+    version = joined.get(f'{url}?anon=1').get_json()['data']
+    assert version['links']['self'] == url + '?anon=1'
+    assert version['links']['conversation'].endswith('/report?anon=1')
+    assert version == {**public, 'links': version['links']}
     assert archived['viewer'] == public['viewer']
     assert 'regenerate' not in archived['links']
     g.pop('participant', None)
