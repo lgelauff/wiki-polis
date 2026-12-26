@@ -42,7 +42,7 @@ const duplicateStatementChoices = [
   ['featured', 'admin-duplicate-statements-featured'],
 ] as const satisfies readonly (readonly [Duplicate['seedStatements'], string])[];
 
-const emptyConversation: CreateRequest = {
+const emptyConversation: Omit<CreateRequest, 'homeWiki' | 'homeLanguage'> = {
   slug: '', title: '', introMarkdown: '', outroMarkdown: '', accessPolicy: 'public',
   phaseRoute: '', eligibilityEventId: '', eligibilityLabel: '', polisId: null,
 };
@@ -161,7 +161,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const locale = useLocale();
   const defaults = {
     ...emptyConversation,
-    ...(data.wikiOptions && {homeWiki: 'metawiki', homeLanguage: locale === 'qqx' ? 'en' : locale}),
+    homeWiki: 'metawiki', homeLanguage: locale === 'qqx' ? 'en' : locale,
   };
   const [draft, setDraft] = useState<CreateRequest>({
     ...defaults,

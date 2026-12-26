@@ -534,6 +534,7 @@ def test_the_invitation_list_clears_even_an_unlisted_policy(
 def _creation_body(**overrides):
     body = {
         'slug': 'with-a-policy', 'title': 'With a policy', 'introMarkdown': '', 'outroMarkdown': '',
+        'homeWiki': 'metawiki', 'homeLanguage': 'en',
         'accessPolicy': 'public', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': 'manual12345',
     }

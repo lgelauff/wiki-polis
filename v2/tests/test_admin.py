@@ -51,6 +51,7 @@ def _precondition_ids(client, conv):
 def _creation_body(**overrides):
     body = {
         'slug': 'new-conv', 'title': 'New Conversation', 'introMarkdown': '',
+        'homeWiki': 'metawiki', 'homeLanguage': 'en',
         'outroMarkdown': '', 'accessPolicy': 'public', 'phaseRoute': 'default_7',
         'eligibilityEventId': '', 'eligibilityLabel': '', 'polisId': None,
     }
