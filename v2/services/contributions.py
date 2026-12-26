@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from db import (Argument, CommandReceipt, FeaturedStatement, Participant, Participation,
                 PublishedReport, RecognitionLink, db)
+from services import reporting_rules
 from services.identity import own_consultations
 
 
@@ -73,10 +74,11 @@ def _published_selections(ids):
               .where(PublishedReport.conversation_id.in_(ids))
               .group_by(PublishedReport.conversation_id))
     reports = (db.session.query(PublishedReport.conversation_id, PublishedReport.id,
-                                PublishedReport.public_payload)
+                                PublishedReport.public_payload, PublishedReport.full_payload['moderation'])
                .filter(PublishedReport.id.in_(latest)))
-    for cid, version, report in reports:
+    for cid, version, report, moderation in reports:
         if (not isinstance(report, dict) or report.get('publication') != 'final'
+                or not reporting_rules.supports_stored_cohort(moderation, report.get('moderation'))
                 or report.get('resultsAvailable') is not True
                 or not isinstance(report.get('statements'), list)):
             continue
@@ -94,7 +96,8 @@ def featured_candidates(conversations, subjects, authored):
     """Confirmation is private. Match the author's submissions to a published
     selection, then verify authorship and current approval in Polis (#486)."""
     eligible = {c.id: c for c in conversations
-                if c.closed_at and authored[c.id] and c.polis_id in subjects}
+                if c.closed_at and authored[c.id] and c.polis_id in subjects
+                and reporting_rules.supports_snapshot_cohort(c.report_filter_snapshot)}
     if not eligible:
         return {}
     selections = (db.session.query(FeaturedStatement.conversation_id, FeaturedStatement.id,

@@ -12,9 +12,8 @@ from services.contributions import _rounds_and_subjects, _submissions, featured_
 from services.identity import has_wikimedia_identity, own_consultations
 
 
-def _previews(participant, joined, part, conv, *, polis, subject, secret, check_cohort):
+def _previews(participant, joined, part, conv, *, polis, subject, secret):
     """Reuse the home page's checks, then insist on a match for each individual row."""
-    check_cohort(conv.report_filter_snapshot)
     _, subjects = _rounds_and_subjects(participant, [c for _, c in joined], subject)
     candidates = featured_candidates([conv], subjects, _submissions(participant.id, [part]))
     if not candidates:

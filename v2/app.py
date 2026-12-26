@@ -468,6 +468,7 @@ def _protect_voucher_account():
         return None
     if request.endpoint in {
         'api_v1.get_session', 'api_v1.openapi_spec', 'api_v1.get_messages',
+        'api_v1.view_recognition',  # An unlisted public credit never changes identity.
         'api_v1.get_access_code_page', 'api_v1.enter_access_code_route',
         # Own-account options (#677) never select a different identity.
         'api_v1.get_feature_preferences', 'api_v1.put_feature_preferences',
@@ -830,10 +831,8 @@ class Phase6ResultsFilter:
     @staticmethod
     def check_cohort(snapshot) -> None:
         """Check both rounds, including a round this viewer would not otherwise read."""
-        if isinstance(snapshot, dict):
-            for source in (snapshot, snapshot.get('explore_filter')):
-                if isinstance(source, dict) and source.get('excluded_pids', []) != []:
-                    raise _UnsupportedReportCohort()
+        if not reporting_rules.supports_snapshot_cohort(snapshot):
+            raise _UnsupportedReportCohort()
 
     @classmethod
     def empty(cls) -> 'Phase6ResultsFilter':
@@ -2867,8 +2866,7 @@ def _contribution_actor() -> Participant:
 
 def _recognition_api_payload(slug=None, *, write=False, body=None, token=None):
     checks = dict(polis=_polis_server_client(), subject=_progress_subject,
-                  secret=current_app.config['SECRET_KEY'].encode(),
-                  check_cohort=Phase6ResultsFilter.check_cohort)
+                  secret=current_app.config['SECRET_KEY'].encode())
     if slug is None:
         return read_link(token, **checks)
     return manage_links(_contribution_actor(), slug, write=write, body=body, **checks)
@@ -4496,15 +4494,11 @@ def _check_stored_cohort(stored: PublishedReport) -> int:
     Older public copies withheld the count. Read only that number from the
     corresponding full copy, without changing either stored document.
     """
-    full = stored.full_payload.get('moderation')
-    public = stored.public_payload.get('moderation')
-    if not isinstance(full, dict) or not isinstance(public, dict):
+    if (not isinstance(stored.full_payload, dict) or not isinstance(stored.public_payload, dict)
+            or not reporting_rules.supports_stored_cohort(
+                stored.full_payload.get('moderation'), stored.public_payload.get('moderation'))):
         raise _UnsupportedReportCohort()
-    removed = full.get('excludedParticipants')
-    disclosed = public.get('excludedParticipants')
-    if type(removed) is not int or removed != 0 or disclosed not in (None, removed):
-        raise _UnsupportedReportCohort()
-    return removed
+    return 0
 
 
 def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
