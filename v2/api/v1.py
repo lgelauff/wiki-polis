@@ -139,6 +139,7 @@ def create_api_v1_blueprint(
     resolve_results_report: Callable[[str, bool], dict],
     regenerate_results_report: Callable[[str], dict],
     resolve_results_report_version: Callable[[str, int, bool], dict],
+    resolve_results_report_pdf: Callable[[str, int], tuple[bytes, str]],
     resolve_admin_catalog: Callable[[], dict],
     require_admin_labels: Callable,
     set_dashboard_listing: Callable[[int, str], dict],
@@ -737,6 +738,14 @@ def create_api_v1_blueprint(
         return _no_store(jsonify({
             'data': resolve_results_report_version(slug, version_id, request.args.get('anon') == '1'),
         }))
+
+    @bp.get('/conversations/<slug>/results/versions/<int:version_id>/pdf')
+    @limiter.limit('30 per minute')
+    def get_results_report_pdf(slug: str, version_id: int):
+        content, filename = resolve_results_report_pdf(slug, version_id)
+        response = current_app.response_class(content, mimetype='application/pdf')
+        response.headers.set('Content-Disposition', 'attachment', filename=filename)
+        return _no_store(response)
 
     @bp.get('/conversations/<slug>/intermediate-results')
     @limiter.limit('120 per minute')

@@ -787,6 +787,16 @@ class PublishedReport(db.Model):
     regenerated_at  = db.Column(db.DateTime, nullable=True)
 
 
+class PublishedReportPDF(db.Model):
+    """Immutable public download (#766). Separate so report reads never fetch the file."""
+    __tablename__ = 'published_report_pdfs'
+
+    report_id = db.Column(db.Integer, db.ForeignKey('published_reports.id', ondelete='CASCADE'),
+                          primary_key=True, autoincrement=False)
+    content = db.Column(db.LargeBinary().with_variant(
+        mysql.MEDIUMBLOB(), 'mysql', 'mariadb'), nullable=False)
+
+
 # ── Vouchers (#368) ───────────────────────────────────────────────────────────
 
 # unused -> redeemed (claimed atomically, then resumes its account) -> revoked.

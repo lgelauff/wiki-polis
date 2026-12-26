@@ -122,6 +122,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/results` | limit: 120 per minute | Polis and Particiapi reads; public once results are published. For someone who joined, also their own answers from the Polis database: one read, 2 second limit, never stored. In a consultation of 25 or more, the full view adds one aggregate read of answer combinations (5 second limit, cached with the other aggregates; a failed read is not repeated for 10 seconds); the final report after close adds one of answers kept or changed between the rounds, for every reader (cached the same way), and for someone who joined their own Explore answers |
 | POST | `/api/v1/conversations/<slug>/results/regeneration` | limit: 10 per minute | site admins only (#759): Polis and Particiapi reads as for building the report twice (organizers' and public copy), the moderation snapshot taken again, one local write and one audit row |
 | GET | `/api/v1/conversations/<slug>/results/versions/<int:version_id>` | limit: 60 per minute | public after close (#766): local reads of one stored report version, no Polis read |
+| GET | `/api/v1/conversations/<slug>/results/versions/<int:version_id>/pdf` | limit: 30 per minute | public after close (#766), reads a stored PDF attachment |
 | GET | `/api/v1/conversations/<slug>/intermediate-results` | limit: 120 per minute | Polis and Particiapi reads; may queue a Polis math recompute |
 | POST | `/api/v1/conversations/<slug>/flags` | limit: 10 per minute | local write |
 
