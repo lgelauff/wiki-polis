@@ -198,6 +198,11 @@ export function MessageProvider({children, locale: override}: {children: ReactNo
     // least announces this one English word in the right voice.
     return <p className="loading-state" role="status">Loading…</p>;
   }
+  return <MessageCatalogue locale={locale} msg={msg}>{children}</MessageCatalogue>;
+}
+
+/** Also used by the offline report renderer with the server-validated catalogue. */
+export function MessageCatalogue({locale, msg, children}: {locale: string; msg: Message; children: ReactNode}) {
   return (
     <LocaleContext.Provider value={locale}>
       <MessageContext.Provider value={msg}>{children}</MessageContext.Provider>

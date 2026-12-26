@@ -289,6 +289,8 @@
     "report-badge-preview": "Preview",
     "report-status-preview": "Preview · live, not frozen",
     "report-anonymous": "Anonymous version",
+    "report-download-pdf": "Download public PDF",
+    "report-pdf-online": "Read this version online",
     "report-download-html": "Download as HTML",
     "report-print-pdf": "Print or save as PDF",
     "report-html-source": "Saved from $1 on $2.",

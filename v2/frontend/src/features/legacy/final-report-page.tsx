@@ -424,6 +424,29 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
+/** The shared page, saved HTML and publication PDF. The PDF supplies no reader controls. */
+export function ReportDocument({report, children}: {report: Report; children?: ReactNode}) {
+  const dates = useDateFormat();
+  const msg = useMessage();
+  const preview = report.publication === 'preview';
+  return <>
+    <div className="report-header">
+      <div>
+        <h1 className="report-title">{report.title}</h1>
+        <p className="report-subtitle">{`${msg(preview ? 'report-subtitle-preview' : 'report-subtitle')}${report.closedAt ? ` ${msg('report-closed-suffix')} ${dates.date(report.closedAt)}` : ''}`}</p>
+      </div>
+      {preview
+        ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
+        : <span className="report-badge">{msg('report-badge-final')}</span>}
+    </div>
+    {children}
+    <ReportTimeline report={report} />
+    <ReportContents report={report} />
+    <ResultsBody report={report} />
+    <HowToRead report={report} />
+  </>;
+}
+
 export function FinalReportLegacyPage({report, previewControls, anonymous = false}: {report: Report; previewControls?: ReactNode; anonymous?: boolean}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
@@ -449,22 +472,11 @@ export function FinalReportLegacyPage({report, previewControls, anonymous = fals
       {/* An archived version (#766): marked on the page and in its HTML file. */}
       {report.version && !report.version.current && <p className="report-preview-banner" role="note">{msg('report-version-banner', dates.dateTime(report.version.builtAt))}</p>}
       <p style={{marginBottom: '1.25rem'}} {...{[SNAPSHOT_OMIT]: ''}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
-      <div className="report-header">
-        <div>
-          <h1 className="report-title">{report.title}</h1>
-          <p className="report-subtitle">{`${msg(preview ? 'report-subtitle-preview' : 'report-subtitle')}${report.closedAt ? ` ${msg('report-closed-suffix')} ${dates.date(report.closedAt)}` : ''}`}</p>
-        </div>
-        {preview
-          ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
-          : <span className="report-badge">{msg('report-badge-final')}</span>}
-      </div>
-      {published && <ReportActions report={report} reportRef={reportRef} anonymous={anonymous} />}
-      {published && report.viewer.participating && !anonymous &&
-        <p className="muted report-rule">{msg('report-own-note')}</p>}
-      <ReportTimeline report={report} />
-      <ReportContents report={report} />
-      <ResultsBody report={report} />
-      <HowToRead report={report} />
+      <ReportDocument report={report}>
+        {published && <ReportActions report={report} reportRef={reportRef} anonymous={anonymous} />}
+        {published && report.viewer.participating && !anonymous &&
+          <p className="muted report-rule">{msg('report-own-note')}</p>}
+      </ReportDocument>
       {report.viewer.revealState === 'open' && report.viewer.participating && <div className="reveal-callout" style={{marginTop: '2rem'}}>
         <p className="reveal-callout-text" dangerouslySetInnerHTML={richHtml(msg('reveal-callout-open-text', escapeHtml(report.viewer.pseudonym ?? '')))} />
         <InternalLink className="reveal-callout-link" href={report.links.identityReveal}>{msg('reveal-callout-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink>

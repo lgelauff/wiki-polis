@@ -183,3 +183,20 @@ test('opening the anonymous version fetches a separate public copy and hides the
   expect(screen.queryByRole('button', {name: message('report-regenerate')})).toBeNull();
   expect(screen.getByRole('button', {name: message('report-download-html')})).toBeVisible();
 });
+
+test('the public PDF template keeps the HTML sections, all folds, and no reader actions', async () => {
+  const {renderPublication} = await import('./report-publication');
+  const online = 'https://example.invalid/c/community-strategy/report?version=3&anon=1';
+  const markup = renderPublication({
+    report: {...report, resultsAvailable: true, title: '<img src="https://example.invalid/pixel">'},
+    online, locale: 'en', catalogue: testMessages, builtAt: report.closedAt!,
+  }, '');
+  const doc = new DOMParser().parseFromString(markup, 'text/html');
+  expect(doc.querySelector('h1')!.textContent).toBe('<img src="https://example.invalid/pixel">');
+  expect(doc.querySelector('a')!.getAttribute('href')).toBe(online);
+  expect(doc.querySelector('time')!.dateTime).toBe(report.closedAt);
+  expect(doc.querySelector('nav a[href="#report-responses"]')).not.toBeNull();
+  expect(doc.querySelector('#report-responses')).not.toBeNull();
+  expect(doc.querySelector('details[open]')).not.toBeNull();
+  expect(doc.querySelector('details:not([open]),button,form,img,script')).toBeNull();
+});
