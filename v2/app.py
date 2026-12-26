@@ -5785,6 +5785,9 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
     if proposal is not None:
         record_audit('consultation_request.approve', conv_id=conversation.id,
                      target_type='request', target_id=proposal.id, granted=approval['grantOrganizer'])
+        if approval['grantOrganizer']:
+            record_audit('role.grant', conv_id=conversation.id, target_type='participant',
+                         target_id=proposal.participant_id, role='organizer')
     if template:
         payload['importedSeeds'] = round_configuration.import_seeds(
             conversation, template['seedStatements'],
