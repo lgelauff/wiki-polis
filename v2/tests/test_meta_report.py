@@ -64,13 +64,13 @@ def _server(math=MATH):
         {'tid': 3, 'txt': OPINION_TEXT, 'is_meta': False},
         {'tid': 7, 'txt': META_TEXT, 'is_meta': True},
     ], [{'tid': 9, 'txt': 'A hidden meta statement.', 'is_meta': True}])
-    server.get_phase6_vote_counts.side_effect = (
+    server.get_round_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: _tally(17, 30, 8) for tid in tids}
     )
     server.get_round_opinion_math.return_value = math
     server.get_matched_round_participant_count.return_value = None
     # A report without an informed vote lists the opinion statement as a row (#760).
-    server.get_phase6_participant_count.return_value = 55
+    server.get_round_participant_count.return_value = 55
     return server
 
 
@@ -267,7 +267,7 @@ def _explore_count_calls(server):
     """The Explore count reads for the meta statement (tid 7). The report timeline's
     responses read (#728) and the statement families (#729) read the other statements'
     counts separately, so they are left out here."""
-    return [call.args for call in server.get_phase6_vote_counts.call_args_list
+    return [call.args for call in server.get_round_vote_counts.call_args_list
             if call.args[0] == 'abc1234567' and 7 in call.args[1]]
 
 
@@ -288,7 +288,7 @@ def test_unmatched_round_exclusions_block_every_report_view(app, conversation, s
         response = _as(app, viewer).get(RESULTS_URL)
     assert response.status_code == 503
     assert 'data' not in response.get_json()
-    assert not server.get_phase6_vote_counts.called
+    assert not server.get_round_vote_counts.called
     assert not server.get_round_opinion_math.called
 
 
@@ -432,7 +432,7 @@ def _saved_math(first_members=21):
     )
 
 
-# get_phase6_vote_counts, owner already left out: 17 agree, 30 disagree, 6 pass.
+# get_round_vote_counts, owner already left out: 17 agree, 30 disagree, 6 pass.
 SQL_COUNTS = {7: _tally(17, 30, 6)}
 
 
@@ -511,8 +511,8 @@ def test_a_failed_read_leaves_the_meta_statements_out(app, conversation):
     _viewers(conversation)
     client = _as(app, 'organizer')
     server = _server()
-    server.get_phase6_vote_counts.side_effect = None
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.side_effect = None
+    server.get_round_vote_counts.return_value = None
     data = _get(client, server)
     assert 'metaStatements' not in data and 'metaStatementsByGroup' not in data
 
@@ -616,7 +616,7 @@ def test_a_saved_copy_that_cannot_be_read_falls_back_to_polis(app, conversation)
     server = _server()
     data = _get(_as(app, 'organizer'), server)
     assert data['metaStatements'][0]['statement'] == META_TEXT
-    assert server.get_phase6_vote_counts.called
+    assert server.get_round_vote_counts.called
 
 
 def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversation):
@@ -625,7 +625,7 @@ def test_a_report_published_without_saved_inputs_reads_polis_live(app, conversat
     # Polis regrouped after publication: three groups, no small cell.
     server = _server(math=_math(
         {7: _tally(20, 10, 10)}, {7: _tally(10, 20, 10)}, {7: _tally(10, 10, 20)}))
-    server.get_phase6_vote_counts.side_effect = (
+    server.get_round_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: _tally(40, 40, 40) for tid in tids})
     data = _get(_as(app, 'organizer'), server)
     assert len(data['metaStatementsByGroup']['statements'][0]['groups']) == 3
@@ -663,8 +663,8 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
 def test_a_failed_read_at_publication_saves_nothing(app, conversation):
     conversation.phase_route = 'no_informed_vote'
     server = _server()
-    server.get_phase6_vote_counts.side_effect = None
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.side_effect = None
+    server.get_round_vote_counts.return_value = None
     with patch('app._polis_server_client', return_value=server):
         app_module._publish_final_report(conversation)
     assert 'explore_meta' not in (conversation.report_filter_snapshot or {})

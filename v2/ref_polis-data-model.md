@@ -155,12 +155,13 @@ One row per statement. `txt` is the statement text.
 - `votes_latest_unique` is the **authoritative current vote** — a `RULE` upserts it on every `votes` insert. Query this for current state.
 - `vote` value: **-1 = Agree, 1 = Disagree, 0 = Pass/Unsure** (opposite of the data export sign).
 
-**Phase 6 vote queries use `votes_latest_unique`, not `votes`.** The Phase 6 informed
-voting round lives in a separate Polis conversation (`phase6_polis_conversation_id`). All
-wiki-polis result queries (`get_phase6_vote_counts`, `get_phase6_participant_count`,
-`get_personal_votes`) query `votes_latest_unique` to get one-vote-per-participant-per-statement,
-consistent with what Polis math uses. Filtering to confirmed featured statement tids and
-optionally excluding banned pids happens in the SQL `WHERE` clause — never post-hoc in Python.
+**Explore and informed voting use the same vote queries.** Pass the round's own
+`zinvite` to `get_round_vote_counts` and `get_round_participant_count`. Each
+Polis conversation has its own statement and participant IDs. The queries read
+`votes_latest_unique`, as does `get_personal_votes`, so changing a vote replaces
+the earlier response in the counts. Statement totals use the caller's visible
+statement IDs. The participation denominator counts distinct voters across the
+round. Both queries omit the system account. Bans leave prior votes in the report.
 
 The informed-voting deck reads the participant's own answers the same way
 (`get_own_votes`, #327): by the participant's own subject for that consultation

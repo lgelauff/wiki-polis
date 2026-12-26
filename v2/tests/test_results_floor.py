@@ -131,10 +131,10 @@ class _StubPolisServer:
     def __init__(self, p2, p6):
         self.counts = {'phase2-zinvite': p2, 'phase6-zinvite': p6}
 
-    def get_phase6_vote_counts(self, zinvite, allowed_tids, excluded_pids=None):
+    def get_round_vote_counts(self, zinvite, allowed_tids, excluded_pids=None):
         return {t: self.counts[zinvite][t] for t in allowed_tids if t in self.counts[zinvite]}
 
-    def get_phase6_participant_count(self, zinvite, excluded_pids=None):
+    def get_round_participant_count(self, zinvite, excluded_pids=None):
         return 20
 
 

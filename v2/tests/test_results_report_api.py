@@ -574,11 +574,11 @@ def test_the_shared_results_builder_reads_no_own_answers_and_no_groups(
     db.session.commit()
 
     polis = MagicMock()
-    polis.get_phase6_vote_counts.side_effect = [
+    polis.get_round_vote_counts.side_effect = [
         {51: {'n_agree': 3, 'n_disagree': 1, 'n_pass': 0, 'n_voters': 4}},
         {11: {'n_agree': 1, 'n_disagree': 2, 'n_pass': 0, 'n_voters': 3}},
     ]
-    polis.get_phase6_participant_count.side_effect = [30, 20]
+    polis.get_round_participant_count.side_effect = [30, 20]
     with (
         patch('app._polis_server_client', return_value=polis),
         patch('app._phase6_agg_cached',
@@ -630,10 +630,10 @@ def test_preliminary_results_order_does_not_depend_on_cross_round_shift(
         for p2_tid, _, p2_agree in specs
     }
     polis = MagicMock()
-    polis.get_phase6_vote_counts.side_effect = lambda zinvite, *_args: (
+    polis.get_round_vote_counts.side_effect = lambda zinvite, *_args: (
         p6_counts if zinvite == conversation.phase6_polis_conversation_id else p2_counts
     )
-    polis.get_phase6_participant_count.return_value = 10
+    polis.get_round_participant_count.return_value = 10
     with (
         patch('app._polis_server_client', return_value=polis),
         patch('app._phase6_agg_cached',
@@ -695,10 +695,10 @@ def test_the_system_account_alone_is_no_source_divergence(
     ))
     db.session.commit()
     polis = MagicMock()
-    polis.get_phase6_vote_counts.return_value = {
+    polis.get_round_vote_counts.return_value = {
         51: {'n_agree': 5, 'n_disagree': 5, 'n_pass': 0, 'n_voters': 10},
     }
-    polis.get_phase6_participant_count.return_value = 10
+    polis.get_round_participant_count.return_value = 10
     with (
         patch('app._polis_server_client', return_value=polis),
         patch('app._phase6_agg_cached',

@@ -93,7 +93,7 @@ class FakePolis:
         assert issuer == 'wiki-polis'
         return [(sum(len(self.people.get(subject, {}).get(zinvite, {})) for zinvite in zinvites),)]
 
-    def _PHASE6_VOTE_COUNTS_SQL(self, zinvite, tids, pids):
+    def _ROUND_VOTE_COUNTS_SQL(self, zinvite, tids, pids):
         rows = []
         for tid in tids:
             votes = [mine[tid] for mine in self._round(zinvite, pids).values() if tid in mine]
@@ -101,7 +101,7 @@ class FakePolis:
                 rows.append((tid, votes.count(-1), votes.count(1), votes.count(0), len(votes)))
         return rows
 
-    def _PHASE6_PARTICIPANT_COUNT_SQL(self, zinvite, pids):
+    def _ROUND_PARTICIPANT_COUNT_SQL(self, zinvite, pids):
         return [(len(self._round(zinvite, pids)),)]
 
     def _MATCHED_ROUND_PARTICIPANT_COUNT_SQL(self, p2, p6, p2_pids, p6_pids):
@@ -295,7 +295,7 @@ def test_a_participant_never_receives_another_participants_answers(
     assert _choices(again) == MY_CHOICES
     # The aggregate was fetched once (one count per round) and shared by the three
     # requests; each viewer's answers were read apart.
-    assert polis.names().count('_PHASE6_VOTE_COUNTS_SQL') == 2
+    assert polis.names().count('_ROUND_VOTE_COUNTS_SQL') == 2
     assert [params[1] for name, params in polis.calls
             if name == '_OWN_VOTES_BY_SUBJECT_SQL'] == [
         _subject(participant, conversation), _subject(other, conversation),

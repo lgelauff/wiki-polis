@@ -7,7 +7,7 @@ from db import FeaturedStatement, db
 
 
 class _StubPolisServer:
-    """Vote counts keyed by tid, as PolisServerClient.get_phase6_vote_counts returns them."""
+    """Vote counts keyed by tid, as PolisServerClient.get_round_vote_counts returns them."""
 
     # 12 responses each: above the reporting floor, so the shift is computed.
     P6 = {10: {'n_agree': 9, 'n_disagree': 3, 'n_pass': 0, 'n_voters': 12},
@@ -18,13 +18,13 @@ class _StubPolisServer:
     def __init__(self):
         self.p2_tids_requested = None
 
-    def get_phase6_vote_counts(self, zinvite, allowed_tids, excluded_pids=None):
+    def get_round_vote_counts(self, zinvite, allowed_tids, excluded_pids=None):
         if zinvite == 'phase2-zinvite':
             self.p2_tids_requested = list(allowed_tids)
             return {t: self.P2[t] for t in allowed_tids if t in self.P2}
         return {t: self.P6[t] for t in allowed_tids if t in self.P6}
 
-    def get_phase6_participant_count(self, zinvite, excluded_pids=None):
+    def get_round_participant_count(self, zinvite, excluded_pids=None):
         return 12
 
 
