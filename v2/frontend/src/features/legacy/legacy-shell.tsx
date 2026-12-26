@@ -133,6 +133,7 @@ export function LegacyShell({
   headerMode = 'plain',
   toast,
   title = 'Proto',
+  hideIdentity = false,
 }: {
   children: ReactNode;
   crumb?: string;
@@ -140,6 +141,7 @@ export function LegacyShell({
   headerMode?: HeaderMode;
   toast?: ReactNode;
   title?: string;
+  hideIdentity?: boolean;
 }) {
   const msg = useMessage();
   const activeLocale = useLocale();
@@ -171,6 +173,7 @@ export function LegacyShell({
           </div>
 
           <LanguageSwitcher locales={session.locales} active={activeLocale} msg={msg} />
+          {!hideIdentity && <>
           <button type="button" className="header-menu-toggle" aria-expanded={menuOpen}
             aria-controls="header-menu" aria-label={msg('base-menu')}
             onClick={() => setMenuOpen(open => !open)}>
@@ -227,6 +230,7 @@ export function LegacyShell({
               )}
             </div>
           </div>
+          </>}
         </div>
       </header>
       <MaintenanceBanner session={session} msg={msg} />
@@ -239,7 +243,7 @@ export function LegacyShell({
         <div className="participant-footer-links">
           <a href="https://meta.wikimedia.org/wiki/Proto">{msg('base-about-proto')}</a>
           <InternalLink href="/privacy">{msg('base-privacy-link')}</InternalLink>
-          {authenticated && <InternalLink href="/reminders">{msg('reminder-settings-heading')}</InternalLink>}
+          {!hideIdentity && authenticated && <InternalLink href="/reminders">{msg('reminder-settings-heading')}</InternalLink>}
         </div>
         <span dangerouslySetInnerHTML={richHtml(msg('base-footer-licence',
           `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener" style="color:inherit">`

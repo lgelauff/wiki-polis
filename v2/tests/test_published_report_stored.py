@@ -337,3 +337,33 @@ def test_regeneration_cannot_silently_discard_unsupported_exclusions(admin_clien
     assert admin_client.post(REGENERATE).status_code == 503
     assert conversation.report_filter_snapshot == {'excluded_pids': [3]}
     assert PublishedReport.query.count() == 1
+
+
+def test_anonymous_report_is_the_public_view_even_for_staff_and_joined_readers(
+    app, admin_client, conversation, participant,
+):
+    url = f'{RESULTS}?anon=1'
+    assert admin_client.get(url).status_code == 409
+    _publish(admin_client, conversation)
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='blue heron'))
+    db.session.commit()
+    joined = app.test_client()
+    login(joined, 'testuser')
+    for frozen in (True, False):
+        if not frozen:
+            PublishedReport.query.delete()
+            db.session.commit()
+        expected = _report(app.test_client())
+        expected['links']['self'] = url
+        assert expected['viewer']['pseudonym'] is None
+        assert expected['viewer']['participating'] is False
+        for reader in (joined, admin_client):
+            g.pop('participant', None)
+            with _polis():
+                response = reader.get(url)
+            assert response.status_code == 200
+            assert response.get_json()['data'] == expected
+            assert 'no-store' in response.headers['Cache-Control']
+        assert 'regenerate' in _report(admin_client)['links']
+        assert _report(joined)['viewer']['pseudonym'] == 'blue heron'

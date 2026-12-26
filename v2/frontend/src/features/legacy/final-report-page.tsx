@@ -378,7 +378,7 @@ function RegenerateReport({report}: {report: Report}) {
 
 /** The published report's own actions (#759): the HTML file and the browser's print view
  *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both. */
-function ReportActions({report, reportRef}: {report: Report; reportRef: RefObject<HTMLDivElement | null>}) {
+function ReportActions({report, reportRef, anonymous}: {report: Report; reportRef: RefObject<HTMLDivElement | null>; anonymous: boolean}) {
   const msg = useMessage();
   const dates = useDateFormat();
   function download() {
@@ -388,6 +388,9 @@ function ReportActions({report, reportRef}: {report: Report; reportRef: RefObjec
   }
   const argumentMap = publishedArguments(report);
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
+    {!anonymous && !report.version && <InternalLink href={`/c/${encodeURIComponent(report.slug)}/report?anon=1`}>
+      {msg('report-anonymous')}
+    </InternalLink>}
     {argumentMap.length > 0 && <button type="button" className="btn-small" onClick={() =>
       downloadFile(JSON.stringify(argumentMap, null, 2), `${report.slug}-arguments.json`, 'application/json')
     }>{msg('report-arguments-download')}</button>}
@@ -416,7 +419,7 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
-export function FinalReportLegacyPage({report, previewControls}: {report: Report; previewControls?: ReactNode}) {
+export function FinalReportLegacyPage({report, previewControls, anonymous = false}: {report: Report; previewControls?: ReactNode; anonymous?: boolean}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
   // The report preview (never published) is marked on the page itself, so a
@@ -428,7 +431,7 @@ export function FinalReportLegacyPage({report, previewControls}: {report: Report
   // The preview's tab title says it is a preview; the published report keeps the shell's.
   const shellTitle = preview ? {title: msg('output-doc-title', msg('report-subtitle-preview'), report.title)} : {};
   useExpandOnPrint(reportRef);
-  return <LegacyShell {...shellTitle} headerCrumb={<span className="header-crumb">
+  return <LegacyShell {...shellTitle} hideIdentity={anonymous} headerCrumb={<span className="header-crumb">
     <span className="header-crumb-sep">/</span>
     <span>{truncated(report.title, 40)}</span>
     <span className="header-crumb-sep">/</span>
@@ -450,7 +453,7 @@ export function FinalReportLegacyPage({report, previewControls}: {report: Report
           ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
-      {published && <ReportActions report={report} reportRef={reportRef} />}
+      {published && <ReportActions report={report} reportRef={reportRef} anonymous={anonymous} />}
       <ReportTimeline report={report} />
       <ReportContents report={report} />
       <ResultsBody report={report} />

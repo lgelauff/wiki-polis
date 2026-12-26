@@ -2,7 +2,8 @@ import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {ResultsRoute} from '../results/results-page';
 import {afterEach, expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
@@ -152,4 +153,33 @@ test('on a live report an organizer is told a site admin can regenerate; a reade
   await screen.findByRole('button', {name: message('report-download-html')}, {timeout: 5000});
   expect(screen.queryByText(message('report-live-note-organizer'))).toBeNull();
   expect(screen.queryByText(message('report-live-note'))).toBeNull();
+});
+
+test('opening the anonymous version fetches a separate public copy and hides the header identity', async () => {
+  const calls: (string | null)[] = [];
+  server.use(http.get(
+    new URL('/api/v1/conversations/:slug/results', globalThis.location.origin).toString(),
+    ({request}) => {
+      const anon = new URL(request.url).searchParams.get('anon');
+      calls.push(anon);
+      return HttpResponse.json({data: anon === '1' ? report : {...report, links: {...report.links, regenerate: '/r'}}});
+    },
+  ));
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={['/c/community-strategy/report']}>
+        <Suspense fallback={null}><MessageProvider locale="en">
+          <Routes><Route path="/c/:slug/report" element={<ResultsRoute />} /></Routes>
+        </MessageProvider></Suspense>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const action = await screen.findByRole('link', {name: message('report-anonymous')}, {timeout: 5000});
+  expect(screen.getByText('Example editor')).toBeVisible();
+  expect(action).toHaveAttribute('href', '/c/community-strategy/report?anon=1');
+  fireEvent.click(action);
+  await waitFor(() => expect(screen.queryByText('Example editor')).toBeNull());
+  expect(calls).toEqual([null, '1']);
+  expect(screen.queryByRole('button', {name: message('report-regenerate')})).toBeNull();
+  expect(screen.getByRole('button', {name: message('report-download-html')})).toBeVisible();
 });
