@@ -21,6 +21,44 @@ class Finding:
 
 # Question marks of several scripts: Latin, full-width, Arabic, Greek.
 _QUESTION_END = re.compile(r'[?？؟;]\s*$')
+# Only explicit wrappers and replies (#737). Reporting an experience in the first
+# person, or starting a Dutch sentence with a verb, is not enough for this hint.
+_FRAMING = re.compile(
+    r"^\s*(?:i\s+(?:think|agree|disagree)|ik\s+(?:vind|ben\s+het\s+(?:niet\s+)?eens)"
+    r"|je\s+(?:pense|(?:ne\s+)?suis\s+(?:pas\s+)?d['’]accord))\b", re.IGNORECASE)
+
+# Best-effort advice, not a guarantee of anonymity (#562). Match explicit handles
+# rather than guessing which capitalised words are people's names. A dotted domain
+# distinguishes an email address from an @handle.
+_CONTACT = re.compile(
+    r"[\w.+%’'-]+@[\w-]+(?:\.[\w-]+)+"
+    r"|(?<![\w@])@[\w-]+(?:\.[\w-]+)*(?:@[\w-]+(?:\.[\w-]+)+)?"
+    r"|(?<![\w+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?(?:\d[ .-]?){6,14}\d(?!\w)")
+
+
+def _contact(text: str) -> Finding:
+    def remove(match: re.Match[str]) -> str:
+        value = match.group()
+        if '@' in value:
+            return ''
+        # Avoid common dates, years and short numeric quantities.
+        if sum(c.isdigit() for c in value) < 9:
+            return value
+        return ''
+
+    cleaned = _CONTACT.sub(remove, text)
+    if cleaned == text:
+        return Finding(False)
+    cleaned = re.sub(r'[ \t]+([.,!?;:])', r'\1', cleaned)
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned).strip()
+    return Finding(True, cleaned if any(c.isalnum() for c in cleaned) else None)
+
+
+def _framing(text: str) -> Finding:
+    # Let the more specific question hint stand alone.
+    return Finding(bool(_FRAMING.match(text) and not _QUESTION_END.search(text)))
+
+
 # A short label before the claim: "Suggested rewording: …", "My view: …". One to three
 # words, then a colon and the claim.
 _LEADING_LABEL = re.compile(r'^\s*(?:[^\W\d_][\w\'’-]*\s+){0,2}[^\W\d_][\w\'’-]*\s*:\s+(?P<rest>\S.*)$',
@@ -78,6 +116,8 @@ ENGLISH = frozenset({'en'})
 PAUSED = frozenset({'label', 'one-claim', 'neutral', 'specific', 'title'})
 CRITERIA: dict[str, Criterion] = {
     'question': Criterion(_question, None),
+    'framing': Criterion(_framing, frozenset({'en', 'nl', 'fr'})),
+    'contact': Criterion(_contact, None),
     'label': Criterion(_label, None),
     'one-claim': Criterion(_advisor(CheckId.ATOMICITY), ENGLISH),
     'neutral': Criterion(_advisor(CheckId.NEUTRALITY), ENGLISH),

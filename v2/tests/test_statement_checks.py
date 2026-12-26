@@ -48,19 +48,60 @@ def test_each_english_check_flags_its_case_and_passes_a_plain_claim(criterion, f
 
 def test_english_checks_are_not_offered_for_another_language():
     # Catches a Dutch four-word statement being called a title (facts: false alarm).
-    assert statement_checks.available('nl') == ['question']
+    assert statement_checks.available('nl') == ['question', 'framing', 'contact']
     assert statement_checks.run('title', 'Meer bronnen voor artikelen', 'nl') is None
     offered = [name for name in statement_checks.CRITERIA if name not in statement_checks.PAUSED]
     assert statement_checks.available('en-GB') == offered
     assert statement_checks.available('en_GB') == offered
 
 
-def test_only_the_question_check_is_offered_while_the_word_rules_are_paused():
-    assert statement_checks.available('en') == ['question']
+def test_direct_hints_leave_the_paused_rules_off():
+    assert statement_checks.available('en') == ['question', 'framing', 'contact']
     for name in statement_checks.PAUSED:
         assert statement_checks.run(name, 'Better meetings', 'en') is None
     # Still built, for when they come back.
     assert statement_checks.CRITERIA['title'].run('Better meetings').noticed
+
+
+@pytest.mark.parametrize(('language', 'text'), [
+    ('en-GB', 'I think meetings should start later.'),
+    ('en', 'I disagree, the rule is fine.'),
+    ('nl', 'Ik ben het niet eens met dit punt.'),
+    ('nl-BE', 'IK VIND dat dit anders moet.'),
+    ('nl', 'Ik ben het eens.'),
+    ('fr', "Je ne suis pas d’accord."),
+    ('fr-CA', "Je pense que les réunions sont trop longues."),
+])
+def test_direct_openings_get_advice(language, text):
+    assert statement_checks.run('framing', text, language).noticed
+
+
+@pytest.mark.parametrize('text', [
+    'I cycle to work every day.', 'I thinkable', 'More bike lanes downtown',
+    'I think this is wrong?', 'We should ask what I think.', 'Fiets naar je werk.',
+])
+def test_experiences_fragments_and_questions_get_no_framing_hint(text):
+    assert not statement_checks.run('framing', text, 'en').noticed
+
+
+def test_framing_is_only_offered_in_supported_languages():
+    assert statement_checks.available('de') == ['question', 'contact']
+    assert statement_checks.run('framing', 'I think so.', 'de') is None
+
+
+@pytest.mark.parametrize('detail', [
+    'editor+work@example.org', '@editor_2', '@user@server.example', '+31 6 1234 5678',
+    '(202) 555-0182', '06 12 34 56 78', '0123456789',
+])
+def test_contact_suggestion_removes_all_matches(detail):
+    finding = statement_checks.run('contact', f'Ask {detail} for help @helper.', 'de')
+    assert finding == statement_checks.Finding(True, 'Ask for help.')
+
+
+def test_contact_advice_never_suggests_an_empty_draft_or_guesses_names():
+    assert statement_checks.run('contact', '@editor!', 'fr') == statement_checks.Finding(True)
+    for text in ['Alex should join.', 'Meet on 2026-10-24.', 'Revenue was 1234567.']:
+        assert not statement_checks.run('contact', text, 'en').noticed
 
 
 def test_would_notice_names_the_paused_checks_for_the_language():
