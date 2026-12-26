@@ -504,3 +504,34 @@ test('possible duplicates compare wording on the same side only', () => {
   ]);
   expect([...hints.keys()].sort()).toEqual([1, 2, 3]);
 });
+
+test('a moderator can keep one visible argument and restore the other with its own ratings', async () => {
+  const base = new URL('/api/v1/admin/conversations/7/', location.origin);
+  const sent: unknown[] = [];
+  const original = {id: 20, side: 'pro', body: 'Local budgets help.', hidden: false};
+  const duplicate = {...original, id: 21, body: 'Local budgets help!'};
+  server.use(
+    http.get(new URL('featured-statements', base).toString(), () => HttpResponse.json({data: {selected: [{
+      statementId: 7, text: 'More autonomy', hidden: false, arguments: [original, duplicate],
+    }]}})),
+    http.put(new URL('featured-arguments/21', base).toString(), async ({request}) => {
+      const body = await request.json() as {hidden: boolean};
+      sent.push({body, csrf: request.headers.get('X-CSRFToken')});
+      duplicate.hidden = body.hidden;
+      return HttpResponse.json({data: {argumentId: 21, hidden: body.hidden, changed: true}});
+    }),
+  );
+  renderContent(<AdminArgumentsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/arguments');
+  const filter = await screen.findByRole('checkbox', {name: 'Show possible duplicates only'});
+  expect(screen.queryByRole('button', {name: /as a duplicate/})).toBeNull();
+  fireEvent.click(filter);
+  expect(screen.getByText(/Ratings stay with each argument/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Hide #21 as a duplicate of #20'}));
+  const restore = await screen.findByRole('button', {name: /Unhide — Local budgets help!/});
+  expect(screen.queryByRole('button', {name: /as a duplicate/})).toBeNull();
+  expect(sent).toEqual([{body: {hidden: true, duplicateOf: 20}, csrf}]);
+  fireEvent.click(restore);
+  expect(await screen.findByRole('button', {name: 'Hide #21 as a duplicate of #20'})).toBeVisible();
+  expect(sent[1]).toEqual({body: {hidden: false}, csrf});
+});

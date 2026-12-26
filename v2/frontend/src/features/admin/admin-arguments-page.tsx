@@ -17,11 +17,11 @@ type Selection = components['schemas']['AdminFeaturedSelection'];
 /** Show lexical similarity as a suggestion. The moderator retains the original
  *  text, authorship and ratings of each argument, including a hidden one. */
 export function possibleDuplicates(items: Selection['arguments']) {
-  const hints = new Map<number, string>();
+  const hints = new Map<number, Selection['arguments'][number]>();
   const normalized = items.map((item) => {
     const text = item.body.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
     return {item, text, words: new Set(text.split(' '))};
-  });
+  }).sort((a, b) => Number(a.item.hidden) - Number(b.item.hidden));
   for (const [index, a] of normalized.entries()) {
     if (!a.text) continue;
     for (let j = 0; j < index; j++) {
@@ -33,8 +33,8 @@ export function possibleDuplicates(items: Selection['arguments']) {
         for (const word of a.words) if (b.words.has(word)) shared++;
         if (2 * shared / (a.words.size + b.words.size) < 0.85) continue;
       }
-      hints.set(a.item.id, b.item.body);
-      if (!hints.has(b.item.id)) hints.set(b.item.id, a.item.body);
+      hints.set(a.item.id, b.item);
+      if (!hints.has(b.item.id)) hints.set(b.item.id, a.item);
       break;
     }
   }
@@ -90,6 +90,7 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
             </select>
           </label>
         </div>
+        {duplicates && <p className="admin-note">{msg('admin-argument-duplicate-help')}</p>}
         {rows.length ? <ul className="admin-rows">
           {rows.map(({parent, argument, hint}) => <li key={argument.id} className="admin-row">
             <div className="admin-row__context">
@@ -99,9 +100,10 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
             <div className="admin-row__sub">
               <span className="admin-row__id">#{argument.id}</span>{' '}
               <ArgumentLine argument={argument} conversationId={conversationId} csrfToken={csrfToken}
+                duplicateOf={duplicates && hint && !hint.hidden && !parent.hidden ? hint.id : undefined}
                 refresh={() => refreshContent(client, conversationId, lifecycle.conversation.slug)}
                 showError={(message) => setToast({id: Date.now(), category: 'error', message})} />
-              {hint && <p className="admin-row__note">{msg('admin-argument-similar', hint)}</p>}
+              {hint && <p className="admin-row__note">#{hint.id} · {msg('admin-argument-similar', hint.body)}</p>}
             </div>
           </li>)}
         </ul> : <p className="admin-empty" role="status">{msg('admin-arguments-empty')}</p>}

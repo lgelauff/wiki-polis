@@ -1,6 +1,7 @@
 import {useMutation} from '@tanstack/react-query';
 
 import {deleteAdminFeaturedArgument, putAdminFeaturedArgument} from '../../api/queries';
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {useMessage} from '../../i18n/messages';
 import {AdminTime} from './admin-time';
@@ -20,7 +21,8 @@ export function rowName(word: string, target: string): string {
   return `${word} — ${target}`;
 }
 
-export function ArgumentLine({argument, conversationId, csrfToken, refresh, showError}: {
+export function ArgumentLine({argument, duplicateOf, conversationId, csrfToken, refresh, showError}: {
+  duplicateOf?: number | undefined;
   argument: components['schemas']['AdminFeaturedSelection']['arguments'][number];
   conversationId: number;
   csrfToken: string;
@@ -30,11 +32,18 @@ export function ArgumentLine({argument, conversationId, csrfToken, refresh, show
   const msg = useMessage();
   const callbacks = {
     onSuccess: refresh,
-    onError: () => showError(msg('adminconv-command-failed')),
+    onError: (error: Error) => {
+      if (error instanceof ApiContractError && error.code === 'argument_not_found') {
+        refresh();
+        showError(msg('admin-argument-changed'));
+      } else showError(msg('adminconv-command-failed'));
+    },
   };
   const visibility = useMutation({
-    mutationFn: () => putAdminFeaturedArgument(
-      conversationId, argument.id, {hidden: !argument.hidden}, csrfToken,
+    mutationFn: (keep?: number) => putAdminFeaturedArgument(
+      conversationId, argument.id, keep === undefined
+        ? {hidden: !argument.hidden}
+        : {hidden: true, duplicateOf: keep}, csrfToken,
     ),
     ...callbacks,
   });
@@ -59,6 +68,11 @@ export function ArgumentLine({argument, conversationId, csrfToken, refresh, show
         onClick={() => visibility.mutate()}>
         {argument.hidden ? msg('featured-arg-unhide') : msg('featured-arg-hide')}
       </button>
+      {duplicateOf !== undefined && !argument.hidden &&
+        <button type="button" className="admin-row__text-button" disabled={busy}
+          onClick={() => visibility.mutate(duplicateOf)}>
+          {msg('admin-argument-hide-duplicate', argument.id, duplicateOf)}
+        </button>}
       {/* Red and confirmed: deleting an argument and its ratings cannot be undone. */}
       <button type="button" className="admin-row__text-button admin-row__text-button--danger"
         disabled={busy}

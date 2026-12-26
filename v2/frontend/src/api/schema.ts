@@ -2672,6 +2672,8 @@ export interface components {
         };
         AdminFeaturedArgumentRequest: {
             hidden: boolean;
+            /** @description Only when hiding a duplicate. The argument kept must still be visible on the same side of the same statement. Text, authorship and ratings stay with each argument. */
+            duplicateOf?: number;
         };
         AdminFeaturedArgumentResponse: {
             data: {

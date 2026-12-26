@@ -92,7 +92,10 @@ TAGS:
     - admin-access-policy-unlisted
     - admin-access-practice
     - admin-access-started-confirm
+    - admin-argument-changed
+    - admin-argument-duplicate-help
     - admin-argument-duplicates
+    - admin-argument-hide-duplicate
     - admin-argument-search
     - admin-argument-similar
     - admin-argument-target
