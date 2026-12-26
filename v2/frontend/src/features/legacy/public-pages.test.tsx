@@ -6,7 +6,7 @@ import {expect, test} from 'vitest';
 
 import {App} from '../../app';
 import {createQueryClient} from '../../query-client';
-import {renderAsQqx} from '../../test/i18n';
+import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {server} from '../../test/server';
 
 function renderRoute(route: string) {
@@ -120,8 +120,17 @@ test('renders the complete argument-writing guide', async () => {
 
   expect(await screen.findByRole('heading', {name: 'Writing good arguments'})).toBeVisible();
   expect(screen.getByText('argument guide').closest('.header-crumb')).toHaveClass('header-crumb');
-  expect(screen.getByText('State the direction.')).toBeVisible();
-  expect(screen.getByRole('heading', {name: 'Moderation baseline'})).toBeVisible();
+  expect(screen.getByText('Choose a side.')).toBeVisible();
+  expect(screen.getByRole('heading', {name: 'How moderators review arguments'})).toBeVisible();
+});
+
+test.each(['statement', 'argument'])('the %s writing guide uses catalogue text throughout', async topic => {
+  renderAsQqx();
+  renderRoute(`/help/${topic}s`);
+  expect(await screen.findByRole('heading', {name: `(guidance-${topic}-heading)`})).toBeVisible();
+  expect(document.title).toBe(`(guidance-${topic}-doc-title) - Proto`);
+  expect(screen.getByText(`(guidance-${topic}-crumb)`)).toBeVisible();
+  expect(untranslatedCopy([screen.getByRole('main')], [])).toEqual([]);
 });
 
 test('the argument guide explains the phase in catalogue messages', async () => {

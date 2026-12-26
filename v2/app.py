@@ -1455,19 +1455,19 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
 # independent toggles remain available in advanced mode.
 PHASE_SEQUENCE = [
     {'key': 'preparation',        'label': 'Preparation',        'flag': None,
-     'effect': 'setup only — participants cannot do anything yet'},
+     'effect': i18n.resolve('adminconv-effect-preparation')},
     {'key': 'submission',         'label': 'Explore',            'flag': 'phase_submission',
-     'effect': 'participants can submit statements and vote on them'},
+     'effect': i18n.resolve('adminconv-effect-submission')},
     {'key': 'featured_selection', 'label': 'Featured selection', 'flag': 'phase_personal_results',
-     'effect': 'participants can see their personal results while you curate featured statements'},
+     'effect': i18n.resolve('adminconv-effect-featured_selection')},
     {'key': 'argument_mapping',   'label': 'Arguments',          'flag': 'phase_argument_mapping',
-     'effect': 'participants can add and rate arguments on featured statements'},
+     'effect': i18n.resolve('adminconv-effect-argument_mapping')},
     {'key': 'cleanup',            'label': 'Cleanup',            'flag': 'phase_cleanup',
-     'effect': 'a quiet pause — participants are idle while you moderate the arguments before the informed vote'},
+     'effect': i18n.resolve('adminconv-effect-cleanup')},
     {'key': 'informed_voting',    'label': 'Informed vote',      'flag': 'phase_informed_voting',
-     'effect': 'participants vote again on featured statements (requires initialising Phase 6)'},
+     'effect': i18n.resolve('adminconv-effect-informed_voting')},
     {'key': 'public_results',     'label': 'Report',             'flag': 'phase_public_results',
-     'effect': 'participant activity has ended; review preliminary results before final publication'},
+     'effect': i18n.resolve('adminconv-effect-public_results')},
 ]
 _PHASE_BY_KEY = {stage['key']: stage for stage in PHASE_SEQUENCE}
 
@@ -1640,45 +1640,45 @@ def _advance_target_index(conv) -> int | None:
 # unmet and enforced server-side. Behavioural flags: runs_phase6_init, show_pause.
 PHASE_TRANSITIONS = {
     'submission': {'preconditions': [
-        {'id': 'seeds',       'label': 'Enough seed statements added (the voting loop isn’t empty)',
+        {'id': 'seeds',       'label': i18n.resolve('precond-seeds'),
          'recommendation': 'seed_statements'},
-        {'id': 'intro',       'label': 'Intro text / topic framing finalized'},
-        {'id': 'access',      'label': 'Access policy (public / invite-only) set correctly'},
-        {'id': 'modpolicy',   'label': 'Moderation policy decided and configured'},
-        {'id': 'mods',        'label': 'Moderators appointed for this conversation'},
-        {'id': 'live',        'label': 'I understand participants can submit and vote immediately'},
+        {'id': 'intro',       'label': i18n.resolve('precond-intro')},
+        {'id': 'access',      'label': i18n.resolve('precond-access')},
+        {'id': 'modpolicy',   'label': i18n.resolve('precond-modpolicy')},
+        {'id': 'mods',        'label': i18n.resolve('precond-mods')},
+        {'id': 'live',        'label': i18n.resolve('precond-live')},
     ]},
     'featured_selection': {'preconditions': [
-        {'id': 'no_submit',   'label': 'Participants no longer expect to submit new statements'},
-        {'id': 'no_agree',    'label': 'Participants no longer expect to express agreement (voting closes)'},
-        {'id': 'spectrum',    'label': 'The current statements cover the full spectrum of my theme'},
-        {'id': 'ready_curate', 'label': 'I’m ready to select featured statements as a representative set'},
+        {'id': 'no_submit',   'label': i18n.resolve('precond-no_submit')},
+        {'id': 'no_agree',    'label': i18n.resolve('precond-no_agree')},
+        {'id': 'spectrum',    'label': i18n.resolve('precond-spectrum')},
+        {'id': 'ready_curate', 'label': i18n.resolve('precond-ready_curate')},
     ]},
     'argument_mapping': {'preconditions': [
-        {'id': 'all_featured', 'label': 'I have selected all featured statements as a representative set',
+        {'id': 'all_featured', 'label': i18n.resolve('precond-all_featured'),
          'check': 'has_confirmed_featured'},
-        {'id': 'no_more_feat', 'label': 'I understand no further featured statements can be added later'},
-        {'id': 'no_more_stmt', 'label': 'I understand participants cannot add further statements later'},
-        {'id': 'args_visible', 'label': 'I understand featured statements become visible and participants add/rate arguments'},
+        {'id': 'no_more_feat', 'label': i18n.resolve('precond-no_more_feat')},
+        {'id': 'no_more_stmt', 'label': i18n.resolve('precond-no_more_stmt')},
+        {'id': 'args_visible', 'label': i18n.resolve('precond-args_visible')},
     ]},
     'cleanup': {'preconditions': [
-        {'id': 'args_collected', 'label': 'Argument mapping has run long enough — enough pro/con reasoning has been gathered'},
-        {'id': 'args_close',     'label': 'I understand participants can no longer add or rate arguments after this'},
-        {'id': 'ready_moderate', 'label': 'I’m ready to review and moderate the arguments before the informed vote'},
+        {'id': 'args_collected', 'label': i18n.resolve('precond-args_collected')},
+        {'id': 'args_close',     'label': i18n.resolve('precond-args_close')},
+        {'id': 'ready_moderate', 'label': i18n.resolve('precond-ready_moderate')},
     ]},
     'informed_voting': {'runs_phase6_init': True, 'show_pause': True, 'preconditions': [
-        {'id': 'args_modded', 'label': 'I’ve reviewed all arguments and removed those against moderation expectations',
+        {'id': 'args_modded', 'label': i18n.resolve('precond-args_modded'),
          'recommendation': 'arguments_per_featured'},
-        {'id': 'reinvite',    'label': 'I’m ready to invite participants back for the informed voting phase'},
-        {'id': 'newcomers',   'label': 'I understand participants who didn’t take part earlier can join this round'},
+        {'id': 'reinvite',    'label': i18n.resolve('precond-reinvite')},
+        {'id': 'newcomers',   'label': i18n.resolve('precond-newcomers')},
     ]},
     'public_results': {'preconditions': [
-        {'id': 'ran_long',    'label': 'The informed voting round has run long enough / had enough participation'},
-        {'id': 'public',      'label': 'I understand participant activity ends and preliminary results remain visible'},
-        {'id': 'no_identity', 'label': 'I understand results won’t expose individual identities (aggregate only)'},
-        {'id': 'disclosure',  'label': 'I understand identity disclosure does not start until final publication'},
-        {'id': 'inform',      'label': 'I’m ready to enter the organizer cleanup window'},
-        {'id': 'final',       'label': 'I understand publishing the final report is a separate irreversible action'},
+        {'id': 'ran_long',    'label': i18n.resolve('precond-ran_long')},
+        {'id': 'public',      'label': i18n.resolve('precond-public')},
+        {'id': 'no_identity', 'label': i18n.resolve('precond-no_identity')},
+        {'id': 'disclosure',  'label': i18n.resolve('precond-disclosure')},
+        {'id': 'inform',      'label': i18n.resolve('precond-inform')},
+        {'id': 'final',       'label': i18n.resolve('precond-final')},
     ]},
 }
 
@@ -6422,11 +6422,10 @@ def _admin_role_roster_api_payload(conv_id: int) -> dict:
 
 
 _PUBLICATION_READINESS = (
-    ('cleanup_reviewed_results', 'Reviewed preliminary results'),
-    ('cleanup_moderated_flagged',
-     'Moderated any remaining flagged informed-voting statements'),
-    ('cleanup_reviewed_exclusions', 'Reviewed participant exclusions'),
-    ('cleanup_report_intro', 'Written or reviewed the report introduction text'),
+    ('cleanup_reviewed_results', i18n.resolve('adminconv-cleanup-li1')),
+    ('cleanup_moderated_flagged', i18n.resolve('adminconv-cleanup-li2')),
+    ('cleanup_reviewed_exclusions', i18n.resolve('adminconv-cleanup-li3')),
+    ('cleanup_report_intro', i18n.resolve('adminconv-cleanup-li4')),
 )
 _PUBLICATION_READINESS_IDS = {key for key, _label in _PUBLICATION_READINESS}
 
@@ -6554,7 +6553,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
             ] + ([{
                 # Publishing early from Featured selection: the guided move's check (#738).
                 'id': 'all_featured',
-                'label': 'I have selected all featured statements as a representative set',
+                'label': i18n.resolve('precond-all_featured'),
                 'met': confirmed_featured_count > 0,
                 'note': None,
             }] if early_from_featured else []) + [{

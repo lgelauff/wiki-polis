@@ -305,6 +305,8 @@ test('seeding and importing are still on this page', async () => {
   expect(screen.getByLabelText('Statement text (max 280 characters)')).toBeVisible();
   expect(screen.getByRole('button', {name: 'Add seed statement'})).toBeVisible();
   expect(screen.getByRole('button', {name: 'Import statements'})).toBeVisible();
+  expect(screen.getByLabelText('Statements (one per line)')).toHaveAccessibleDescription(
+    /up to 280 characters each. Blank lines are ignored/);
   // The Approval control is a setting, and lives on Settings > Basics (#478).
   expect(screen.queryByRole('radio', {name: /^Moderate every statement/})).toBeNull();
 });
