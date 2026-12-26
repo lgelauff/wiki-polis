@@ -107,7 +107,7 @@ ROUTE_ACCESS = {
     ('GET', '/app'): PUBLIC,
     ('GET', '/app/<path:spa_path>'): PUBLIC,
     ('GET', '/static/<path:filename>'): PUBLIC,
-    ('POST', '/logout'): LOGIN_REQUIRED,
+    ('POST', '/logout'): PUBLIC,  # CSRF-protected even for a signed-out caller (#511).
 
     # Site-wide admin acts.
     ('GET', _ADMIN): SITE_ADMIN,

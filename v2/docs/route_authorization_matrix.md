@@ -151,7 +151,7 @@ pseudonym.
 
 | Route | Method | Class | Authorization | Enforced by |
 |---|---|---|---|---|
-| `/api/v1/reminder-settings` | GET | own account | signed in with a Wikimedia account (401 signed out; 403 `forbidden` for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
+| `/api/v1/reminder-settings` | GET | own account | signed in with a Wikimedia account (401 signed out; 403 for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
 | `/api/v1/reminder-settings/<slug>` | PUT | own account | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |
 | `/api/v1/reminder-mail-check` | POST | own account | as the GET. "Check again" for the caller's own paused wiki-mail (#580): the route takes no id, no name and no body, so the account asked about is always the caller's own. A wiki is asked only while the caller is paused. The pause ends only when a wiki answers that the account can receive wiki-mail; any other answer, an error, or no bot login configured leaves it. The answer is one word (`not_paused`, `resumed`, `still_paused`, `check_failed`). Nothing is posted, mailed or recorded, and no state row is created. Refused under maintenance mode like every write. Rate-limited 3/min | `_reminder_mail_check_api_payload` → `reminder_mail_check.check_again` |
 
@@ -262,7 +262,7 @@ unknown-outcome path); a change here should keep it.
 | `/health` | GET | public | **public**, limiter-exempt | Reports only `SELECT 1` and a Particiapi reachability probe. No version, no config, no secrets. |
 | `/login` | GET | public | **public**, rate-limited 20/min + per-site unauthenticated limit | Starts PKCE (S256) OAuth. The `state` and `code_verifier` are written to the Flask session here. |
 | `/oauth-callback` | GET | public | **public**, rate-limited 30/min | Compares `?state=` against the session value, then exchanges the code with the session's verifier. |
-| `/logout` | POST | login required | `@login_required` | Clears the session. |
+| `/logout` | POST | public | Requires a valid CSRF token. | Clears the session. A stale token redirects home without clearing it. |
 | `/api/v1/conversations/<slug>/access-code` | GET | public | **public** | What the code page (`/c/<slug>/v`) shows before a code is entered: the consultation's title. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited 120/min. |
 | `/api/v1/conversations/<slug>/access-code` | POST | public | **public** | Access-code entry (`_enter_access_code_api_payload`): redeems a code or signs its holder back in. The code is in the JSON body, never in the address, and no answer repeats it. 404s as the GET does. CSRF-protected; rate-limited on a per-session failed-attempt budget and the site-wide unauthenticated ceiling. One answer (`access_code_invalid`) covers every code that cannot be used. |
 | `/app` | GET | public | **public** | SPA shell only. |
@@ -373,7 +373,7 @@ against its answer as recorded today. Four answers are recorded as answered toda
 owner question still open (#551): the two signed-in routes refusing no signed-in caller, a
 practice session on a public consultation, a site admin refused on G's participant routes,
 and a signed-out visitor of G's workspace getting `access_required` rather than 401. An API
-route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the four listed in
+route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the six listed in
 `OPEN_API_ROUTES`, and the `SIGNED_IN` set is fixed at the two routes it has today.
 
 **Not covered:**
