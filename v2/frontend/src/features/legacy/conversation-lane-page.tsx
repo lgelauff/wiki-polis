@@ -143,20 +143,20 @@ function ConversationChips({conversation}: {conversation: ConversationCard}) {
 
 type JoinedState = 'needs_attention' | 'caught_up' | 'inactive' | 'archived';
 
-/** The card link's accessible name: title, then whichever of pseudonym, remaining count
- *  and state apply, each its own dash-led message. They are independent clauses in a
- *  list rather than one sentence, so a translator never needs to reorder across them. */
+/** Each combination is one message so translators can move the action,
+ *  pseudonym and count in relation to the consultation title. */
 function joinedAriaLabel(msg: Message, conversation: ConversationCard, state: JoinedState): string {
-  const parts = [conversation.title];
-  if (conversation.pseudonym) parts.push(msg('home-card-aria-pseudonym', conversation.pseudonym));
-  if (conversation.statementsRemaining) parts.push(msg('home-card-aria-remaining', conversation.statementsRemaining));
-  parts.push(
-    state === 'needs_attention' ? msg('home-card-aria-continue')
-      : state === 'caught_up' ? msg('home-card-aria-caught-up')
-        : state === 'inactive' ? msg('home-card-aria-inactive')
-          : msg('home-card-aria-closed'),
-  );
-  return parts.join(' ');
+  const {title, pseudonym, statementsRemaining: remaining} = conversation;
+  const status = state === 'needs_attention' ? msg('home-card-action-continue')
+    : state === 'caught_up' ? msg('home-card-status-caught-up')
+      : state === 'inactive' ? msg('home-card-status-inactive')
+        : msg('home-card-badge-closed');
+  if (pseudonym) {
+    return remaining ? msg('home-card-summary-personal-remaining', title, status, pseudonym, remaining)
+      : msg('home-card-summary-personal', title, status, pseudonym);
+  }
+  return remaining ? msg('home-card-summary-remaining', title, status, remaining)
+    : msg('home-card-summary', title, status);
 }
 
 function JoinedSection({
@@ -221,12 +221,12 @@ function PhaseLegend() {
     {symbol: 'report', label: msg('home-phase-report')},
   ];
   return (
-    <div className="phase-legend" role="img" aria-label={msg('home-phase-legend-aria')}>
+    <div className="phase-legend" role="list" aria-label={msg('home-phase-legend')}>
       {nodes.map((node, index) => <Fragment key={node.symbol}>
         {index > 0 && <div className="phase-legend-connector" aria-hidden="true"><span className="phase-legend-line" /><span className="phase-legend-mid-dot" /><span className="phase-legend-line" /></div>}
-        <div className="phase-legend-node">
+        <div className="phase-legend-node" role="listitem">
           <span className="phase-legend-icon" aria-hidden="true"><span className={`phase-symbol phase-symbol--${node.symbol}`} /></span>
-          <span className="phase-legend-label" aria-hidden="true">{node.label}</span>
+          <span className="phase-legend-label">{node.label}</span>
         </div>
       </Fragment>)}
     </div>

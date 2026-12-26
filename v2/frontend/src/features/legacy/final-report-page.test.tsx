@@ -598,7 +598,7 @@ test('a report whose process has no informed round leaves its sections out', asy
 
   expect(await screen.findByRole('heading', {name: new RegExp(`^${testMessages['report-argmap-heading']}`)}, {timeout: 5000})).toBeVisible();
   expect(screen.queryByText(testMessages['report-informed-pending']!)).toBeNull();
-  expect(screen.queryByRole('heading', {name: testMessages['report-matched-heading']!})).toBeNull();
+  expect(screen.queryByRole('heading', {name: testMessages['report-changed-heading']!})).toBeNull();
   expect(screen.queryByText(testMessages['report-participation-both']!)).toBeNull();
 });
 

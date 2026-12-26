@@ -94,7 +94,7 @@ test('the timeline counts its own days and the deadline sentence carries the cou
     'Opens — 45 days to link your Wikimedia username if you want to',
     'Closes — after this, you can no longer link your username to your opinion',
   ]);
-  expect(document.querySelector('.reveal-deadline')).toHaveTextContent('Username linking closes in 27d 02:00:00 — once you link, it is permanent and cannot be undone.');
+  expect(document.querySelector('.reveal-deadline')).toHaveTextContent('Username linking closes in 27 days 02:00:00 — once you link, it is permanent and cannot be undone.');
 });
 
 test('before the window opens, the page gives the opening date inside the sentence', async () => {
@@ -104,7 +104,7 @@ test('before the window opens, the page gives the opening date inside the senten
 
   // Catches the date leaving the sentence, or the countdown counting to the wrong boundary.
   expect(screen.getByText(/You cannot link your Wikimedia username yet/)).toHaveTextContent('You cannot link your Wikimedia username yet. You can do that from 1 Jul 2026.');
-  expect(document.querySelector('.reveal-deadline')).toHaveTextContent('Username linking opens in 11d 02:00:00.');
+  expect(document.querySelector('.reveal-deadline')).toHaveTextContent('Username linking opens in 11 days 02:00:00.');
 });
 
 test('the countdown is one message, so a translation can write days its own way', async () => {
@@ -125,7 +125,7 @@ test('the deadline sentence stays in place while its clock ticks', async () => {
   vi.setSystemTime(new Date('2026-07-19T10:00:05Z'));
   // Catches the sentence being rebuilt on every tick. It says linking cannot be undone, and
   // replacing it each second resets a screen reader's position in it and any selection.
-  await waitFor(() => expect(clock).toHaveTextContent('27d 01:59:55'), {timeout: 2000});
+  await waitFor(() => expect(clock).toHaveTextContent('27 days 01:59:55'), {timeout: 2000});
   expect(sentence.isConnected).toBe(true);
   expect(clock.isConnected).toBe(true);
 });
