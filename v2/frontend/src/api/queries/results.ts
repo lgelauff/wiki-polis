@@ -15,11 +15,12 @@ export const informedVotingQuery = (slug: string) => queryOptions({
 
 export const intermediateResultsQuery = (slug: string) => queryOptions({
   queryKey: ['intermediate-results', slug],
-  queryFn: async () => (
+  queryFn: async ({signal}) => (
     await requireApiData(api.GET('/conversations/{slug}/intermediate-results', {
-      params: {path: {slug}},
+      params: {path: {slug}}, signal, cache: 'no-store',
     }))
   ).data,
+  gcTime: 0,
   staleTime: 0,
 });
 

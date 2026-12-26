@@ -55,7 +55,7 @@ function useOpenPack({slug, csrfToken}: Context, compare: boolean) {
         </button>
       </p>
     : request.isSuccess ? <PackTable review={request.data} number={request.variables} /> : null;
-  return {open: request.mutate, reset: request.reset, result};
+  return {open: request.mutate, reset: request.reset, selected: request.variables, result};
 }
 
 export function PackCheckpoint({pack, reviewing, onReview, ...context}: Context & {
@@ -91,7 +91,8 @@ export function PackComparisons({numbers, ...context}: Context & {numbers: numbe
     <div className="v2-composer-btns">
       {numbers.map(number => (
         <button type="button" key={number} className="btn-small btn-muted"
-          onClick={() => review.open(number)}>{msg('conv-pack-number', number)}</button>
+          aria-expanded={review.selected === number}
+          onClick={() => review.selected === number ? review.reset() : review.open(number)}>{msg('conv-pack-number', number)}</button>
       ))}
     </div>
     {review.result}

@@ -173,4 +173,6 @@ def test_breaking_points_use_only_opposing_visible_positions(auth_client, conver
             assert [position['statement'] for position in group_view['positions']] == [
                 'Same text', 'Shared budget',
             ]
+        # Group summaries do not assign a group to this reader (#229).
+        client.get_own_votes.assert_not_called()
         assert 'tid' not in json.dumps(data)

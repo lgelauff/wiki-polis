@@ -30,7 +30,7 @@ export function LegacyIntermediateResultsPanel({slug, csrfToken, heading}: {
     <h2>{heading ?? msg('conv-results-heading')}{data.participantCount !== null && <>{' '}<span className="muted" style={{fontSize: 13, fontWeight: 400, marginLeft: '.75rem'}}>{typeof data.participantCount === 'number'
           ? msg('conv-participant-count', data.participantCount)
           : msg('results-participant-range', formatCount(data.participantCount))}</span></>}</h2>
-    {data.packs && data.packs.length > 0 && <PackComparisons slug={slug} csrfToken={csrfToken} numbers={data.packs} />}
+    {data.packs && data.packs.length > 0 && <PackComparisons key={slug} slug={slug} csrfToken={csrfToken} numbers={data.packs} />}
     {data.state === 'ready' ? <>
       <p className="muted" style={{fontSize: 13}}>{msg('conv-intermediate-methodology')}</p>
       {data.smallSample && <div className="notice-low-n" dangerouslySetInnerHTML={richHtml(msg('results-small-sample-notice'))} />}

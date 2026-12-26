@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -135,4 +135,13 @@ test('completed packs open on demand with banded comparisons and the reporting f
   expect(table).toHaveTextContent('(results-tally-few: 10)');
   expect(table).toHaveTextContent('(conv-pack-meta)');
   expect(table.querySelector('button')).toBeNull();
+  expect(table.querySelector('caption')).toHaveFocus();
+  expect(second).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(second);
+  await waitFor(() => expect(second).toHaveAttribute('aria-expanded', 'false'));
+  expect(table).not.toBeInTheDocument();
+  expect(opens).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', {name: '(conv-pack-number: 1)'}));
+  expect(await screen.findByRole('table', {name: '(conv-pack-number: 1)'})).toBeInTheDocument();
+  expect(opens[1]).toEqual({number: 1, compare: true});
 });
