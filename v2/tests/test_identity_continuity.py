@@ -82,3 +82,42 @@ def test_unexpected_identity_totals_stop_the_check(rows):
     with patch.object(client, '_pg_query', return_value=rows) as query:
         assert client.check_identity_continuity([('abc123', 'before', 'after')]) is None
         assert query.call_args.kwargs['log_error_text'] is False
+
+
+def test_real_joins_distinguish_ambiguous_round_identity_and_participant():
+    """Only adapt PostgreSQL array expansion. Exercise all the issuer and identity joins."""
+    import sqlite3
+    conn = sqlite3.connect(':memory:')
+    conn.executescript("""
+        CREATE TABLE requested (zinvite, previous, proposed, n INTEGER PRIMARY KEY);
+        CREATE TABLE zinvites (zid, zinvite);
+        INSERT INTO zinvites VALUES (1,'abc123'),(2,'def456');
+        CREATE TABLE participants (zid, pid, uid);
+        INSERT INTO participants VALUES (1,1,1),(2,0,1),(1,2,2),(1,3,3),(1,4,4),(1,5,4);
+        CREATE TABLE particiapi_users (subject, issid, uid);
+        CREATE TABLE particiapi_issuers (issid, issuer);
+        INSERT INTO particiapi_issuers VALUES (1,'wiki-polis'),(2,'elsewhere');
+        INSERT INTO particiapi_users VALUES
+          ('A',1,1),('B',1,1),('A',2,45),('C',1,2),('D',1,3),('E',1,4),('F',1,4),
+          ('G',1,5),('H',1,5),('I',1,6),('J',1,6),('K',1,6);
+    """)
+
+    def query(sql, params, label, **options):
+        *arrays, issuer = params
+        conn.executemany('INSERT INTO requested VALUES (?,?,?,NULL)', zip(*arrays))
+        _, core = sql.split('), bindings AS (')
+        adapted = 'WITH req AS (SELECT * FROM requested), bindings AS (' + core.replace('%s', '?')
+        return conn.execute(adapted, (issuer,)).fetchall()
+
+    client = PolisServerClient('', '', '', 'configured')
+    try:
+        with patch.object(client, '_pg_query', side_effect=query):
+            assert client.check_identity_continuity([
+                ('abc123', 'A', 'B'), ('def456', 'A', 'B'), ('ghi789', 'A', 'B'),
+                ('abc123', 'X', 'B'), ('abc123', 'C', 'Y'), ('abc123', 'C', 'D'),
+                ('abc123', 'E', 'F'), ('abc123', 'G', 'H'), ('abc123', 'I', 'J'),
+            ]) == {'verified': 2, 'missing_current': 1, 'missing_alias': 1,
+                   'conflicting_identity': 2, 'ambiguous_binding': 1,
+                   'missing_participant': 1, 'ambiguous_round': 1}
+    finally:
+        conn.close()
