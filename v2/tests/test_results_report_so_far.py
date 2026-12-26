@@ -731,23 +731,22 @@ def test_preview_groups_leave_out_statements_the_live_filter_excludes(admin_clie
     assert 'Excluded statement' not in json.dumps(data)
 
 
-def test_preview_withholds_groups_while_participants_are_excluded(admin_client, conversation):
-    """pr-check Batch 2 must-fix 5: as in the published report, excluded participants
-    withhold the informed round's groups. The preview carries no flag or line about it
-    (owner S13, Q125)."""
+def test_preview_refuses_a_partial_cohort_before_building_any_totals(admin_client, conversation):
     from app import Phase6ResultsFilter
 
     _after_informed_round(conversation)
-    live = Phase6ResultsFilter(excluded_tids=frozenset(), excluded_pids=frozenset({3}))
     with (
         patch('app._polis_server_client', return_value=_group_server()),
-        patch('app._build_phase6_results', return_value=_results()),
-        patch('app._current_phase6_results_filter', return_value=live),
+        patch('app._build_phase6_results') as build,
+        patch('app._current_phase6_results_filter', side_effect=lambda *_: Phase6ResultsFilter(
+            excluded_tids=frozenset(), excluded_pids=frozenset({3}),
+        )),
     ):
-        data = admin_client.get(_url(conversation)).get_json()['data']
+        response = admin_client.get(_url(conversation))
 
-    assert data['opinionGroups'] == []
-    assert 'opinionGroupsWithheld' not in data['dataAvailability']
+    assert response.status_code == 503
+    assert 'data' not in response.get_json()
+    build.assert_not_called()
 
 
 def _two_rounds(conversation, hidden):

@@ -288,7 +288,7 @@ def _not_system_account(pid: str, zid: str) -> str:
 # allowed_tids filters to confirmed featured statements; hidden/moderated tids
 # are excluded by passing only the non-moderated set from the caller.
 # excluded_pids is an array of Polis participant IDs (ints) to exclude from counts
-# (banned participants); pass an empty array when no bans are in effect.
+# within this round only. Proto retains all votes after a ban (#660).
 # The system account's votes are always left out (see _not_system_account).
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
 _PHASE6_VOTE_COUNTS_SQL = f"""
@@ -308,7 +308,7 @@ _PHASE6_VOTE_COUNTS_SQL = f"""
 """
 
 # Total distinct participant count for a Phase 6 conversation, optionally
-# excluding banned pids, and never counting the system account.
+# excluding round-local pids, and never counting the system account.
 # Used as the denominator for participation rate.
 _PHASE6_PARTICIPANT_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
@@ -1309,7 +1309,7 @@ class PolisServerClient:
         excluded from aggregates.
 
         excluded_pids is an optional list of Polis participant IDs to suppress
-        (e.g. banned participants). Pass None or [] when no bans are in effect.
+        in this round only. Pass None or [] to retain all human responses.
 
         Returns dict[tid → {n_agree, n_disagree, n_pass, n_voters}], or None
         if the Postgres connection is unavailable.
@@ -1345,7 +1345,7 @@ class PolisServerClient:
     ) -> int | None:
         """Return the number of distinct participants in a Phase 6 conversation.
 
-        Excludes any pids in excluded_pids (banned participants).
+        Excludes any round-local pids in excluded_pids.
         Returns None if Postgres is unavailable.
         """
         if not self._db_url or not _SAFE_ZINVITE.match(zinvite or ''):

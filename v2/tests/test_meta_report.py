@@ -271,26 +271,25 @@ def _explore_count_calls(server):
             if call.args[0] == 'abc1234567' and 7 in call.args[1]]
 
 
-def test_an_excluded_explore_participant_withholds_the_whole_table(app, conversation):
-    _close(conversation, {'round': 'submission', 'excluded_tids': [9], 'excluded_pids': [4]})
-    conversation.phase_route = 'no_informed_vote'
-    db.session.commit()
+@pytest.mark.parametrize('snapshot', [
+    {'round': 'submission', 'excluded_tids': [9], 'excluded_pids': [4]},
+    {'excluded_tids': [], 'excluded_pids': [4]},
+    {'excluded_pids': [], 'explore_filter': {'excluded_pids': [4]}},
+])
+@pytest.mark.parametrize('viewer', [None, 'joined', 'site-admin'])
+def test_unmatched_round_exclusions_block_every_report_view(app, conversation, snapshot, viewer):
+    _close(conversation, snapshot)
+    if snapshot.get('round') == 'submission':
+        conversation.phase_route = 'no_informed_vote'
+        db.session.commit()
     _viewers(conversation)
     server = _server()
-    data = _get(_as(app, 'site-admin'), server)
-    assert data['metaStatementsByGroup'] == WITHHELD
-    # The overall answers leave the excluded participant out, as the other tallies do.
-    assert _explore_count_calls(server) == [('abc1234567', [7], [4])]
-
-
-def test_informed_round_exclusions_do_not_reach_the_explore_counts(app, conversation):
-    """The informed round's pids number another Polis conversation (#322)."""
-    _close(conversation, {'excluded_tids': [], 'excluded_pids': [4]})
-    _viewers(conversation)
-    server = _server()
-    data = _get(_as(app, 'site-admin'), server)
-    assert _explore_count_calls(server) == [('abc1234567', [7], [])]
-    assert data['metaStatementsByGroup']['status'] == 'shown'
+    with patch('app._polis_server_client', return_value=server):
+        response = _as(app, viewer).get(RESULTS_URL)
+    assert response.status_code == 503
+    assert 'data' not in response.get_json()
+    assert not server.get_phase6_vote_counts.called
+    assert not server.get_round_opinion_math.called
 
 
 def test_the_table_is_withheld_when_the_groups_cannot_be_read():
@@ -593,7 +592,7 @@ def test_the_published_report_keeps_the_meta_statements_saved_at_publication(app
     assert not _explore_count_calls(server)
 
 
-def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table(
+def test_saved_meta_inputs_cannot_bypass_the_report_cohort(
     app, conversation,
 ):
     _viewers(conversation)
@@ -604,9 +603,10 @@ def test_a_saved_report_with_an_excluded_explore_participant_withholds_the_table
     conversation.phase_route = 'no_informed_vote'
     db.session.commit()
     server = _server()
-    data = _get(_as(app, 'organizer'), server)
-    assert data['metaStatementsByGroup'] == WITHHELD
-    assert data['metaStatements'][0]['statement'] == META_TEXT
+    with patch('app._polis_server_client', return_value=server):
+        response = _as(app, 'organizer').get(RESULTS_URL)
+    assert response.status_code == 503
+    assert META_TEXT not in response.get_data(as_text=True)
     assert not _explore_count_calls(server)
 
 

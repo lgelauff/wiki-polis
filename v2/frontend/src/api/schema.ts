@@ -3697,6 +3697,7 @@ export interface components {
             };
             moderation: {
                 excludedStatements: number | null;
+                /** @description Participants removed from the results. Public in the final report, including zero. Bans retain votes. */
                 excludedParticipants: number | null;
             };
             statements: components["schemas"]["ResultsStatement"][];
@@ -6364,6 +6365,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getIntermediateResults: {

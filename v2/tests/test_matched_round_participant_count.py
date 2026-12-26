@@ -68,7 +68,7 @@ def test_matched_count_is_queried_only_for_full_closed_reports(
 
         conversation.active = False
         conversation.closed_at = datetime.now(timezone.utc)
-        conversation.report_filter_snapshot = {'excluded_tids': [], 'excluded_pids': [7]}
+        conversation.report_filter_snapshot = {'excluded_tids': [], 'excluded_pids': []}
         db.session.commit()
 
         g.pop('participant', None)
@@ -77,4 +77,4 @@ def test_matched_count_is_queried_only_for_full_closed_reports(
 
         g.pop('participant', None)
         assert joined.get(endpoint).get_json()['data']['participation']['matchedRounds'] == 0
-        count.assert_called_once_with(conversation.polis_id, 'phase6test', p6_excluded_pids=[7])
+        count.assert_called_once_with(conversation.polis_id, 'phase6test', p6_excluded_pids=[])

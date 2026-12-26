@@ -48,8 +48,6 @@ function ParticipationSummary({report}: {report: Report}) {
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
   const statements = report.moderation.excludedStatements ?? 0;
-  const participants = report.moderation.excludedParticipants ?? 0;
-  const moderationSummary = `${msg('report-moderation-applied')} ${statements > 0 ? msg('report-moderation-stmts', statements) : ''}${participants > 0 ? ` ${msg('report-moderation-parts', participants)}` : ''}`;
   return <>
     <h3 className="report-section-sub-heading">{msg('report-participation-heading')}</h3>
     <div className="report-stats-row">
@@ -66,7 +64,9 @@ function ParticipationSummary({report}: {report: Report}) {
         <span className="report-stat-label">{msg('report-participation-both')}</span>
       </div>}
     </div>
-    {moderationNoteShown(report) && <p className="report-moderation-note muted" id="report-moderation">{moderationSummary}</p>}
+    {moderationNoteShown(report) && <p className="report-moderation-note muted" id="report-moderation">
+      {msg('report-moderation-applied')} {msg('report-moderation-stmts', statements)}
+    </p>}
     {!report.dataAvailability.detailedCounts && <p className="muted" style={{fontSize: 13, marginTop: '.5rem'}}>{msg('report-participation-unavailable')}</p>}
   </>;
 }
@@ -335,6 +335,8 @@ function HowToRead({report}: {report: Report}) {
     </div>
     {report.resultsAvailable && <Methodology informed={informed} preview={preview} floor={report.dataAvailability.responseFloor} />}
     {(report.resultsAvailable || report.participation.matchedRounds != null) && <ParticipationSummary report={report} />}
+    {report.publication === 'final' && !report.notPublished && report.moderation.excludedParticipants != null &&
+      <p className="muted report-rule">{msg('report-moderation-parts', report.moderation.excludedParticipants)}</p>}
   </section>;
 }
 

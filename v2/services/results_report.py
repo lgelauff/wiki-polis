@@ -206,6 +206,7 @@ def build_results_report(
             sources.append('informed_voting')
     groups = (opinion_groups or []) if report_shape and full_view else []
     result_filter = results.get('filter')
+    removed = len(result_filter.excluded_pids) if result_filter else 0
     links = {
         'self': self_link,
         'conversation': conversation_link,
@@ -247,7 +248,8 @@ def build_results_report(
         },
         'moderation': {
             'excludedStatements': (len(result_filter.excluded_tids) if result_filter else 0) if full_view else None,
-            'excludedParticipants': (len(result_filter.excluded_pids) if result_filter else 0) if full_view else None,
+            # The removal count is public after publication, even without ranked results.
+            'excludedParticipants': removed if final or full_view else None,
         },
         'statements': statements,
         'opinionGroups': groups,

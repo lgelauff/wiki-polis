@@ -732,6 +732,10 @@ _LAST_ENGAGEMENT_THROTTLE = timedelta(minutes=5)
 
 # ── Phase 6 results ───────────────────────────────────────────────────────────
 
+class _UnsupportedReportCohort(ServiceUnavailable):
+    description = 'Participant exclusions cannot be applied consistently.'
+
+
 @dataclasses.dataclass(frozen=True)
 class Phase6ResultsFilter:
     """Moderation exclusions applied uniformly across all Phase 6 result surfaces.
@@ -741,12 +745,25 @@ class Phase6ResultsFilter:
       the Phase 6 copies of hidden Explore statements. Each round numbers its
       own statements. Explore-only reports use the same structure with Explore ids.
 
-    excluded_pids: Polis participant pids to suppress (banned participants). Empty
-      until issue #60 (ban participant) ships the admin UI; the field exists so
-      results can be recomputed with exclusions without a schema change.
+    excluded_pids: reserved snapshot field. A ban stops future participation and
+      retains every response. Polis ids are local to one round, and its opinion
+      groups cannot be recalculated for an arbitrary subset of voters (#660).
     """
     excluded_tids: frozenset  # frozenset[int]
     excluded_pids: frozenset  # frozenset[int]
+
+    def __post_init__(self):
+        # A filter must be safe before any aggregate, cache or preview can use it.
+        if self.excluded_pids:
+            raise _UnsupportedReportCohort()
+
+    @staticmethod
+    def check_cohort(snapshot) -> None:
+        """Check both rounds, including a round this viewer would not otherwise read."""
+        if isinstance(snapshot, dict):
+            for source in (snapshot, snapshot.get('explore_filter')):
+                if isinstance(source, dict) and source.get('excluded_pids', []) != []:
+                    raise _UnsupportedReportCohort()
 
     @classmethod
     def empty(cls) -> 'Phase6ResultsFilter':
@@ -762,9 +779,10 @@ class Phase6ResultsFilter:
     def from_snapshot(cls, data) -> 'Phase6ResultsFilter':
         if not isinstance(data, dict):
             return cls.empty()
+        cls.check_cohort(data)
         return cls(
             excluded_tids=frozenset(int(tid) for tid in data.get('excluded_tids', [])),
-            excluded_pids=frozenset(int(pid) for pid in data.get('excluded_pids', [])),
+            excluded_pids=frozenset(),
         )
 
 
@@ -4126,6 +4144,7 @@ def _results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     if conv.closed_at:
+        Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
         participation = _results_participation(conv, participant)
         # The report as stored at publication or at the last regeneration (#759); a report
         # published before reports were stored, or whose copy could not be made, is
@@ -4229,6 +4248,25 @@ def _store_published_report(conv, *, regenerated: bool) -> None:
     db.session.commit()
 
 
+def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
+    """Check both copies of this version before serving either (#660).
+
+    Older public copies withheld the count. Read only that number from the
+    corresponding full copy, without changing either stored document.
+    """
+    full = stored.full_payload.get('moderation')
+    public = stored.public_payload.get('moderation')
+    if not isinstance(full, dict) or not isinstance(public, dict):
+        raise _UnsupportedReportCohort()
+    removed = full.get('excludedParticipants')
+    disclosed = public.get('excludedParticipants')
+    if type(removed) is not int or removed != 0 or disclosed not in (None, removed):
+        raise _UnsupportedReportCohort()
+    payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
+    payload['moderation']['excludedParticipants'] = removed
+    return payload
+
+
 def _stored_report_payload(conv, stored: PublishedReport, participant, participation) -> dict:
     """The stored final report (#759) for this reader.
 
@@ -4241,7 +4279,7 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
     slug = conv.slug
     can_organize = _can_organize(conv, participant)
     full_view = participation is not None or can_organize
-    payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
+    payload = _stored_report_copy(stored, full_view=full_view)
     if not can_organize:
         payload.pop('metaStatementsByGroup', None)
     if participation is not None:
@@ -4296,7 +4334,9 @@ def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     row = PublishedReport.query.filter_by(id=version_id, conversation_id=conv.id).first_or_404()
     current = _current_published_report(conv)
-    payload = copy.deepcopy(row.full_payload)
+    if row.id == current.id:
+        Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
+    payload = _stored_report_copy(row, full_view=True)
     payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
     payload['links'] = {
         'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id),
@@ -4324,6 +4364,7 @@ def _regenerate_results_report_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     if not conv.closed_at:
         abort(409, description='The report is not published.')
+    Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
     _invalidate_phase6_results_cache(conv)
     try:
         _snapshot_report_filter(conv)

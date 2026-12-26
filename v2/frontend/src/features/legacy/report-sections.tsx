@@ -124,7 +124,7 @@ export function StatementNumber({statement}: {statement: Pick<Statement, 'number
  *  participation summary, which needs results or a matched-rounds count. */
 export function moderationNoteShown(report: Report) {
   return (report.resultsAvailable || report.participation.matchedRounds != null)
-    && ((report.moderation.excludedStatements ?? 0) > 0 || (report.moderation.excludedParticipants ?? 0) > 0);
+    && (report.moderation.excludedStatements ?? 0) > 0;
 }
 
 /** The tested change in agree between the rounds (#728): only where the server sends one. */

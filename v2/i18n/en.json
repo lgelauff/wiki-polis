@@ -269,7 +269,7 @@
     "report-participation-both": "In both rounds",
     "report-moderation-applied": "Moderation applied:",
     "report-moderation-stmts": "$1 {{PLURAL:$1|statement|statements}} excluded",
-    "report-moderation-parts": "· $1 {{PLURAL:$1|participant|participants}} excluded",
+    "report-moderation-parts": "$1 {{PLURAL:$1|participant|participants}} removed from the results.",
     "report-participation-unavailable": "Detailed response counts are not available. The results database cannot be reached.",
     "report-clear-majority": "Clear majority",
     "report-clear-majority-rule": "Statements that at least two thirds of the responses agreed with, then statements that at least two thirds disagreed with. Every response counts, including no opinion.",

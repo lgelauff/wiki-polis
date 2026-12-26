@@ -684,6 +684,7 @@
           {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
         ],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "The stored version", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
           "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Site admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -3297,7 +3298,7 @@
             "additionalProperties": false,
             "properties": {
               "excludedStatements": {"type": ["integer", "null"], "minimum": 0},
-              "excludedParticipants": {"type": ["integer", "null"], "minimum": 0}
+              "excludedParticipants": {"type": ["integer", "null"], "minimum": 0, "description": "Participants removed from the results. Public in the final report, including zero. Bans retain votes."}
             }
           },
           "statements": {"type": "array", "items": {"$ref": "#/components/schemas/ResultsStatement"}},

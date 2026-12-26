@@ -264,3 +264,54 @@ def test_the_stored_copy_lists_the_statements_saved_at_publication(
         assert [row['statementId'] for row in served['statements']] == [1, 2, 3]
     finally:
         app_module._invalidate_phase6_results_cache()
+
+
+def test_bans_keep_the_entire_report_and_public_removal_count(app, admin_client, conversation, participant):
+    from db import ConversationBan
+
+    db.session.add(Participation(conversation_id=conversation.id, participant_id=participant.id,
+                                 pseudonym='quiet-otter'))
+    db.session.add(ConversationBan(conversation_id=conversation.id, participant_id=participant.id))
+    db.session.commit()
+    _publish(admin_client, conversation)
+    assert conversation.report_filter_snapshot['excluded_pids'] == []
+    full = _report(admin_client)
+    assert full['moderation']['excludedParticipants'] == 0
+    assert full['participation']['initialRound'] == 12
+    assert _tallies(full)[0]['counts']['voters'] == 12
+    public = _report(app.test_client())
+    assert public['moderation'] == {'excludedParticipants': 0, 'excludedStatements': None}
+    assert _tallies(public)[0]['counts'] is None
+
+
+def test_older_public_copy_uses_its_own_versions_count_without_mutating_the_archive(
+    app, admin_client, conversation,
+):
+    _publish(admin_client, conversation)
+    stored = PublishedReport.query.one()
+    stored.public_payload = {**stored.public_payload,
+                             'moderation': {'excludedParticipants': None, 'excludedStatements': None}}
+    db.session.commit()
+    assert _report(app.test_client())['moderation']['excludedParticipants'] == 0
+    assert stored.public_payload['moderation']['excludedParticipants'] is None
+
+    # A full copy produced from a different cohort cannot support either view.
+    stored.full_payload = {**stored.full_payload,
+                           'moderation': {'excludedParticipants': 1, 'excludedStatements': 0}}
+    db.session.commit()
+    for reader, url in [(app.test_client(), RESULTS), (admin_client, RESULTS),
+                        (admin_client, f'{RESULTS}/versions/{stored.id}')]:
+        g.pop('participant', None)
+        response = reader.get(url)
+        assert response.status_code == 503
+        assert 'data' not in response.get_json()
+
+
+def test_regeneration_cannot_silently_discard_unsupported_exclusions(admin_client, conversation):
+    _publish(admin_client, conversation)
+    conversation.report_filter_snapshot = {'excluded_pids': [3]}
+    db.session.commit()
+    assert admin_client.get(RESULTS).status_code == 503
+    assert admin_client.post(REGENERATE).status_code == 503
+    assert conversation.report_filter_snapshot == {'excluded_pids': [3]}
+    assert PublishedReport.query.count() == 1

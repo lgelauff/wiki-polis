@@ -942,7 +942,7 @@ def test_report_route_uses_filter_snapshot(client, conv):
     conv.phase_public_results = True
     conv.closed_at = datetime.now(timezone.utc)
     conv.phase6_polis_conversation_id = 'p6conv1234'
-    conv.report_filter_snapshot = {'excluded_tids': [42], 'excluded_pids': [7]}
+    conv.report_filter_snapshot = {'excluded_tids': [42], 'excluded_pids': []}
     db.session.commit()
     seen = {}
 
@@ -954,9 +954,13 @@ def test_report_route_uses_filter_snapshot(client, conv):
         resp = client.get('/api/v1/conversations/test-conv/results')
 
     assert resp.status_code == 200
+    # The public final report still states the removal count without ranked results.
+    assert resp.get_json()['data']['moderation'] == {
+        'excludedParticipants': 0, 'excludedStatements': None,
+    }
     assert seen['filter'] == Phase6ResultsFilter(
         excluded_tids=frozenset({42}),
-        excluded_pids=frozenset({7}),
+        excluded_pids=frozenset(),
     )
 
 
