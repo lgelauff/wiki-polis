@@ -93,9 +93,7 @@ _QUESTION_OPENERS = (
 )
 
 
-# Title signs (#712). A text that ends like a sentence is a sentence; otherwise it is a
-# title only when it looks like one: Title Case, a noun-phrase opener, or a bare fragment.
-_SENTENCE_END = re.compile(r"[.!。！]['\"’”)\]]*\s*$")
+# Title signs for the paused English check (#712).
 _TITLE_OPENERS = re.compile(
     r"^(?:the\s+(?:future|role|state|case|problem|question|issue|importance)\s+of"
     r"|(?:policy|policies|guidelines?|rules?|thoughts|notes|views?)\s+(?:on|for|about)"
@@ -104,8 +102,16 @@ _TITLE_OPENERS = re.compile(
 )
 # Small words a title leaves lower-case ("The Future of Pets").
 _TITLE_SMALL_WORDS = {"a", "an", "the", "and", "or", "of", "on", "in", "for", "to", "at", "by", "with"}
-# A fragment this short with no claim word is a label, not a claim ("Dog personalities").
-_FRAGMENT_MAX_WORDS = 3
+# Some two-word labels are in sentence case: "Editor retention", "Dog
+# personalities", "School lunches". Require a noun-like ending for these.
+# Length alone also catches perfectly good claims such as "Dogs bark".
+_NOUN_ENDING = re.compile(r"[a-z]{2,}(?:tions?|sions?|ments?|ness|ships?|ities|ity|ings?|ances?|ences?|ches)")
+_PERSONAL_PRONOUNS = {"i", "you", "he", "she", "it", "we", "they"}
+
+
+def _short_label(words: list[str]) -> bool:
+    return (len(words) == 2 and words[0] not in _PERSONAL_PRONOUNS
+            and _NOUN_ENDING.fullmatch(words[1]) is not None)
 
 
 def _title_case(text: str) -> bool:
@@ -117,20 +123,18 @@ def _title_case(text: str) -> bool:
 def looks_like_title(text: str, words: list[str] | None = None) -> bool:
     """Whether a draft reads as a topic or title rather than a claim (#712).
 
-    Ending in a full stop or an exclamation mark makes it a sentence. Without one, it is
-    a title on a title sign only: Title Case, a noun-phrase opener ("The future of",
-    "Policy on", "About"), or a fragment of at most three words. A claim word ("should",
-    "is", ...) outweighs every sign: "The future of work is remote" is a claim.
+    Only consider unpunctuated texts with a positive title sign. A claim
+    word outweighs each sign: "The future of work is remote" is a claim.
     """
     stripped = text.strip()
-    words = _words(stripped) if words is None else words
-    if not words or _SENTENCE_END.search(stripped) or _CLAIM_CUES.search(stripped):
+    if not stripped or not stripped[-1].isalnum() or _CLAIM_CUES.search(stripped):
         return False
-    return bool(
+    words = _words(stripped) if words is None else words
+    return bool(words and (
         _title_case(stripped)
         or _TITLE_OPENERS.match(stripped)
-        or len(words) <= _FRAGMENT_MAX_WORDS
-    )
+        or _short_label(words)
+    ))
 
 
 def _words(text: str) -> list[str]:
