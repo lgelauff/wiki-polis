@@ -18,6 +18,7 @@ import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
+import {OwnNumber} from './report-own-number';
 import {ReportExplanation, useExpandOnPrint} from './report-explanation';
 import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber} from './report-sections';
@@ -103,6 +104,12 @@ export function publishedArguments(report: Report) {
 
 function ArgumentMap({report}: {report: Report}) {
   const msg = useMessage();
+  const locale = useLocale();
+  const argument = (text: string, index: number, own: number | undefined) =>
+    <p className="p6-arg-item" key={index}>
+      {own === index && <><OwnNumber label={msg('report-own-argument')}>{formatCount(locale, index + 1)}</OwnNumber>{' '}</>}
+      {text}
+    </p>;
   const rows = argumentRows(report);
   if (rows.length === 0 && report.publication !== 'preview') return null;
   return <section className="report-section" aria-labelledby="report-arguments">
@@ -119,10 +126,12 @@ function ArgumentMap({report}: {report: Report}) {
               .filter(([, items]) => items.length > 0)
               .map(([side, items]) => <div className={`p6-args-side p6-args-side--${side}`} key={side}>
                 <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
-                {items.slice(0, ARGUMENT_ROWS).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+                {items.slice(0, ARGUMENT_ROWS).map((text, index) =>
+                  argument(text, index, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against']))}
                 {items.length > ARGUMENT_ROWS && <details className="report-more">
                   <summary>{msg('report-hl-more', items.length - ARGUMENT_ROWS)}</summary>
-                  {items.slice(ARGUMENT_ROWS).map((text, index) => <p className="p6-arg-item" key={index}>{text}</p>)}
+                  {items.slice(ARGUMENT_ROWS).map((text, index) =>
+                    argument(text, index + ARGUMENT_ROWS, statement.viewerArguments?.[side === 'pro' ? 'for' : 'against']))}
                 </details>}
               </div>)}
           </div>
@@ -307,10 +316,6 @@ function ResultsBody({report}: {report: Report}) {
     <ReportFamilies report={report} />
     <ArgumentMap report={report} />
     <ReportLandscape report={report} />
-    {report.viewer.participating && report.opinionGroups.length > 0 && <div className="report-section report-section--explore">
-      <h2 className="report-section-heading">{msg('report-landed-heading')}</h2>
-      <p className="muted" style={{fontSize: 13}}>{msg('report-landed-body')}</p>
-    </div>}
     <MetaStatements report={report} />
     <MetaStatementsByGroup report={report} />
   </>;
@@ -454,6 +459,8 @@ export function FinalReportLegacyPage({report, previewControls, anonymous = fals
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
       {published && <ReportActions report={report} reportRef={reportRef} anonymous={anonymous} />}
+      {published && report.viewer.participating && !anonymous &&
+        <p className="muted report-rule">{msg('report-own-note')}</p>}
       <ReportTimeline report={report} />
       <ReportContents report={report} />
       <ResultsBody report={report} />

@@ -4025,6 +4025,21 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
 .report-flow-seg--disagree { fill: var(--disagree); }
 .report-flow-band { opacity: .5; }
 .report-flow-band:hover { opacity: .8; }
+.report-flow-band.report-flow-band--own {
+  opacity: 1;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.report-own-number {
+  padding: .05em .25em;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  border: 1px solid var(--accent);
+  border-radius: .3em;
+  font-weight: 700;
+}
+.report-num:has(.report-own-number) { border: 0; padding: 0; }
 .report-flow-band--agree { fill: var(--agree); }
 .report-flow-band--pass { fill: var(--opinion-pass-edge); }
 .report-flow-band--disagree { fill: var(--disagree); }
