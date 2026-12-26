@@ -201,7 +201,7 @@ from services.reminder_messages import MessageSettings
 from services.reminder_staff_run import (REFUSALS as STAFF_REMINDER_REFUSALS, run_staff_dry_run,
                                          run_staff_send,
                                          staff_state as staff_reminder_state)
-from services import consultation_setup, reminder_participant_run, reminder_wikis
+from services import consultation_setup, reminder_participant_run, reminder_wikis, round_configuration
 # The command's run: for participants, so in dry run (#576 part c). It takes no sender.
 from services.reminder_participant_run import run as run_reminder_batch
 from services import updates_download
@@ -5539,6 +5539,16 @@ def _admin_home_api_payload() -> dict:
     )
 
 
+def _admin_configuration_api_payload(conv_id: int) -> dict:
+    conv = _require_organizer_for_conv(conv_id)
+    return round_configuration.portable_configuration(
+        conv, tier=_recommendation_profile(conv)['tier'],
+        buckets=_polis_server_client().get_statements(conv.polis_id),
+        copied_tids={row.polis_statement_id for row in
+                     CopiedStatement.query.filter_by(conversation_id=conv.id)},
+    )
+
+
 def _create_admin_conversation_api_payload(body: dict) -> dict:
     if not _is_global_admin():
         _refuse_admin()
@@ -5554,6 +5564,9 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
 
     # Duplicating (#408): the source and, when asked, its seed statements are read before
     # anything is created, so a source that cannot be read leaves nothing half-made.
+    template = body.get('round')
+    if template and template['seedStatements'] and not managed:
+        abort(400, description='Importing seed statements requires a new managed voting conversation.')
     duplicate = body.get('duplicate')
     source = statements = None
     if duplicate is not None:
@@ -5576,6 +5589,9 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
                 raise DuplicateSeedStatementsUnavailable()
     copied = (duplicate_fields(source, access_policy=body['accessPolicy'])
               if source is not None else {})
+    if template:
+        copied['short_title'] = template['shortTitle'].strip() or None
+        copied['recommended_quantities'] = {'tier': template['recommendationTier']}
     copied.update(consultation_setup.setup_changes(body))
     if 'argumentTarget' in body:
         current = copied.get('recommended_quantities') or {}
@@ -5628,6 +5644,12 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             'catalog': url_for('api_v1.get_admin_catalog'),
         },
     }
+    if template:
+        payload['importedSeeds'] = round_configuration.import_seeds(
+            conversation, template['seedStatements'],
+            add_seeds_each=_polis_server_client().add_seeds_each,
+            upstream_errors=(PolisServerError,), audit=record_audit,
+        )
     if source is not None:
         payload['duplicate'] = _finish_duplicate(
             source=source, target=conversation, duplicate=duplicate, statements=statements,
@@ -9590,6 +9612,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,
         resolve_admin_activity=_admin_activity_api_payload,
+        resolve_admin_configuration=_admin_configuration_api_payload,
         resolve_admin_settings=_admin_settings_api_payload,
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,

@@ -524,6 +524,7 @@ test('Duplicate fills New consultation from the source and sends what to copy (#
   expect(screen.getAllByRole('checkbox')).toHaveLength(1);
   fireEvent.click(choices[2]!);
   fireEvent.change(screen.getByLabelText(/^Slug/), {target: {value: 'community-strategy-2'}});
+  fireEvent.change(screen.getByLabelText('Polis conversation ID'), {target: {value: 'fresh-polis'}});
   const readsBefore = catalogReads;
   fireEvent.click(screen.getByRole('button', {name: 'Create consultation'}));
 
@@ -556,4 +557,31 @@ test('a source whose settings cannot be read is said at the form (#408)', async 
 
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(screen.queryAllByRole('radio')).toHaveLength(0);
+});
+
+test('A portable round is previewed with private access and cannot set roles or access', async () => {
+  const fixture = adminCatalogFixture();
+  fixture.creation.mode = 'managed';
+  fixture.wikiOptions = [{id: 'metawiki', approved: false}];
+  server.use(http.get(CATALOG_URL, () => HttpResponse.json({data: fixture})));
+  renderPage();
+  const heading = await screen.findByRole('heading', {name: 'New consultation'});
+  fireEvent.click(heading.closest('summary')!);
+  const input = screen.getByLabelText('Load configuration from a JSON file');
+  const template = {
+    slug: 'next', title: 'Next', introMarkdown: '', outroMarkdown: '', homeLanguage: 'fr',
+    homeWiki: 'metawiki', phaseRoute: 'default_7', argumentTarget: 7,
+    round: {version: 1, shortTitle: '', recommendationTier: 'medium', seedStatements: [{text: 'One seed', meta: false}]},
+  };
+  function load(value: unknown) {
+    fireEvent.change(input, {target: {files: [{size: 300, text: async () => JSON.stringify(value)}]}});
+  }
+  load({...template, accessPolicy: 'public'});
+  expect(await screen.findByRole('alert')).toHaveTextContent('Check the file version');
+  load(template);
+  expect(await screen.findByText('One seed')).toBeVisible();
+  expect(screen.getByLabelText('Home language code')).toHaveValue('fr');
+  expect(screen.getByLabelText('Target number of arguments per featured statement')).toHaveValue(7);
+  expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

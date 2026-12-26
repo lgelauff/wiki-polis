@@ -1246,6 +1246,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Export a portable setup for a fresh consultation */
+        get: operations["getAdminConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/settings": {
         parameters: {
             query?: never;
@@ -1778,7 +1797,35 @@ export interface components {
                 siteAdminDashboard: string | null;
             };
         };
+        RoundTemplate: {
+            /** @enum {integer} */
+            version: 1;
+            shortTitle: string;
+            /** @enum {string} */
+            recommendationTier: "simple" | "medium" | "complex";
+            seedStatements: {
+                text: string;
+                meta: boolean;
+            }[];
+        };
+        RoundConfiguration: {
+            slug: string;
+            title: string;
+            homeLanguage: string;
+            homeWiki: string;
+            /** @description Markdown (#631). */
+            introMarkdown: string;
+            /** @description Markdown (#631). */
+            outroMarkdown: string;
+            phaseRoute: string;
+            argumentTarget: number | null;
+            round: components["schemas"]["RoundTemplate"];
+        };
+        RoundConfigurationResponse: {
+            data: components["schemas"]["RoundConfiguration"];
+        };
         AdminConversationCreateRequest: {
+            round?: components["schemas"]["RoundTemplate"];
             homeLanguage?: string;
             homeWiki?: string;
             argumentTarget?: number | null;
@@ -1809,6 +1856,10 @@ export interface components {
         };
         AdminConversationCreateResponse: {
             data: {
+                importedSeeds?: {
+                    copied: number;
+                    failed: number;
+                };
                 conversation: {
                     id: number;
                     slug: string;
@@ -8671,6 +8722,49 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    getAdminConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Portable configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundConfigurationResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unable to verify seed statements */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

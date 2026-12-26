@@ -52,6 +52,7 @@ from services.admin_catalog import (
     GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
+from services.round_configuration import valid_round
 from services.consultation_setup import SETUP_FIELDS, valid_setup
 from services.admin_settings import (
     AccessSettingsLocked, DemoSwitchForbidden, InvalidAccessSettings,
@@ -137,6 +138,7 @@ def register_admin_routes(
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
     resolve_admin_activity: Callable[[int], dict],
+    resolve_admin_configuration: Callable[[int], dict],
     resolve_admin_settings: Callable[[int], dict],
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
@@ -210,7 +212,9 @@ def register_admin_routes(
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
         # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
-        if (not isinstance(body, dict) or set(body) - SETUP_FIELDS - {'duplicate'} != required
+        if (not isinstance(body, dict) or set(body) - SETUP_FIELDS - {'duplicate', 'round'} != required
+                or ('round' in body and ('duplicate' in body or not valid_round(body['round'])
+                                         or not SETUP_FIELDS <= set(body)))
                 or not valid_setup(body)
                 or ('duplicate' in body and not _valid_duplicate(body['duplicate']))
                 or not isinstance(body.get('slug'), str)
@@ -676,6 +680,17 @@ def register_admin_routes(
             return error_response(
                 'conversation_closed', 'The report is already published.', 409,
                 details={'report': exc.report_link},
+            )
+        return _no_store(jsonify({'data': data}))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/configuration')
+    def get_admin_configuration(conversation_id: int):
+        try:
+            data = resolve_admin_configuration(conversation_id)
+        except DuplicateSeedStatementsUnavailable:
+            return error_response(
+                'seed_statements_unavailable',
+                'The seed statements could not be verified.', 503,
             )
         return _no_store(jsonify({'data': data}))
 

@@ -192,6 +192,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | no limit, because staff only (organizer), and it stores one value | local write |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/new-statements` | no limit, because staff only (organizer), and it stores one value | local write |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/configuration` | no limit, because staff only (organizer) | local and Polis database read |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (moderator), and it is a local read | local |
 | PUT | `/api/v1/admin/conversations/<int:conversation_id>/settings` | no limit, because staff only (organizer), and it stores settings | local write; canivote list on a cache miss |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/roles` | no limit, because staff only (moderator), and it is a local read | local |
