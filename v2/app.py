@@ -3071,6 +3071,40 @@ def _moderation_log_api_payload(slug: str) -> dict:
     }
 
 
+def _ranked_argument_output(conv: Conversation) -> dict:
+    """For a joined reader only. While rating, keep the personal shuffled deck.
+    Once published, link to the immutable report instead of rebuilding a live result.
+    """
+    if conv.closed_at:
+        return {'argumentReport': _path_conversation(conv.slug, page='report')}
+    if not _round_finished(conv, _report_phase_timeline(conv), 'argument_mapping'):
+        return {}
+    rounds = [conv.polis_id]
+    if conv.phase6_polis_conversation_id:
+        rounds.append(conv.phase6_polis_conversation_id)
+    hidden = _polis_server_client().get_hidden_statement_ids(rounds)
+    if hidden is None:
+        abort(503, description='Statement moderation data is temporarily unavailable.')
+    excluded = hidden.get(conv.phase6_polis_conversation_id, set())
+    selections = visible_featured(conv.id, hidden.get(conv.polis_id, set()))
+    changed = corrections(db.session, conv.id)
+    rows = []
+    for item in selections.order_by(FeaturedStatement.polis_statement_id):
+        if item.phase6_polis_statement_id in excluded:
+            continue
+        corrected = changed.get(item.polis_statement_id)
+        wording = corrected.latest if corrected else item.statement_text
+        if not wording:
+            wording = f'#{display_statement_number(item.polis_statement_id)}'
+        rows.append({'fs_id': item.id, 'statement': wording})
+    _attach_report_arguments({'statements': rows}, per_side=None)
+    return {'argumentMap': [
+        {'statement': row['statement'], 'for': row['arguments']['pro'],
+         'against': row['arguments']['con']}
+        for row in rows if any(row['arguments'].values())
+    ]}
+
+
 def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
@@ -3088,13 +3122,15 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     output = next(
         item for item in _output_items(conv) if item['key'] == output_key
     )
+    detail = {key: output[key] for key in (
+        'key', 'label', 'phase', 'status', 'ready', 'method', 'pending',
+    )}
+    if output_key == 'argument-map':
+        detail.update(_ranked_argument_output(conv))
     return {
         'slug': conv.slug,
         'title': conv.title,
-        'output': {
-            key: output[key]
-            for key in ('key', 'label', 'phase', 'status', 'ready', 'method', 'pending')
-        },
+        'output': detail,
         'links': {
             'self': url_for(
                 'api_v1.get_conversation_output', slug=slug, output_key=output_key,

@@ -1,3 +1,4 @@
+import {downloadFile} from './report-snapshot';
 import {PhaseSymbol} from './phase-symbol';
 import {useParticipantCountFormat} from '../../i18n/numbers';
 import {useSuspenseQuery} from '@tanstack/react-query';
@@ -308,8 +309,26 @@ function OutputBody({slug, output, csrfToken}: {
   }
   if (output.key === 'argument-map') return <>
     <h2 className="report-section-heading">{msg('output-argument-map-heading')}</h2>
-    <p className="muted">{msg('output-argument-map-body')}</p>
-    <p><InternalLink href={`/c/${slug}#tab-arguments`}>{msg('output-argument-map-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></p>
+    {output.argumentReport ? (
+      <p><InternalLink href={output.argumentReport}>{msg('output-report-label')}</InternalLink></p>
+    ) : output.argumentMap ? <>
+      {output.argumentMap.length > 0 ? <>
+        <p>{msg('report-arguments-intro')}</p>
+        <button type="button" className="btn-small" onClick={() =>
+          downloadFile(JSON.stringify(output.argumentMap, null, 2), `${slug}-arguments.json`, 'application/json')
+        }>{msg('report-arguments-download')}</button>
+        {output.argumentMap.map((item, index) => <section key={index}>
+          <h3>{item.statement}</h3>
+          {(['for', 'against'] as const).map((side) => item[side].length > 0 && <div key={side}>
+            <h4>{msg(side === 'for' ? 'conv-arg-col-for' : 'conv-arg-col-against')}</h4>
+            <ol>{item[side].map((argument, i) => <li key={i}>{argument}</li>)}</ol>
+          </div>)}
+        </section>)}
+      </> : <p>{msg('output-argument-map-empty')}</p>}
+    </> : <>
+      <p className="muted">{msg('output-argument-map-body')}</p>
+      <p><InternalLink href={`/c/${slug}#tab-arguments`}>{msg('output-argument-map-link')} <span className="dir-glyph" aria-hidden="true">→</span></InternalLink></p>
+    </>}
   </>;
   if (output.key === 'preliminary-results') return <>
     <h2 className="report-section-heading">{msg('output-preliminary-heading')}</h2>

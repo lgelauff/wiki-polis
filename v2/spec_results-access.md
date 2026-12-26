@@ -11,6 +11,7 @@ Results visibility follows the consultation's `closed_at`, whether the viewer ha
 | Surface | Before close | After close |
 |---|---|---|
 | Explore packs (`/explore/packs` API) | During Explore, participants can review only their own answers in each completed pack. The comparison with others opens only when Intermediate results are available. It uses the same reporting floor (at least 10 responses), percentage bands and voter ranges. It withholds aggregates for meta statements and omits hidden statements. | Unavailable. |
+| Argument map | Joined participants see ranked argument text once the Arguments phase has ended. The voting deck keeps its per-participant order. Hidden arguments and statements hidden in either voting round are omitted. | The map links to the published report. The download uses only the argument text the reader can see there. |
 | Intermediate results (`/intermediate-results` API) | Joined participants, once Explore voting (phase 2) has ended, starting in phase 3. Opinion groups follow the Phase 2 publication rule below. | The intermediate-results tab and API are unavailable. |
 | Preliminary results (`/results` API) | Joined participants, from the Report phase when informed voting (phase 6) has ended. The preliminary view covers the informed round alone. | The final report replaces the preliminary view. |
 | Final report (`/c/<slug>/report`, `/results` API) | Unpublished. | Everyone can read the public report. Joined participants, organizers and site admins can read the full report. |
