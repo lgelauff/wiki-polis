@@ -1,0 +1,5 @@
+# Load once during the operator-led cutover, separately from scheduled jobs.
+# Copy any non-default CPU and memory settings from the previous service first.
+- name: webservice
+  image: python3.13
+  webservice: true

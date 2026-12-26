@@ -74,7 +74,7 @@ minutes.
 3. **Stop what is going, and make the pause reach the web service.**
    - A job run: `toolforge jobs delete process-reminders`. That also removes the schedule;
      `toolforge jobs load ~/wiki-polis/jobs.yaml` (or the next deploy) puts it back.
-   - The web service: `toolforge webservice restart`, always, also when step 1 showed no job
+   - The web service: `toolforge jobs restart webservice` after [cutover](../ops/webservice-jobs.md) or `toolforge webservice restart` on legacy tools, always, also when step 1 showed no job
      run. It ends a run by hand that may be going inside it (which step 1 cannot show), and
      the restarted service reads `REMINDERS_PAUSED`, so the admin console refuses new runs by
      hand from then on.
@@ -91,7 +91,7 @@ minutes.
    yet claimed stay `pending`: a run later the same UTC day hands them out; after that day, on
    an approved wiki, the next run records them as `skipped_expired`. Nothing is sent twice.
 6. **Start again.** Remove `REMINDERS_PAUSED` (`toolforge envvars delete REMINDERS_PAUSED`)
-   and restart the web service once more (`toolforge webservice restart`): until then the
+   and restart the web service once more (`toolforge jobs restart webservice` after [cutover](../ops/webservice-jobs.md) or `toolforge webservice restart` on legacy tools): until then the
    admin console keeps refusing runs by hand. The next scheduled run carries on by itself. To run now:
    `toolforge jobs run reminders-once --command ./wiki-polis/v2/bin/process-reminders.sh --image python3.13 --wait`.
 7. **Tell the owner what happened:** the day, the exit code or the timeout, and the counts the
