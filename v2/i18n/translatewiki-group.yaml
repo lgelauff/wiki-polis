@@ -471,6 +471,12 @@ TAGS:
     - adminconv-reopen-desc
     - adminconv-reopen-title
     - adminconv-resume
+    - adminconv-returns-count
+    - adminconv-returns-explanation
+    - adminconv-returns-heading
+    - adminconv-returns-manual
+    - adminconv-returns-scheduled
+    - adminconv-returns-time
     - adminconv-reveal-ended
     - adminconv-reveal-open-date
     - adminconv-reveal-pending

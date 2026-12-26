@@ -28,6 +28,7 @@ import {InternalLink} from '../../internal-link';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {accessPolicyLabel, phaseLabel, publicationReadinessLabel, routeLabel} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
+import {formatCount, useReportedPercentFormat} from '../../i18n/numbers';
 import {intlLocale, useDateFormat} from '../../i18n/dates';
 import {AdminParticipantReminder} from './admin-participant-reminder';
 import {AdminStaffReminder} from './admin-staff-reminder';
@@ -87,8 +88,11 @@ function useRedesignStyles() {
 }
 
 function countdown(msg: Message, value: string): string {
-  let seconds = Math.max(0, Math.floor((new Date(value).getTime() - Date.now()) / 1000));
-  if (!seconds) return msg('adminconv-due-now');
+  const seconds = Math.max(0, Math.floor((new Date(value).getTime() - Date.now()) / 1000));
+  return seconds ? duration(msg, seconds) : msg('adminconv-due-now');
+}
+
+function duration(msg: Message, seconds: number): string {
   const days = Math.floor(seconds / 86400); seconds -= days * 86400;
   const hours = Math.floor(seconds / 3600); seconds -= hours * 3600;
   const minutes = Math.floor(seconds / 60);
@@ -120,6 +124,29 @@ function utcInput(value: string | null): string {
   return value ? new Date(value).toISOString().slice(0, 16) : new Date().toISOString().slice(0, 16);
 }
 
+function PhaseReturns({rows}: {rows: components['schemas']['AdminPhaseReturn'][]}) {
+  const msg = useMessage();
+  const locale = useLocale();
+  const percent = useReportedPercentFormat();
+  return <section aria-labelledby="phase-returns">
+    <h3 id="phase-returns" className="phase-stats-group-label">{msg('adminconv-returns-heading')}</h3>
+    <dl className="phase-stats phase-stats--grouped">
+      {rows.map((row) => <div key={row.phase}>
+        <dt className="phase-stat-label">{phaseLabel(msg, row.phase)}</dt>
+        <dd className="phase-stat-value">{percent(row.percentage)}</dd>
+        {row.returned !== null && row.explore !== null && <dd>{msg('adminconv-returns-count',
+          formatCount(locale, row.returned), formatCount(locale, row.explore))}</dd>}
+        {row.scheduled !== null && <dd className="phase-stat-note">{row.scheduled
+          ? msg('adminconv-returns-scheduled') : msg('adminconv-returns-manual')}</dd>}
+        {row.medianMinutes !== null && <dd className="phase-stat-note">
+          {msg('adminconv-returns-time', duration(msg, row.medianMinutes * 60))}
+        </dd>}
+      </div>)}
+    </dl>
+    <p className="muted" style={{fontSize: 13, marginTop: 8}}>{msg('adminconv-returns-explanation')}</p>
+  </section>;
+}
+
 function PhaseStatistics({data}: {data: Lifecycle}) {
   const shown = data.statistics.groups.filter((group) => group.tiles.length);
   const summary = data.statistics.informedVoting;
@@ -147,6 +174,8 @@ function PhaseStatistics({data}: {data: Lifecycle}) {
       </>}
       {(summary.excludedStatementCount > 0 || summary.excludedParticipantCount > 0) && <div style={{gridColumn: '1/-1', fontSize: 11, color: 'var(--muted)'}}>{msg('adminconv-moderation')} {summary.excludedStatementCount > 0 && msg('adminconv-stmt-excluded', summary.excludedStatementCount)} {summary.excludedParticipantCount > 0 && msg('adminconv-participant-excluded', summary.excludedParticipantCount)}</div>}
     </div>}
+    {data.capabilities.editSettings && !!data.statistics.returns?.length &&
+      <PhaseReturns rows={data.statistics.returns} />}
   </>;
 }
 

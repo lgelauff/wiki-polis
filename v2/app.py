@@ -81,6 +81,7 @@ from services.identity_reveal import (
 from services.informed_voting import build_informed_voting_state
 from services import meta_report, opinion_results, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
+from services.phase_returns import build_phase_returns
 from services import answer_views, statement_families
 from services.results_report import (ReportPublished, build_results_report, mark_own_answers,
                                      stored_report_takes_own_answers, utc_iso)
@@ -3583,7 +3584,7 @@ def _informed_vote_api_payload(
         _save_phase6_gateway(conv, gateway, key, states)
 
 
-def _report_phase_timeline(conv: Conversation, extra_events=()) -> list[dict]:
+def _report_phase_timeline(conv: Conversation, extra_events=(), *, include_schedule=False) -> list[dict]:
     """The report's Process timeline (#599): each route phase's dates, from the audit log.
 
     ``extra_events`` are ``(ts, operation, target_id, detail)`` rows replayed after the
@@ -3603,6 +3604,7 @@ def _report_phase_timeline(conv: Conversation, extra_events=()) -> list[dict]:
     )
     return build_phase_timeline(
         conversation=conv, route=_phase_sequence_for(conv), events=[*events, *extra_events],
+        include_schedule=include_schedule,
     )
 
 
@@ -5885,7 +5887,16 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
     polis_stats = client.get_polis_stats(conv.polis_id)
-    phases = _report_phase_timeline(conv) if conv.phase6_polis_conversation_id else []
+    can_organize = _can_organize(conv, participant)
+    # Share the report timeline query with the informed-round summary. Do not
+    # perform any return-rate work for moderators, short routes or tiny cohorts.
+    read_returns = bool(
+        can_organize and current_app.config.get('POLIS_DATABASE_URL')
+        and _route_has_phase(conv, 'argument_mapping') and polis_stats
+        and polis_stats['n_participants'] >= reporting_rules.min_total()
+    )
+    phases = (_report_phase_timeline(conv, include_schedule=read_returns)
+              if conv.phase6_polis_conversation_id or read_returns else [])
     informed_finished = _round_finished(conv, phases, 'informed_voting')
     initial_finished = _round_finished(conv, phases, 'submission')
     phase6_visible = bool(conv.phase6_polis_conversation_id) and (
@@ -5939,6 +5950,20 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         }
     else:
         informed_summary = None
+    returns = []
+    if read_returns and not stats_unavailable:
+        snapshot = conv.report_filter_snapshot if conv.closed_at else None
+        explore = _explore_report_filter(snapshot)
+        informed = (Phase6ResultsFilter.from_snapshot(snapshot)
+                    if isinstance(snapshot, dict) and snapshot.get('round') != 'submission'
+                    else (phase6_results or {}).get('filter'))
+        returns = build_phase_returns(
+            conversation=conv, phases=phases, client=client,
+            subject=((lambda xid: _conversation_subject(xid, conv))
+                     if current_app.config.get('PARTICIAPI_SUB_SECRET') else None),
+            explore_exclusions=explore.excluded_pids if explore else (),
+            informed_exclusions=informed.excluded_pids if informed else (),
+        )
     return build_admin_lifecycle(
         conversation=conv,
         role_label=_conversation_role_label(conv, participant),
@@ -6011,13 +6036,14 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
                 } for tile in group['tiles']],
             } for group in phase_groups],
             'informedVoting': informed_summary,
+            **({'returns': returns} if returns else {}),
         },
         counts={
             'participants': Participation.query.filter_by(conversation_id=conv.id).count(),
             'openFlags': ContentFlag.query.filter_by(conversation_id=conv.id, status='open').count(),
             'featuredStatements': confirmed_featured_count,
         },
-        can_organize=_can_organize(conv, participant),
+        can_organize=can_organize,
         can_administer=_is_global_admin(participant),
         links={
             'self': url_for('api_v1.get_admin_conversation_lifecycle', conversation_id=conv.id),

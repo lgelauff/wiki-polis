@@ -340,6 +340,69 @@ _MATCHED_ROUND_PARTICIPANT_COUNT_SQL = f"""
     FROM rounds
 """
 
+# The lifecycle page's two intersections with Explore (#463). Keep identity joins
+# in Postgres. Like the report's matched-round count, a response includes a pass
+# and a person counts once, irrespective of how many statements they answered.
+# The current votes determine membership. Only the first response time needs
+# append-only history, so a change of answer cannot reset that clock.
+def _median_minutes(alias: str, opened: str) -> str:
+    """No clock for a partial history, an unknown opening or a small sample."""
+    return f"""
+        CASE WHEN COUNT({alias}.uid) >= r.minimum
+              AND COUNT({alias}.first_ms) = COUNT({alias}.uid)
+              AND MIN({alias}.first_ms) >= r.{opened}
+             THEN ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY {alias}.first_ms)
+                         - r.{opened}) / 60000)::bigint END
+    """
+
+
+_PHASE_RETURNS_SQL = f"""
+    WITH rounds AS (
+        SELECT z2.zid AS explore, z6.zid AS informed,
+               %s::bigint AS argument_opened, %s::bigint AS informed_opened, %s::int AS minimum
+        FROM zinvites z2 LEFT JOIN zinvites z6 ON z6.zinvite = %s AND z6.zid <> z2.zid
+        WHERE z2.zinvite = %s
+    ),
+    explorers AS (
+        SELECT DISTINCT p2.uid
+        FROM rounds r JOIN participants p2 ON p2.zid = r.explore
+        WHERE NOT (p2.pid = ANY(%s))
+          AND {_not_system_account('p2.pid', 'p2.zid')}
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p2.zid AND v.pid = p2.pid
+          )
+    ),
+    arguments AS (
+        SELECT pu.uid, MIN(a.at_ms) AS first_ms
+        FROM UNNEST(%s::text[], %s::int[], %s::bigint[]) AS a(subject, tid, at_ms)
+        JOIN particiapi_users pu ON pu.subject = a.subject
+        JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+        JOIN rounds r ON TRUE
+        JOIN comments c ON c.zid = r.explore AND c.tid = a.tid AND c.active AND c.mod >= 0
+        GROUP BY pu.uid
+    ),
+    informed AS (
+        SELECT p6.uid, MIN(h.created) AS first_ms
+        FROM rounds r JOIN participants p6 ON p6.zid = r.informed
+        JOIN explorers e ON e.uid = p6.uid
+        LEFT JOIN votes h ON r.informed_opened IS NOT NULL AND h.zid = p6.zid AND h.pid = p6.pid
+        WHERE NOT (p6.pid = ANY(%s))
+          AND {_not_system_account('p6.pid', 'p6.zid')}
+          AND EXISTS (
+              SELECT 1 FROM votes_latest_unique v WHERE v.zid = p6.zid AND v.pid = p6.pid
+          )
+        GROUP BY p6.uid
+    )
+    SELECT COUNT(e.uid), COUNT(a.uid), {_median_minutes('a', 'argument_opened')},
+           CASE WHEN r.informed IS NOT NULL THEN COUNT(i.uid) END,
+           {_median_minutes('i', 'informed_opened')}
+    FROM rounds r LEFT JOIN explorers e ON TRUE
+    LEFT JOIN arguments a ON a.uid = e.uid
+    LEFT JOIN informed i ON i.uid = e.uid
+    GROUP BY r.explore, r.informed, r.argument_opened, r.informed_opened, r.minimum
+"""
+
+
 # Participant identity in Polis Postgres: wiki-polis binds each participant to Particiapi
 # with a per-conversation SUBJECT (``_conversation_subject`` in app.py). Particiapi records
 # that in ``particiapi_users(subject, issid, uid)`` + ``particiapi_issuers(issid, issuer)``,
@@ -1376,6 +1439,37 @@ class PolisServerClient:
             'get_matched_round_participant_count',
         )
         return int(rows[0][0]) if rows else None
+
+    def get_phase_returns(
+        self, explore: str, informed: str | None, *,
+        argument_activity: list[tuple[str, int, int]] | None,
+        argument_opened: int | None, informed_opened: int | None,
+        explore_exclusions: list[int], informed_exclusions: list[int], minimum: int,
+    ) -> dict | None:
+        """One aggregate read. No subjects or individual timestamps in the result or logs."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(explore or ''):
+            return None
+        if informed == explore or not _SAFE_ZINVITE.fullmatch(informed or ''):
+            informed = None
+        if informed is None and argument_activity is None:
+            return None
+        subjects, tids, times = (map(list, zip(*argument_activity))
+                                 if argument_activity else ([], [], []))
+        rows = self._pg_query(
+            _PHASE_RETURNS_SQL,
+            (argument_opened, informed_opened, minimum, informed, explore, explore_exclusions,
+             subjects, tids, times, PARTICIAPI_ISSUER, informed_exclusions),
+            'get_phase_returns', timeout_ms=2000, log_error_text=False,
+        )
+        if not rows:
+            return None
+        base, argued, argument_minutes, voted, informed_minutes = rows[0]
+        result = {'explore': base}
+        if argument_activity is not None:
+            result['argument_mapping'] = (argued, argument_minutes)
+        if informed and voted is not None:
+            result['informed_voting'] = (voted, informed_minutes)
+        return result
 
     def get_answer_pair_counts(
         self,

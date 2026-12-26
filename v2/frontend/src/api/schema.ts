@@ -2602,6 +2602,8 @@ export interface components {
                         note: string | null;
                     }[];
                 }[];
+                /** @description Organizer and site admin only. Share of Explore respondents also participating in each later phase. Omitted for missing or suppressed data. */
+                returns?: components["schemas"]["AdminPhaseReturn"][];
                 informedVoting: null | {
                     participants: number | null;
                     statementCount: number;
@@ -2637,6 +2639,19 @@ export interface components {
                 settings: string;
                 termination: string;
             };
+        };
+        AdminPhaseReturn: {
+            /** @enum {string} */
+            phase: "argument_mapping" | "informed_voting";
+            /** @description Whether the first recorded opening was scheduled. Null without an audited start. */
+            scheduled: boolean | null;
+            percentage: components["schemas"]["ReportedPercentage"];
+            /** @description Explore respondents active in this phase. Null before publication. */
+            returned: number | null;
+            /** @description Explore respondents. Null before publication. */
+            explore: number | null;
+            /** @description Median elapsed minutes to the first retained action. Null for small samples or missing timing data. */
+            medianMinutes: number | null;
         };
         AdminLifecycleConversation: {
             id: number;

@@ -2,8 +2,9 @@
 
 The conversation row holds only the current phase flags; the moments they changed are the
 append-only audit rows written by the phase commands (#135). Replaying those rows in order
-gives each phase's first start and last end without a schema change. Only phase keys and
-timestamps leave this module: never an actor, never an audit detail beyond the phase keys.
+gives each phase's first start and last end without a schema change. The organizer's
+lifecycle view can also ask whether the scheduler opened a phase. The timeline never
+identifies an actor or exposes audit details.
 """
 
 from datetime import timezone
@@ -22,7 +23,7 @@ def _utc_iso(value) -> str | None:
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
-def _replay(events) -> tuple[dict, dict]:
+def _replay(events) -> tuple[dict, dict, dict]:
     """First start and last end per phase key, from audit rows oldest first.
 
     Each event is ``(ts, operation, target_id, detail)``. A guided move (``phase.advance``,
@@ -33,6 +34,7 @@ def _replay(events) -> tuple[dict, dict]:
     active: set[str] = set()
     before_archive: set[str] = set()
     started: dict = {}
+    scheduled: dict = {}
     ended: dict = {}
     for ts, operation, target_id, detail in events:
         detail = detail or {}
@@ -54,14 +56,16 @@ def _replay(events) -> tuple[dict, dict]:
             continue
         for key in now_on - active:
             started.setdefault(key, ts)
+            scheduled.setdefault(key, operation == 'phase.schedule.fire')
             ended.pop(key, None)
         for key in active - now_on:
             ended[key] = ts
         active = now_on
-    return started, ended
+    return started, ended, scheduled
 
 
-def build_phase_timeline(*, conversation, route: list[dict], events) -> list[dict]:
+def build_phase_timeline(*, conversation, route: list[dict], events,
+                         include_schedule: bool = False) -> list[dict]:
     """One row per phase on the conversation's route, preparation left out.
 
     ``route`` is the route's stage list (``key`` and ``flag``), so a phase the route skips
@@ -72,7 +76,7 @@ def build_phase_timeline(*, conversation, route: list[dict], events) -> list[dic
     as started only if it lies before every phase the audit log records and not after the
     current phase: it ran before the log existed, and is ended with its dates unknown (null).
     """
-    started, ended = _replay(events)
+    started, ended, scheduled = _replay(events)
     open_now = bool(conversation.active) and conversation.closed_at is None
     current = 0
     for index, stage in enumerate(route):
@@ -101,4 +105,6 @@ def build_phase_timeline(*, conversation, route: list[dict], events) -> list[dic
             'startedAt': _utc_iso(started.get(key)) if state != 'not_started' else None,
             'endedAt': _utc_iso(ended.get(key)) if state == 'ended' else None,
         })
+        if include_schedule:
+            rows[-1]['scheduled'] = scheduled.get(key)
     return rows

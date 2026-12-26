@@ -28,6 +28,7 @@ def _client():
     ('_PHASE6_PARTICIPANT_COUNT_SQL', ['v.pid']),
     ('_POLIS_STATS_SQL', ['v.pid']),
     ('_MATCHED_ROUND_PARTICIPANT_COUNT_SQL', ['p2.pid', 'p6.pid']),
+    ('_PHASE_RETURNS_SQL', ['p2.pid', 'p6.pid']),
 ])
 def test_reported_counts_leave_out_the_system_account(name, pids):
     query = getattr(polis_admin, name)

@@ -1773,6 +1773,7 @@
                 "value": {"oneOf": [{"type": "integer"}, {"type": "number"}, {"type": "string"}]}, "label": {"type": "string"}, "unit": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}
               }}}
             }}},
+            "returns": {"type": "array", "description": "Organizer and site admin only. Share of Explore respondents also participating in each later phase. Omitted for missing or suppressed data.", "items": {"$ref": "#/components/schemas/AdminPhaseReturn"}},
             "informedVoting": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["participants", "statementCount", "largestShift", "excludedStatementCount", "excludedParticipantCount"], "additionalProperties": false, "properties": {
               "participants": {"type": ["integer", "null"], "minimum": 0}, "statementCount": {"type": "integer", "minimum": 0},
               "largestShift": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text", "shift"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "shift": {"type": ["number", "null"], "description": "Whole points; null before the final report (the statement is named without its exact shift)."}}}]},
@@ -1788,6 +1789,17 @@
           "links": {"type": "object", "required": ["self", "participantView", "moderation", "statements", "settings", "termination"], "additionalProperties": false, "properties": {
             "self": {"type": "string"}, "participantView": {"type": "string"}, "moderation": {"type": "string"}, "statements": {"type": "string"}, "settings": {"type": "string"}, "termination": {"type": "string"}
           }}
+        }
+      },
+      "AdminPhaseReturn": {
+        "type": "object", "required": ["phase", "scheduled", "percentage", "returned", "explore", "medianMinutes"], "additionalProperties": false,
+        "properties": {
+          "phase": {"type": "string", "enum": ["argument_mapping", "informed_voting"]},
+          "scheduled": {"type": ["boolean", "null"], "description": "Whether the first recorded opening was scheduled. Null without an audited start."},
+          "percentage": {"$ref": "#/components/schemas/ReportedPercentage"},
+          "returned": {"type": ["integer", "null"], "minimum": 0, "description": "Explore respondents active in this phase. Null before publication."},
+          "explore": {"type": ["integer", "null"], "minimum": 1, "description": "Explore respondents. Null before publication."},
+          "medianMinutes": {"type": ["integer", "null"], "minimum": 0, "description": "Median elapsed minutes to the first retained action. Null for small samples or missing timing data."}
         }
       },
       "AdminLifecycleConversation": {

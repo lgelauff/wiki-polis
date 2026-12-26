@@ -55,6 +55,29 @@ There are two ways to advance, both in the conversation's admin panel:
 
 The guards that block or warn on these transitions (hard and soft) are catalogued in [`spec_functional-design.md`](../v2/spec_functional-design.md#phase-control-and-transition-guards).
 
+### Participation after Explore
+
+Organizers and site admins can see return rates on the consultation **Overview**.
+Each percentage uses the people who responded in Explore as its base. Joining alone
+does not count. A pass counts as a response, and changing a response does not add
+another person. The two percentages are independent.
+
+- **Arguments** counts Explore respondents who wrote or rated a visible argument on a featured statement. Reading or skipping a side does not count.
+- **Informed opinion** counts Explore respondents who responded again, using the same two-round match as the report.
+
+If the opening was recorded, the label shows whether someone opened the phase
+manually or a scheduled transition ran. The median time runs from the first opening
+to each returning person's first recorded action, including any intervening pauses.
+For arguments this is the earliest contribution or rating still visible. For the informed
+vote it is the first response, even if the person later changed it. When phases overlap,
+the figures measure participation in both phases regardless of the order of actions.
+
+Rates appear in ten-point ranges until publication. After publication you can also
+see the counts. The Overview omits rates when data cannot be matched or a group is
+too small. Missing timing data or too few returning people leaves out the median.
+The figures use current records and may change with moderation. They do not measure
+who saw an announcement or whether the schedule caused anyone to return.
+
 ## What a statement is
 
 A **statement** is the atomic unit participants vote on: a single declarative claim, one
