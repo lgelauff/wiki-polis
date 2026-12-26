@@ -3,6 +3,7 @@
 > **Class: tracks-code reference.** Snapshot, verified against `3a2348d6` (2026-12-09) by enumerating
 > the live `app.url_map` and reading each view's declared limits through
 > `declared_rate_limits(app)` in `app.py`.
+> Draft check limits were reviewed separately for #694.
 > Guarded by `tests/test_api_rate_limits.py::test_every_api_route_has_a_row`: a route under
 > `/api/v1` with no row, a row for a route that is gone, or a Limit cell that differs from the
 > code fails it. When a route is added, removed, or gains or loses a limit, update its row and
@@ -102,7 +103,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | POST | `/api/v1/conversations/<slug>/practice-consent` | limit: 10 per minute | local write, once per conversation (the practice consultation's licence tick) |
 | GET | `/api/v1/conversations/<slug>/explore` | limit: 180 per minute | Particiapi read |
 | PUT | `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | limit: 180 per minute | two Particiapi calls (statement list, then the vote) |
-| POST | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | limit: 120 per minute | local check of a draft; one limit for every criterion together, per client identity (account or session) (#559 part a) |
+| POST | `/api/v1/conversations/<slug>/statement-checks/<criterion>` | limit: 120 per minute; 30 per minute | All checks share the first budget per client. The second applies only to the optional similarity comparison (#694). See [draft checks](#draft-checks). |
 | POST | `/api/v1/conversations/<slug>/statements` | limit: 20 per minute | Particiapi write; may call Polis moderation |
 | GET | `/api/v1/conversations/<slug>/arguments` | limit: 120 per minute | Particiapi read |
 | POST | `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | limit: 20 per minute | local write |
@@ -115,6 +116,48 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/conversations/<slug>/results/versions/<int:version_id>` | limit: 60 per minute | site admins only (#759): local reads of one stored report version, no Polis read |
 | GET | `/api/v1/conversations/<slug>/intermediate-results` | limit: 120 per minute | Polis and Particiapi reads; may queue a Polis math recompute |
 | POST | `/api/v1/conversations/<slug>/flags` | limit: 10 per minute | local write |
+
+### Draft checks
+
+Draft checks run in parallel. The browser allows **four seconds for the whole group**,
+keeps completed hints and drops timed-out or refused checks. Submit has a separate
+budget of 20 requests per minute. At most four checks currently run per draft, so
+120 requests allow 30 complete checks per minute, including ten extra editing passes.
+Only similarity reads other statements. Its own ceiling of 30 per minute prevents
+one client spending the entire 120 on comparisons (#694).
+
+The text-only checks work on one validated draft (280 characters, 1,000 code points).
+Similarity stays off unless its threshold is set. It uses up to 2,000 recent approved
+or waiting texts, newest first. For rewordings the app selects up to 2,000 recent sibling
+IDs before the moderation filter. A hidden sibling can therefore reduce that set.
+The draft never goes to the statistics database. The query reads no votes.
+
+- PostgreSQL gets a 500 ms statement timeout without retry, leaving most of the browser
+  budget for network and request handling. This is a query limit. Connecting, returning
+  data and looking up sibling IDs in the app database can take longer. A rare parent
+  with many unrelated rewordings in the same consultation can still require a scan.
+- Local comparison gets 150 ms, roughly twice the typical time for the synthetic
+  near-matches below. The clock is checked between candidates, so one comparison can
+  finish after the deadline. A timeout drops the hint. A perfect score ends the search
+  immediately because an older statement cannot win a tie.
+
+From `v2`, run `python -m tools.benchmark_draft_checks`. The table shows median CPU
+milliseconds over three runs on one development machine using Python 3.12. Inputs
+are synthetic. Near-matches differ in the last seven characters of a 280-character
+draft. The benchmark includes generating the candidate rows but excludes HTTP and
+database time. It does not measure concurrent production capacity.
+
+| Case | Before #694 | With bounded comparisons |
+|---|---:|---:|
+| 100 drafts, three local checks each | 4.57 | 3.72 |
+| 32 near-matches | 5.41 | 0.99 |
+| 2,000 near-matches | 327.92 | 73.75 |
+| 20,000 near-matches | 365.19 | 67.71 |
+| 20,000 unrelated statements | 29.18 | 3.35 |
+
+The old comparison sorted every candidate before taking the first 2,000.
+The new one consumes only the newest 2,000 and skips full scoring when the
+similarity upper bound cannot beat the newest matching statement.
 
 ## Admin — `/api/v1/admin/*`
 

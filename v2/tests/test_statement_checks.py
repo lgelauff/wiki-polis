@@ -1,12 +1,16 @@
 """The Check step's checks (#559 part a): advice per criterion, by language, nothing stored."""
 
+import json
 import logging
+import sqlite3
+from contextlib import closing
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from db import AuditEvent, CommandReceipt, StatementProvenance, db
-from services import statement_checks
+from polis_admin import PolisServerClient
+from services import similar_statements, statement_checks
 from tests.test_explore_api import _join
 
 
@@ -165,9 +169,26 @@ def _buckets(pending=(), approved=(), hidden=()):
     return _rows(pending), _rows(approved), _rows(hidden)
 
 
-def _stats_db(buckets=None, **kwargs):
-    server = MagicMock()
-    server.get_statements.configure_mock(return_value=buckets, **kwargs)
+def _stats_db(buckets=None, *, side_effect=None):
+    """Run the candidate query locally, translating only the PostgreSQL array syntax."""
+    server = PolisServerClient('', '', '', db_url='postgresql://test.invalid/polis')
+
+    def query(sql, params, label, **kwargs):
+        if buckets is None:
+            return None
+        zinvite, siblings, tids, limit = params
+        sql = sql.replace('= ANY(%s)', 'IN (SELECT value FROM json_each(%s))').replace('%s', '?')
+        with closing(sqlite3.connect(':memory:')) as conn:
+            conn.execute('CREATE TABLE zinvites (zid, zinvite)')
+            conn.execute('INSERT INTO zinvites VALUES (1, ?)', (zinvite,))
+            conn.execute('CREATE TABLE comments (zid, tid, txt, mod, active)')
+            conn.executemany('INSERT INTO comments VALUES (1, ?, ?, ?, TRUE)', (
+                (row['tid'], row['txt'], mod)
+                for mod, rows in zip((0, 1, -1), buckets) for row in rows
+            ))
+            return conn.execute(sql, (zinvite, siblings, json.dumps(tids), limit)).fetchall()
+
+    server._pg_query = MagicMock(side_effect=side_effect or query)
     return server
 
 
@@ -286,3 +307,78 @@ def test_titles_are_still_paused_and_do_not_repeat_direct_hints():
         assert 'title' not in statement_checks.would_notice(text, 'fr')
     for text in ('Dogs bark', 'Dog Personalities?', 'I Think About Pets', 'I Disagree'):
         assert 'title' not in statement_checks.would_notice(text, 'en')
+
+
+def test_disabled_and_empty_comparisons_skip_postgres(auth_client, participant, conversation, app):
+    _join(participant, conversation)
+    app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = 0
+    app.config['STATEMENT_SIBLING_MIN_SIMILARITY'] = 0.8
+    with patch('app._polis_server_client') as server:
+        for body in ({'text': 'New statement'}, {'text': 'Rewording', 'derivedFromStatementId': 5}):
+            assert not _check(auth_client, 'similar', body).get_json()['data']['noticed']
+    server.assert_not_called()
+
+
+def test_candidate_read_is_bounded_and_never_sends_the_draft(
+    auth_client, participant, conversation, app, monkeypatch,
+):
+    _join(participant, conversation)
+    monkeypatch.setattr(similar_statements, 'MAX_CANDIDATES', 2)
+    app.config['STATEMENT_DUPLICATE_MIN_SIMILARITY'] = 0.8
+    draft = 'A private draft'
+    server = _stats_db(_buckets(
+        pending=[(3, 'Unrelated')], approved=[(1, draft), (2, 'Other')], hidden=[(4, draft)],
+    ))
+    with patch('app._polis_server_client', return_value=server):
+        response = _check(auth_client, 'similar', {'text': draft})
+    assert not response.get_json()['data']['noticed']
+    query = server._pg_query.call_args
+    assert 'votes' not in query.args[0]
+    assert query.args[1] == (conversation.polis_id, False, [], 2)
+    assert query.kwargs == {'timeout_ms': 500, 'log_error_text': False}
+    assert [row.tid for row in server.get_similarity_candidates(conversation.polis_id)] == [3, 2]
+
+
+def test_only_the_newest_sibling_ids_reach_the_statistics_database(
+    auth_client, participant, conversation, app, monkeypatch,
+):
+    _join(participant, conversation)
+    monkeypatch.setattr(similar_statements, 'MAX_CANDIDATES', 2)
+    app.config['STATEMENT_SIBLING_MIN_SIMILARITY'] = 0.8
+    db.session.add_all([
+        StatementProvenance(conversation_id=conversation.id, polis_statement_id=tid,
+                            derived_from_tid=parent)
+        for tid, parent in ((2, 1), (3, 1), (4, 1), (5, 2))
+    ])
+    db.session.commit()
+    server = _stats_db(_buckets())
+    with patch('app._polis_server_client', return_value=server):
+        _check(auth_client, 'similar', {'text': 'Rewording', 'derivedFromStatementId': 1})
+    assert server._pg_query.call_args.args[1] == (conversation.polis_id, True, [4, 3], 2)
+
+
+def test_scoring_stops_at_the_candidate_limit(monkeypatch):
+    monkeypatch.setattr(similar_statements, 'MAX_CANDIDATES', 2)
+
+    def candidates():
+        yield similar_statements.Candidate(3, 'Unrelated')
+        yield similar_statements.Candidate(2, 'Other')
+        pytest.fail('A check consumed a candidate beyond its bound')
+
+    assert similar_statements.closest('Draft', candidates(), 0.8) is None
+
+
+def test_a_scoring_timeout_drops_the_partial_result():
+    rows = [similar_statements.Candidate(2, 'Draft.'), similar_statements.Candidate(1, 'Draft')]
+    with patch('services.similar_statements.monotonic', side_effect=[0, 0, 1]):
+        assert similar_statements.closest('Draft', rows, 0.8) is None
+
+
+def test_the_newest_exact_match_stops_the_search():
+    def candidates():
+        yield similar_statements.Candidate(3, 'Draft.')
+        yield similar_statements.Candidate(2, 'DRAFT')
+        pytest.fail('No older match can beat a perfect score')
+
+    match = similar_statements.closest('Draft', candidates(), 0.8)
+    assert match == similar_statements.Match(2, 'DRAFT', 1)

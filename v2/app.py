@@ -2218,7 +2218,8 @@ def declared_rate_limits(app: Flask) -> dict[tuple[str, str], list[RateLimitItem
     decorator put on the view itself. A blueprint-wide limit (``limiter.limit`` on a
     blueprint) would not show here, nor would a decorator's ``key_func``, ``scope``,
     ``deduct_when`` or ``methods``. On ``/api/v1`` only the access-code entry route
-    uses those: its failed-attempt budget and the shared site-wide ceiling. It calls
+    uses those for its failed-attempt budget and the shared site-wide ceiling.
+    The similarity-only limit has an exemption for the other draft checks. It calls
     ``limit_manager.decorated_limits``, which is not a documented API: on a
     Flask-Limiter upgrade, this is the one place to check and fix.
     """
@@ -4686,32 +4687,28 @@ def _similar_statement(conv: Conversation, text: str,
     """The closest existing statement to a draft (#561), or None. Best effort: anything
     that fails answers "nothing noticed", never an error, so Submit is never held up."""
     try:
-        # The stats database only: the Particiapi fallback has no moderation and lists
-        # rejected statements as approved, which would show them here.
-        result = _polis_server_client().get_statements(conv.polis_id)
-        if result is None:
+        threshold = _similarity_setting(
+            'STATEMENT_DUPLICATE_MIN_SIMILARITY' if derived_from is None
+            else 'STATEMENT_SIBLING_MIN_SIMILARITY',
+        )
+        if not threshold:
             return None
-        # Rejected (hidden) statements are never compared, so never shown (B9-7).
-        pending, approved, _hidden = result
-        rows = [*approved, *pending]
-        if derived_from is None:
-            threshold = _similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
-            wanted = None
-        else:
-            threshold = _similarity_setting('STATEMENT_SIBLING_MIN_SIMILARITY')
-            wanted = {
-                row.polis_statement_id for row in StatementProvenance.query.filter_by(
-                    conversation_id=conv.id, derived_from_tid=derived_from,
-                )
-            }
-        candidates = []
-        for row in rows:
-            tid = row.get('tid')
-            if not isinstance(tid, int) or isinstance(tid, bool):
-                continue
-            if wanted is None or tid in wanted:
-                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or '')))
-        return similar_statements.closest(text, candidates, threshold)
+        sibling_tids = None
+        if derived_from is not None:
+            # Only the newest IDs are needed. Do not load provenance objects
+            # or send an unbounded list to the statistics database (#694).
+            sibling_tids = [
+                tid for (tid,) in db.session.query(StatementProvenance.polis_statement_id)
+                .filter_by(conversation_id=conv.id, derived_from_tid=derived_from)
+                .order_by(StatementProvenance.polis_statement_id.desc())
+                .limit(similar_statements.MAX_CANDIDATES)
+            ]
+            if not sibling_tids:
+                return None
+        # The stats database only: the Particiapi fallback has no moderation
+        # and could show a rejected statement here.
+        candidates = _polis_server_client().get_similarity_candidates(conv.polis_id, sibling_tids)
+        return similar_statements.closest(text, candidates or (), threshold)
     except Exception as exc:  # noqa: BLE001 - advice only
         # The error's type only: a traceback could carry the draft or statement text.
         current_app.logger.warning('similar-statement check unavailable: %s', type(exc).__name__)

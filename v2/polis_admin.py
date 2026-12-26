@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 import requests
 
 from http_pool import session as _http
+from services import similar_statements
 from services.polis_math import RoundOpinionMath, parse_round_opinion_math
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,18 @@ _STATEMENTS_SQL = """
     WHERE c.active = TRUE
     ORDER BY c.tid
 """
+
+# Draft advice needs neither vote totals nor hidden statements. Select the
+# newest approved and waiting texts here, before transporting any rows (#694).
+_SIMILARITY_CANDIDATES_SQL = """
+    SELECT c.tid, c.txt
+    FROM comments c JOIN zinvites z ON z.zid = c.zid
+    WHERE z.zinvite = %s AND c.active = TRUE AND c.mod IN (0, 1)
+      AND (NOT %s OR c.tid = ANY(%s))
+    ORDER BY c.tid DESC
+    LIMIT %s
+"""
+_SIMILARITY_QUERY_TIMEOUT_MS = 500
 
 # The flags Polis's PUT /api/v3/comments overwrites. That endpoint requires
 # active, mod, is_meta and velocity together and stores the first three, so a
@@ -1190,6 +1203,31 @@ class PolisServerClient:
                     return None
                 logger.exception('Postgres %s failed', label)
                 return None
+
+    def get_similarity_candidates(
+        self, zinvite: str, sibling_tids: list[int] | None = None,
+    ) -> list[similar_statements.Candidate] | None:
+        """Bounded, newest-first candidates for an optional draft check (#561, #694).
+
+        None checks all eligible statements. An empty list means no siblings.
+        The draft itself is never sent to Postgres.
+        """
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        if sibling_tids == []:
+            return []
+        rows = self._pg_query(
+            _SIMILARITY_CANDIDATES_SQL,
+            (zinvite, sibling_tids is not None, sibling_tids or [], similar_statements.MAX_CANDIDATES),
+            'get_similarity_candidates', timeout_ms=_SIMILARITY_QUERY_TIMEOUT_MS,
+            log_error_text=False,
+        )
+        if rows is None:
+            return None
+        return [
+            similar_statements.Candidate(tid, text) for tid, text in rows
+            if type(tid) is int and isinstance(text, str)
+        ]
 
     def get_statements(self, zinvite: str) -> tuple[list, list, list] | None:
         """Return (pending, approved, hidden) from Postgres, or None if unavailable.

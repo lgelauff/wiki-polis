@@ -914,7 +914,7 @@
       "post": {
         "operationId": "checkStatementDraft",
         "summary": "One check on a draft statement at the Check step (#559 part a)",
-        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.",
+        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckRequest"}}}},
         "responses": {
           "200": {"description": "What the check noticed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckResponse"}}}},
@@ -922,7 +922,8 @@
           "401": {"description": "Not signed in", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "No access to this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Unknown criterion, or not for this consultation's language", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "409": {"description": "Join the consultation first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "409": {"description": "Join the consultation first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many draft checks", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -2931,7 +2932,7 @@
         }
       },
       "StatementCheckRequest": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "derivedFromStatementId": {"type": ["integer", "null"], "minimum": 0, "description": "For a rewording: the similar check compares it with the other rewordings of this statement (#561)."}}},
-      "StatementCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["criterion", "noticed", "suggestion", "existing"], "additionalProperties": false, "properties": {"criterion": {"type": "string"}, "noticed": {"type": "boolean"}, "existing": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}}}], "description": "The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one."}, "suggestion": {"type": ["string", "null"], "description": "A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark)."}}}}},
+      "StatementCheckResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["criterion", "noticed", "suggestion", "existing"], "additionalProperties": false, "properties": {"criterion": {"type": "string"}, "noticed": {"type": "boolean"}, "existing": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string"}}}], "description": "The similar check only (#561). The closest of up to 2,000 recent approved or waiting statements, without saying which. Rejected statements are never returned."}, "suggestion": {"type": ["string", "null"], "description": "A text the participant may use instead, only where the check can offer one (the label check: the claim without its label or remark)."}}}}},
       "ExploreState": {
         "type": "object",
         "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "statementChecks", "capabilities", "links"],

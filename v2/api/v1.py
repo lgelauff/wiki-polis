@@ -92,6 +92,12 @@ def error_response(code: str, message: str, status: int, *, details=None):
     return _no_store(jsonify({'error': error})), status
 
 
+def _skip_similarity_limit() -> bool:
+    # Stable callable across app factories: the limiter registers decorators
+    # globally and would count a new lambda once per app instance.
+    return (request.view_args or {}).get('criterion') != 'similar'
+
+
 def create_api_v1_blueprint(
     *,
     resolve_participant: Callable[[], Participant | None],
@@ -816,7 +822,9 @@ def create_api_v1_blueprint(
     @bp.post('/conversations/<slug>/statement-checks/<criterion>')
     # One limit for every criterion together (one endpoint), per client identity: a Check runs
     # all of them at once, so a single Check cannot throttle itself (#559 part a).
+    # One expensive comparison per full four-criterion Check (#694).
     @limiter.limit('120 per minute')
+    @limiter.limit('30 per minute', exempt_when=_skip_similarity_limit)
     def check_statement_draft(slug: str, criterion: str):
         body = request.get_json(silent=True)
         parent = body.get('derivedFromStatementId') if isinstance(body, dict) else None

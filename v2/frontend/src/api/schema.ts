@@ -842,7 +842,7 @@ export interface paths {
         put?: never;
         /**
          * One check on a draft statement at the Check step (#559 part a)
-         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share one rate limit per participant.
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.
          */
         post: operations["checkStatementDraft"];
         delete?: never;
@@ -3445,7 +3445,7 @@ export interface components {
             data: {
                 criterion: string;
                 noticed: boolean;
-                /** @description The similar check only (#561): the closest existing statement, approved or waiting, without saying which; never a rejected one. */
+                /** @description The similar check only (#561). The closest of up to 2,000 recent approved or waiting statements, without saying which. Rejected statements are never returned. */
                 existing: null | {
                     text: string;
                 };
@@ -7091,6 +7091,15 @@ export interface operations {
             };
             /** @description Join the consultation first */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many draft checks */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

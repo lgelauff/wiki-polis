@@ -14,6 +14,8 @@ keeps this from being a way to read waiting statements by guessing.
 import difflib
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import islice
+from time import monotonic
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,9 @@ class Match:
 
 # The newest statements a draft is compared with: a bound on the work one Check does.
 MAX_CANDIDATES = 2000
+# A Check is optional. Give up instead of holding a worker to compare a large
+# batch of nearly identical statements. See docs/ref_rate-limits.md (#694).
+SCORING_TIMEOUT_MS = 150
 
 
 def _normal(text: str) -> str:
@@ -39,23 +44,31 @@ def _normal(text: str) -> str:
 
 
 def closest(draft: str, candidates: Iterable[Candidate], threshold: float) -> Match | None:
-    """The most similar candidate at or above the threshold; None when off or none is.
+    """Compare the newest eligible statements first, as the database returns them.
 
-    Character similarity (difflib's ratio) on case- and space-normalised text. One matcher
-    is reused for the draft, and the cheap upper bounds skip most candidates before the
-    full ratio is computed.
+    Reuse the draft's character index. The cheap upper bounds rule out both
+    candidates below threshold and those that cannot beat the current result.
+    An equal score goes to the newer row. On timeout, drop this optional check
+    rather than report a partial scan as the closest match.
     """
     if not threshold:
         return None
+    deadline = monotonic() + SCORING_TIMEOUT_MS / 1000
     matcher = difflib.SequenceMatcher(None)
     matcher.set_seq2(_normal(draft))
     best: Match | None = None
-    newest = sorted(candidates, key=lambda candidate: candidate.tid, reverse=True)
-    for candidate in newest[:MAX_CANDIDATES]:
+    for candidate in islice(candidates, MAX_CANDIDATES):
+        if monotonic() >= deadline:
+            return None
         matcher.set_seq1(_normal(candidate.text))
-        if matcher.real_quick_ratio() < threshold or matcher.quick_ratio() < threshold:
+        if matcher.real_quick_ratio() < threshold:
+            continue
+        bound = matcher.quick_ratio()
+        if bound < threshold or (best and round(bound, 4) <= best.score):
             continue
         score = round(matcher.ratio(), 4)
         if score >= threshold and (best is None or score > best.score):
             best = Match(candidate.tid, candidate.text, score)
+            if score == 1:
+                return best
     return best
