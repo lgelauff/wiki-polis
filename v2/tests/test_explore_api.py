@@ -973,3 +973,62 @@ def test_gateway_reads_problem_body_defensively():
         assert not isinstance(raised.value, StatementAlreadyExists)
         assert raised.value.outcome_unknown is False
         assert raised.value.problem_type is None
+
+
+def test_explore_review_only_reads_own_visible_answers_on_request(
+    auth_client, participant, conversation, app,
+):
+    _join(participant, conversation)
+    app.config['PARTICIAPI_SUB_SECRET'] = 'shared-upstream-secret'
+    upstream = (
+        {str(i): {'text': f'Statement {i}'} for i in range(5)},
+        {'votes': [0, 1, 2, 3, 99], 'statements': [3]},
+    )
+    path = '/api/v1/conversations/test-conv/explore'
+    with (
+        patch('app.ExploreGateway.read', return_value=upstream),
+        patch('app._polis_server_client') as client,
+    ):
+        own_votes = client.return_value.get_own_votes
+        own_votes.return_value = {0: -1, 1: 0, 2: 1, 3: -1, 99: 1}
+        state = auth_client.get(path).get_json()['data']
+        assert 'answers' not in state
+        own_votes.assert_not_called()
+        response = auth_client.get(path + '?includeAnswers=true')
+    assert response.status_code == 200
+    assert response.cache_control.no_store
+    data = response.get_json()['data']
+    assert data['currentStatement'] == state['currentStatement']
+    assert data['progress'] == state['progress']
+    answers = {a['statement']['id']: a for a in data['answers']}
+    assert {k: a['choice'] for k, a in answers.items()} == {
+        0: 'agree', 1: 'pass', 2: 'disagree', 3: None,
+    }
+    assert {k for k, a in answers.items() if a['voted']} == {0, 1, 2}
+    own_votes.assert_called_once()
+    polis_id, subject, tids = own_votes.call_args.args
+    from app import _conversation_subject
+    assert polis_id == conversation.polis_id
+    assert subject == _conversation_subject(participant.xid, conversation)
+    assert sorted(tids) == [0, 1, 2]
+    assert subject not in response.text
+    with auth_client.session_transaction() as browser_session:
+        assert 'agree' not in json.dumps(dict(browser_session), default=str)
+
+
+def test_explore_review_keeps_answered_state_when_choices_unavailable(
+    auth_client, participant, conversation, app,
+):
+    _join(participant, conversation)
+    app.config['PARTICIAPI_SUB_SECRET'] = 'shared-upstream-secret'
+    upstream = ({'1': {'text': 'A statement'}}, {'votes': [1]})
+    with (
+        patch('app.ExploreGateway.read', return_value=upstream),
+        patch('app._polis_server_client', side_effect=TimeoutError),
+    ):
+        response = auth_client.get('/api/v1/conversations/test-conv/explore?includeAnswers=true')
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert data['progress']['allDone']
+    assert data['answers'][0]['voted'] is True
+    assert data['answers'][0]['choice'] is None

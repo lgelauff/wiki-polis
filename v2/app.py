@@ -102,6 +102,7 @@ from services.explore import (ExploreGateway, ParticiapiSessionState,
                               FAMILY_MIN_DISTANCE, build_explore_state,
                               normalise_statements)
 from services.explore_votes import update_pass_signal
+from services.vote_choices import POLIS_VALUES
 from services.argument_mapping import build_argument_mapping_state
 from services.argument_commands import (
     set_argument_priority, skip_argument_contribution,
@@ -3299,7 +3300,8 @@ def _remember_explore_answer(conv: Conversation, statement_id: int) -> None:
 
 
 def _explore_state_payload(conv: Conversation, participant: Participant,
-                           participation: Participation, gateway: ExploreGateway) -> dict:
+                           participation: Participation, gateway: ExploreGateway,
+                           *, include_answers: bool = False) -> dict:
     statements, upstream_participant = gateway.read(conv.polis_id)
     config = conv.argument_vote_data or {}
     projection = build_explore_state(
@@ -3311,6 +3313,9 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         new_statements_used=len(participation.new_stmt_ids or []),
         families=_statement_family_roots(conv.id),
         recent_answers=_explore_recent_answers(conv),
+        read_own_votes=(
+            (lambda tids: _own_explore_votes(conv, participant, tids)) if include_answers else None
+        ),
         new_statements_closed=bool(conv.new_statements_closed),
     )
     links = {
@@ -3340,13 +3345,15 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
     }
 
 
-def _explore_api_payload(slug: str) -> dict:
+def _explore_api_payload(slug: str, include_answers: bool = False) -> dict:
     conv, participant, participation = _require_explore_api_context(
         slug, allow_banned_read=True, allow_access_lost_read=True,
     )
     gateway, states = _explore_gateway(conv, participant)
     try:
-        return _explore_state_payload(conv, participant, participation, gateway)
+        return _explore_state_payload(
+            conv, participant, participation, gateway, include_answers=include_answers,
+        )
     finally:
         _save_explore_gateway_state(conv, gateway, states)
 
@@ -3362,8 +3369,7 @@ def _explore_vote_api_payload(
         known_ids = {item['id'] for item in normalise_statements(statements)}
         if statement_id not in known_ids:
             abort(404, description='Statement not found in this conversation.')
-        polis_values = {'agree': -1, 'pass': 0, 'disagree': 1}
-        gateway.vote(conv.polis_id, statement_id, polis_values[choice])
+        gateway.vote(conv.polis_id, statement_id, POLIS_VALUES[choice])
         stored_pass_reason = update_pass_signal(
             participant_id=participant.id,
             conversation_id=conv.id,
@@ -3562,11 +3568,10 @@ def _informed_vote_api_payload(
         abort(404, description='Featured statement is not available in this round.')
     gateway, key, states = _phase6_gateway(conv, participant)
     try:
-        polis_values = {'agree': -1, 'pass': 0, 'disagree': 1}
         gateway.vote(
             conv.phase6_polis_conversation_id,
             featured.phase6_polis_statement_id,
-            polis_values[choice],
+            POLIS_VALUES[choice],
         )
         _touch_last_engagement(participation)
         db.session.commit()

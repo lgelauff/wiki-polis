@@ -788,3 +788,62 @@ test('a similar statement is quoted as someone else\'s (#561)', async () => {
   expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
   expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')).toHaveValue('Label: meetings should be shorter');
 });
+
+const previousAnswers: Explore['answers'] = [
+  {statement: {id: 0, text: 'Support local festivals.', isMeta: false, isSeed: true}, choice: 'pass', voted: true},
+  {statement: {id: 7, text: 'Publish an annual newsletter.', isMeta: false, isSeed: false}, choice: 'agree', voted: true},
+  {statement: {id: 8, text: 'Invite new editors.', isMeta: false, isSeed: false}, choice: null, voted: false},
+];
+
+test('the completed Explore deck shows a private review and changes just the selected response', async () => {
+  const saved: unknown[] = [];
+  serve(workspace, {...explore, answers: previousAnswers, currentStatement: null,
+    progress: {completed: 3, total: 3, remaining: 0, allDone: true}});
+  server.use(http.put(VOTE_URL, async ({params, request}) => {
+    const body = await request.json() as {choice: string};
+    saved.push([params.statementId, body, Boolean(request.headers.get('X-CSRFToken'))]);
+    return HttpResponse.json({data: {statementId: Number(params.statementId), choice: body.choice}});
+  }));
+  renderWorkspace();
+  const first = await screen.findByText('Support local festivals.', {}, {timeout: FIRST_RENDER_WAIT});
+  const row = within(first.closest('li')!);
+  expect(row.getByText('Your response: Pass')).toBeVisible();
+  expect(screen.getByText('You proposed this statement.')).toBeVisible();
+  expect(screen.getAllByRole('button', {name: 'change'})).toHaveLength(2);
+  fireEvent.click(row.getByRole('button', {name: 'change'}));
+  expect(row.getByRole('button', {name: 'Pass', pressed: true})).toBeVisible();
+  fireEvent.click(row.getByRole('button', {name: 'Disagree'}));
+  expect(await row.findByText('Your response: Disagree')).toBeVisible();
+  expect(saved).toEqual([['0', {choice: 'disagree'}, true]]);
+  expect(screen.getByText('Your response: Agree')).toBeVisible();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
+  await waitFor(() => expect(row.getByRole('button', {name: 'change'})).toHaveFocus());
+});
+
+test('the mid-deck review opens on demand, leaving the active card and failed edits intact', async () => {
+  const requests: string[] = [];
+  serve(workspace);
+  server.use(
+    http.get(EXPLORE_URL, ({request}) => {
+      const query = new URL(request.url).search;
+      requests.push(query);
+      return HttpResponse.json({data: query ? {...explore, answers: previousAnswers} : explore});
+    }),
+    http.put(VOTE_URL, () => HttpResponse.json({error: {code: 'upstream_unavailable'}}, {status: 502})),
+  );
+  renderWorkspace();
+  const summary = await screen.findByText('Your responses', {}, {timeout: FIRST_RENDER_WAIT});
+  expect(requests).toEqual(['']);
+  fireEvent.click(summary);
+  const first = await screen.findByText('Support local festivals.');
+  expect(requests).toEqual(['', '?includeAnswers=true']);
+  const row = within(first.closest('li')!);
+  fireEvent.click(row.getByRole('button', {name: 'change'}));
+  fireEvent.click(row.getByRole('button', {name: 'Agree'}));
+  expect(await row.findByRole('alert')).toBeVisible();
+  expect(row.getByText('Your response: Pass')).toBeVisible();
+  fireEvent.click(row.getByRole('button', {name: 'Cancel'}));
+  expect(row.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(explore.currentStatement!.text, {selector: '#statement-text'})).toBeVisible();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
+});

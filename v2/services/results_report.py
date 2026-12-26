@@ -3,6 +3,7 @@
 from datetime import timezone
 
 from services import reporting_rules
+from services.vote_choices import POLIS_CHOICES
 
 
 def utc_iso(value) -> str | None:
@@ -32,7 +33,7 @@ def _choice(vote: int | None) -> str | None:
     read "Agreed"/"Disagreed"/"Passed": none of those match the identifiers below. The
     SPA translates the identifier, so no display text crosses the API for it.
     """
-    return {-1: 'agree', 1: 'disagree', 0: 'pass'}.get(vote) if vote is not None else None
+    return POLIS_CHOICES.get(vote) if vote is not None else None
 
 
 def _personal_delta(row: dict) -> dict | None:

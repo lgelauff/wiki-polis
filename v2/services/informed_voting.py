@@ -6,11 +6,7 @@ from collections.abc import Callable
 from sqlalchemy.orm import joinedload
 
 from db import Argument, FeaturedStatement, Participation, db
-
-
-# Polis stores an agree as -1 and a disagree as 1 (a pass is 0). Any other value is
-# shown as nothing, never guessed.
-_POLIS_CHOICES = {-1: 'agree', 1: 'disagree', 0: 'pass'}
+from services.vote_choices import POLIS_CHOICES
 
 
 def votable_statement_ids(conversation_id: int) -> set[int]:
@@ -91,7 +87,7 @@ def build_informed_voting_state(
             'voted': voted,
             # The participant's own earlier answer, for an answered card only (#327).
             'choice': (
-                _POLIS_CHOICES.get(own_votes.get(item.phase6_polis_statement_id))
+                POLIS_CHOICES.get(own_votes.get(item.phase6_polis_statement_id))
                 if voted else None
             ),
             'arguments': {'for': arguments('pro'), 'against': arguments('con')},
