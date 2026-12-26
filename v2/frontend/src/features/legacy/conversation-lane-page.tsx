@@ -8,6 +8,7 @@ import {
   sessionQuery,
   type ConversationSpace,
 } from '../../api/queries';
+import {ParticipantTasks} from './participant-tasks';
 import {ConsultationRequest} from './consultation-request';
 import {ConsultationFlow} from './consultation-flow';
 import {LegacyShell} from './legacy-shell';
@@ -428,6 +429,7 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
             <button className={`home-mode-btn${mode === 'browse' ? ' home-mode-btn--active' : ''}`} data-target="browse" type="button" aria-pressed={mode === 'browse'} onClick={() => changeMode('browse')}>{msg('home-mode-browse')}</button>
           </div>
           <div id="home-yours" hidden={mode !== 'yours'}>
+            <ParticipantTasks groups={groups} />
             <JoinedSection conversations={groups.needsAttention} label={msg('home-section-needs-attention')} sectionId="sec-attention" state="needs_attention" onPending={openPending} />
             <JoinedSection conversations={groups.caughtUp} label={msg('home-section-caught-up')} sectionId="sec-caught-up" state="caught_up" onPending={openPending} />
             <JoinedSection conversations={groups.inactive} label={msg('home-section-inactive')} sectionId="sec-inactive" state="inactive" onPending={openPending} />

@@ -3667,6 +3667,12 @@ export interface components {
             moderating: components["schemas"]["ConversationCard"][];
         };
         ConversationCard: {
+            tasks?: {
+                explore?: number;
+                contribute?: number;
+                rate?: number;
+                informed?: number;
+            };
             slug: string;
             title: string;
             /** @enum {string} */

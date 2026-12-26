@@ -253,3 +253,27 @@ test('a Wikimedia user can request a consultation and sees the pending decision'
   expect(sent).toEqual([{title: 'Town trees', purpose: 'Which trees?'}]);
   expect(screen.queryByText('Send request')).toBeNull();
 });
+
+test('tasks link to open phases and separate optional linking from work', async () => {
+  const attention = card('trees', 'Town trees', {
+    tasks: {explore: 3, rate: 1}, links: {
+      self: '/c/trees', about: '/c/trees/about', arguments: '/c/trees#tab-arguments', explore: '/c/trees',
+    },
+  });
+  const archived = card('budget', 'Budget', {
+    participantState: 'archived', status: 'archived', reveal: {state: 'open', daysRemaining: 3},
+    links: {self: '/c/budget', about: '/c/budget/about', identityReveal: '/c/budget/reveal'},
+  });
+  server.use(http.get(new URL('/api/v1/conversations', location.origin).toString(), () => HttpResponse.json({data: {
+    space: 'real', authenticated: true, groups: {
+      needsAttention: [attention], caughtUp: [], inactive: [], archived: [archived], available: [], moderating: [],
+    },
+  }})));
+  renderLane();
+  const heading = await screen.findByRole('heading', {name: 'What you can do now'});
+  const tasks = within(heading.closest('section')!);
+  expect(tasks.getByRole('link', {name: /Review and mark helpful arguments/})).toHaveAttribute('href', '/c/trees#tab-arguments');
+  expect(tasks.getAllByRole('link')).toHaveLength(2);
+  expect(screen.getByText('You can stay anonymous by doing nothing.')).toBeVisible();
+  expect(screen.getByRole('link', {name: /Budget.*Username linking/})).toHaveAttribute('href', '/c/budget/reveal');
+});
