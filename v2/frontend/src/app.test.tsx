@@ -171,7 +171,7 @@ test('advances a conversation from the server-described lifecycle console', asyn
   fireEvent.click(advance);
 
   expect(await screen.findByText('You are in phase 2 of 3')).toBeVisible();
-  expect(screen.getByText('Report phase reached — not yet published.')).toBeVisible();
+  expect(screen.getByText('The final report is still unpublished.')).toBeVisible();
   // The sections stay one click away after the move, from the console's sidebar.
   expect(within(screen.getByRole('navigation', {name: 'Admin sections'}))
     .getByRole('link', {name: 'Content'})).toHaveAttribute('href', '/admin/conversations/7/statements');
