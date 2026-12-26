@@ -151,6 +151,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/consultation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a consultation as a Wikimedia user */
+        post: operations["postConsultationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/consultation-requests/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Review or unblock a request */
+        put: operations["putConsultationRequest"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations": {
         parameters: {
             query?: never;
@@ -1920,6 +1956,7 @@ export interface components {
             data: components["schemas"]["AdminCatalog"];
         };
         AdminCatalog: {
+            organizerRequests?: components["schemas"]["OrganizerRequestRow"][];
             wikiOptions?: {
                 id: string;
                 approved: boolean;
@@ -2020,7 +2057,38 @@ export interface components {
         RoundConfigurationResponse: {
             data: components["schemas"]["RoundConfiguration"];
         };
+        OrganizerRequestSubmission: {
+            title: string;
+            purpose: string;
+        };
+        OrganizerRequestReview: {
+            /** @enum {string} */
+            action: "block" | "decline" | "unblock";
+            reason: string;
+        };
+        OrganizerRequestStatus: {
+            /** @enum {string} */
+            status: "pending" | "approved" | "declined" | "blocked";
+            title: string;
+            reason: string | null;
+        };
+        OrganizerRequestResponse: {
+            data: components["schemas"]["OrganizerRequestStatus"];
+        };
+        OrganizerRequestRow: {
+            /** @enum {string} */
+            status: "pending" | "approved" | "declined" | "blocked";
+            title: string;
+            reason: string | null;
+            purpose: string;
+            id: number;
+            username: string;
+        };
         AdminConversationCreateRequest: {
+            approval?: {
+                requestId: number;
+                grantOrganizer: boolean;
+            };
             round?: components["schemas"]["RoundTemplate"];
             homeLanguage?: string;
             homeWiki?: string;
@@ -3584,6 +3652,7 @@ export interface components {
             data: components["schemas"]["ConversationLane"];
         };
         ConversationLane: {
+            ownRequest?: components["schemas"]["OrganizerRequestStatus"] | null;
             /** @enum {string} */
             space: "real" | "demo";
             authenticated: boolean;
@@ -5306,6 +5375,155 @@ export interface operations {
             };
             /** @description No role in any consultation and not a site admin */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postConsultationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizerRequestSubmission"];
+            };
+        };
+        responses: {
+            /** @description Request status */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerRequestResponse"];
+                };
+            };
+            /** @description Invalid fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Signed out */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permissions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Already pending, blocked or already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putConsultationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizerRequestReview"];
+            };
+        };
+        responses: {
+            /** @description Request status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerRequestResponse"];
+                };
+            };
+            /** @description Invalid fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Signed out */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permissions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Already pending, blocked or already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

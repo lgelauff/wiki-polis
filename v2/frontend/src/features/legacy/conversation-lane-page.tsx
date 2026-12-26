@@ -8,6 +8,7 @@ import {
   sessionQuery,
   type ConversationSpace,
 } from '../../api/queries';
+import {ConsultationRequest} from './consultation-request';
 import {ConsultationFlow} from './consultation-flow';
 import {LegacyShell} from './legacy-shell';
 import {LoginGlobe} from './login-prompt';
@@ -437,6 +438,8 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
             <AvailableSection conversations={groups.available} onPending={openPending} />
           </div>
           <ModeratingSection conversations={groups.moderating} />
+          {space === 'real' && session.state === 'authenticated' &&
+            <ConsultationRequest current={data.ownRequest} csrfToken={session.csrfToken} />}
           {/* A single-consultation (access-code) account is listed only its own consultation
               (#405 part a). Keep that account until they explicitly log out (#514). */}
           {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>

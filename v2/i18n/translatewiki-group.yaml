@@ -345,6 +345,15 @@ TAGS:
     - admin-log-title
     - admin-log-transparency
     - admin-participants-joined
+    - admin-proposal-block
+    - admin-proposal-confirm
+    - admin-proposal-decline
+    - admin-proposal-grant
+    - admin-proposal-reason
+    - admin-proposal-review
+    - admin-proposal-start
+    - admin-proposal-unblock
+    - admin-proposals
     - admin-waiting-days
     - admin-waiting-hours
     - admin-waiting-minutes

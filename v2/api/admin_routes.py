@@ -261,7 +261,16 @@ def register_admin_routes(
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
         # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
-        if (not isinstance(body, dict) or set(body) - SETUP_FIELDS - {'duplicate', 'round'} != required
+        if (not isinstance(body, dict)
+                or set(body) - SETUP_FIELDS - {'duplicate', 'round', 'approval'} != required
+                or ('approval' in body and (
+                    not isinstance(body['approval'], dict)
+                    or set(body['approval']) != {'requestId', 'grantOrganizer'}
+                    or type(body['approval']['requestId']) is not int
+                    or body['approval']['requestId'] < 1
+                    or type(body['approval']['grantOrganizer']) is not bool
+                    or 'round' in body or 'duplicate' in body or body.get('accessPolicy') == 'demo'
+                ))
                 or ('round' in body and ('duplicate' in body or not valid_round(body['round'])
                                          or not SETUP_FIELDS <= set(body)))
                 or not valid_setup(body)
@@ -275,7 +284,7 @@ def register_admin_routes(
                 ))
                 or len(body['eligibilityEventId']) > 80
                 or len(body['eligibilityLabel']) > 255
-                or body.get('accessPolicy') not in {'public', 'invite_only', 'demo'}
+                or body.get('accessPolicy') not in ('public', 'invite_only', 'demo')
                 or (body.get('polisId') is not None
                     and not isinstance(body['polisId'], str))):
             return error_response(

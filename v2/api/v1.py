@@ -106,6 +106,8 @@ def create_api_v1_blueprint(
     resolve_global_admin: Callable[[Participant | None], bool],
     resolve_developer_logins: Callable[[], list[dict]],
     resolve_git_version: Callable[[], str],
+    submit_consultation_request: Callable[[dict], dict],
+    review_consultation_request: Callable[[int, dict], dict],
     resolve_conversation_lane: Callable[[bool], dict],
     resolve_conversation_workspace: Callable[[str], dict],
     resolve_conversation_about: Callable[[str], dict],
@@ -376,6 +378,18 @@ def create_api_v1_blueprint(
         correct_admin_statement_text=correct_admin_statement_text,
         resolve_admin_report_preview=resolve_admin_report_preview,
     )
+
+    @bp.post('/consultation-requests')
+    @limiter.limit('3 per hour')
+    def post_consultation_request():
+        data = submit_consultation_request(request.get_json(silent=True))
+        return _no_store(jsonify({'data': data})), 201
+
+    @bp.put('/admin/consultation-requests/<int:request_id>')
+    @limiter.limit('60 per minute')
+    def put_consultation_request(request_id):
+        data = review_consultation_request(request_id, request.get_json(silent=True))
+        return _no_store(jsonify({'data': data}))
 
     @bp.get('/conversations')
     @limiter.limit('120 per minute')

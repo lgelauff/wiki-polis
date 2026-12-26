@@ -57,3 +57,11 @@ export const conversationOutputQuery = (
   ).data,
   staleTime: 15_000,
 });
+
+export async function submitConsultationRequest(
+  body: components['schemas']['OrganizerRequestSubmission'], csrfToken: string,
+) {
+  return (await requireApiData(api.POST('/consultation-requests', {
+    body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}

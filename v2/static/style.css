@@ -638,6 +638,24 @@ header {
   .conv-card-action { display: none; }
 }
 
+.consultation-request {
+    display: grid;
+    gap: 1rem;
+    max-inline-size: 40rem;
+    margin-block: 1rem;
+    justify-items: start;
+}
+.consultation-request label, .consultation-request input, .consultation-request textarea {
+    display: block;
+    box-sizing: border-box;
+    inline-size: 100%;
+}
+.consultation-request input, .consultation-request textarea {
+    margin-block-start: .4rem;
+    padding: .5rem;
+    font: inherit;
+}
+
 .home-section {
   margin-bottom: 24px;
 }
