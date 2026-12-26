@@ -10,8 +10,10 @@ const TIPS = ['conv-tips-one-claim', 'conv-tips-neutral', 'conv-tips-specific', 
 /** The writing tips as one small pop-up per statement box (#711, replacing #462's "never a
  *  dialog"; owner, 2026-12-17). The "Writing tips" button carries it; the pause line and a
  *  check's finding open the same pop-up. Whatever opened it gets the focus back. */
-export function useWritingTips() {
+export function useWritingTips(enabled = true) {
   const [open, setOpen] = useState(false);
+  // Toggling tips off while the pop-up is open should leave it closed when re-enabled.
+  useEffect(() => { if (!enabled) setOpen(false); }, [enabled]);
   const opener = useRef<HTMLElement | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   function show(from: HTMLElement | null = anchor.current) {

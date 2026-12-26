@@ -164,6 +164,20 @@ pseudonym.
 
 ---
 
+## Optional features — `/api/v1/feature-preferences`
+
+Both routes use only the current session's account (#677). A Wikimedia account carries
+choices across consultations. Access codes and practice guests each have their own account.
+No participant identifier, consultation, pseudonym or draft is accepted or returned.
+The routes send `Cache-Control: no-store` and the write requires a CSRF token.
+
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/feature-preferences` | GET | feature preferences | Any signed-in account, including practice and access codes. Signed out gets 401. Rate-limited 120/min | `_feature_preferences_actor` → `feature_preferences.read` |
+| `/api/v1/feature-preferences` | PUT | feature preferences | Same as GET. Sets one known feature to true or false. Rate-limited 30/min | `_feature_preferences_actor` → `feature_preferences.set_preference` |
+
+---
+
 ## Admin API — `/api/v1/admin/*`
 
 Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
@@ -356,6 +370,9 @@ routes are gone. They were removed with the Jinja frontend (ADR 0004, #351).
 gives every route the app registers one access rule. A route the app registers that the
 table does not place fails the suite, and so does a row for a route the app no longer has.
 Every restricted route is then called; what is checked differs per half.
+
+**Optional feature routes** are called signed out (401) and with a Wikimedia, access-code
+or practice account (allowed). `tests/test_feature_preferences.py` checks isolation.
 
 **Admin routes** (`/api/v1/admin/...`) are called on consultation A by eight callers:
 signed out, a practice session, logged in without a role, an access-code account of

@@ -62,6 +62,17 @@ class Participant(db.Model):
     )
 
 
+class FeaturePreference(db.Model):
+    """An account's explicit on/off choice for one optional interface feature (#677)."""
+    __tablename__ = 'feature_preferences'
+
+    participant_id = db.Column(
+        db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'), primary_key=True,
+    )
+    feature = db.Column(db.String(64), primary_key=True)
+    enabled = db.Column(db.Boolean, nullable=False)
+
+
 class Conversation(db.Model):
     __tablename__ = 'conversations'
     __table_args__ = (

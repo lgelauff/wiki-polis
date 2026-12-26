@@ -27,6 +27,7 @@ test('the privacy page renders with its DRAFT banner and a footer link to itself
   renderAt('/privacy');
   expect(await screen.findByRole('heading', {level: 1, name: /Privacy & data handling/})).toBeVisible();
   expect(screen.getByRole('note')).toHaveTextContent(/DRAFT/);
+  expect(screen.getByText(/optional feature such as writing tips/)).toHaveTextContent(/An access code keeps its own settings/);
   expect(screen.getByRole('contentinfo')).toContainElement(screen.getByRole('link', {name: LINK}));
 });
 
