@@ -503,6 +503,7 @@ async function openCreateForm() {
   const form = heading.closest('details')!;
   fireEvent.change(within(form).getByLabelText(/Slug/), {target: {value: 'new-one'}});
   fireEvent.change(within(form).getByLabelText('Title'), {target: {value: 'New one'}});
+  fireEvent.change(within(form).getByLabelText('Polis conversation ID'), {target: {value: 'new-vote'}});
   return form;
 }
 
