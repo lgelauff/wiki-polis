@@ -163,6 +163,51 @@ test('manager confirms disclosure and deletion and uses the full unfiltered assi
   await waitFor(() => expect(screen.queryByRole('button', {name: 'Delete label — Published'})).toBeNull());
 });
 
+test('editing a filtered label follows its ID and preserves the other URL filters', async () => {
+  const data = await dashboard(row(1, [shared], 50), row(2, [], 50), row(3, [shared], 20));
+  const renamed = {...shared, name: 'auto:submission'};
+  server.use(
+    http.put(`${root}/labels/1`, () => receipt({...data, labels: [renamed, privateLabel],
+      conversations: [row(1, [renamed], 50), row(2, [], 50), row(3, [renamed], 20)]}, 1)),
+    http.delete(`${root}/labels/1`, () => receipt({...data, labels: [privateLabel],
+      conversations: [row(1, [], 50), row(2, [], 50), row(3, [], 20)]})),
+  );
+  fireEvent.click(chip('participants: 50+'));
+  fireEvent.click(chip('Pilot 2026'));
+  fireEvent.click(screen.getByRole('heading', {name: 'Labels'}).closest('summary')!);
+  fireEvent.click(screen.getByRole('button', {name: 'Edit — Pilot 2026'}));
+  fireEvent.change(screen.getByLabelText('Label name'), {target: {value: renamed.name}});
+  fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+  const params = () => new URLSearchParams(screen.getByTestId('search').textContent!);
+  await waitFor(() => expect(params().getAll('label')).toEqual(['auto:participants:50', 'manual:auto:submission']));
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toHaveTextContent('Consultation 1');
+  vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+  fireEvent.click(screen.getByRole('button', {name: 'Delete label — auto:submission'}));
+  await waitFor(() => expect(params().getAll('label')).toEqual(['auto:participants:50']));
+  expect(params().get('uselang')).toBe('en');
+  expect(rows()).toHaveLength(2);
+});
+
+test.each(['/admin', '/site-admin'])('a stale bookmark on %s shows a way back to all consultations', async (path) => {
+  const item = row(1, [shared], 20);
+  const conversation = {...item, role: 'Organizer', openFlags: 1, pendingStatements: 0,
+    links: {...item.links, overview: item.links.manage}};
+  const data = {...adminCatalogFixture(), labels: [shared], conversations: [conversation]};
+  server.use(
+    http.get(root, () => HttpResponse.json({data})),
+    http.get(`${root}/home`, () => HttpResponse.json({data})),
+    http.get(`${root}/tasks`, () => HttpResponse.json({data: {1: {pendingStatements: 0, openFlags: 1}}})),
+  );
+  open(`${path}?label=Former`);
+  expect(await screen.findByText(/No consultations match.*Former/)).toBeVisible();
+  expect(screen.queryByRole('link', {name: 'Consultation 1'})).toBeNull();
+  const tasks = within(await screen.findByRole('region', {name: 'Tasks across all consultations you manage'}));
+  expect(await tasks.findByRole('link', {name: 'Review 1 flag'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Clear label filters'}));
+  expect(screen.getByRole('link', {name: 'Consultation 1'})).toBeVisible();
+});
+
 test('organizer home applies a bookmark and offers only filtering', async () => {
   const make = (id: number, labels: Label[]) => ({...row(id, labels, 20), role: 'Organizer',
     openFlags: 0, pendingStatements: 0, links: {overview: '/admin/conversations/1'}});

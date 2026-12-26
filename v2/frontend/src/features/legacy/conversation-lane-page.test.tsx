@@ -160,6 +160,14 @@ test('a single-consultation account gets one link to log in with another account
   expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'quiet-otter', 'Aug 2026', '1 Oct 2026, 12:00 UTC'])).toEqual([]);
 });
 
+test('a moderator without site admin rights can open Admin home from their consultation list', async () => {
+  server.use(everyState());
+  serveSession('authenticated');
+  renderLane();
+  const section = within(await screen.findByRole('region', {name: 'You moderate'}));
+  expect(section.getByRole('link', {name: 'Open Admin home'})).toHaveAttribute('href', '/admin');
+});
+
 test('a Wikimedia account is not offered the other-account link', async () => {
   server.use(everyState());
   serveSession('authenticated');
@@ -271,6 +279,7 @@ test('tasks link to open phases and separate optional linking from work', async 
   }})));
   renderLane();
   const heading = await screen.findByRole('heading', {name: 'What you can do now'});
+  expect(screen.queryByRole('link', {name: 'Open Admin home'})).toBeNull();
   const tasks = within(heading.closest('section')!);
   expect(tasks.getByRole('link', {name: /Review and mark helpful arguments/})).toHaveAttribute('href', '/c/trees#tab-arguments');
   expect(tasks.getAllByRole('link')).toHaveLength(2);

@@ -46,7 +46,7 @@ export function AdminHomePage() {
         <h1>{heading}</h1>
         <AdminTasks rows={data.conversations} />
         {bar}
-        {data.conversations.length ? (
+        {filtered.length ? (
           <ul className="admin-rows">
             {filtered.map((row) => (
               <li className="admin-row" key={row.id}>
@@ -64,7 +64,7 @@ export function AdminHomePage() {
               </li>
             ))}
           </ul>
-        ) : <p className="admin-empty">{msg('admin-home-empty')}</p>}
+        ) : !bar && <p className="admin-empty">{msg('admin-home-empty')}</p>}
       </div>
     </AdminShell>
   );

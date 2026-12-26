@@ -276,8 +276,11 @@ function ModeratingSection({conversations}: {conversations: ConversationCard[]})
     <section aria-labelledby="sec-moderate">
       <div className="home-section">
         <div className="home-section-header">
-          <h2 className="home-section-label" id="sec-moderate">{msg('home-section-moderate')}</h2>
-          <span className="home-section-count" aria-hidden="true" dangerouslySetInnerHTML={{__html: String(conversations.length)}} />
+          <h2 className="home-section-label" id="sec-moderate">
+            {msg('home-section-moderate')}{' '}
+            <span className="home-section-count" aria-hidden="true">{conversations.length}</span>
+          </h2>
+          <InternalLink href="/admin">{msg('home-admin-home-link')}</InternalLink>
         </div>
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>

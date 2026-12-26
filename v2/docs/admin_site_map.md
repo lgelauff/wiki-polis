@@ -37,6 +37,11 @@ answers 401). A practice session counts as signed out on every admin page.
 | `/admin` | **Admin home**: the consultations where you hold a role, with your role, the status and links to pending actions across those consultations | anyone with a role, and site admins (a site admin with no role sees an empty list and the link to the dashboard) |
 | `/site-admin` | **Site admin dashboard**: consultations, labels and activity, site-wide tasks, community requests, the Practice Environment, [new consultation or import](round_configuration.md), site admins | site admins |
 
+Organizers and moderators can open Admin home from **You moderate** on their
+consultations page. On both admin pages, label filters narrow the consultation list.
+Tasks still cover every consultation you manage. Tasks for consultations hidden on the
+site dashboard appear in a collapsed group there.
+
 ## One consultation: `/admin/conversations/<id>`
 
 All three roles see Overview, Settings, Moderation and Content. Organizers and site
