@@ -938,6 +938,12 @@ TAGS:
     - phase-route-no_informed_vote
     - phase-route-short_results
     - precond-all_featured
+    - stmts-advice-add
+    - stmts-advice-form
+    - stmts-advice-import
+    - stmts-advice-intro
+    - stmts-advice-line
+    - stmts-advice-scope
     - stmts-approved-empty
     - stmts-hidden-empty
     - stmts-import-duplicate

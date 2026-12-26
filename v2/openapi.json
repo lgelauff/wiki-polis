@@ -1545,6 +1545,7 @@
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }},
       "post": {"operationId": "postAdminSeedStatement", "summary": "Add one approved seed statement with optional correction provenance", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSeedStatementRequest"}}}}, "responses": {
+        "200": {"description": "Review requested and issues noticed. No statement was added.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSeedAdviceResponse"}}}},
         "201": {"description": "Seed statement receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminSeedStatementResponse"}}}},
         "400": {"description": "Invalid or locked seed statement", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -1598,7 +1599,7 @@
     "/admin/conversations/{conversationId}/statement-imports": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "post": {"operationId": "postAdminStatementImport", "summary": "Import approved seed statements after validation and deduplication", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminStatementImportRequest"}}}}, "responses": {
-        "200": {"description": "Import outcome", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminStatementImportResponse"}}}},
+        "200": {"description": "Import outcome, or advice with no writes if review was requested and issues were noticed.", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/AdminStatementImportResponse"}, {"$ref": "#/components/schemas/AdminSeedAdviceResponse"}]}}}},
         "400": {"description": "Invalid import", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -1908,9 +1909,23 @@
       "AdminStatementModerationResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["statementId", "status", "links"], "additionalProperties": false, "properties": {"statementId": {"type": "integer", "minimum": 0}, "status": {"type": "string", "enum": ["approved", "pending", "hidden"]}, "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}}}}},
       "AdminStatementMetaRequest": {"type": "object", "required": ["meta"], "additionalProperties": false, "properties": {"meta": {"type": "boolean"}, "acknowledgeResponses": {"type": "boolean", "default": false}}},
       "AdminStatementMetaResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["statementId", "meta", "changed", "links"], "additionalProperties": false, "properties": {"statementId": {"type": "integer", "minimum": 0}, "meta": {"type": "boolean"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}}}}},
-      "AdminSeedStatementRequest": {"type": "object", "required": ["text", "derivedFromId"], "additionalProperties": false, "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}, "derivedFromId": {"type": ["integer", "null"], "minimum": 0}, "isMeta": {"type": "boolean", "default": false}}},
+      "AdminSeedReview": {"type": "boolean", "default": false, "description": "If true, check English drafts before writing. Return advice instead of writing when a check notices something. Resubmit with false to accept the original wording."},
+      "AdminSeedAdviceResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {
+          "type": "object", "required": ["advice"], "additionalProperties": false,
+          "properties": {"advice": {"type": "array", "minItems": 1, "items": {
+            "type": "object", "required": ["row", "checks"], "additionalProperties": false,
+            "properties": {
+              "row": {"type": "integer", "minimum": 1, "description": "One-based index in the submitted statements. Always one for a single seed."},
+              "checks": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["form", "atomicity", "neutrality", "concreteness", "scope"]}}
+            }
+          }}}
+        }}
+      },
+      "AdminSeedStatementRequest": {"type": "object", "required": ["text", "derivedFromId"], "additionalProperties": false, "properties": {"review": {"$ref": "#/components/schemas/AdminSeedReview"}, "text": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}, "derivedFromId": {"type": ["integer", "null"], "minimum": 0}, "isMeta": {"type": "boolean", "default": false}}},
       "AdminSeedStatementResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["statementId", "derivedFromId", "provenanceRecorded", "metaRecorded", "links"], "additionalProperties": false, "properties": {"statementId": {"type": ["integer", "null"], "minimum": 0}, "derivedFromId": {"type": ["integer", "null"], "minimum": 0}, "provenanceRecorded": {"type": ["boolean", "null"]}, "metaRecorded": {"type": ["boolean", "null"], "description": "null: not asked to be meta; false: added, but not marked meta."}, "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}}}}},
-      "AdminStatementImportRequest": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}}}},
+      "AdminStatementImportRequest": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"review": {"$ref": "#/components/schemas/AdminSeedReview"}, "statements": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "maxLength": 1000, "description": "At most 280 characters as displayed (grapheme clusters, after NFC); 1000 code points is the storage cap. Stored as typed, not HTML-escaped."}}}},
       "AdminStatementImportResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["outcome", "links"], "additionalProperties": false, "properties": {
         "outcome": {"type": "object", "required": ["imported", "skippedExisting", "skippedDuplicateInput", "failedUpstream"], "additionalProperties": false, "properties": {"imported": {"type": "integer", "minimum": 0}, "skippedExisting": {"type": "integer", "minimum": 0}, "skippedDuplicateInput": {"type": "integer", "minimum": 0}, "failedUpstream": {"type": "integer", "minimum": 0}}},
         "links": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "string"}}}

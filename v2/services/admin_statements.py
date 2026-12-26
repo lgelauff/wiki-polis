@@ -1,6 +1,7 @@
 """Privacy-safe statement administration projections and moderation commands."""
 
 import html
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -8,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from db import AuditEvent, db
 from services.text_rules import clean_text, fits
+from statement_advisor import advise
 
 
 _MOD_BY_STATUS = {'hidden': -1, 'pending': 0, 'approved': 1}
@@ -263,6 +265,29 @@ def set_statement_moderation_policy(
 
 
 @dataclass(frozen=True)
+class SeedAdvice:
+    """No write yet. The page can submit the same text without another review."""
+    findings: list[dict]
+
+
+def _seed_advice(language: str, rows: list[tuple[int, str]]) -> SeedAdvice | None:
+    """Only rule names and submitted row numbers leave the local advisor."""
+    if (language or '').lower().replace('_', '-').split('-')[0] != 'en':
+        return None
+    findings = []
+    for row, text in rows:
+        try:
+            checks = [flag.check.value for flag in advise(text).warnings]
+        except Exception as exc:
+            # Advice must not prevent a write or put draft text in a log.
+            logging.getLogger(__name__).warning('Seed advisor unavailable: %s', type(exc).__name__)
+            continue
+        if checks:
+            findings.append({'row': row, 'checks': checks})
+    return SeedAdvice(findings) if findings else None
+
+
+@dataclass(frozen=True)
 class SeedImportResult:
     imported: int
     skipped_existing: int
@@ -284,13 +309,15 @@ def add_seed_statement(
     statement_text_map, add_seed,
     record_provenance, audit, audit_approval, max_characters: int,
     upstream_errors: tuple[type[Exception], ...],
-    is_meta: bool = False, set_meta=None, audit_meta=None,
-) -> SeedStatementResult:
+    is_meta: bool = False, set_meta=None, audit_meta=None, review: bool = False,
+) -> SeedStatementResult | SeedAdvice:
     # Stored and sent to Polis as typed, not HTML-escaped, and counted the way the counter
     # beside the box counts it: characters as displayed (#558, #616).
     clean = clean_text(text)
     if not fits(clean, max_characters):
         raise SeedStatementValidationFailed()
+    if review and (advice := _seed_advice(conversation.language, [(1, clean)])):
+        return advice
 
     text_by_id: dict = {}
     try:
@@ -356,8 +383,8 @@ def import_seed_statements(
     *, conversation, candidates: list[str], existing_buckets,
     strip_formula_prefixes, bulk_add_seeds,
     max_rows: int, max_characters: int,
-    upstream_errors: tuple[type[Exception], ...], audit,
-) -> SeedImportResult:
+    upstream_errors: tuple[type[Exception], ...], audit, review: bool = False,
+) -> SeedImportResult | SeedAdvice:
     if not candidates:
         raise SeedImportValidationFailed('Provide at least one statement.')
     if len(candidates) > max_rows:
@@ -392,7 +419,7 @@ def import_seed_statements(
             skipped_duplicate_input += 1
             continue
         seen_input.add(key)
-        normalized.append(clean)
+        normalized.append((index, clean))
     if not normalized:
         raise SeedImportValidationFailed('Provide at least one non-empty statement.')
 
@@ -404,7 +431,10 @@ def import_seed_statements(
             text = str(row.get('txt') or '')
             existing.add(text.strip().casefold())
             existing.add(clean_text(html.unescape(text)).casefold())
-    pending = [text for text in normalized if text.casefold() not in existing]
+    rows = [(index, text) for index, text in normalized if text.casefold() not in existing]
+    if review and (advice := _seed_advice(conversation.language, rows)):
+        return advice
+    pending = [text for _, text in rows]
     skipped_existing = len(normalized) - len(pending)
     imported = failed = failed_approval = 0
     if pending:

@@ -184,8 +184,19 @@ def _check_concreteness(text: str, words: list[str]) -> Flag:
     return Flag(CheckId.CONCRETENESS, Severity.OK, "Specific enough.")
 
 
+# First calibration (#314, docs/statement-advice.md). A choice of which
+# implementation to build, a uniform rule, and a limiting condition can each
+# be the point of a proposal. Exempt the matched word only, so a separate
+# absolute in the same statement is still visible to the check.
+_WHICHEVER = re.compile(r"^any (?=(?:[a-z']+ ){1,8}(?:should|must|ought to|shall)\b)")
+_UNIFORM_RULE = re.compile(r"\b((?:same|uniform|identical) (?:[a-z']+ ){1,5}(?:to|for|on) )every\b")
+_LIMITING_CASE = re.compile(r"\b(even (?:if|when) (?:[a-z']+ ){0,4})never\b")
+
+
 def _check_scope(text: str, words: list[str]) -> Flag:
-    joined = " " + " ".join(words) + " "
+    sentence = _WHICHEVER.sub("", " ".join(words))
+    sentence = _UNIFORM_RULE.sub(r"\1", sentence)
+    joined = " " + _LIMITING_CASE.sub(r"\1", sentence) + " "
     hits = sorted({t for t in _ABSOLUTE_TERMS if f" {t} " in joined})
     if hits:
         return Flag(CheckId.SCOPE, Severity.WARN,

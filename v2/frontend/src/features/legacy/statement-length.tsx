@@ -3,10 +3,10 @@ import {countCharacters, fitsLimit, MAX_CHARACTERS} from '../../text-rules';
 
 /** Keep pasted text, even when it exceeds the visible or storage limit (#558).
  *  Empty is allowed while drafting, but cannot be submitted. */
-export function statementLength(text: string) {
+export function statementLength(text: string, limit = MAX_CHARACTERS) {
   const count = countCharacters(text);
-  const fits = fitsLimit(text);
-  return {count, fits, over: Math.max(0, count - MAX_CHARACTERS), invalid: !fits && count > 0};
+  const fits = fitsLimit(text, limit);
+  return {count, fits, over: Math.max(0, count - limit), invalid: !fits && count > 0};
 }
 
 /** Announce a problem, without reading the whole counter on every keystroke. */
