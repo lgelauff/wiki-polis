@@ -184,7 +184,7 @@ test('a card announces its state as one label, with the count pluralised', async
   server.use(everyState());
   renderLane();
 
-  // Fragments joined in order: title, pseudonym, remaining, state. "1 statement", not "1 statements".
+  // The catalogue orders the fields: title, pseudonym, remaining, state. "1 statement", not "1 statements".
   expect(await screen.findByRole('link', {name: 'Community strategy — your pseudonym: quiet-otter — 1 statement to respond to — continue'})).toBeVisible();
   expect(screen.getByRole('link', {name: 'Movement charter — your pseudonym: quiet-otter — you have responded to all statements currently available'})).toBeVisible();
   expect(screen.getByRole('link', {name: 'Grants review — your pseudonym: quiet-otter — inactive'})).toBeVisible();
@@ -228,9 +228,9 @@ test('a closed card shows its month, and the reveal chips their days', async () 
   await screen.findByRole('heading', {name: 'Closed'});
   // 23:30 UTC on 31 August is still August, whatever zone the reader is in.
   expect(screen.getByText('Aug 2026')).toBeVisible();
-  expect(screen.getByText('Username linking closes in 3d')).toBeVisible();
+  expect(screen.getByText('Username linking closes in 3 days')).toBeVisible();
   expect(screen.getByText('Username linking closes today')).toBeVisible();
-  expect(screen.getByText('Username linking opens in 12d')).toBeVisible();
+  expect(screen.getByText('Username linking opens in 12 days')).toBeVisible();
   expect(screen.getByText('paused')).toBeVisible();
   // An inactive consultation that is not paused is between phases.
   expect(screen.getByText('waiting')).toBeVisible();

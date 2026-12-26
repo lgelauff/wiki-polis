@@ -438,11 +438,14 @@ export function ReportDocument({report, children, printOnly = false}: {report: R
   const dates = useDateFormat();
   const msg = useMessage();
   const preview = report.publication === 'preview';
+  const subtitle = msg(preview ? 'report-subtitle-preview' : 'report-subtitle');
   return <>
     <div className="report-header">
       <div>
         <h1 className="report-title">{report.title}</h1>
-        <p className="report-subtitle">{`${msg(preview ? 'report-subtitle-preview' : 'report-subtitle')}${report.closedAt ? ` ${msg('report-closed-suffix')} ${dates.date(report.closedAt)}` : ''}`}</p>
+        <p className="report-subtitle">{report.closedAt
+          ? msg('report-subtitle-closed', subtitle, dates.date(report.closedAt))
+          : subtitle}</p>
       </div>
       {preview
         ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
@@ -466,7 +469,8 @@ export function FinalReportLegacyPage({report, previewControls, anonymous = fals
   // The published report, not a preview of it: the one that is stored and can be saved.
   const published = report.publication === 'final' && !report.notPublished;
   // The preview's tab title says it is a preview; the published report keeps the shell's.
-  const shellTitle = preview ? {title: msg('output-doc-title', msg('report-subtitle-preview'), report.title)} : {};
+  const subtitle = msg(preview ? 'report-subtitle-preview' : 'report-subtitle');
+  const shellTitle = preview ? {title: msg('output-doc-title', subtitle, report.title)} : {};
   useExpandOnPrint(reportRef);
   return <LegacyShell {...shellTitle} hideIdentity={anonymous} headerCrumb={<span className="header-crumb">
     <span className="header-crumb-sep">/</span>

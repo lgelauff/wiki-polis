@@ -44,20 +44,20 @@ function AdminHeader() {
       <div className="app-header__inner">
         <InternalLink className="brand" href="/">
           <OrbitMark />
-          <span>Wiki Polis</span>
-          <span className="brand__beta">prototype</span>
+          <span>Proto</span>
+          <span className="brand__beta">{msg('admin-termination-prototype')}</span>
         </InternalLink>
-        <nav className="admin-mode" aria-label="Workspace">
-          <strong><InternalLink href="/admin">Admin workspace</InternalLink></strong>
-          <InternalLink href="/consultations">Participant view</InternalLink>
+        <nav className="admin-mode" aria-label={msg('admin-shell-switch-aria')}>
+          <strong><InternalLink href="/admin">{msg('admin-home-heading')}</InternalLink></strong>
+          <InternalLink href="/consultations">{msg('admin-shell-participant')}</InternalLink>
         </nav>
         {session.state === 'anonymous' ? (
-          <InternalLink className="account-link" href={login}>Log in</InternalLink>
+          <InternalLink className="account-link" href={login}>{msg('base-log-in')}</InternalLink>
         ) : (
           <form method="post" action={session.links.logout} className="account-form">
-            <span>{session.state === 'voucher' ? msg('base-single-consultation-account') : session.user?.username ?? 'Demo session'}</span>
+            <span>{session.state === 'voucher' ? msg('base-single-consultation-account') : session.user?.username ?? msg('base-mode-demo')}</span>
             <input type="hidden" name="csrf_token" value={session.csrfToken} />
-            <button type="submit">Log out</button>
+            <button type="submit">{msg('base-log-out')}</button>
           </form>
         )}
       </div>

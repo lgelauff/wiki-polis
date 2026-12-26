@@ -156,6 +156,35 @@ TAGS:
     - admin-content-sort-most-responses
     - admin-content-tabs-aria
     - admin-convs-heading
+    - admin-termination-has-votes
+    - admin-termination-back
+    - admin-termination-blocked
+    - admin-termination-breadcrumb
+    - admin-termination-cannot
+    - admin-termination-check
+    - admin-termination-complete
+    - admin-termination-confirm
+    - admin-termination-delete
+    - admin-termination-deleted
+    - admin-termination-deleting
+    - admin-termination-eligibility
+    - admin-termination-eligible
+    - admin-termination-empty
+    - admin-termination-failure
+    - admin-termination-help
+    - admin-termination-hide-failed
+    - admin-termination-only
+    - admin-termination-prototype
+    - admin-termination-receipt
+    - admin-termination-record
+    - admin-termination-return
+    - admin-termination-submit
+    - admin-termination-title
+    - admin-termination-type
+    - admin-termination-unavailable
+    - admin-termination-unknown
+    - admin-termination-verify
+    - admin-termination-votes
     - admin-crumb-aria
     - admin-dashboard-counted
     - admin-dashboard-entries
