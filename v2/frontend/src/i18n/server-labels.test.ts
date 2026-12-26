@@ -28,6 +28,7 @@ const CATALOGUE: Record<string, string> = {
   'admin-access-policy-refused-unlisted': 'CATALOGUE choose from the list',
   'admin-access-policy-unavailable': 'CATALOGUE list cannot be loaded',
   'admin-access-policy-not-configured': 'CATALOGUE list not configured',
+  'read-only-error': 'CATALOGUE read only',
   'maintenance-error': 'CATALOGUE maintenance',
   'errorpage-503-message': 'CATALOGUE maintenance page',
   'modlog-action-banned': 'CATALOGUE banned',
@@ -181,6 +182,13 @@ describe('a refused field, by its code (#454)', () => {
     expect(refusedFields(msg, new ApiContractError('x', 'slug_conflict', {codes: {slug: 'eligibility_policy_unlisted'}}))).toEqual({});
     expect(refusedFields(msg, new Error('network'))).toEqual({});
   });
+});
+
+test('read-only refusals use the catalogue across participant screens (#709)', () => {
+  const refused = new ApiContractError('server English', 'read_only');
+  for (const copy of [statementErrorCopy, joinErrorCopy, workspaceErrorCopy, maintenanceCopy]) {
+    expect(copy(msg, refused)).toBe('CATALOGUE read only');
+  }
 });
 
 describe('maintenance mode (#619)', () => {

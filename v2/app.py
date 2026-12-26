@@ -63,6 +63,7 @@ from services.text_rules import clean_text, fits
 from logging_setup import configure_logging
 import i18n
 import maintenance
+from web_sessions import PublicReadSessions
 from error_pages import maintenance_message, render_error_page
 from api.v1 import (
     create_api_v1_blueprint, error_response, http_exception_json, is_api_request,
@@ -2144,7 +2145,7 @@ def _ratelimit_account_or_session_identity() -> str:
 
     Toolforge's forwarding headers are not a trustworthy per-visitor identity.
     Account xids cover Wikimedia and voucher sessions alike; before login, the
-    server-side session id (or a session-local nonce as a fallback) isolates
+    browser's CSRF secret (or a session ID as a fallback) isolates
     anonymous browsers without using an address.
     """
     xid = session.get('xid')
@@ -2157,7 +2158,10 @@ def _ratelimit_account_or_session_identity() -> str:
     if username:
         return f'account:username:{username}'
 
-    session_id = getattr(session, 'sid', None)
+    # A signed-out visitor has a signed browser cookie but no persistent
+    # server-side ID (#709). Hash its random secret as we do any other key.
+    session_id = (session.get(current_app.config['WTF_CSRF_FIELD_NAME'])
+                  or getattr(session, 'sid', None))
     if not session_id:
         session_id = session.get('_ratelimit_session_id')
     if not session_id:
@@ -8242,7 +8246,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     # under exhaustion. SQLite (dev/tests) keeps the default pool — pool_size /
     # max_overflow are for QueuePool and don't apply to its thread-local connections.
     # Reconcile processes x (pool_size + max_overflow) with ToolsDB max_user_connections.
-    _engine_options = {'pool_recycle': 280, 'pool_pre_ping': True}
+    # A failed Flask-Session retry logs the SQLAlchemy exception. Its bound
+    # parameters can include the entire serialized session.
+    _engine_options = {'pool_recycle': 280, 'pool_pre_ping': True, 'hide_parameters': True}
     if not str(app.config.get('SQLALCHEMY_DATABASE_URI', '')).startswith('sqlite'):
         _engine_options['pool_size']    = int(os.environ.get('TOOLSDB_POOL_SIZE', '10'))
         _engine_options['max_overflow'] = int(os.environ.get('TOOLSDB_MAX_OVERFLOW', '10'))
@@ -8435,6 +8441,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     Migrate(app, db)
     Session(app)
     csrf.init_app(app)
+    app.session_interface = PublicReadSessions(app)
     limiter.init_app(app)
 
     def _alembic_revisions():

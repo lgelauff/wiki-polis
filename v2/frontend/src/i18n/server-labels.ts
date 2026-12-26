@@ -275,6 +275,7 @@ const STATEMENT_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: 'common-err-nologin',
   // Maintenance mode (#619): nothing was saved, and a retry after the pause will work.
   maintenance: 'maintenance-error',
+  read_only: 'read-only-error',
   // Refused until the consent is ticked (#518, Q73); the tick takes the focus.
   consent_required: 'conv-consent-needed',
   _fallback: 'conv-err-submit-statement',
@@ -287,6 +288,7 @@ const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
   not_found: 'errorpage-404-message',
   // Maintenance mode (#619), under the heading errorpage-503-title.
   maintenance: 'errorpage-503-message',
+  read_only: 'read-only-error',
   _fallback: 'conv-unavailable-body',
 };
 
@@ -299,6 +301,7 @@ const JOIN_ERROR_MESSAGES: Record<string, string> = {
   // The session expired while the form was open.
   unauthorized: 'common-err-nologin',
   maintenance: 'maintenance-error',
+  read_only: 'read-only-error',
   _fallback: 'accept-err-join',
 };
 
