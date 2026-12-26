@@ -6,7 +6,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
-import {AdminArgumentsPage} from './admin-arguments-page';
+import {AdminArgumentsPage, possibleDuplicates} from './admin-arguments-page';
 import {AdminParticipantsPage} from './admin-participants-page';
 import {AdminStatementsPage} from './admin-statements-page';
 import {MessageProvider} from '../../i18n/messages';
@@ -465,4 +465,29 @@ test('under a key-id catalogue Statements is all keys, apart from its data', asy
   expect(untranslatedCopy([document.querySelector('.admin-page')], [
     'Statement number 5.',
   ])).toEqual([]);
+});
+
+test('Arguments can be found and moderated in their own list', async () => {
+  renderContent(<AdminArgumentsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/arguments');
+  expect(await screen.findByText('A useful supporting argument.')).toBeVisible();
+  expect(screen.getByRole('button', {name: /Hide .*A useful supporting argument/})).toBeVisible();
+  const search = screen.getByRole('searchbox', {name: 'Search arguments'});
+  fireEvent.change(search, {target: {value: 'absent'}});
+  expect(screen.queryByText('A useful supporting argument.')).toBeNull();
+  fireEvent.change(search, {target: {value: 'USEFUL'}});
+  expect(screen.getByText('A useful supporting argument.')).toBeVisible();
+});
+
+test('possible duplicates compare wording on the same side only', () => {
+  const base = {createdAt: null, proposerPseudonym: null, hidden: false, side: 'pro' as const};
+  const text = 'These changes would benefit all local communities';
+  const hints = possibleDuplicates([
+    {...base, id: 1, body: text},
+    {...base, id: 2, body: text.toUpperCase() + '!'},
+    {...base, id: 3, body: text.replace('local', 'rural')},
+    {...base, id: 4, side: 'con', body: text},
+    {...base, id: 5, body: 'A different idea'},
+  ]);
+  expect([...hints.keys()].sort()).toEqual([1, 2, 3]);
 });

@@ -887,7 +887,6 @@
     "admin-argument-search": "Search arguments",
     "admin-argument-similar": "Similar to “$1”",
     "admin-argument-duplicates": "Show possible duplicates only",
-    "admin-argument-none": "No matching arguments.",
     "report-arguments-download": "Download argument map (JSON)",
     "admin-label-slug": "Slug (URL-safe, immutable)",
     "admin-slug-title": "Lowercase letters, numbers, and hyphens only — no spaces or special characters (e.g. climate-2026)",
