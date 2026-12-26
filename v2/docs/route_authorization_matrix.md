@@ -29,7 +29,7 @@ three kinds of thing, and only two of them carry an authorization decision:
    and the `spa_shell` view. The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
    `request.host` on purpose, so `TRUSTED_HOSTS` validation still applies.
-2. **The JSON API.** All 90 `/api/v1/*` routes. This is where authorization actually
+2. **The JSON API.** All `/api/v1/*` routes. This is where authorization actually
    happens. `v2/api/v1.py` and `v2/api/admin_routes.py` are **thin adapters**: they
    validate the request body and translate exceptions into the error envelope, and they
    contain no authorization logic at all. Every decision is made by the app-layer
@@ -95,7 +95,7 @@ on those routes — send a schema-valid body when sweeping.
 
 ## Participant API — `/api/v1/conversations/*`
 
-24 routes. All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
+All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
 (`csrf` in `app.py`), and the SPA passes the token it reads from `GET /api/v1/session`.
 
 | Route | Method | Authorization | Enforced by |
@@ -129,7 +129,7 @@ on those routes — send a schema-valid body when sweeping.
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
 `/api/v1/openapi.json` — are listed under "Public routes" below, with the two access-code
-routes. 24 + 3 + 2 (public) + 3 (own account) + 58 (admin) = the 90 `/api/v1/*` routes.
+routes.
 
 ---
 
@@ -163,13 +163,13 @@ pseudonym.
 
 ## Admin API — `/api/v1/admin/*`
 
-58 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
+Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
 global-admin-only, except two reads: the admin home (any role in at least one consultation)
 and the eligibility policies (organizer of at least one). Conversation-scoped acts are
-moderator-or-better, and 17 routes are organizer-or-better: moving the phase on and
+moderator-or-better, and some routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
-settings, statement-moderation policy, Phase 6 initialization, adding or removing
-invitations, the five access-code writes, publishing the final report (early or at the end)
+settings, statement-moderation policy, statement corrections, Phase 6 initialization,
+adding or removing invitations, the five access-code writes, publishing the final report (early or at the end)
 and the report preview (owner, 2026-12-20). Scheduling a transition is a phase control
 like moving on, so an organizer may do it (`_set_admin_schedule_api_payload`; the
 lifecycle's `canSchedule` is true only for a caller who can organize). Pausing, archiving
@@ -234,7 +234,8 @@ a username named there is a site admin regardless of the database, and the app c
 | `/api/v1/admin/conversations/<id>/featured-statements` | GET | moderator or global admin | `_admin_featured_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/featured-statements/<int:statement_id>` | PUT | moderator or global admin | `_select_admin_featured_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>` | DELETE | moderator or global admin | `_remove_admin_featured_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>/text` | PUT | organizer of this consultation or global admin (not a moderator), and only between the voting rounds before the informed vote exists (409 otherwise) | `_correct_admin_featured_text_api_payload` |
+| `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>/text` | PUT | organizer or site admin, approved statement in this consultation, any phase | `_correct_admin_statement_text_api_payload` |
+| `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/text` | PUT | organizer or site admin, approved statement in this consultation, any phase. Requires verified moderation status. No edits to votes or stored reports | `_correct_admin_statement_text_api_payload` |
 | `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | PUT | moderator or global admin | `_set_admin_featured_argument_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | DELETE | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<id>/flags` | GET | moderator or global admin | `_admin_flag_queue_api_payload` (app.py) |

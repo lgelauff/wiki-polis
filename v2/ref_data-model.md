@@ -209,12 +209,19 @@ nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answ
 enum(`moderator`, `organizer`) · `granted_at` · `granted_by` FK→participants (**SET NULL**). Unique
 `(participant_id, conversation_id, role)`.
 
+### `statement_revisions` — spelling and grammar (#600, #757)
+One row per correction, ordered by `id`. Each records the consultation, Explore
+statement id, old and new wording, organizer and time. The first old wording and
+latest new wording supply the report diff. The same history helps find an earlier
+informed seed after a corrected statement is removed and selected again. No votes
+or voting-service texts are rewritten.
+
 ### `featured_statements`
 `id` PK · `conversation_id` FK (CASCADE) · `polis_statement_id` int (Phase 2 tid in the
 main Polis conversation) · `phase6_polis_statement_id` int nullable (Phase 6 tid in the
 dedicated informed-voting Polis conversation; set by `admin_phase6_init`/`_sync_phase6_featured`
 and cleared to NULL when the statement is hidden in Phase 6) · `statement_text`
-(nullable; cached from Particiapi) · `suggested_by_system` bool=F · `confirmed_by_admin`
+(nullable, follows the latest correction when present) · `suggested_by_system` bool=F · `confirmed_by_admin`
 bool=F · `created_at`. Unique `(conversation_id, polis_statement_id)`.
 
 **Phase 6 two-conversation architecture.** Each `Conversation` holds two separate Polis

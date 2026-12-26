@@ -1428,6 +1428,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/statements/{statementId}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                statementId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct spelling or grammar in an approved statement (#757)
+         * @description Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.
+         */
+        put: operations["putAdminStatementText"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/featured-selections/{featuredId}/text": {
         parameters: {
             query?: never;
@@ -1440,8 +1463,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Correct a typo in a featured statement between the voting rounds (#600)
-         * @description Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. A text equal (ignoring case and surrounding space) to another featured statement's is refused with 409 duplicate_statement. 503 verification_unavailable when the first correction cannot read the statement's round-1 text. The round-1 text in the voting service is never written. Each correction is kept with who and when.
+         * Correct spelling or grammar in an approved featured statement (#757)
+         * @description Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.
          */
         put: operations["putAdminFeaturedText"];
         post?: never;
@@ -2131,7 +2154,7 @@ export interface components {
         };
         AdminFeaturedTextResponse: {
             data: {
-                featuredId: number;
+                featuredId: number | null;
                 statementId: number;
                 text: string;
                 changed: boolean;
@@ -2187,7 +2210,7 @@ export interface components {
             };
             capabilities: {
                 manage: boolean;
-                /** @description The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists. */
+                /** @description Organizers and site admins may correct a selected statement with verified approval. */
                 correctText: boolean;
             };
             links: {
@@ -2196,6 +2219,8 @@ export interface components {
             };
         };
         AdminFeaturedSelection: {
+            /** @description The caller may correct this verified approved statement. */
+            canCorrect?: boolean;
             featuredId: number;
             statementId: number;
             text: string | null;
@@ -2268,6 +2293,8 @@ export interface components {
             capabilities: {
                 moderate: boolean;
                 seed: boolean;
+                /** @description This organizer or site admin can correct approved statements. */
+                correctText?: boolean;
             };
             links: {
                 self: string;
@@ -3782,6 +3809,8 @@ export interface components {
             }[];
         };
         ResultsMetaStatement: {
+            /** @description Original wording, only on corrected meta statements. */
+            originalStatement?: string;
             statement: string;
             tally: components["schemas"]["VoteTally"];
         };
@@ -9124,6 +9153,78 @@ export interface operations {
             };
         };
     };
+    putAdminStatementText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+                statementId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminFeaturedTextRequest"];
+            };
+        };
+        responses: {
+            /** @description Correction receipt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFeaturedTextResponse"];
+                };
+            };
+            /** @description Text missing, empty or over 280 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an organizer of this consultation or a site admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Statement no longer approved (correction_closed), or text already used (duplicate_statement) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Approval or original text unavailable (verification_unavailable) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     putAdminFeaturedText: {
         parameters: {
             query?: never;
@@ -9176,7 +9277,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not between the voting rounds (correction_closed), or the text duplicates another featured statement (duplicate_statement) */
+            /** @description Statement no longer approved (correction_closed), or text already used (duplicate_statement) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9185,7 +9286,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The round-1 text could not be read for the first correction (verification_unavailable) */
+            /** @description Approval or original text unavailable (verification_unavailable) */
             503: {
                 headers: {
                     [name: string]: unknown;

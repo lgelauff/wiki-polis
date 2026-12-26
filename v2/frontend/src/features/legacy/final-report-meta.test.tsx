@@ -126,3 +126,12 @@ test('a withheld block is one line, without a table', async () => {
   expect(screen.queryByText('(report-meta-by-group-intro)')).not.toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });
+
+
+test('a corrected meta statement shows the original, the correction and the response note', async () => {
+  renderReport({...base, metaStatements: [{...overall[0]!, statement: 'One claim.', originalStatement: 'One cliam.'}]});
+  await screen.findByRole('heading', {name: '(report-meta-heading)'}, {timeout: 5000});
+  expect(document.querySelector('.report-stmt-text del')).toHaveTextContent('cliam');
+  expect(document.querySelector('.report-stmt-text ins')).toHaveTextContent('claim');
+  expect(document.querySelector('.report-corrected-note')).toBeVisible();
+});

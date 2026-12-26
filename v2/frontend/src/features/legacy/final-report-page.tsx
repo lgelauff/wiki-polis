@@ -182,7 +182,8 @@ function MetaStatements({report}: {report: Report}) {
     <h2 className="report-section-heading">{msg('report-meta-heading')}</h2>
     <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-intro')}</p>
     {statements.map((item, index) => <div className="report-stmt-row" key={index}>
-      <p className="report-stmt-text">{item.statement}</p>
+      <p className="report-stmt-text"><StatementLine statement={{originalStatement: null, ...item}} /></p>
+      <CorrectedNote statement={{originalStatement: null, ...item}} />
       <LegacyVoteBar tally={item.tally} floor={report.dataAvailability.responseFloor} />
     </div>)}
   </div>;

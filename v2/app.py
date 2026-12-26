@@ -57,8 +57,10 @@ from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import similar_statements, statement_checks
 from services import moderation_log
 from services.featured_visibility import visible_featured
-from services.featured_correction import (closed_reason, correct_featured_text, corrections,
-                                          match_key)
+from services.featured_correction import (
+    CorrectionDuplicate, CorrectionNoOriginal, approved_texts, correct_statement, corrections,
+    informed_seed_keys, match_key, with_latest,
+)
 from services.markdown_text import render_markdown
 from services.statement_numbers import display_statement_number
 from services.text_rules import clean_text, fits
@@ -1350,6 +1352,7 @@ def _load_intermediate_results(conv) -> tuple[dict | None, dict | None]:
         hidden = (_hidden_filter_from_statement_rows(rows) if rows is not None
                   else Phase6ResultsFilter.empty())
         texts = opinion_results.statement_texts(rows, excluded_tids=hidden.excluded_tids)
+        texts = with_latest(texts, corrections(db.session, conv.id))
         consensus = opinion_results.consensus(math, texts)
         groups = opinion_results.opinion_groups(math, texts, intermediate=True)
         if consensus or groups:
@@ -3342,6 +3345,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
     config = conv.argument_vote_data or {}
     projection = build_explore_state(
         statements_payload=statements,
+        corrected=corrections(db.session, conv.id),
         participant_payload=upstream_participant,
         ordering_key=f'{participant.xid}:{conv.id}',
         new_statement_unlock_at=int(config.get('new_stmt_unlock_at', 10)),
@@ -3684,7 +3688,7 @@ def _preliminary_results_available(conv, phases):
             and _round_finished(conv, phases, 'informed_voting'))
 
 
-def _report_opinion_groups(zinvite, *, preview=False, filt=None):
+def _report_opinion_groups(conv, zinvite, *, preview=False, filt=None):
     if not zinvite or (filt and filt.excluded_pids):
         return []
     client = _polis_server_client()
@@ -3694,7 +3698,15 @@ def _report_opinion_groups(zinvite, *, preview=False, filt=None):
     texts = opinion_results.visible_statement_texts(
         client, zinvite, excluded_tids=filt.excluded_tids if filt else (),
     )
-    return opinion_results.opinion_groups(math, texts, preview=preview)
+    corrected = corrections(db.session, conv.id)
+    if corrected and zinvite == conv.phase6_polis_conversation_id:
+        # The two rounds use independent statement ids.
+        corrected = {
+            row.phase6_polis_statement_id: corrected[row.polis_statement_id]
+            for row in FeaturedStatement.query.filter_by(conversation_id=conv.id)
+            if row.polis_statement_id in corrected and row.phase6_polis_statement_id is not None
+        }
+    return opinion_results.opinion_groups(math, with_latest(texts, corrected), preview=preview)
 
 
 # A failed or slow read of an answer table is remembered for a short time, so that with
@@ -4020,6 +4032,11 @@ def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
         if rows is None:
             return None
         statements = meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
+        corrected = corrections(db.session, conv.id)
+        for item in statements:
+            revision = corrected.get(item['tid'])
+            if revision:
+                item.update(text=revision.latest, originalStatement=revision.original)
         if not statements:
             return {'statements': statements, 'counts': {}, 'math': None, 'math_failed': False}
         counts = client.get_phase6_vote_counts(
@@ -4373,7 +4390,7 @@ def _build_results_report_payload(
                 conv.polis_id, conv.phase6_polis_conversation_id,
                 p6_excluded_pids=sorted(result_filter.excluded_pids),
             )
-            groups = _report_opinion_groups(conv.phase6_polis_conversation_id, filt=result_filter)
+            groups = _report_opinion_groups(conv, conv.phase6_polis_conversation_id, filt=result_filter)
         # The cross table of two statements: full view only, and only in a consultation
         # large enough for breakdowns (spec_results-access.md). Otherwise it is not read.
         pairs_offered = bool(
@@ -4746,6 +4763,7 @@ def _similar_statement(conv: Conversation, text: str,
         # Rejected (hidden) statements are never compared, so never shown (B9-7).
         pending, approved, _hidden = result
         rows = [*approved, *pending]
+        corrected = corrections(db.session, conv.id)
         if derived_from is None:
             threshold = _similarity_setting('STATEMENT_DUPLICATE_MIN_SIMILARITY')
             wanted = None
@@ -4762,7 +4780,8 @@ def _similar_statement(conv: Conversation, text: str,
             if not isinstance(tid, int) or isinstance(tid, bool):
                 continue
             if wanted is None or tid in wanted:
-                candidates.append(similar_statements.Candidate(tid, str(row.get('txt') or '')))
+                wording = corrected[tid].latest if tid in corrected else str(row.get('txt') or '')
+                candidates.append(similar_statements.Candidate(tid, wording))
         return similar_statements.closest(text, candidates, threshold)
     except Exception as exc:  # noqa: BLE001 - advice only
         # The error's type only: a traceback could carry the draft or statement text.
@@ -4795,7 +4814,7 @@ def _statement_api_payload(
             text_by_id, meta_ids = _statement_text_and_meta(conv.polis_id)
         except PolisParticipantError as exc:
             raise StatementPreparationUnavailable() from exc
-        parent_text = text_by_id.get(derived_from)
+        parent_text = with_latest(text_by_id, corrections(db.session, conv.id)).get(derived_from)
         if parent_text is None:
             raise UnknownParentStatement(derived_from)
         if derived_from in meta_ids:
@@ -6203,6 +6222,9 @@ def _load_statement_buckets(conv: Conversation):
             result = PolisParticipantClient(
                 current_app.config['PARTICIAPI_BASE'],
             ).get_statements(conv.polis_id)
+            if result is not None:
+                # The fallback does not know moderation. It cannot authorize a correction.
+                result = tuple([{**row, 'unverified': True} for row in bucket] for bucket in result)
         except PolisParticipantError:
             result = None
     return result
@@ -6238,6 +6260,9 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
             'pending': pending, 'approved': approved, 'hidden': hidden,
         },
         featured_tids=featured_tids,
+        corrected=corrections(db.session, conv.id),
+        can_correct=bool(result and _can_organize(conv, _current_participant())
+                         and not any(row.get('unverified') for row in approved)),
         provenance_by_tid=_provenance_map(conv.id, all_tids),
         moderation_policy=resolved_moderation_policy(
             conversation=conv, upstream_strict=strict_moderation,
@@ -6311,6 +6336,8 @@ def _moderate_admin_statement_api_payload(
     conv_id: int, statement_id: int, body: dict,
 ) -> dict:
     conv = _require_mod_for_conv(conv_id)
+    # Serialize moderation with the approval check on a spelling correction.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     result, _strict = _load_admin_statement_sources(conv)
     if result is None:
         raise StatementModerationUpstreamFailed()
@@ -6517,6 +6544,12 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
             statement_text_by_tid.update(_statement_text_map(conv.polis_id))
         except PolisParticipantError:
             pass
+    approved = {}
+    if confirmed and _can_organize(conv, _current_participant()):
+        try:
+            approved = approved_texts(_polis_server_client().get_statements(conv.polis_id))
+        except (CorrectionNoOriginal, PolisServerError):
+            pass  # The list remains usable without the correction controls.
     return build_featured_workspace(
         conversation=conv,
         confirmed=confirmed,
@@ -6533,9 +6566,8 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
         lifecycle_link=_admin_client_link(conv.id),
         agreement_floor=_featured_agreement_floor(),
         agreement_mark_share=_featured_agreement_mark_share(),
-        # Correcting a text (#600): organizers and site admins, between the rounds.
-        correction_closed=(closed_reason(conv) if _can_organize(conv, _current_participant())
-                           else 'not_organizer'),
+        corrected=corrections(db.session, conv.id),
+        correctable_tids=set(approved),
     )
 
 
@@ -6599,42 +6631,40 @@ def _select_admin_featured_api_payload(
     }
 
 
-def _correct_admin_featured_text_api_payload(conv_id: int, featured_id: int, text: str) -> dict:
-    """Correct a featured statement's text between the voting rounds (#600). Organizers
-    and site admins only (owner B10-4). The conversation row is locked, so a phase change
-    cannot land between the window check and the write."""
+def _correct_admin_statement_text_api_payload(
+    conv_id: int, text: str, *, statement_id: int | None, featured_id: int | None,
+) -> dict:
+    """One correction command for the Statements page and the featured shortcut (#757)."""
     conv = _require_organizer_for_conv(conv_id)
     conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
-    selection = FeaturedStatement.query.filter_by(
-        id=featured_id, conversation_id=conv.id,
-    ).first_or_404()
+    selections = FeaturedStatement.query.filter_by(conversation_id=conv.id).with_for_update()
+    if featured_id is not None:
+        selection = selections.filter_by(id=featured_id).first_or_404()
+        statement_id = selection.polis_statement_id
+    else:
+        selection = selections.filter_by(polis_statement_id=statement_id).first()
+
+    # Particiapi presents every row as approved. Only the moderation source is authoritative.
+    try:
+        approved = approved_texts(_polis_server_client().get_statements(conv.polis_id))
+    except PolisServerError as exc:
+        raise CorrectionNoOriginal() from exc
     actor = _current_participant()
-
-    def live_text():
-        try:
-            return _statement_text_map(conv.polis_id).get(selection.polis_statement_id)
-        except PolisParticipantError:
-            return None
-
-    changed = correct_featured_text(
-        conversation=conv, selection=selection, text=text,
+    changed = correct_statement(
+        conversation=conv, statement_id=statement_id, selection=selection, text=text,
         actor_participant_id=actor.id if actor else None,
-        session=db.session, live_text=live_text,
+        session=db.session, approved=approved,
         audit=lambda: record_audit(
-            'featured.correct', conv_id=conv.id, target_type='featured',
-            target_id=selection.id, statement_id=selection.polis_statement_id,
+            moderation_log.CORRECTION, conv_id=conv.id, target_type='statement',
+            target_id=statement_id, statement_id=statement_id,
         ),
     )
     return {
-        'featuredId': selection.id,
-        'statementId': selection.polis_statement_id,
-        'text': selection.statement_text,
+        'featuredId': selection.id if selection else None,
+        'statementId': statement_id,
+        'text': text,
         'changed': changed,
-        'links': {
-            'featured': url_for(
-                'api_v1.get_admin_featured_statements', conversation_id=conv.id,
-            ),
-        },
+        'links': {'featured': url_for('api_v1.get_admin_featured_statements', conversation_id=conv.id)},
     }
 
 
@@ -7142,7 +7172,7 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     meta_statements = meta_by_group = None
     if initial_filter is not None:
         initial_groups = _report_opinion_groups(
-            conv.polis_id, preview=True, filt=initial_filter,
+            conv, conv.polis_id, preview=True, filt=initial_filter,
         )
         # This route is for organizers and site admins only (checked above), so the
         # per-group table of the meta statements is part of the preview (#322; owner,
@@ -7153,7 +7183,7 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     informed_groups = []
     if informed_filter is not None:
         informed_groups = _report_opinion_groups(
-            conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
+            conv, conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
         )
     payload = build_results_report(
         conversation=conv,
@@ -7651,7 +7681,9 @@ def _delete_local_conversation(conv: Conversation) -> None:
 def _admin_flag_queue_model(conv: Conversation):
     return build_admin_flag_queue(
         conversation=conv,
-        read_statement_texts=lambda: _statement_text_map(conv.polis_id),
+        read_statement_texts=lambda: with_latest(
+            _statement_text_map(conv.polis_id), corrections(db.session, conv.id),
+        ),
         statement_read_errors=(PolisParticipantError,),
         category_labels=_FLAG_CATEGORY_LABELS,
     )
@@ -7743,9 +7775,8 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
              if any(event.operation in (moderation_log.STATEMENT_DECISION,
                                         moderation_log.CORRECTION) for event in events)
              else {})
-    corrected_by_tid = (corrections(db.session, conv.id)
-                        if any(event.operation == moderation_log.CORRECTION for event in events)
-                        else {})
+    if texts:
+        texts = with_latest(texts, corrections(db.session, conv.id))
 
     rows = []
     for event in events:
@@ -7778,9 +7809,7 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             row['action'] = moderation_log.CORRECTION_ACTION
             row['statement_id'] = moderation_log.corrected_statement(event)
             # The corrected wording, where this reader may see the statement at all.
-            if texts.get(row['statement_id']) is not None:
-                corrected = corrected_by_tid.get(row['statement_id'])
-                row['statement_text'] = corrected.latest if corrected else texts[row['statement_id']]
+            row['statement_text'] = texts.get(row['statement_id'])
         elif event.operation == moderation_log.POLICY_CHANGE:
             row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
@@ -7892,14 +7921,13 @@ def _init_phase6(conv) -> tuple[bool, str]:
 
 
 def _norm(text) -> str:
-    """Case/space-insensitive key for matching statement text across systems. A featured
-    correction refuses a text with the key of another featured statement (#600)."""
+    """Case/space-insensitive key shared with the correction history (#757)."""
     return match_key(text)
 
 
 def _sync_phase6_featured(conv) -> tuple[bool, str]:
     """Reconcile an ALREADY-initialised Phase 6 round with the CURRENT confirmed
-    featured set, preserving votes (#175). Statements are matched by text:
+    featured set, preserving votes (#175). Match the stored id, then its wording history (#757):
 
     - featured but missing from round 6        → add_seed_return_id (new)
     - featured but hidden in round 6           → moderate(+1) to restore
@@ -7922,20 +7950,15 @@ def _sync_phase6_featured(conv) -> tuple[bool, str]:
     client = _polis_server_client()
     featured = (FeaturedStatement.query
                 .filter_by(conversation_id=conv.id, confirmed_by_admin=True).all())
-    featured_by_text = {_norm(fs.statement_text): fs
-                        for fs in featured if _norm(fs.statement_text)}
-    n_texts = sum(1 for fs in featured if _norm(fs.statement_text))
-    if len(featured_by_text) < n_texts:                # last-write-wins collapsed duplicates
-        current_app.logger.warning(
-            'Round 6 re-sync: %d featured statements collapsed to %d distinct texts '
-            '(duplicates) for conv %s — some may be skipped.', n_texts,
-            len(featured_by_text), conv.slug)
-
     rows = client.get_statements(round6)   # None if stats DB unconfigured OR the read failed
 
     added = restored = removed = 0
     try:
         if rows is not None:
+            try:
+                featured_by_text = informed_seed_keys(db.session, conv.id, featured, rows)
+            except CorrectionDuplicate:
+                return False, 'Ambiguous informed-vote wording. No statements were changed.'
             pending, approved, hidden = rows
             live_tid   = {_norm(s['txt']): s['tid'] for s in approved + pending}
             hidden_tid = {_norm(s['txt']): s['tid'] for s in hidden}
@@ -7966,6 +7989,15 @@ def _sync_phase6_featured(conv) -> tuple[bool, str]:
             # Stats DB genuinely not configured — add side only (cannot read round 6 to
             # hide removed statements). Only seed featured statements with no local
             # mapping (i.e. genuinely new ones); warn about the limitation.
+            # A corrected re-selection might already have a hidden seed and responses.
+            # Never create a second one without checking the earlier wordings.
+            unmapped = {fs.polis_statement_id for fs in featured
+                        if fs.phase6_polis_statement_id is None}
+            if unmapped and StatementRevision.query.filter(
+                StatementRevision.conversation_id == conv.id,
+                StatementRevision.polis_statement_id.in_(unmapped),
+            ).first() is not None:
+                return False, 'The stats database is needed to verify earlier statement wording.'
             for fs in featured:
                 if fs.phase6_polis_statement_id is None and _norm(fs.statement_text):
                     fs.phase6_polis_statement_id = client.add_seed_return_id(
@@ -9290,7 +9322,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_featured=_admin_featured_api_payload,
         select_admin_featured=_select_admin_featured_api_payload,
         remove_admin_featured=_remove_admin_featured_api_payload,
-        correct_admin_featured_text=_correct_admin_featured_text_api_payload,
+        correct_admin_statement_text=_correct_admin_statement_text_api_payload,
         set_admin_featured_argument=_set_admin_featured_argument_api_payload,
         delete_admin_featured_argument=_delete_admin_featured_argument_api_payload,
         advance_admin_phase=_advance_admin_phase_api_payload,

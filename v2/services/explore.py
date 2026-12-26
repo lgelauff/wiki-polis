@@ -517,6 +517,7 @@ def space_by_family(statements: list[dict], families: dict | None,
 def build_explore_state(
     *,
     statements_payload: dict,
+    corrected: dict | None = None,
     participant_payload: dict,
     ordering_key: str,
     new_statement_unlock_at: int,
@@ -551,6 +552,12 @@ def build_explore_state(
     as of the export; nothing extra is logged for that.
     """
     statements = normalise_statements(statements_payload)
+    # The current card and the list of earlier answers share these fresh projections.
+    if corrected:
+        for statement in statements:
+            revision = corrected.get(statement['id'])
+            if revision:
+                statement['text'] = revision.latest
     voted = {int(value) for value in participant_payload.get('votes', [])}
     authored = {int(value) for value in participant_payload.get('statements', [])}
 

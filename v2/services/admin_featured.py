@@ -60,8 +60,11 @@ def build_featured_workspace(
     statement_text_by_tid,
     recommendation: int, self_link: str, lifecycle_link: str,
     agreement_floor: int = 10, agreement_mark_share: float = 0.7,
-    correction_closed: str | None = 'not_organizer',
+    corrected: dict, correctable_tids: set[int],
 ) -> dict:
+    def wording(tid, fallback):
+        return corrected[tid].latest if tid in corrected else fallback
+
     def provenance(tid: int):
         row = provenance_by_tid.get(tid)
         return None if row is None else {
@@ -77,7 +80,9 @@ def build_featured_workspace(
         selected.append({
             'featuredId': row.id,
             'statementId': row.polis_statement_id,
-            'text': row.statement_text or statement_text_by_tid.get(row.polis_statement_id),
+            'text': wording(row.polis_statement_id, row.statement_text or
+                            statement_text_by_tid.get(row.polis_statement_id)),
+            'canCorrect': row.polis_statement_id in correctable_tids,
             'systemSuggested': bool(row.suggested_by_system),
             'hidden': row.polis_statement_id in hidden_tids,
             'provenance': provenance(row.polis_statement_id),
@@ -108,7 +113,7 @@ def build_featured_workspace(
         split = percent is not None
         projected_candidates.append({
             'statementId': int(row['tid']),
-            'text': str(row.get('text') or ''),
+            'text': wording(int(row['tid']), str(row.get('text') or '')),
             'seed': bool(row.get('is_seed')),
             'votes': {
                 'agree': agree if split else None,
@@ -141,9 +146,8 @@ def build_featured_workspace(
             'agreementFloor': agreement_floor,
             'agreementMarkShare': agreement_mark_share,
         },
-        # Correcting a statement's text (#600): organizers and site admins, between the
-        # voting rounds and before the informed vote exists.
-        'capabilities': {'manage': True, 'correctText': correction_closed is None},
+        # The organizer also needs verified approval on the individual statement (#757).
+        'capabilities': {'manage': True, 'correctText': bool(correctable_tids)},
         'links': {'self': self_link, 'lifecycle': lifecycle_link},
     }
 

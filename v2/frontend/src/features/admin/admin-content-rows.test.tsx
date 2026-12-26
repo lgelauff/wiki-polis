@@ -35,14 +35,14 @@ function statement(id: number, moderation: Statement['moderation']): Statement {
   };
 }
 
-function serveWorkspace(lists: {pending?: Statement[]; approved?: Statement[]; hidden?: Statement[]}) {
+function serveWorkspace(lists: {pending?: Statement[]; approved?: Statement[]; hidden?: Statement[]}, correctText = false) {
   server.use(http.get(STATEMENTS_URL, () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     statements: {pending: lists.pending ?? [], approved: lists.approved ?? [], hidden: lists.hidden ?? []},
     moderationPolicy: {mode: 'moderate', newStatements: 'pending', available: true},
     dataAvailability: {statements: true},
     seeding: {allowed: true, lockReason: null, maxStatementsPerImport: 20, maxCharactersPerStatement: 280},
-    capabilities: {moderate: true, seed: true},
+    capabilities: {moderate: true, seed: true, correctText},
     links: {self: STATEMENTS_URL, lifecycle: '/admin/conversations/7'},
   }})));
   server.use(http.put(url('/api/v1/admin/conversations/7/statements/:statementId/moderation'),
@@ -78,6 +78,7 @@ test('a Statements row shows its number as a muted suffix', async () => {
   const number = within(rowOf(12)).getByText('#13', {exact: false});
   expect(number).toHaveClass('admin-row__suffix');
   expect(number.textContent?.trim()).toBe('#13');
+  expect(screen.queryByText(m('featured-correct-button'))).toBeNull();
 });
 
 test('a moderation action keeps focus on the list and says what it did', async () => {
@@ -404,4 +405,33 @@ test('marking the fourth meta statement shows the note without a reload', async 
   expect(document.querySelector('.admin-note')).toBeNull();
   fireEvent.click(toggleOf(12));
   await waitFor(() => expect(metaNote(4)).toBeVisible());
+});
+
+
+test('an organizer can correct an approved nonfeatured statement in place', async () => {
+  const row = statement(12, 'approved');
+  serveWorkspace({approved: [row], pending: [statement(14, 'pending')]}, true);
+  const sent: unknown[] = [];
+  server.use(http.put(url('/api/v1/admin/conversations/7/statements/12/text'), async ({request}) => {
+    sent.push({body: await request.json(), token: request.headers.get('X-CSRFToken')});
+    row.text = 'Corrected text.';
+    return HttpResponse.json({data: {statementId: 12, featuredId: null, text: row.text, changed: true}});
+  }));
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+
+  const name = `${m('featured-correct-button')} — #13`;
+  fireEvent.click(await screen.findByRole('button', {name}, {timeout: 10_000}));
+  const field = screen.getByRole('textbox', {name: m('featured-correct-label', 13)});
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue('Statement text 12.');
+  fireEvent.change(field, {target: {value: ' Corrected text. '}});
+  fireEvent.click(within(rowOf(12)).getByRole('button', {name: m('admin-save')}));
+  await waitFor(() => expect(field).not.toBeInTheDocument());
+  expect(await screen.findByText('Corrected text.')).toBeVisible();
+  expect(sent).toEqual([{body: {text: 'Corrected text.'}, token: 't'}]);
+  await waitFor(() => expect(screen.getByRole('button', {name})).toHaveFocus());
+
+  fireEvent.click(screen.getByRole('button', {name: new RegExp(m('admin-moderation-state-unmoderated'))}));
+  expect(await screen.findByText('Statement text 14.')).toBeVisible();
+  expect(screen.queryByText(m('featured-correct-button'))).toBeNull();
 });

@@ -16,14 +16,14 @@ def build_statement_workspace(
     provenance_by_tid: dict, moderation_policy: str | None,
     statements_available: bool, seed_lock_reason: str | None,
     max_import_rows: int, max_statement_characters: int,
-    self_link: str, lifecycle_link: str,
+    self_link: str, lifecycle_link: str, corrected: dict, can_correct: bool,
 ) -> dict:
     def project(row: dict, status: str) -> dict:
         tid = int(row['tid'])
         provenance = provenance_by_tid.get(tid)
         return {
             'id': tid,
-            'text': str(row.get('txt') or ''),
+            'text': corrected[tid].latest if tid in corrected else str(row.get('txt') or ''),
             'moderation': status,
             'seed': bool(row.get('is_seed')),
             'meta': bool(row.get('is_meta')),
@@ -74,6 +74,7 @@ def build_statement_workspace(
         },
         'capabilities': {
             'moderate': statements_available,
+            'correctText': can_correct,
             'seed': seed_lock_reason is None,
         },
         'links': {'self': self_link, 'lifecycle': lifecycle_link},

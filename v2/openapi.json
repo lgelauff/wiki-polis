@@ -1453,20 +1453,37 @@
         "503": {"description": "Statement verification unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/conversations/{conversationId}/statements/{statementId}/text": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "statementId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 0}}],
+      "put": {
+        "operationId": "putAdminStatementText",
+        "summary": "Correct spelling or grammar in an approved statement (#757)",
+        "description": "Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextRequest"}}}},
+        "responses": {
+          "200": {"description": "Correction receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextResponse"}}}},
+          "400": {"description": "Text missing, empty or over 280 characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Not an organizer of this consultation or a site admin", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Consultation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "Statement no longer approved (correction_closed), or text already used (duplicate_statement)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Approval or original text unavailable (verification_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/featured-selections/{featuredId}/text": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "featuredId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "put": {
         "operationId": "putAdminFeaturedText",
-        "summary": "Correct a typo in a featured statement between the voting rounds (#600)",
-        "description": "Organizers and site admins only. Only between the rounds (Featured selection or Cleanup, no voting round open) and before the informed-vote round exists; otherwise 409 correction_closed with details.reason. A text equal (ignoring case and surrounding space) to another featured statement's is refused with 409 duplicate_statement. 503 verification_unavailable when the first correction cannot read the statement's round-1 text. The round-1 text in the voting service is never written. Each correction is kept with who and when.",
+        "summary": "Correct spelling or grammar in an approved featured statement (#757)",
+        "description": "Organizers and site admins only. Correct an approved statement in any phase. Keeps every revision and every prior response. Never edits the voting service or a stored report version.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextRequest"}}}},
         "responses": {
           "200": {"description": "Correction receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedTextResponse"}}}},
           "400": {"description": "Text missing, empty or over 280 characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Not an organizer of this consultation or a site admin", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Featured selection not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "409": {"description": "Not between the voting rounds (correction_closed), or the text duplicates another featured statement (duplicate_statement)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "503": {"description": "The round-1 text could not be read for the first correction (verification_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "409": {"description": "Statement no longer approved (correction_closed), or text already used (duplicate_statement)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Approval or original text unavailable (verification_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -1659,7 +1676,7 @@
       "AdminFeaturedSelectionResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "changed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedRemovalResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "removed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "removed": {"type": "boolean", "const": true}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedTextRequest": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string", "minLength": 1}}},
-      "AdminFeaturedTextResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "text", "changed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": "string"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
+      "AdminFeaturedTextResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["featuredId", "statementId", "text", "changed", "links"], "additionalProperties": false, "properties": {"featuredId": {"type": ["integer", "null"], "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": "string"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedArgumentRequest": {"type": "object", "required": ["hidden"], "additionalProperties": false, "properties": {"hidden": {"type": "boolean"}}},
       "AdminFeaturedArgumentResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["argumentId", "hidden", "changed", "links"], "additionalProperties": false, "properties": {"argumentId": {"type": "integer", "minimum": 1}, "hidden": {"type": "boolean"}, "changed": {"type": "boolean"}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
       "AdminFeaturedArgumentDeletionResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["argumentId", "featuredId", "deleted", "links"], "additionalProperties": false, "properties": {"argumentId": {"type": "integer", "minimum": 1}, "featuredId": {"type": "integer", "minimum": 1}, "deleted": {"type": "boolean", "const": true}, "links": {"type": "object", "required": ["featured"], "additionalProperties": false, "properties": {"featured": {"type": "string"}}}}}}},
@@ -1670,10 +1687,11 @@
         "dataAvailability": {"type": "object", "required": ["candidates"], "additionalProperties": false, "properties": {"candidates": {"type": "boolean"}}},
         "phase": {"type": "object", "required": ["argumentMappingActive", "informedVotingLive"], "additionalProperties": false, "properties": {"argumentMappingActive": {"type": "boolean"}, "informedVotingLive": {"type": "boolean"}}},
         "guidance": {"type": "object", "required": ["recommendedCount", "note", "agreementFloor", "agreementMarkShare"], "additionalProperties": false, "properties": {"recommendedCount": {"type": "integer", "minimum": 1}, "note": {"type": "string"}, "agreementFloor": {"type": "integer", "minimum": 1}, "agreementMarkShare": {"type": "number", "minimum": 0, "maximum": 1}}},
-        "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists."}}},
+        "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "Organizers and site admins may correct a selected statement with verified approval."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminFeaturedSelection": {"type": "object", "required": ["featuredId", "statementId", "text", "systemSuggested", "hidden", "provenance", "arguments"], "additionalProperties": false, "properties": {
+        "canCorrect": {"type": "boolean", "description": "The caller may correct this verified approved statement."},
         "featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": ["string", "null"]}, "systemSuggested": {"type": "boolean"}, "hidden": {"type": "boolean", "description": "Hidden in Explore. Retained for moderation only."}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
         "arguments": {"type": "array", "items": {"type": "object", "required": ["id", "side", "body", "proposerPseudonym", "hidden", "createdAt"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "side": {"type": "string", "enum": ["pro", "con"]}, "body": {"type": "string"}, "proposerPseudonym": {"type": ["string", "null"]}, "hidden": {"type": "boolean"}, "createdAt": {"type": ["string", "null"], "format": "date-time"}}}}
       }},
@@ -1688,7 +1706,7 @@
         "moderationPolicy": {"type": "object", "required": ["mode", "newStatements", "available"], "additionalProperties": false, "properties": {"mode": {"type": ["string", "null"], "enum": ["moderate", "auto_approve", null]}, "newStatements": {"type": ["string", "null"], "enum": ["pending", "approved", null]}, "available": {"type": "boolean"}}},
         "dataAvailability": {"type": "object", "required": ["statements"], "additionalProperties": false, "properties": {"statements": {"type": "boolean"}}},
         "seeding": {"type": "object", "required": ["allowed", "lockReason", "maxStatementsPerImport", "maxCharactersPerStatement"], "additionalProperties": false, "properties": {"allowed": {"type": "boolean"}, "lockReason": {"type": ["string", "null"]}, "maxStatementsPerImport": {"type": "integer", "minimum": 1}, "maxCharactersPerStatement": {"type": "integer", "minimum": 1}}},
-        "capabilities": {"type": "object", "required": ["moderate", "seed"], "additionalProperties": false, "properties": {"moderate": {"type": "boolean"}, "seed": {"type": "boolean"}}},
+        "capabilities": {"type": "object", "required": ["moderate", "seed"], "additionalProperties": false, "properties": {"moderate": {"type": "boolean"}, "seed": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "This organizer or site admin can correct approved statements."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminStatement": {"type": "object", "required": ["id", "text", "moderation", "seed", "meta", "hasResponses", "featured", "votes", "provenance"], "additionalProperties": false, "properties": {
@@ -3434,6 +3452,7 @@
         "required": ["statement", "tally"],
         "additionalProperties": false,
         "properties": {
+          "originalStatement": {"type": "string", "description": "Original wording, only on corrected meta statements."},
           "statement": {"type": "string"},
           "tally": {"$ref": "#/components/schemas/VoteTally"}
         }

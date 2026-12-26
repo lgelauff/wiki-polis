@@ -4,7 +4,7 @@ One rule for the log page and for the count on About, so the two never disagree.
 
 Listed: bans and unbans; a moderator's decision on one statement; as one line, an
 organizer's change of the moderation setting that approved waiting statements at once; and
-an organizer's correction of a featured statement's text (#600; who, which, when); a site
+an organizer's correction of an approved statement's text (#757; who, which, when); a site
 admin's regeneration of the published report (#759; who and when).
 Never listed: the decision taken when a statement is created. Its audit row names the
 statement's author as the acting account, so listing it would say who wrote what.
@@ -67,7 +67,7 @@ def _count(value) -> int:
 
 
 def corrected_statement(event: AuditEvent) -> int | None:
-    """The number of the featured statement a correction changed (#600)."""
+    """The number of the statement a correction changed (#757)."""
     try:
         return int((event.detail or {}).get('statement_id'))
     except (TypeError, ValueError):

@@ -106,6 +106,7 @@ test('a share the server withheld says so, with the floor it sent', async () => 
 
 /** Correcting a typo in a selected statement (#600). */
 const selectedRow = {
+  canCorrect: true,
   featuredId: 5, statementId: 11, text: 'We shoud meet less.', hidden: false, systemSuggested: false,
   provenance: null, arguments: [],
 };
@@ -155,13 +156,13 @@ test('cancelling a correction returns focus to its button', async () => {
   await waitFor(() => expect(screen.getByRole('button', {name: /featured-correct-button/})).toHaveFocus());
 });
 
-test('a correction refused because a round started says so at the field and keeps the text', async () => {
+test('a correction refused because approval changed says so at the field and keeps the text', async () => {
   serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: true}});
   server.use(http.put(TEXT_URL, () => {
-    // The round started meanwhile: from now on the workspace no longer offers correcting.
+    // Approval changed meanwhile: from now on the workspace no longer offers correcting.
     serve({...workspace([]), selected: [selectedRow], capabilities: {manage: true, correctText: false}});
     return HttpResponse.json(
-      {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'voting_round_open'}}}, {status: 409},
+      {error: {code: 'correction_closed', message: 'SERVER ENGLISH', details: {reason: 'not_approved'}}}, {status: 409},
     );
   }));
   renderAsQqx();

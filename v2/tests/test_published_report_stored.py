@@ -264,3 +264,25 @@ def test_the_stored_copy_lists_the_statements_saved_at_publication(
         assert [row['statementId'] for row in served['statements']] == [1, 2, 3]
     finally:
         app_module._invalidate_phase6_results_cache()
+
+
+def test_correction_after_publication_keeps_the_stored_version_until_regeneration(
+    admin_client, conversation,
+):
+    _publish(admin_client, conversation)
+    before = _report(admin_client)
+    original = PublishedReport.query.one()
+    with _polis():
+        response = admin_client.put(
+            f'/api/v1/admin/conversations/{conversation.id}/statements/1/text',
+            json={'text': 'One.'},
+        )
+    assert response.status_code == 200
+    assert _report(admin_client)['statements'] == before['statements']
+    with _polis():
+        assert admin_client.post(REGENERATE).status_code == 200
+    latest = _report(admin_client)
+    row = next(item for item in latest['statements'] if item['statementId'] == 1)
+    assert (row['originalStatement'], row['statement']) == ('One', 'One.')
+    assert _tallies(latest) == _tallies(before)
+    assert original.full_payload['statements'][0]['statement'] == 'One'

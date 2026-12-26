@@ -195,6 +195,19 @@ off-topic or duplicate statements. **Consequences either way:** over-moderating 
 the opinion map toward your own framing and loses real perspectives; under-moderating
 lets abuse and noise degrade the data. When in doubt, leave a non-abusive statement in.
 
+### Correcting spelling and grammar
+
+Organizers and site admins can open **Content → Statements**, choose the approved
+list and use **Correct text** in any phase. Featured statements also have this
+action in the featured list. Use **Suggest different wording** for a change of meaning.
+If the service cannot verify approval, wait for it to recover before saving.
+
+Each correction keeps the original wording, earlier changes and every response.
+Live pages show the latest wording. The moderation log records who made the
+correction and when. A report shows the original and corrected words together.
+A published version stays as issued. Only a site admin can regenerate the report
+to include later corrections, and the previous version remains on file.
+
 ## 5. Read the results
 
 The algorithm reduces the (mostly empty) vote matrix with PCA and clusters participants
