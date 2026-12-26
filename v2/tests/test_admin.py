@@ -1284,6 +1284,7 @@ def test_publish_final_report_snapshots_phase6_filter(admin_client, conv):
     assert conv.closed_at is not None
     assert conv.report_filter_snapshot == {
         'excluded_tids': [42], 'excluded_pids': [],
+        'explore_filter': {'excluded_tids': [42], 'excluded_pids': []},
         'explore_meta': {'statements': [], 'counts': [], 'groups': None},
     }
 

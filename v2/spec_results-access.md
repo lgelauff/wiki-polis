@@ -22,6 +22,23 @@ The public report includes eligible percentages and cross-round shifts. Statemen
 
 Results are aggregate. They contain no voter pseudonyms, individual votes or membership lists. A personal results view belongs only to the participant it describes.
 
+## Hidden featured statements
+
+A rejection in Explore also excludes the corresponding informed-vote statement.
+Proto matches the two by the stored featured selection, since each Polis conversation
+assigns its own statement numbers. A statement hidden in either round stays out of
+the informed tallies, answer tables, arguments and opinion group descriptions.
+Preliminary results and both previews use current decisions. Approving a statement
+again restores its existing responses and arguments.
+
+Publication and regeneration require a successful moderation read for each reported
+round. An unavailable read stops the operation with a retryable error. The report
+stores the Explore exclusions separately from the informed exclusions. Subsequent
+moderation leaves the published copy unchanged until a site admin regenerates it.
+If every featured selection is hidden in Explore, the report uses the approved
+non-meta Explore statements alone and omits Arguments and informed voting. The
+consultation retains its phase history.
+
 ## A participant's own answers
 
 Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10. From the Report phase on, the results mark a joined participant's own answers on the figures that participant may already see. The answers are read from the Polis database for that one request, by the participant's own subject for the consultation, and go into that response only: not into a cache shared between readers, the server-side session, a log, an audit entry or a stored report. A role alone gives no marks: an organizer or moderator who did not join, the site-admin preview and signed-out readers see the same figures without them. When the answers cannot be read, the results show without marks. While the report leaves any participant out of its figures (moderation), nobody gets marks: the app cannot tell from the excluded Polis participant numbers whether the reader is one of them, and a mark would sit on figures that do not count them. Opinion groups are not part of this view.

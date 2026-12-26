@@ -42,6 +42,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm.attributes import set_committed_value
+from werkzeug.exceptions import ServiceUnavailable
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
@@ -735,9 +736,9 @@ class Phase6ResultsFilter:
     """Moderation exclusions applied uniformly across all Phase 6 result surfaces.
 
     excluded_tids: Phase 6 Polis statement tids to suppress (statements hidden via
-      admin moderation after Phase 6 init, e.g. de-featured mid-round). Populated
-      from FeaturedStatement rows whose phase6_polis_statement_id has mod=-1 in the
-      Phase 6 Polis conversation.
+      admin moderation after Phase 6 init, e.g. de-featured mid-round), plus
+      the Phase 6 copies of hidden Explore statements. Each round numbers its
+      own statements. Explore-only reports use the same structure with Explore ids.
 
     excluded_pids: Polis participant pids to suppress (banned participants). Empty
       until issue #60 (ban participant) ships the admin UI; the field exists so
@@ -1049,7 +1050,7 @@ def _build_phase6_results(
 
 def _build_explore_results(
     conv, results_filter: 'Phase6ResultsFilter | None' = None,
-    listed_tids: 'list[int] | None' = None,
+    listed_tids: 'list[int] | None' = None, *, all_approved: bool = False,
 ) -> dict | None:
     """The report's results from the Explore round alone (#598).
 
@@ -1058,7 +1059,8 @@ def _build_explore_results(
     rules) and no 'p6'. ``results_filter`` holds the Explore round's exclusions.
 
     Which statements: on a route with an informed vote, the confirmed featured statements
-    (a preview before that round). On a route without one, every approved Explore
+    (a preview before that round). Without one or when all selections are hidden
+    (all_approved in the preview, listed_tids after publication), every approved Explore
     statement except the meta statements (#760, owner decision), or ``listed_tids``, the
     list saved when the report was published. A row that is also a confirmed featured
     statement keeps its ``fs_id``, so its arguments go with it; the others have ``fs_id``
@@ -1076,7 +1078,7 @@ def _build_explore_results(
     zinvite = conv.polis_id
     excluded_pids = list(filt.excluded_pids)
     client = _polis_server_client()
-    if not _route_has_phase(conv, 'informed_voting'):
+    if all_approved or listed_tids is not None or not _route_has_phase(conv, 'informed_voting'):
         if not zinvite:
             return None
         texts = _explore_statement_texts(conv)
@@ -1215,18 +1217,17 @@ def _attach_report_arguments(results: dict | None, *, per_side: int | None = _RE
         row['arguments'] = sides
 
 
-def _build_preview_results(conv, phases) -> dict | None:
-    """Preview the finished rounds and arguments available so far."""
-    initial_finished = _round_finished(conv, phases, 'submission')
+def _build_preview_results(conv, phases, initial_filter, informed_filter, all_hidden) -> dict | None:
+    """Preview using the same exclusions as the opinion group descriptions."""
     results = None
-    if _round_finished(conv, phases, 'informed_voting'):
+    if informed_filter is not None:
         results = _build_phase6_results(
-            conv, participation=None, results_filter=_current_phase6_results_filter(conv),
-            include_initial=initial_finished,
+            conv, participation=None, results_filter=informed_filter,
+            include_initial=initial_filter is not None,
         )
-    if results is None and initial_finished:
-        results = _build_explore_results(conv, _hidden_statements_filter(conv, conv.polis_id))
-    if _round_finished(conv, phases, 'argument_mapping'):
+    if results is None and initial_filter is not None:
+        results = _build_explore_results(conv, initial_filter, all_approved=all_hidden)
+    if not all_hidden and _round_finished(conv, phases, 'argument_mapping'):
         _attach_report_arguments(results)
     return results
 
@@ -1240,7 +1241,7 @@ def _read_hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFi
     except Exception:
         current_app.logger.exception('Could not build the report filter for %s', conv.slug)
         return None
-    if rows is None:
+    if not (isinstance(rows, tuple) and len(rows) == 3):
         return None
     return _hidden_filter_from_statement_rows(rows)
 
@@ -1255,30 +1256,66 @@ def _hidden_filter_from_statement_rows(rows) -> Phase6ResultsFilter:
 
 
 def _hidden_statements_filter(conv, zinvite: str | None) -> Phase6ResultsFilter:
-    """Best-effort moderation filter for existing preview and informed-round callers."""
-    return _read_hidden_statements_filter(conv, zinvite) or Phase6ResultsFilter.empty()
+    """Live reads keep the local preview in setups without a moderation database."""
+    filt = _read_hidden_statements_filter(conv, zinvite)
+    if filt is None and zinvite and current_app.config.get('POLIS_DATABASE_URL'):
+        abort(503, description='Statement moderation data is temporarily unavailable. Try again.')
+    return filt or Phase6ResultsFilter.empty()
 
 
-def _current_phase6_results_filter(conv) -> Phase6ResultsFilter:
-    """Build the current moderation filter for Phase 6 report surfaces."""
-    return _hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+def _all_featured_hidden(conv, explore: Phase6ResultsFilter | None) -> bool:
+    """Distinguish a hidden selection from no selection yet."""
+    if not explore or not explore.excluded_tids:
+        return False
+    selected = FeaturedStatement.query.filter_by(conversation_id=conv.id, confirmed_by_admin=True)
+    tids = {tid for tid, in selected.with_entities(FeaturedStatement.polis_statement_id)}
+    return bool(tids) and tids <= explore.excluded_tids
+
+
+def _combined_phase6_filter(conv, explore, informed) -> Phase6ResultsFilter:
+    """Carry Explore moderation over by the saved mapping, never by id equality or text."""
+    if not explore.excluded_tids:
+        return informed
+    mappings = db.session.query(FeaturedStatement.phase6_polis_statement_id).filter(
+        FeaturedStatement.conversation_id == conv.id,
+        FeaturedStatement.polis_statement_id.in_(explore.excluded_tids),
+        FeaturedStatement.phase6_polis_statement_id.isnot(None),
+    )
+    return dataclasses.replace(
+        informed, excluded_tids=informed.excluded_tids.union(tid for tid, in mappings),
+    )
+
+
+def _current_phase6_results_filter(conv, explore=None) -> Phase6ResultsFilter:
+    if not conv.phase6_polis_conversation_id:
+        return Phase6ResultsFilter.empty()
+    return _combined_phase6_filter(
+        conv, explore or _hidden_statements_filter(conv, conv.polis_id),
+        _hidden_statements_filter(conv, conv.phase6_polis_conversation_id),
+    )
 
 
 def _snapshot_report_filter(conv) -> Phase6ResultsFilter:
-    if not _route_has_phase(conv, 'informed_voting'):
-        filt = _read_hidden_statements_filter(conv, conv.polis_id)
-        texts = _explore_statement_texts(conv, cached=False) if filt is not None else None
-        if filt is None or texts is None:
-            abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
-        # The statements the report lists, saved with it (#760): moderation in Polis after
-        # publication leaves the published list as it was.
+    explore = _read_hidden_statements_filter(conv, conv.polis_id)
+    if explore is None:
+        abort(503, description='Explore moderation data is temporarily unavailable. Try publishing again.')
+    all_hidden = _all_featured_hidden(conv, explore)
+    if all_hidden or not _route_has_phase(conv, 'informed_voting'):
+        texts = _explore_statement_texts(conv, cached=False)
+        if texts is None:
+            abort(503, description='Explore statements are temporarily unavailable. Try publishing again.')
+        # Save the report's source, not a change to the consultation's phase route.
         conv.report_filter_snapshot = {
-            'round': 'submission', **filt.to_snapshot(),
-            'listed_tids': sorted(_listed_explore_tids(texts, filt)),
+            'round': 'submission', **explore.to_snapshot(),
+            'listed_tids': sorted(_listed_explore_tids(texts, explore)),
+            **({'all_featured_hidden': True} if all_hidden else {}),
         }
-        return filt
-    filt = _current_phase6_results_filter(conv)
-    conv.report_filter_snapshot = filt.to_snapshot()
+        return explore
+    informed = _read_hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+    if informed is None:
+        abort(503, description='Informed vote moderation data is temporarily unavailable. Try publishing again.')
+    filt = _combined_phase6_filter(conv, explore, informed)
+    conv.report_filter_snapshot = {**filt.to_snapshot(), 'explore_filter': explore.to_snapshot()}
     return filt
 
 
@@ -3777,7 +3814,7 @@ def _report_contributions(conv) -> dict:
     # The saved filter numbers the Explore round when it was saved for that round, and
     # the informed round otherwise.
     explore_round = snapshot.get('round') == 'submission'
-    explore_pids = saved.excluded_pids if explore_round else frozenset()
+    explore = _explore_report_filter(snapshot) or Phase6ResultsFilter.empty()
     informed = Phase6ResultsFilter.empty() if explore_round else saved
     client = _polis_server_client()
 
@@ -3805,13 +3842,15 @@ def _report_contributions(conv) -> dict:
                 'published': sum(1 for row in [*approved, *pending] if not row.get('is_meta')),
                 'unpublished': sum(1 for row in hidden if not row.get('is_meta')),
             }
-            initial = _responses(conv.polis_id, _published_tids(rows), explore_pids)
-        p6 = conv.phase6_polis_conversation_id
+            initial = _responses(conv.polis_id, _published_tids(rows, explore.excluded_tids),
+                                 explore.excluded_pids)
+        p6 = None if explore_round else conv.phase6_polis_conversation_id
         p6_rows = _statement_rows(p6)
         arguments = (
             db.session.query(db.func.count(Argument.id))
             .join(FeaturedStatement, Argument.featured_statement_id == FeaturedStatement.id)
-            .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False))
+            .filter(FeaturedStatement.conversation_id == conv.id, Argument.hidden.is_(False),
+                    FeaturedStatement.polis_statement_id.notin_(explore.excluded_tids))
             .scalar()
         )
         return {
@@ -3825,7 +3864,8 @@ def _report_contributions(conv) -> dict:
             },
         }
     return _phase6_agg_cached(
-        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id), _read,
+        ('contributions', conv.id, conv.polis_id, conv.phase6_polis_conversation_id,
+         explore, informed, explore_round), _read,
         cacheable=lambda value: value['statements'] is not None,
     )
 
@@ -4030,16 +4070,15 @@ def _report_meta_statements(conv, *, excluded_pids, by_group: bool, banded: bool
 
 
 def _explore_report_filter(snapshot) -> Phase6ResultsFilter | None:
-    """The Explore filter saved at publication, or None when the snapshot is not Explore's.
-
-    Only an Explore-round snapshot holds Explore statement ids and Explore pids. On a route
-    with informed voting the snapshot is the informed round's filter, whose pids number a
-    different Polis conversation, so none of it applies to the Explore counts. No Explore
-    participant exclusion is saved there (nothing excludes Explore participants until bans,
-    #60), so those counts leave no one out.
+    """Explore and informed statement and participant ids belong to distinct rounds.
+    Older informed snapshots did not save the Explore filter.
     """
-    if isinstance(snapshot, dict) and snapshot.get('round') == 'submission':
+    if not isinstance(snapshot, dict):
+        return None
+    if snapshot.get('round') == 'submission':
         return Phase6ResultsFilter.from_snapshot(snapshot)
+    if 'explore_filter' in snapshot:
+        return Phase6ResultsFilter.from_snapshot(snapshot['explore_filter'])
     return None
 
 
@@ -4302,7 +4341,9 @@ def _build_results_report_payload(
     would leave it, with no participation and as an organizer.
     """
     slug = conv.slug
-    informed_in_route = _route_has_phase(conv, 'informed_voting')
+    snapshot = conv.report_filter_snapshot if isinstance(conv.report_filter_snapshot, dict) else {}
+    all_hidden = bool(conv.closed_at and snapshot.get('all_featured_hidden'))
+    informed_in_route = not all_hidden and _route_has_phase(conv, 'informed_voting')
     full_view = participation is not None or can_organize
     matched_rounds = None
     groups = []
@@ -4365,18 +4406,18 @@ def _build_results_report_payload(
             answer_pairs = _answer_pairs(conv, results, result_filter)
     # Every visible argument, for the full final report only (#729): participant text, so
     # not in the public report. A copy of the rows, never the ones a builder may cache.
-    if conv.closed_at and full_view and results and _route_has_phase(conv, 'argument_mapping'):
+    if (conv.closed_at and full_view and results and not all_hidden
+            and _route_has_phase(conv, 'argument_mapping')):
         results = {**results, 'statements': [dict(row) for row in results.get('statements', [])]}
         _attach_report_arguments(results, per_side=None)
     meta_statements = meta_by_group = families = None
     if conv.closed_at and full_view:
         # Overall answers: the full view. Per opinion group: organizers and site admins
         # only, and only after close (#322, owner 2026-12-10).
-        snapshot = conv.report_filter_snapshot
         explore_filter = _explore_report_filter(snapshot)
         excluded_pids = explore_filter.excluded_pids if explore_filter else frozenset()
         by_group = can_organize
-        saved = snapshot.get('explore_meta') if isinstance(snapshot, dict) else None
+        saved = snapshot.get('explore_meta')
         inputs = None
         if saved is not None:
             try:
@@ -4427,7 +4468,7 @@ def _build_results_report_payload(
         answer_changes=answer_changes,
         paired_shifts=paired_shifts,
         contributions=_report_contributions(conv) if conv.closed_at else None,
-        phases=phases,
+        phases=_report_visible_phases(phases, all_hidden),
         informed_in_route=informed_in_route,
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
@@ -5898,10 +5939,19 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     stats_unavailable = bool(current_app.config.get('POLIS_DATABASE_URL')) and (
         polis_stats is None or (phase6_visible and phase6_stats is None)
     )
-    phase6_results = (
-        _build_phase6_results(conv, participation=None, include_initial=initial_finished)
-        if informed_finished else None
-    )
+    # The Overview names the largest shift. Apply the report's filter here too,
+    # leaving out the summary on a failed read without blocking the console.
+    phase6_results = None
+    if informed_finished and not (conv.report_filter_snapshot or {}).get('all_featured_hidden'):
+        try:
+            result_filter = (Phase6ResultsFilter.from_snapshot(conv.report_filter_snapshot)
+                             if conv.closed_at else _current_phase6_results_filter(conv))
+        except ServiceUnavailable:
+            stats_unavailable = True
+        else:
+            phase6_results = _build_phase6_results(
+                conv, participation=None, include_initial=initial_finished, results_filter=result_filter,
+            )
     phase_groups = _phase_stat_groups(conv, polis_stats, phase6_stats)
     confirmed_featured_count = FeaturedStatement.query.filter_by(
         conversation_id=conv.id, confirmed_by_admin=True,
@@ -7052,9 +7102,20 @@ def _final_report_preview(conv, route: str | None) -> tuple[dict, bool]:
     return payload, payload['resultsAvailable']
 
 
+def _report_visible_phases(phases, all_hidden):
+    if not all_hidden:
+        return phases
+    return [phase for phase in phases if phase['key'] not in {'argument_mapping', 'informed_voting'}]
+
+
 def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     phases = _report_phase_timeline(conv)
-    results = _build_preview_results(conv, phases)
+    initial_filter = (_hidden_statements_filter(conv, conv.polis_id)
+                      if _round_finished(conv, phases, 'submission') else None)
+    all_hidden = _all_featured_hidden(conv, initial_filter)
+    informed_filter = (_current_phase6_results_filter(conv, initial_filter)
+                       if not all_hidden and _round_finished(conv, phases, 'informed_voting') else None)
+    results = _build_preview_results(conv, phases, initial_filter, informed_filter, all_hidden)
     if results:
         # The builder orders an open process's rows by id; the report orders them by shift.
         _sort_by_shift(results['statements'])
@@ -7066,8 +7127,7 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
     # participants the groups are withheld, as in the published report.
     initial_groups = []
     meta_statements = meta_by_group = None
-    if _round_finished(conv, phases, 'submission'):
-        initial_filter = _hidden_statements_filter(conv, conv.polis_id)
+    if initial_filter is not None:
         initial_groups = _report_opinion_groups(
             conv.polis_id, preview=True, filt=initial_filter,
         )
@@ -7078,8 +7138,7 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
             conv, excluded_pids=initial_filter.excluded_pids, by_group=True, banded=True,
         )
     informed_groups = []
-    if _round_finished(conv, phases, 'informed_voting'):
-        informed_filter = _current_phase6_results_filter(conv)
+    if informed_filter is not None:
         informed_groups = _report_opinion_groups(
             conv.phase6_polis_conversation_id, preview=True, filt=informed_filter,
         )
@@ -7099,9 +7158,9 @@ def _build_admin_report_preview(conv) -> tuple[dict, bool]:
         full_view=True,
         opinion_groups=informed_groups,
         initial_opinion_groups=initial_groups,
-        phases=phases,
+        phases=_report_visible_phases(phases, all_hidden),
         preview=True,
-        informed_in_route=_route_has_phase(conv, 'informed_voting'),
+        informed_in_route=not all_hidden and _route_has_phase(conv, 'informed_voting'),
         meta_statements=meta_statements,
         meta_statements_by_group=meta_by_group,
     )

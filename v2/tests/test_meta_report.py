@@ -540,6 +540,8 @@ def test_openapi_documents_the_meta_statements(client):
 # ── Saved at publication (B3-P20 a) ───────────────────────────────────────────
 
 def _publish(conversation, server):
+    # This fixture has no informed-vote conversation.
+    conversation.phase_route = 'no_informed_vote'
     with patch('app._polis_server_client', return_value=server):
         app_module._publish_final_report(conversation)
     db.session.commit()
@@ -659,6 +661,7 @@ def test_publishing_early_saves_the_meta_statements(app, conversation):
 
 
 def test_a_failed_read_at_publication_saves_nothing(app, conversation):
+    conversation.phase_route = 'no_informed_vote'
     server = _server()
     server.get_phase6_vote_counts.side_effect = None
     server.get_phase6_vote_counts.return_value = None
@@ -669,6 +672,7 @@ def test_a_failed_read_at_publication_saves_nothing(app, conversation):
 
 
 def test_a_failed_group_read_at_publication_saves_nothing(app, conversation):
+    conversation.phase_route = 'no_informed_vote'
     server = _server()
     server.get_round_opinion_math.side_effect = RuntimeError('math read failed')
     with patch('app._polis_server_client', return_value=server):
