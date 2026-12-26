@@ -1942,8 +1942,8 @@ export interface components {
             joined: number;
             respondents: number | null;
             responses: number | null;
-            /** Format: date-time */
-            lastActionAt: string | null;
+            /** Format: date */
+            lastActionDate: string | null;
             /** @description Lifetime issued and used codes. Accepted and invalid entries are counted from deployment onwards. */
             codeUse: {
                 issued: number;

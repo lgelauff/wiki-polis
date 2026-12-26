@@ -262,7 +262,7 @@ test('dashboard details show the phase, snapshot counts, organizers, last action
       participants: 10, responses: 50, statements: null, takenAt: '2026-09-04T12:00:00Z',
     }},
     dashboard: {...dashboardFixture, phases: ['featured_selection'], joined: 18,
-      respondents: 14, responses: 55, organizers: ['Alice', 'Bob'], lastActionAt: '2026-09-03T08:30:00Z',
+      respondents: 14, responses: 55, organizers: ['Alice', 'Bob'], lastActionDate: '2026-09-03',
       codeUse: {issued: 16, used: 12, accepted: 23, invalid: 4}},
   })]);
   renderPage();
@@ -272,7 +272,8 @@ test('dashboard details show the phase, snapshot counts, organizers, last action
   expect(item).toHaveTextContent('Organizers: Alice, Bob');
   expect(item).toHaveTextContent('12 of 16 codes used');
   expect(item).toHaveTextContent('Since counting began: 23 accepted, 4 invalid');
-  expect(item.querySelector('time')).toHaveAttribute('datetime', '2026-09-03T08:30:00Z');
+  expect(item.querySelector('time')).toHaveAttribute('datetime', '2026-09-03');
+  expect(item.querySelector('time')).not.toHaveAttribute('title');
   expect(item.closest('.admin-page')).not.toHaveTextContent('Also coming:');
 });
 

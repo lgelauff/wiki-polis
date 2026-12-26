@@ -1,5 +1,6 @@
 """Private consultation size snapshots (#500). See ref_data-model.md for counting rules."""
 from datetime import datetime, timedelta, timezone
+from time import monotonic
 
 from flask import current_app
 
@@ -46,34 +47,115 @@ def consultation_counts(conversation, *, polis, subject):
     }
 
 
-def refresh_counts(conversation_id, *, polis, subject):
-    """Called after the phase transaction commits or in the scheduler. Isolate failures."""
+REFRESH_INTERVAL = timedelta(minutes=15)
+# The scheduler runs every five minutes. Allow one tick for a due snapshot.
+MAX_AGE = REFRESH_INTERVAL + timedelta(minutes=5)
+MAX_BATCH = 50
+BATCH_SECONDS = 20
+
+
+def _now():
+    # The SQLAlchemy DateTime columns on both supported databases store naive UTC.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def snapshots_by_id(ids):
+    """Suppress unavailable, in-progress and expired results, even if the job is down."""
+    if not current_app.config.get('POLIS_DATABASE_URL'):
+        return {}
+    return {row.conversation_id: row for row in ConsultationCounts.query.filter(
+        ConsultationCounts.conversation_id.in_(ids),
+        ConsultationCounts.participants.isnot(None),
+        ConsultationCounts.statements.isnot(None),
+        ConsultationCounts.responses.isnot(None),
+        ConsultationCounts.taken_at > _now() - MAX_AGE,
+    )}
+
+
+def invalidate(conversation_id):
+    """Queue an immediate refresh in the scheduled transition's transaction."""
+    ConsultationCounts.query.filter_by(conversation_id=conversation_id).update({
+        ConsultationCounts.generation: ConsultationCounts.generation + 1,
+        ConsultationCounts.taken_at: None,
+        ConsultationCounts.participants: None, ConsultationCounts.statements: None,
+        ConsultationCounts.responses: None,
+    }, synchronize_session=False)
+
+
+def _claim(conversation_id, due_before):
+    """Reserve one attempt, rechecking after any concurrent scheduler's commit.
+
+    Lock the parent briefly so two runs can safely create the first snapshot. Never
+    keep the write lock during a Polis read. A manual phase change can supersede an
+    unfinished read, even in the same second on MariaDB.
+    """
+    exists = db.session.query(Conversation.id).filter_by(
+        id=conversation_id).with_for_update().first()
+    if not exists:
+        db.session.rollback()
+        return None
+    row = ConsultationCounts.query.filter_by(
+        conversation_id=conversation_id).with_for_update().populate_existing().first()
+    if row is None:
+        row = ConsultationCounts(conversation_id=conversation_id, generation=0)
+        db.session.add(row)
+    elif due_before is not None and row.taken_at and row.taken_at > due_before:
+        db.session.rollback()
+        return None
+    row.taken_at = _now()
+    row.participants = row.statements = row.responses = None
+    row.generation += 1
+    generation = row.generation
+    db.session.commit()
+    return generation
+
+
+def refresh_counts(conversation_id, *, polis, subject, due_before=None):
+    """Return True on success, False on failure, None when another run handled it."""
+    if not current_app.config.get('POLIS_DATABASE_URL'):
+        return None
     try:
+        generation = _claim(conversation_id, due_before)
+        if generation is None:
+            return None
         conv = db.session.get(Conversation, conversation_id)
         if conv is None:
-            return
+            db.session.rollback()
+            return None
         counts = consultation_counts(conv, polis=polis, subject=subject)
-        if counts is not None:
-            db.session.merge(ConsultationCounts(
-                conversation_id=conversation_id, taken_at=datetime.now(timezone.utc), **counts))
-            db.session.commit()
-            return
+        if counts is None:
+            db.session.rollback()  # Claim already committed. Nothing stale to expose.
+            return False
+        # A newer phase change takes precedence over this result.
+        applied = ConsultationCounts.query.filter_by(
+            conversation_id=conversation_id, generation=generation).update(
+                counts, synchronize_session=False)
+        db.session.commit()
+        return True if applied else None
     except Exception:
         db.session.rollback()
         current_app.logger.exception('Count refresh failed for consultation %s', conversation_id)
-    # A previous success must not look current after a failed read.
-    try:
-        ConsultationCounts.query.filter_by(conversation_id=conversation_id).delete()
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception('Could not clear counts for consultation %s', conversation_id)
+        return False
 
 
 def refresh_due_counts(*, polis, subject):
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=15)
+    """Refresh a bounded batch after all due phase changes have finished."""
+    if not current_app.config.get('POLIS_DATABASE_URL'):
+        return
+    deadline = monotonic() + BATCH_SECONDS
+    cutoff = _now() - REFRESH_INTERVAL
     due = (db.session.query(Conversation.id).outerjoin(ConsultationCounts)
            .filter(db.or_(ConsultationCounts.taken_at.is_(None), ConsultationCounts.taken_at <= cutoff))
-           .order_by(Conversation.id).all())
+           .order_by(ConsultationCounts.taken_at, Conversation.id).limit(MAX_BATCH).all())
+    db.session.rollback()
+    failures = 0
     for cid, in due:
-        refresh_counts(cid, polis=polis, subject=subject)
+        if monotonic() >= deadline:
+            break
+        result = refresh_counts(cid, polis=polis, subject=subject, due_before=cutoff)
+        if result is False:
+            failures += 1
+            if failures == 2:
+                break  # Avoid a timeout per consultation during a Polis outage.
+        elif result:
+            failures = 0

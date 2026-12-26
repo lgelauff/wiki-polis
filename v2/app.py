@@ -1949,6 +1949,9 @@ def _process_one_scheduled_transition(conv_id: int, now: datetime) -> str:
                      outcome='blocked')
         return 'aborted'
     source, target = _apply_phase_transition(conv, ctx)
+    # Count refreshes run in one bounded batch after all due moves, never in the
+    # loop that opens and closes phases for other consultations.
+    consultation_counts.invalidate(conv.id)
     db.session.commit()
     record_audit('phase.schedule.fire', conv_id=conv.id,
                  target_type='phase', target_id=target,
@@ -1957,7 +1960,7 @@ def _process_one_scheduled_transition(conv_id: int, now: datetime) -> str:
         current_app.logger.warning(
             'Scheduled phase transition fired for %s but vis_type sync failed',
             conv.slug)
-    _refresh_phase_counts(conv)
+    _invalidate_phase6_results_cache(conv)
     return 'fired'
 
 
@@ -5586,7 +5589,7 @@ def _admin_catalog_api_payload() -> dict:
         _refuse_admin()
     conversations = Conversation.query.order_by(Conversation.created_at.desc()).all()
     actor_id = getattr(_current_participant(), 'id', None)
-    snapshots = admin_labels.snapshots_by_id([conv.id for conv in conversations])
+    snapshots = consultation_counts.snapshots_by_id([conv.id for conv in conversations])
     payload = build_admin_catalog(
         conversations=conversations,
         details=admin_dashboard.dashboard_details(

@@ -5,15 +5,14 @@ import {adminCatalogQuery, putDashboardListing} from '../../api/queries';
 import {useDateFormat} from '../../i18n/dates';
 import {useMessage} from '../../i18n/messages';
 import {phaseLabel} from '../../i18n/server-labels';
-import {AdminTime} from './admin-time';
 
 type Row = components['schemas']['AdminCatalog']['conversations'][number];
 type Listing = components['schemas']['DashboardListing'];
 
 export function DashboardDetails({row}: {row: Row}) {
   const msg = useMessage();
-  const {dateTime} = useDateFormat();
-  const {joined, respondents, responses, organizers, lastActionAt, phases} = row.dashboard;
+  const {date, dateTime} = useDateFormat();
+  const {joined, respondents, responses, organizers, lastActionDate, phases} = row.dashboard;
   // Open participant actions already have a chip. Name the other stages here.
   const other = phases.filter((key) => !row.automaticLabels.phases.some((phase) => phase === key));
   const snapshot = row.automaticLabels.sizes;
@@ -26,7 +25,7 @@ export function DashboardDetails({row}: {row: Row}) {
         </span>}
     </div>
     <div>{organizers.length ? msg('admin-dashboard-organizers', organizers.join(', ')) : msg('admin-dashboard-no-organizer')}</div>
-    {lastActionAt && <div>{msg('admin-dashboard-last')}{' '}<AdminTime value={lastActionAt} moment /></div>}
+    {lastActionDate && <div>{msg('admin-dashboard-last')}{' '}<time className="admin-time" dateTime={lastActionDate}>{date(lastActionDate)}</time></div>}
   </div>;
 }
 

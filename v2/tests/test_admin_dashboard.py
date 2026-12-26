@@ -1,5 +1,5 @@
 """Only site admins see the extended catalog. Each has their own listing (#664)."""
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from flask import g
@@ -15,28 +15,29 @@ def _dashboard(client):
 
 
 def test_dashboard_uses_live_phase_local_activity_and_one_snapshot(
-        admin_client, conversation, participant, admin_participant):
+        app, admin_client, conversation, participant, admin_participant, monkeypatch):
+    monkeypatch.setitem(app.config, 'POLIS_DATABASE_URL', 'postgres://unused')
     conversation.phase_submission = True
     db.session.add_all([
         AdminRole(conversation_id=conversation.id, participant_id=participant.id, role='organizer'),
         AdminRole(conversation_id=conversation.id, participant_id=admin_participant.id, role='moderator'),
         Participation(participant_id=participant.id, conversation_id=conversation.id, pseudonym='steady-otter',
-                      accepted_at=datetime(2026, 8, 1), last_engagement=datetime(2026, 8, 3)),
+                      accepted_at=datetime(2026, 8, 1), last_engagement=datetime(2026, 8, 3, 21, 33, 17)),
         AuditEvent(conversation_id=conversation.id, operation='phase.advance', ts=datetime(2026, 8, 2)),
         ConsultationCounts(conversation_id=conversation.id, participants=1, statements=32, responses=21,
-                           taken_at=datetime(2026, 8, 4)),
+                           taken_at=datetime.now(timezone.utc)),
     ])
     db.session.commit()
     with patch('app._polis_server_client') as make_client:
         assert _dashboard(admin_client) == {
             'organizers': [participant.mw_username], 'phases': ['submission'], 'listing': 'normal',
-            'joined': 1, 'respondents': 1, 'responses': 21, 'lastActionAt': '2026-08-03T00:00:00+00:00',
+            'joined': 1, 'respondents': 1, 'responses': 21, 'lastActionDate': '2026-08-03',
             'codeUse': None,
         }
         make_client.assert_not_called()
-    db.session.add(AuditEvent(conversation_id=conversation.id, operation='phase.set', ts=datetime(2026, 8, 5)))
+    db.session.add(AuditEvent(conversation_id=conversation.id, operation='phase.set', ts=datetime(2026, 8, 5, 1, 21, 45)))
     db.session.commit()
-    assert _dashboard(admin_client)['lastActionAt'] == '2026-08-05T00:00:00+00:00'
+    assert _dashboard(admin_client)['lastActionDate'] == '2026-08-05'
 
 
 def test_follow_hide_and_restore_are_private_and_scoped_to_the_current_account(

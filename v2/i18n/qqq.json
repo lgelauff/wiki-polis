@@ -1045,7 +1045,7 @@
 	"admin-dashboard-counted": "Hover text with the date and time $1 of the most recent count.",
 	"admin-dashboard-organizers": "Names of the organizers of one consultation. $1 is the list of Wikimedia usernames.",
 	"admin-dashboard-no-organizer": "No organizer has been appointed for this consultation.",
-	"admin-dashboard-last": "Label preceding the most recent recorded join, participant action or administrative change.",
+	"admin-dashboard-last": "Label preceding the UTC calendar day of the most recent recorded join, participant action or administrative change. No time of day is shown.",
 	"admin-dashboard-used": "Lifetime usage. $1 is the number of codes redeemed at least once. $2 is the total issued.",
 	"admin-dashboard-entries": "Access-code submissions recorded since the counter was introduced. $1 counts sign-ins and $2 counts invalid attempts.",
 	"admin-dashboard-follow": "Button to put this consultation first in its dashboard group for this account.",

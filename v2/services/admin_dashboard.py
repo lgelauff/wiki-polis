@@ -1,6 +1,5 @@
 """Site admin catalog metadata and private list choices (#664)."""
 from collections import defaultdict
-from datetime import timezone
 
 from flask import current_app
 from sqlalchemy.exc import SQLAlchemyError
@@ -79,7 +78,8 @@ def dashboard_details(conversations, *, actor_id, phases, snapshots):
             'joined': joined,
             'respondents': counts.participants if counts else None,
             'responses': counts.responses if counts else None,
-            'lastActionAt': latest.replace(tzinfo=timezone.utc).isoformat() if latest else None,
+            # A precise engagement time could be correlated with an individual's actions.
+            'lastActionDate': latest.date().isoformat() if latest else None,
             'codeUse': {
                 'issued': issued, 'used': used,
                 'accepted': conv.code_entries_accepted, 'invalid': conv.code_entries_invalid,

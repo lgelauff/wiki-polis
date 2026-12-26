@@ -53,7 +53,7 @@ function statementWorkspaceFixture(
 
 export const dashboardFixture: components['schemas']['DashboardDetails'] = {
   listing: 'normal', phases: ['preparation'], organizers: [], joined: 0,
-  respondents: null, responses: null, lastActionAt: null, codeUse: null,
+  respondents: null, responses: null, lastActionDate: null, codeUse: null,
 };
 
 /** `selfId` marks that participant's row as the caller's own (`self`), as the server does. */
