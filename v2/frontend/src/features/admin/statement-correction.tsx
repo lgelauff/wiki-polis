@@ -2,11 +2,8 @@ import {useEffect, useId, useRef, useState} from 'react';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 
 import {ApiContractError} from '../../api/client';
-import {
-  adminFeaturedWorkspaceQuery, adminFlagQueueQuery, adminStatementWorkspaceQuery,
-  argumentMappingQuery, exploreStateQuery, informedVotingQuery, intermediateResultsQuery,
-  moderationLogQuery, putAdminFeaturedText, putAdminStatementText, resultsReportQuery,
-} from '../../api/queries';
+import {putAdminFeaturedText, putAdminStatementText} from '../../api/queries';
+import {refreshContent} from './refresh-content';
 import {useMessage} from '../../i18n/messages';
 import {cleanText, countCharacters, MAX_CHARACTERS} from '../../text-rules';
 import {displayStatementNumber} from '../../statement-number';
@@ -89,17 +86,7 @@ export function useStatementCorrection({slug, canCorrect, ...target}: Target & {
   }, [returnFocus, correcting]);
   const closeCorrecting = () => { setCorrecting(false); setReturnFocus(true); };
   function refresh() {
-    // Drop inactive copies too, so another tab of this consultation opens on the new text.
-    const keys = [
-      adminStatementWorkspaceQuery(conversationId), adminFeaturedWorkspaceQuery(conversationId),
-      adminFlagQueueQuery(conversationId), moderationLogQuery(slug), exploreStateQuery(slug),
-      informedVotingQuery(slug), argumentMappingQuery(slug), intermediateResultsQuery(slug),
-      resultsReportQuery(slug), {queryKey: ['admin-report-preview', conversationId]},
-    ];
-    for (const {queryKey} of keys) {
-      client.removeQueries({queryKey, type: 'inactive'});
-      void client.invalidateQueries({queryKey, type: 'active'});
-    }
+    refreshContent(client, conversationId, slug);
   }
 
   return {

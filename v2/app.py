@@ -57,7 +57,7 @@ from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import consultation_requests, explore_packs, similar_statements, statement_checks
 from services import admin_dashboard, admin_labels, consultation_counts, moderation_log
-from services.featured_visibility import visible_featured
+from services.featured_visibility import verified_approved, visible_featured
 from services.featured_correction import (
     CorrectionDuplicate, CorrectionNoOriginal, approved_texts, correct_statement, corrections,
     informed_seed_keys, match_key, with_latest,
@@ -6785,6 +6785,9 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
     result, strict_moderation = _load_admin_statement_sources(conv)
     pending, approved, hidden = result or ([], [], [])
+    verified = not any(row.get('unverified') for row in approved)
+    if verified and result:
+        approved = verified_approved(result)
     all_tids = [row['tid'] for row in pending + approved + hidden]
     featured_tids = {
         row.polis_statement_id
@@ -6797,8 +6800,7 @@ def _admin_statements_api_payload(conv_id: int) -> dict:
         },
         featured_tids=featured_tids,
         corrected=corrections(db.session, conv.id),
-        can_correct=bool(result and _can_organize(conv, _current_participant())
-                         and not any(row.get('unverified') for row in approved)),
+        can_correct=bool(result and verified and _can_organize(conv, _current_participant())),
         provenance_by_tid=_provenance_map(conv.id, all_tids),
         moderation_policy=resolved_moderation_policy(
             conversation=conv, upstream_strict=strict_moderation,
@@ -6968,7 +6970,7 @@ def _import_admin_seed_statements_api_payload(conv_id: int, body: dict) -> dict:
         conversation=conv,
         candidates=body['statements'],
         review=body.get('review', False),
-        existing_buckets=existing,
+        existing_buckets=existing, corrected=corrections(db.session, conv.id),
         strip_formula_prefixes=strip_formula_prefixes,
         bulk_add_seeds=_polis_server_client().bulk_add_seeds,
         max_rows=MAX_ROWS,
@@ -7006,7 +7008,9 @@ def _add_admin_seed_statement_api_payload(conv_id: int, body: dict) -> dict:
         text=body['text'],
         derived_from_id=body['derivedFromId'],
         review=body.get('review', False),
-        statement_text_map=_statement_text_map,
+        statement_text_map=lambda polis_id: with_latest(
+            _statement_text_map(polis_id), corrections(db.session, conv.id),
+        ),
         add_seed=_polis_server_client().add_seed,
         record_provenance=record_statement_provenance,
         audit=lambda statement_id, derived_from_id: record_audit(
@@ -8443,7 +8447,7 @@ def _moderation_log_statement_texts(conv: Conversation, *, staff: bool) -> dict[
     if buckets is None:
         return {}
     pending, approved, hidden = buckets
-    shown = [*pending, *approved, *hidden] if staff else approved
+    shown = [*pending, *approved, *hidden] if staff else verified_approved(buckets)
     texts = {}
     for statement in shown:
         try:

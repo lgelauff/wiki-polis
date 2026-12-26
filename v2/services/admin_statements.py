@@ -380,7 +380,7 @@ def add_seed_statement(
 
 
 def import_seed_statements(
-    *, conversation, candidates: list[str], existing_buckets,
+    *, conversation, candidates: list[str], existing_buckets, corrected: dict,
     strip_formula_prefixes, bulk_add_seeds,
     max_rows: int, max_characters: int,
     upstream_errors: tuple[type[Exception], ...], audit, review: bool = False,
@@ -428,6 +428,11 @@ def import_seed_statements(
     existing = set()
     for bucket in existing_buckets:
         for row in bucket:
+            # Test both the original held by the voting service and the wording
+            # shown on the organizer’s Statements page.
+            revision = corrected.get(row.get('tid'))
+            if revision:
+                existing.add(revision.latest.strip().casefold())
             text = str(row.get('txt') or '')
             existing.add(text.strip().casefold())
             existing.add(clean_text(html.unescape(text)).casefold())

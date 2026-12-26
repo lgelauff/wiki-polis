@@ -54,9 +54,9 @@ function serveWorkspace(lists: {pending?: Statement[]; approved?: Statement[]; h
     }));
 }
 
-function renderPage(element: React.ReactNode, path: string) {
+function renderPage(element: React.ReactNode, path: string, client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Suspense fallback={null}>
           <MessageProvider locale="en">{element}</MessageProvider>
@@ -420,7 +420,12 @@ test('an organizer can correct an approved nonfeatured statement in place', asyn
     row.text = 'Corrected text.';
     return HttpResponse.json({data: {statementId: 12, featuredId: null, text: row.text, changed: true}});
   }));
-  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
+  const client = createQueryClient();
+  const map = ['conversation-output', 'community-strategy', 'argument-map'];
+  const version = ['results-report-version', 'community-strategy', 9, false];
+  const other = ['conversation-output', 'other', 'argument-map'];
+  for (const key of [map, version, other]) client.setQueryData(key, 'saved');
+  renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements', client);
 
   const name = `${m('featured-correct-button')} — #13`;
   fireEvent.click(await screen.findByRole('button', {name}, {timeout: 10_000}));
@@ -431,6 +436,9 @@ test('an organizer can correct an approved nonfeatured statement in place', asyn
   fireEvent.click(within(rowOf(12)).getByRole('button', {name: m('admin-save')}));
   await waitFor(() => expect(field).not.toBeInTheDocument());
   expect(await screen.findByText('Corrected text.')).toBeVisible();
+  expect(client.getQueryData(map)).toBeUndefined();
+  expect(client.getQueryData(other)).toBe('saved');
+  expect(client.getQueryData(version)).toBe('saved');
   expect(sent).toEqual([{body: {text: 'Corrected text.'}, token: 't'}]);
   await waitFor(() => expect(screen.getByRole('button', {name})).toHaveFocus());
 

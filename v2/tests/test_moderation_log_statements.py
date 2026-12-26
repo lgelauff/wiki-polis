@@ -147,6 +147,18 @@ def test_a_reader_who_is_not_staff_sees_text_only_for_an_approved_statement(
     assert 'A rejected claim.' not in client.get(LOG).get_data(as_text=True)
 
 
+def test_conflicting_moderation_hides_text_including_corrections(
+    auth_client, conversation, participant, moderator,
+):
+    _join(participant, conversation)
+    _event(conversation, 'statement.moderate', actor=moderator, target=1, decision=1)
+    _event(conversation, 'featured.correct', actor=moderator, target=1, statement_id=1)
+    for buckets in ((BUCKETS[1], BUCKETS[1], []), ([], BUCKETS[1], BUCKETS[1])):
+        events, _ = _read(auth_client, buckets)
+        assert [row['statementId'] for row in events] == [1, 1]
+        assert all(row['statementText'] is None for row in events)
+
+
 def test_a_reader_gets_no_text_from_the_fallback_that_lists_everything_as_approved(
     client, conversation, participant, moderator,
 ):
