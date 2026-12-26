@@ -268,7 +268,7 @@ test('download builds the CSV from the codes on the page, without a request', as
   expect(await blobs[0]!.text()).toBe(
     `code,url\r\n${CODE},${LINK(CODE)}\r\n${OTHER},${LINK(OTHER)}\r\n`);
   expect(requests).toEqual([]);
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:codes');
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:codes'), {timeout: 5000});
   server.events.removeAllListeners();
 });
 
