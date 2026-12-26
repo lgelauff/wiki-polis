@@ -9,7 +9,7 @@ import pytest
 from app import _conversation_subject
 from db import (
     ACCOUNT_KIND_VOUCHER, Argument, ArgumentVote, AuditEvent, CommandReceipt,
-    Conversation, FeaturedStatement, Participant, Participation, db,
+    Conversation, FeaturedStatement, Participant, Participation, PublishedReport, db,
 )
 from polis_admin import PolisServerClient
 from tests.conftest import _xid
@@ -143,9 +143,9 @@ def test_an_unknown_reaction_count_does_not_erase_local_counts(
     assert query.call_count == (0 if case in ('unbound', 'duplicate') else 1)
 
 
-def test_polis_returns_only_deliberate_counts_per_round():
-    # Adapt Postgres array input to a small SQLite table. Leave the joins and
-    # aggregate untouched. There is deliberately no vote-value column to read.
+@pytest.fixture
+def polis_tables():
+    # Adapt Postgres array inputs only. Execute the actual joins and aggregates.
     conn = sqlite3.connect(':memory:')
     conn.executescript("""
         CREATE TABLE requested (zinvite, subject);
@@ -159,20 +159,36 @@ def test_polis_returns_only_deliberate_counts_per_round():
         INSERT INTO participants VALUES (17, 1, 0), (23, 1, 1), (43, 2, 2), (43, 1, 3);
         CREATE TABLE conversations (zid, owner);
         INSERT INTO conversations VALUES (1, 99), (2, 43);
+        CREATE TABLE picks (zinvite, tid, informed, informed_tid);
+    """)
+
+    def query(sql, params, label, *, timeout_ms, log_error_text):
+        assert timeout_ms == 2000 and not log_error_text
+        keys, subjects, issuer, *listed = params
+        conn.execute('DELETE FROM requested')
+        conn.execute('DELETE FROM picks')
+        conn.executemany('INSERT INTO requested VALUES (?, ?)', zip(keys, subjects))
+        conn.executemany('INSERT INTO picks VALUES (?, ?, ?, ?)', zip(*listed))
+        sql = sql.replace('UNNEST(%s::text[], %s::text[]) AS r(zinvite, subject)', 'requested r')
+        sql = sql.replace(
+            'UNNEST(%s::text[], %s::int[], %s::text[], %s::int[])\n'
+            '            AS selection(zinvite, tid, informed, informed_tid)', 'picks')
+        return conn.execute(sql.replace('%s', '?'), (issuer,)).fetchall()
+
+    yield conn, query
+    conn.close()
+
+
+def test_polis_returns_only_deliberate_counts_per_round(polis_tables):
+    # There is deliberately no vote-value column to read.
+    conn, query = polis_tables
+    conn.executescript("""
         CREATE TABLE comments (zid, tid, pid);
         INSERT INTO comments VALUES (1, 0, 0), (1, 1, 1), (1, 2, 1), (1, 3, 3), (2, 1, 4);
         CREATE TABLE votes_latest_unique (zid, tid, pid);
         INSERT INTO votes_latest_unique VALUES (1, 0, 0), (1, 1, 0), (1, 1, 0), (1, 2, 0),
             (1, 3, 1), (1, 1, 3), (2, 1, 2);
     """)
-
-    def query(sql, params, label, *, timeout_ms, log_error_text):
-        assert timeout_ms == 2000 and not log_error_text
-        keys, subjects, issuer = params
-        assert keys == ['abc123', 'def456', 'ghi789']
-        conn.executemany('INSERT INTO requested VALUES (?, ?)', zip(keys, subjects))
-        sql = sql.replace('UNNEST(%s::text[], %s::text[]) AS r(zinvite, subject)', 'requested r')
-        return conn.execute(sql.replace('%s', '?'), (issuer,)).fetchall()
 
     client = PolisServerClient('', '', '', 'configured')
     with patch.object(client, '_pg_query', side_effect=query) as read:
@@ -182,4 +198,91 @@ def test_polis_returns_only_deliberate_counts_per_round():
         })
         assert result == {'abc123': 2, 'def456': 0, 'ghi789': 0}
         assert read.call_count == 1
-    conn.close()
+        assert read.call_args.args[1][0] == ['abc123', 'def456', 'ghi789']
+
+
+def _publish(conv, selection, *, publication='final', listed=True):
+    row = {'statementId': selection.polis_statement_id, 'featuredStatementId': selection.id,
+           'statement': 'Do not echo this wording'}
+    report = {'publication': publication, 'resultsAvailable': True, 'statements': [row]}
+    db.session.add(PublishedReport(conversation_id=conv.id, full_payload=report,
+                                   public_payload=report if listed else {**report, 'statements': []}))
+    db.session.commit()
+
+
+@pytest.mark.parametrize('case', [
+    'original', 'rewording', 'informed', 'still_open', 'not_confirmed', 'no_report',
+    'preview', 'replaced', 'someone_else', 'missing_mapping', 'not_approved', 'unbound',
+    'mismatched_id', 'wrong_selection', 'malformed', 'blank',
+])
+def test_featured_is_private_and_requires_the_latest_public_selection(
+    app, auth_client, participant, conversation, case,
+):
+    app.config['PARTICIAPI_SUB_SECRET'] = '' if case == 'unbound' else 'bound'
+    if case != 'still_open':
+        conversation.active = False
+        conversation.closed_at = datetime(2026, 1, 1)
+    if case in ('informed', 'missing_mapping'):
+        conversation.phase6_polis_conversation_id = 'second123'
+    if case == 'rewording':
+        _receipt(_join(participant, conversation, 'private-otter'), 'derivative')
+    else:
+        _join(participant, conversation, 'private-otter', 12 if case == 'someone_else' else 9)
+    card = FeaturedStatement(conversation=conversation, polis_statement_id=9,
+                             confirmed_by_admin=case != 'not_confirmed',
+                             phase6_polis_statement_id=0 if case == 'informed' else None)
+    db.session.add(card)
+    db.session.commit()
+    if case != 'no_report':
+        _publish(conversation, card, publication='preview' if case == 'preview' else 'final')
+    if case == 'replaced':
+        _publish(conversation, card, listed=False)
+    if case in ('mismatched_id', 'wrong_selection', 'malformed', 'blank'):
+        report = PublishedReport.query.one()
+        row, = report.public_payload['statements']
+        overrides = {
+            'mismatched_id': {'statementId': 12}, 'wrong_selection': {'featuredStatementId': 999},
+            'malformed': {'statementId': []}, 'blank': {'statement': ''},
+        }
+        report.public_payload = {**report.public_payload, 'statements': [{**row, **overrides[case]}]}
+        db.session.commit()
+    approved = set() if case == 'not_approved' else {conversation.polis_id}
+    with patch('app.PolisServerClient.get_own_featured_rounds', return_value=approved) as check:
+        response = auth_client.get(URL)
+    assert response.status_code == 200
+    item, = response.get_json()['data']['consultations']
+    if case in ('original', 'informed', 'rewording'):
+        assert item.pop('statementFeatured') is True
+    assert set(item) == {'title', 'href', 'phases', 'paused', 'counts'}
+    assert 'private-otter' not in response.text and 'Do not echo' not in response.text
+    if case in ('original', 'informed', 'rewording', 'not_approved'):
+        pairs, subjects = check.call_args.args
+        assert pairs == [(conversation.polis_id, 9, conversation.phase6_polis_conversation_id,
+                          card.phase6_polis_statement_id)]
+        assert subjects[conversation.polis_id] == _conversation_subject(participant.xid, conversation)
+    else:
+        check.assert_not_called()
+    assert AuditEvent.query.count() == 0
+
+
+def test_featured_checks_live_authorship_and_approval_in_both_rounds(polis_tables):
+    conn, query = polis_tables
+    conn.executescript("""
+        CREATE TABLE comments (zid, tid, pid, active, mod, is_seed, is_meta);
+        INSERT INTO comments VALUES
+          (1, 0, 0, 1, 1, 0, 0), (1, 1, 1, 1, 1, 0, 0), (1, 2, 0, 1, -1, 0, 0),
+          (1, 3, 0, 1, 0, 0, 0), (1, 4, 0, 0, 1, 0, 0), (1, 5, 0, 1, 1, 1, 0),
+          (1, 6, 0, 1, 1, 0, 1), (2, 0, 9, 1, -1, 1, 0), (2, 1, 9, 1, 1, 1, 0);
+    """)
+
+    client = PolisServerClient('', '', '', 'configured')
+    subjects = {'abc123': 'mine'}
+    with patch.object(client, '_pg_query', side_effect=query):
+        for tid in range(8):
+            matched = client.get_own_featured_rounds([('abc123', tid, None, None)], subjects)
+            assert matched == ({'abc123'} if tid == 0 else set())
+        for mapped in range(3):
+            matched = client.get_own_featured_rounds([('abc123', 0, 'def456', mapped)], subjects)
+            assert matched == ({'abc123'} if mapped == 1 else set())
+    with patch.object(client, '_pg_query', return_value=None):
+        assert client.get_own_featured_rounds([('abc123', 0, None, None)], subjects) == set()

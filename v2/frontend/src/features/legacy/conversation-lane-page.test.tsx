@@ -284,7 +284,7 @@ const contributionsURL = new URL('/api/v1/contributions', location.origin).toStr
 const contributions = [
   {title: 'Community strategy', href: '/c/community-strategy', phases: ['submission'], paused: true,
     counts: {reactions: 49, statements: 2, arguments: 4}},
-  {title: 'Archive policy', href: '/c/archive-policy', phases: ['closed'], paused: false,
+  {title: 'Archive policy', href: '/c/archive-policy', phases: ['closed'], paused: false, statementFeatured: true,
     counts: {reactions: 51, statements: 3, arguments: 16}},
 ] satisfies components['schemas']['OwnContributionsResponse']['data']['consultations'];
 
@@ -325,6 +325,10 @@ test('the private view replaces pseudonyms, counts only on demand and forgets th
   expect(first).toHaveTextContent('Explore');
   expect(first).toHaveTextContent('paused');
   expect(second).toHaveTextContent('Closed');
+  const featured = /One of your statements was featured in the published report/;
+  expect(second).toHaveTextContent(featured);
+  expect(within(panel).getAllByText(featured)).toHaveLength(1);
+  expect(within(second!).queryByRole('button')).toBeNull();
   expect(reached(first!, 'Reactions')).toEqual(['✓ 1', '✓ 10', '✓ 25']);
   expect(reached(first!, 'Statements submitted')).toEqual(['✓ 1']);
   expect(within(first!).queryByRole('list', {name: /Arguments written/})).toBeNull();

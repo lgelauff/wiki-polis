@@ -2,7 +2,8 @@
 
 from collections import Counter
 
-from db import Argument, CommandReceipt, FeaturedStatement, Participant, Participation, db
+from db import (Argument, CommandReceipt, FeaturedStatement, Participant, Participation,
+                PublishedReport, db)
 from services.identity import own_consultations
 
 
@@ -22,24 +23,27 @@ def _arguments(participant_id, ids):
     )
 
 
-def _rewordings(participant_id, ids):
-    """New statements use the participation's quota ledger. Rewordings bypass that
-    quota, so count their completed submissions separately. Never read draft text."""
-    return dict(
-        db.session.query(CommandReceipt.conversation_id, db.func.count(db.distinct(
-            CommandReceipt.response['statementId'].as_integer())))
+def _submissions(participant_id, joined):
+    """The quota ledger holds originals. Add completed rewordings without
+    reading draft text. Statement ids are local to the Explore round."""
+    authored = {conv.id: set(part.new_stmt_ids or []) for part, conv in joined}
+    rewordings = (
+        db.session.query(CommandReceipt.conversation_id,
+                         CommandReceipt.response['statementId'].as_integer())
         .filter(CommandReceipt.participant_id == participant_id,
-                CommandReceipt.conversation_id.in_(ids),
+                CommandReceipt.conversation_id.in_(authored),
                 CommandReceipt.command == 'statement.create',
                 CommandReceipt.state == 'completed',
                 CommandReceipt.response['kind'].as_string() == 'derivative')
-        .group_by(CommandReceipt.conversation_id)
-        .all()
     )
+    for cid, tid in rewordings:
+        if type(tid) is int:
+            authored[cid].add(tid)
+    return authored
 
 
-def _reactions(participant, conversations, polis, subject):
-    """Combine the two rounds only when both configured counts are known."""
+def _rounds_and_subjects(participant, conversations, subject):
+    """Use one subject per consultation. Reject ambiguous round mappings."""
     rounds = {
         conv.id: [conv.polis_id] + ([conv.phase6_polis_conversation_id]
                                   if conv.phase6_polis_conversation_id else [])
@@ -52,9 +56,64 @@ def _reactions(participant, conversations, polis, subject):
         name = subject(participant, conv)
         if name:
             subjects.update({z: name for z in rounds[conv.id] if occurrences[z] == 1})
+    return rounds, subjects
+
+
+def _reactions(polis, rounds, subjects):
+    """Combine the two rounds only when both configured counts are known."""
     counts = polis.get_own_reaction_counts(subjects) if subjects else {}
     return {cid: sum(counts[z] for z in keys) if all(z in counts for z in keys) else None
             for cid, keys in rounds.items()}
+
+
+def _published_selections(ids):
+    """Only the current public version can establish that a selection was published."""
+    latest = (db.select(db.func.max(PublishedReport.id))
+              .where(PublishedReport.conversation_id.in_(ids))
+              .group_by(PublishedReport.conversation_id))
+    reports = (db.session.query(PublishedReport.conversation_id, PublishedReport.public_payload)
+               .filter(PublishedReport.id.in_(latest)))
+    for cid, report in reports:
+        if (not isinstance(report, dict) or report.get('publication') != 'final'
+                or report.get('resultsAvailable') is not True
+                or not isinstance(report.get('statements'), list)):
+            continue
+        for row in report['statements']:
+            if not isinstance(row, dict):
+                continue
+            selection, tid = row.get('featuredStatementId'), row.get('statementId')
+            if type(selection) is int and type(tid) is int and row.get('statement'):
+                yield cid, selection, tid
+
+
+def _featured(polis, conversations, subjects, authored):
+    """Confirmation is private. Match the author's submissions to a published
+    selection, then verify authorship and current approval in Polis (#486)."""
+    eligible = {c.id: c for c in conversations
+                if c.closed_at and authored[c.id] and c.polis_id in subjects}
+    if not eligible:
+        return set()
+    selections = (db.session.query(FeaturedStatement.conversation_id, FeaturedStatement.id,
+                                   FeaturedStatement.polis_statement_id,
+                                   FeaturedStatement.phase6_polis_statement_id)
+                  .filter(FeaturedStatement.conversation_id.in_(eligible),
+                          FeaturedStatement.confirmed_by_admin.is_(True)))
+    own = {}
+    for cid, selection, tid, informed_tid in selections:
+        if tid not in authored[cid]:
+            continue
+        conv = eligible[cid]
+        informed = conv.phase6_polis_conversation_id
+        if (informed is None) != (informed_tid is None):
+            continue
+        if informed is not None and informed not in subjects:
+            continue
+        own[cid, selection, tid] = (conv.polis_id, tid, informed, informed_tid)
+    if not own:
+        return set()
+    published = _published_selections({cid for cid, _, _ in own})
+    candidates = [own[key] for key in published if key in own]
+    return polis.get_own_featured_rounds(candidates, subjects) if candidates else set()
 
 
 def own_contributions(participant: Participant, *, polis, subject, phases, link) -> dict:
@@ -65,16 +124,19 @@ def own_contributions(participant: Participant, *, polis, subject, phases, link)
     conversations = [conv for _, conv in joined]
     ids = [conv.id for conv in conversations]
     arguments = _arguments(participant.id, ids)
-    rewordings = _rewordings(participant.id, ids)
-    reactions = _reactions(participant, conversations, polis, subject)
+    authored = _submissions(participant.id, joined)
+    rounds, subjects = _rounds_and_subjects(participant, conversations, subject)
+    reactions = _reactions(polis, rounds, subjects)
+    featured = _featured(polis, conversations, subjects, authored)
     return {'consultations': [{
         'title': conv.title,
         'href': link(conv.slug),
         'phases': sorted(phases(conv)),
         'paused': bool(conv.paused),
+        **({'statementFeatured': True} if conv.polis_id in featured else {}),
         'counts': {
             'reactions': reactions[conv.id],
-            'statements': len(part.new_stmt_ids or []) + rewordings.get(conv.id, 0),
+            'statements': len(authored[conv.id]),
             'arguments': arguments.get(conv.id, 0),
         },
-    } for part, conv in joined]}
+    } for conv in conversations]}

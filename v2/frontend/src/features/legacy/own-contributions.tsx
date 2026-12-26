@@ -75,6 +75,7 @@ export function OwnContributions() {
         {item.phases.map((phase) => <span className="conv-chip" key={phase}>{phaseLabel(msg, phase)}</span>)}
         {item.paused && <span className="conv-chip">{msg('home-card-badge-paused')}</span>}
       </div>
+      {item.statementFeatured && <p><span aria-hidden="true">✓ </span>{msg('home-contrib-featured')}</p>}
       <ContributionCounts counts={item.counts} />
     </article>)}
   </section>;

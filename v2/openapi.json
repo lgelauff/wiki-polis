@@ -2788,6 +2788,7 @@
                   "href": {"type": "string"},
                   "phases": {"type": "array", "items": {"type": "string"}},
                   "paused": {"type": "boolean"},
+                  "statementFeatured": {"type": "boolean", "description": "Present only for a verified featured submission by the caller in the published report."},
                   "counts": {"$ref": "#/components/schemas/ContributionCounts"}
                 }
               }}

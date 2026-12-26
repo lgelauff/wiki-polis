@@ -58,6 +58,7 @@
     "home-mode-browse": "New consultations",
     "home-contrib-private": "Only you can see this overview. Practice consultations are separate and do not count.",
     "home-contrib-counting": "A reaction is an agree, disagree or pass. Each statement counts once per voting round, even if you change your answer. Statements include rewordings. Check marks show the milestones you’ve reached.",
+    "home-contrib-featured": "One of your statements was featured in the published report.",
     "home-contrib-total": "Across all consultations",
     "home-contrib-reactions": "Reactions",
     "home-contrib-statements": "Statements submitted",
