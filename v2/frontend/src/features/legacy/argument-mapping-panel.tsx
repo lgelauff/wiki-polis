@@ -27,7 +27,7 @@ type SideName = 'pro' | 'con';
 /** The most characters an argument may have; the server refuses a longer one. */
 export const ARGUMENT_MAX_CHARACTERS = 280;
 
-const sideCopy = {
+export const sideCopy = {
   pro: {sign: '+', className: 'for'},
   con: {sign: '−', className: 'against'},
 } as const;

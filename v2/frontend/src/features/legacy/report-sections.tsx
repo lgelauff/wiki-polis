@@ -12,6 +12,9 @@ import {FlowCard, smallCountLimit} from './report-flows';
 import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
 import {wordDiff} from './text-diff';
 import {statementNumber} from '../../statement-number';
+import {PHASE_SYMBOL, PhaseMark, PhaseSymbol} from './phase-symbol';
+
+export {PhaseSymbol};
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -29,9 +32,7 @@ export function TestMinimumsBanner({lowered}: {lowered: components['schemas']['L
 
 /** The phases the report names, each with its symbol (#720). The other route phases
  *  (featured selection, clean-up) are the organizers' steps and get no pill. */
-const PHASE_SYMBOL: Record<string, string> = {
-  submission: 'explore', argument_mapping: 'arguments', informed_voting: 'informed-vote', public_results: 'report',
-};
+const REPORT_PHASES = Object.keys(PHASE_SYMBOL);
 const ROUND_PHASE: Record<Round, string> = {initial: 'submission', informed: 'informed_voting'};
 
 /** Lists in Highlights stop at three statements; lists in Responses at five, the rest behind "more". */
@@ -40,20 +41,10 @@ const SECTION_ROWS = 5;
 /** Where people split: both sides at least a quarter of the responses (mock-up v3). */
 const SPLIT_SHARE = 25;
 
-/** A phase symbol, always in its circle. The name is said once in the timeline and by the
- *  Highlights heading; elsewhere it comes on hover, tap or focus. */
-export function PhaseSymbol({phase}: {phase: string}) {
-  const msg = useMessage();
-  const name = phaseLabel(msg, phase);
-  return <span className="report-sym" role="img" aria-label={name} title={name} data-name={name} tabIndex={0}>
-    <span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase]}`} aria-hidden="true" />
-  </span>;
-}
-
 function PhaseChip({phase}: {phase: string}) {
   const msg = useMessage();
   return <span className="report-phase-chip">
-    <span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase]}`} /></span>
+    <PhaseMark phase={phase} />
     {phaseLabel(msg, phase)}
   </span>;
 }
@@ -212,7 +203,7 @@ export function ReportTimeline({report}: {report: Report}) {
     argument_mapping: [count('report-timeline-arguments', made?.arguments), featured],
     informed_voting: [participants(report.participation.informedRound), count('report-timeline-responses', made?.responses.informed), featured],
   };
-  const phases = (report.phases ?? []).filter((phase) => phase.key in PHASE_SYMBOL && phase.state !== 'not_started');
+  const phases = (report.phases ?? []).filter((phase) => REPORT_PHASES.includes(phase.key) && phase.state !== 'not_started');
   if (phases.length === 0) return null;
   return <ol className="report-steps" aria-label={msg('report-timeline-aria')}>
     {phases.map((phase, index) => {
@@ -227,7 +218,7 @@ export function ReportTimeline({report}: {report: Report}) {
       const pause = Boolean(next && phase.endedAt && next.startedAt && Date.parse(phase.endedAt) < Date.parse(next.startedAt));
       return <li key={phase.key} className={pause ? 'report-step--pause' : undefined}>
         <div className="report-step-pill">
-          <span className="report-step-name"><span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase.key]}`} /></span>{phaseLabel(msg, phase.key)}</span>
+          <span className="report-step-name"><PhaseMark phase={phase.key} />{phaseLabel(msg, phase.key)}</span>
           <span className="report-step-dates">{when}</span>
         </div>
         {lines.length > 0 && <ul className="report-step-counts">{lines.map((line, at) => <li key={at}>{line}</li>)}</ul>}
@@ -520,7 +511,7 @@ export function ReadingGuide({report}: {report: Report}) {
       <li><span className="report-swatch report-swatch--disagree" aria-hidden="true" />{msg('report-badge-disagree')}</li>
       <li><span className="report-clear-majority-mark report-clear-majority-mark--for" aria-hidden="true">✓</span>{msg('report-clear-majority-for-mark')}</li>
       <li><span className="report-clear-majority-mark report-clear-majority-mark--against" aria-hidden="true">✗</span>{msg('report-clear-majority-against-mark')}</li>
-      {Object.keys(PHASE_SYMBOL).map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
+      {REPORT_PHASES.map((phase) => <li key={phase}><PhaseChip phase={phase} /></li>)}
     </ul>
     {report.statements.some(isCorrected) && <p className="muted report-rule">{msg('report-howto-corrected')}</p>}
     <h3 className="report-section-sub-heading">{msg('report-examples-heading')}</h3>

@@ -9,6 +9,8 @@ import {nodeSlot, withNodes} from '../../i18n/message-nodes';
 import {maintenanceCopy} from '../../maintenance';
 import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 import {accessLostRefusalCopy} from './access-lost';
+import {sideCopy} from './argument-mapping-panel';
+import {PhaseMark, PhaseSymbol} from './phase-symbol';
 
 type Workspace = components['schemas']['ConversationWorkspace'];
 type Card = components['schemas']['InformedVotingCard'];
@@ -54,7 +56,7 @@ function ArgumentSide({side, items}: {
   const more = items.slice(3);
   return (
     <div className={`p6-args-side p6-args-side--${side}`}>
-      <h3 className="p6-args-side-header">{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
+      <h3 className="p6-args-side-header"><span className="at-col-sign" aria-hidden="true">{sideCopy[side].sign}</span>{side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}</h3>
       {items.length === 0 ? <p className="p6-args-empty">{msg('conv-p6-no-args')}</p> : <>
         {visible.map((argument) => <p className="p6-arg-item" key={argument.id}>{argument.body}</p>)}
         {more.length > 0 && <details className="p6-args-more">
@@ -276,7 +278,11 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
       return <div className={`p6-card${position !== index ? ' p6-card--hidden' : ''}${selected ? ' p6-card--voted' : ''}${terminalIds.has(card.featuredStatementId) ? ' p6-card--done' : ''}`} data-fs-id={card.featuredStatementId} key={card.featuredStatementId}>
         <div tabIndex={-1} data-focus-anchor className="sr-only" />
         <div className="p6-card-header">
-          <span className="stmt-meta-left"><span className="stmt-dot" />{msg('conv-p6-label')} · {msg('conv-of', countOf(position), reachable.length)}</span>
+          {/* The tab names the phase, so the card shows only its symbol (#727). A single tab has
+              no tab bar: the card then says the name itself. */}
+          <span className="stmt-meta-left">{workspace.tabs.length > 1
+            ? <PhaseSymbol phase="informed_voting" />
+            : <><PhaseMark phase="informed_voting" />{msg('conv-p6-label')} ·</>} {msg('conv-of', countOf(position), reachable.length)}</span>
           {/* Error branch first. `selected` survives a failed re-vote, so testing it
               first makes the error unreachable once a card has been voted — and a
               rejected re-vote (a 409 on a paused round, which is the state the repair

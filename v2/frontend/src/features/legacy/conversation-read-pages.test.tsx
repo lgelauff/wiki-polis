@@ -101,6 +101,9 @@ test('under qqx, the About page carries no English but the consultation and the 
   const page = document.querySelector('.container');
   expect(untranslatedCopy([page], ['Community strategy', 'quiet-otter', '1 Oct 2026, 12:00 UTC'])).toEqual([]);
   expect(document.title).toBe('(about-doc-title: Community strategy)');
+  // Each current phase has its symbol before its name, as decoration (#727).
+  expect([...page!.querySelectorAll('.about-phase .report-sym')].map((mark) => [mark.getAttribute('aria-hidden'), mark.nextSibling?.textContent]))
+    .toEqual([['true', '(phase-label-submission)'], ['true', '(phase-label-argument_mapping)']]);
 });
 
 test('the About page maps the scheduled phase and output names from their identifiers', async () => {

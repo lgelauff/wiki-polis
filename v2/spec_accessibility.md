@@ -69,6 +69,7 @@ React surface exists.
 | SR-only announcement with no visual twin | `.sr-only` clip + `aria-live` (`status`=polite / `alert`=assertive) |
 | Card with title + helper text | name = title (heading); helper via `aria-describedby` |
 | Listing of entities | real `<ul>/<li>` + a heading per item |
+| Phase symbol | `phase-symbol.tsx`: `PhaseSymbol` stands alone (focusable image, name on hover, focus and tap); `PhaseMark` is decoration beside a written name, and the only form inside a tab, button or link |
 | New `:hover`/`:active` style | add a matching `:focus-visible` style in the same change |
 
 ## PR review checklist

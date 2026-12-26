@@ -406,7 +406,7 @@ header {
   z-index: 20;
   right: 0;
   top: 1.6rem;
-  width: var(--content-flag-width, 220px); /* keep in sync with PANEL_WIDTH in legacy-content-flag.tsx */
+  width: var(--content-flag-width, 220px); /* keep in sync with PANEL_WIDTH in tip-placement.ts */
   padding: .65rem;
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -436,7 +436,7 @@ header {
   z-index: 20;
   right: 0;
   top: 1.6rem;
-  width: var(--content-flag-width, 220px); /* keep in sync with PANEL_WIDTH in legacy-content-flag.tsx */
+  width: var(--content-flag-width, 220px); /* keep in sync with PANEL_WIDTH in tip-placement.ts */
   padding: .65rem;
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -3123,6 +3123,9 @@ a { color: var(--pass); }
   border-bottom: 1px solid var(--hairline);
 }
 
+.p6-args-side-header .at-col-sign { width: 18px; height: 18px; margin-inline-end: 6px; font-size: 12px; letter-spacing: 0; vertical-align: middle; }
+/* No tint here: on the grey panel the minus would fall below 4.5:1. */
+.p6-args-side .p6-args-side-header .at-col-sign { background: var(--surface); }
 .p6-args-side--pro  .p6-args-side-header { color: var(--agree); }
 .p6-args-side--con  .p6-args-side-header { color: var(--disagree); }
 
@@ -3641,7 +3644,8 @@ a { color: var(--pass); }
 .report-clear-majority-mark--against { color: var(--disagree); }
 
 /* Final report structure (#724), after mock-up v3. */
-/* Phase symbols (#720) always sit in a circle; the name shows on hover, tap or focus. */
+/* Phase symbols (#720) always sit in a circle; one that stands alone (phase-symbol.tsx,
+   #727) shows its name on hover, tap or focus. */
 .report-sym {
   position: relative;
   display: inline-flex;
@@ -3657,21 +3661,37 @@ a { color: var(--pass); }
   vertical-align: middle;
 }
 .report-sym .phase-symbol { width: 64%; height: 64%; }
-.report-sym[data-name]:focus::after {
+.report-sym[data-name]:focus:not(.report-sym--tip-off)::after {
   content: attr(data-name);
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 2;
-  padding: 2px 6px;
+  z-index: 21;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: var(--tip-width, 220px); /* keep in sync with PANEL_WIDTH in tip-placement.ts */
+  padding: 1px 5px;
+  border: 1px solid transparent; /* drawn in Windows high contrast */
   border-radius: 4px;
   background: var(--accent);
   color: var(--surface);
+  font-family: var(--sans);
   font-size: 12px;
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+  pointer-events: none;
 }
+/* The side with room, measured by the component, so the same in either text direction. */
+.report-sym.report-sym--tip-right[data-name]:focus::after { left: 0; transform: none; }
+.report-sym.report-sym--tip-left[data-name]:focus::after { left: auto; right: 0; transform: none; }
+/* Beside the phase's name; no circle of its own in a tab, which is a pill already. */
+.tab-btn .report-sym { width: 20px; height: 20px; margin-block: -2px; margin-inline-end: 4px; border: 0; color: inherit; }
+.about-phase { display: inline-block; max-width: 100%; } /* the symbol never ends a line without its name */
+.about-phase .report-sym { margin-inline-end: 4px; }
 .report-phase-chip {
   display: inline-flex;
   align-items: center;
@@ -3987,8 +4007,8 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
   font-weight: 700;
   flex-shrink: 0;
 }
-.at-col--for   .at-col-sign { background: color-mix(in srgb, var(--agree) 12%, transparent);  color: var(--agree); }
-.at-col--against .at-col-sign { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
+.at-col--for   .at-col-sign, .p6-args-side--pro .at-col-sign { background: color-mix(in srgb, var(--agree) 12%, transparent);  color: var(--agree); }
+.at-col--against .at-col-sign, .p6-args-side--con .at-col-sign { background: color-mix(in srgb, var(--disagree) 12%, transparent); color: var(--disagree); }
 .at-col-label { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
 .at-col-count { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
 
@@ -4529,6 +4549,11 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
   background: currentColor;
   -webkit-mask: var(--phase-symbol-url) center / contain no-repeat;
   mask: var(--phase-symbol-url) center / contain no-repeat;
+}
+
+/* Windows high contrast replaces backgrounds, which would blank the masked symbol. */
+@media (forced-colors: active) {
+  .phase-symbol { forced-color-adjust: none; background: CanvasText; }
 }
 
 .phase-symbol--explore { --phase-symbol-url: url("/static/img/phases/explore.svg"); }

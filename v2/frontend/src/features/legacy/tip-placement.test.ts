@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 
-import {placeFlagPanel} from './legacy-content-flag';
+import {placeTip} from './tip-placement';
 
 // The trigger is 22px wide; bounds are the visible edges the panel must stay inside (#254).
 const at = (left: number) => ({left, right: left + 22});
@@ -14,5 +14,5 @@ test.each([
   {name: 'neither fits, right wider', trigger: at(150), bounds: {left: 10, right: 320}, expected: {opensRight: true, width: 162}},
   {name: 'tiny space keeps a usable width', trigger: at(40), bounds: {left: 0, right: 120}, expected: {opensRight: true, width: 160}},
 ])('$name', ({trigger, bounds, expected}) => {
-  expect(placeFlagPanel(trigger, bounds)).toEqual(expected);
+  expect(placeTip(trigger, bounds)).toEqual(expected);
 });

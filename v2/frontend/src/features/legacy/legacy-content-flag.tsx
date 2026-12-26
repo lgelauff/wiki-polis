@@ -7,48 +7,9 @@ import {useMessage} from '../../i18n/messages';
 import {maintenanceCopy} from '../../maintenance';
 import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 import {accessLostRefusalCopy} from './access-lost';
+import {clipBounds, placeTip, type TipPlacement} from './tip-placement';
 
 type ContentType = components['schemas']['CreateContentFlagRequest']['contentType'];
-
-// Matches the panel's width in static/style.css (.content-flag form, .content-flag-thanks).
-const PANEL_WIDTH = 220;
-const EDGE_GAP = 8;
-// Narrower than this, the reason picker and the Send button no longer fit.
-const MIN_PANEL_WIDTH = 160;
-
-type Bounds = {left: number; right: number};
-
-// The edges the panel must stay inside: the screen, and the inner box of every ancestor
-// that clips its overflow (the arguments tab's panel does). At phone width that panel can be
-// wider than the screen, so neither alone is enough (#254).
-function clipBounds(from: HTMLElement): Bounds {
-  const bounds = {left: 0, right: document.documentElement.clientWidth || window.innerWidth};
-  for (let el = from.parentElement; el; el = el.parentElement) {
-    if (getComputedStyle(el).overflowX === 'visible') continue;
-    const rect = el.getBoundingClientRect();
-    // Leave out the borders and a scrollbar: the panel cannot use them.
-    bounds.left = Math.max(bounds.left, rect.left + el.clientLeft);
-    bounds.right = Math.min(bounds.right, rect.right - (el.offsetWidth - el.clientWidth - el.clientLeft));
-  }
-  return bounds;
-}
-
-export type FlagPanelPlacement = {opensRight: boolean; width?: number};
-
-// The panel opens leftward from the trigger. A trigger near the left of its card (an
-// argument's flag) would push it past the card's edge, where it is cut off (#254): open
-// toward the side with more room, and narrow the panel when neither side has its width.
-// Measured on the trigger, so it works in either text direction.
-export function placeFlagPanel(trigger: Bounds, bounds: Bounds): FlagPanelPlacement {
-  const roomLeftward = trigger.right - bounds.left;
-  const roomRightward = bounds.right - trigger.left;
-  if (roomLeftward >= PANEL_WIDTH) return {opensRight: false};
-  const opensRight = roomRightward > roomLeftward;
-  const room = opensRight ? roomRightward : roomLeftward;
-  return room >= PANEL_WIDTH
-    ? {opensRight}
-    : {opensRight, width: Math.max(room - EDGE_GAP, MIN_PANEL_WIDTH)};
-}
 
 export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
   slug: string;
@@ -71,11 +32,11 @@ export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
     const timeout = globalThis.setTimeout(() => setTip(null), 1500);
     return () => globalThis.clearTimeout(timeout);
   }, [tip]);
-  const [place, setPlace] = useState<FlagPanelPlacement>({opensRight: false});
+  const [place, setPlace] = useState<TipPlacement>({opensRight: false});
   useLayoutEffect(() => {
     const details = detailsRef.current;
     setPlace((open || tip) && details
-      ? placeFlagPanel(details.getBoundingClientRect(), clipBounds(details))
+      ? placeTip(details.getBoundingClientRect(), clipBounds(details))
       : {opensRight: false});
   }, [open, tip]);
   // Keyed by every content type, so a new one fails to compile until it has its own label.

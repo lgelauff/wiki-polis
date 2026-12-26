@@ -788,3 +788,21 @@ test('a similar statement is quoted as someone else\'s (#561)', async () => {
   expect(within(item).getByText('Meetings should be short.').closest('blockquote')).not.toBeNull();
   expect(document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')).toHaveValue('Label: meetings should be shorter');
 });
+
+test('each phase tab carries its symbol as decoration, with nothing focusable inside the tab (#727)', async () => {
+  serve({...workspace, tabs: [
+    {key: 'vote', label: '', dataHref: ''}, {key: 'results', label: '', dataHref: ''},
+    {key: 'arguments', label: '', dataHref: ''}, {key: 'informed-voting', label: '', dataHref: ''},
+  ]} as Workspace);
+  renderWorkspace('qqx');
+  const tabs = await screen.findAllByRole('tab', {}, {timeout: FIRST_RENDER_WAIT});
+
+  // The results tab is an output and not a phase, so it has none.
+  expect(tabs.map((tab) => tab.querySelector('.phase-symbol')?.className ?? null)).toEqual([
+    'phase-symbol phase-symbol--explore', null, 'phase-symbol phase-symbol--arguments', 'phase-symbol phase-symbol--informed-vote',
+  ]);
+  for (const tab of tabs) {
+    expect(tab.querySelector('[tabindex], [role], [title]')).toBeNull();
+    expect(tab).toHaveAccessibleName(tab.textContent!);
+  }
+});
