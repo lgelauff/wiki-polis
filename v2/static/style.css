@@ -4782,6 +4782,7 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
 
 .home-mode-toggle {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 1.25rem;
 }
@@ -4818,6 +4819,43 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-color: var(--accent);
+}
+
+.home-contributions { overflow-wrap: anywhere; }
+.home-contributions > p { line-height: 1.5; margin-block: .5rem; }
+.home-contributions > article,
+.home-contribution-total {
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  margin-block-start: 1rem;
+  padding: 1rem;
+  background: var(--surface);
+}
+.home-contribution-total { background: var(--surface2); }
+.home-contributions h3 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.home-contribution-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  margin: 1rem 0 0;
+  font-size: .875rem;
+}
+.home-contribution-counts dd { margin: .25rem 0 0; }
+.home-contribution-counts strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.home-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  list-style: none;
+  padding: 0;
+  margin: .5rem 0 0;
+}
+.home-milestones li {
+  padding: .2rem .45rem;
+  border-radius: 1rem;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  font-size: .8rem;
 }
 
 /* ── Conv card: input timeline + output symbols ──────────────────────────── */

@@ -70,6 +70,7 @@ export function PrivacyPage() {
 
         <div className="landing-section">
           <h2>How your opinions stay private</h2>
+          <p>If you use a Wikimedia account, you can open Your contributions on the consultations page. Only you can see this overview of your counts and milestones across consultations. It leaves out practice activity, pseudonyms and how you voted. Proto calculates it when you open it and does not save a separate profile.</p>
           <p>
             While a conversation is collecting opinions, no screen shows who voted what on statements — not to other
             participants, not to the public. Organizers and moderators can see, for each participant, how many statements
