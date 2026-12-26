@@ -26,7 +26,8 @@ def _check_audience(report):
         raise ValueError('Expected the anonymous public version')
     for item in report['statements']:
         if ('arguments' in item or any(item.get(field) is not None for field in (
-                'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta'))
+                'viewerChoice', 'viewerGroupChoice', 'viewerMatchesGroup', 'personalDelta',
+                'viewerSubmitted', 'viewerArguments'))
                 or any((item.get(key) or {}).get('counts') is not None
                        for key in ('initial', 'informed'))):
             raise ValueError('Expected public statement fields')
@@ -61,6 +62,8 @@ def _worker():
                           timeout=15, check=True).stdout.decode()
     offline = URLFetcher(allowed_protocols=(), fail_on_errors=True)
     pdf = HTML(string=html, url_fetcher=offline).write_pdf(pdf_tags=True)
+    if len(pdf) > _MAX_BYTES:
+        raise ValueError('Report exceeds storage limit')
     reader = PdfReader(BytesIO(pdf), strict=True)
     root = reader.root_object
     if (not root['/MarkInfo']['/Marked'].value or not root['/StructTreeRoot']['/K']

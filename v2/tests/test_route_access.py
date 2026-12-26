@@ -210,6 +210,7 @@ ROUTE_ACCESS = {
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
     ('GET', f'{_PART}/results/versions/<int:version_id>'): PUBLISHED_REPORT,
+    ('GET', f'{_PART}/results/versions/<int:version_id>/pdf'): PUBLISHED_REPORT,
     # The three results routes, before close (every consultation here is open): the
     # access policy and participation (#645). After close the report and the redacted
     # log are public; that half is in tests/test_results_access.py.

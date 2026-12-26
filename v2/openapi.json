@@ -1071,6 +1071,23 @@
         }
       }
     },
+    "/conversations/{slug}/results/versions/{versionId}/pdf": {
+      "get": {
+        "operationId": "getResultsReportPdf",
+        "summary": "Download the stored public PDF of this dated report",
+        "description": "The same anonymous snapshot for every reader after publication. This read never renders a PDF. The link is absent until the file is available.",
+        "parameters": [
+          {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
+          {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {"description": "Dated report attachment", "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
+          "403": {"description": "An access-code account from another consultation before publication (logout_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unpublished, missing, disabled or not available for this consultation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"}
+        }
+      }
+    },
     "/conversations/{slug}/intermediate-results": {
       "get": {
         "operationId": "getIntermediateResults",
@@ -4481,6 +4498,7 @@
           "conversation": {"type": "string"},
           "about": {"type": "string"},
           "identityReveal": {"type": "string"},
+          "pdf": {"type": "string", "description": "Stored public PDF of the displayed version, only if available (#766)."},
           "regenerate": {"type": "string", "description": "Published report, site admins only (#759): POST here to rebuild the stored report from today's data."}
         }
       },

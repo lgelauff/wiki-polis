@@ -47,7 +47,8 @@ from werkzeug.exceptions import ServiceUnavailable
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
                 ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
                 ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
-                Participation, PublishedReport, Reminder, ReminderDelivery, ReminderOptIn, StatementProvenance,
+                Participation, PublishedReport, PublishedReportPDF, Reminder, ReminderDelivery,
+                ReminderOptIn, StatementProvenance,
                 StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          PolisServerClient, PolisServerError,
@@ -84,7 +85,7 @@ from services.identity_reveal import (
     reveal_identity as reveal_identity_command,
 )
 from services.informed_voting import build_informed_voting_state
-from services import meta_report, opinion_results, reporting_rules
+from services import meta_report, opinion_results, report_pdf, reporting_rules
 from services.phase_timeline import PHASE_OPERATIONS, build_phase_timeline
 from services.phase_returns import build_phase_returns
 from services import answer_views, statement_families
@@ -494,6 +495,7 @@ def _protect_voucher_account():
             return None
         if conversation.closed_at and request.endpoint in {
             'api_v1.get_results_report', 'api_v1.get_results_report_version',
+            'api_v1.get_results_report_pdf',
             'api_v1.get_moderation_log',
         }:
             return None
@@ -4473,15 +4475,22 @@ def _store_published_report(conv, *, regenerated: bool) -> None:
     _drop_report_reads_cache(conv)
     full, public = _build_published_report_copies(conv)
     now = datetime.now(timezone.utc)
-    db.session.add(PublishedReport(
+    stored = PublishedReport(
         conversation_id=conv.id, full_payload=full, public_payload=public, built_at=now,
         # A regeneration shows its date as the publication date (owner, #759).
         regenerated_at=now if regenerated else None,
-    ))
+    )
+    db.session.add(stored)
+    db.session.flush()
+    version_id = stored.id
     db.session.commit()
+    # Rendering is optional. Its failure must never roll back a publication or
+    # regeneration, or cause a second version to be created on retry.
+    if current_app.config['REPORT_PDF_MODE'] == 'inline':
+        _try_store_report_pdf(version_id)
 
 
-def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
+def _check_stored_cohort(stored: PublishedReport) -> int:
     """Check both copies of this version before serving either (#660).
 
     Older public copies withheld the count. Read only that number from the
@@ -4495,9 +4504,72 @@ def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
     disclosed = public.get('excludedParticipants')
     if type(removed) is not int or removed != 0 or disclosed not in (None, removed):
         raise _UnsupportedReportCohort()
+    return removed
+
+
+def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
+    removed = _check_stored_cohort(stored)
     payload = copy.deepcopy(stored.full_payload if full_view else stored.public_payload)
     payload['moderation']['excludedParticipants'] = removed
     return payload
+
+
+def _report_pdfs_enabled() -> bool:
+    return current_app.config['REPORT_PDF_MODE'] in ('inline', 'job')
+
+
+def _has_report_pdf(version_id: int) -> bool:
+    return db.session.query(PublishedReportPDF.report_id).filter_by(
+        report_id=version_id).first() is not None
+
+
+def _try_store_report_pdf(version_id: int) -> bool:
+    """Insert once. A failed or interrupted attempt leaves the version eligible for retry."""
+    try:
+        if _has_report_pdf(version_id):
+            return True
+        stored = db.session.get(PublishedReport, version_id)
+        conv = db.session.get(Conversation, stored.conversation_id)
+        origin = _public_base_url()
+        if not origin or not conv.closed_at:
+            raise ValueError('A public HTTPS origin and a closed consultation are required')
+        Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
+        public = _stored_report_copy(stored, full_view=False)
+        # Older snapshots can carry the reveal window's public state. The file
+        # has no viewer and its only external link is the canonical version URL.
+        public['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
+        public['links'] = {}
+        if stored.regenerated_at:
+            public['regeneratedAt'] = utc_iso(stored.regenerated_at)
+        locale = conv.language if i18n.has_locale(conv.language) else i18n.SOURCE_LOCALE
+        online = f"{origin}{_path_conversation(conv.slug, page='report')}?version={version_id}&anon=1"
+        built_at = utc_iso(stored.built_at)
+        # Release the connection during the potentially slow render.
+        db.session.rollback()
+        content = report_pdf.render(
+            public, built_at=built_at, online=online, locale=locale,
+            catalogue=i18n.all_messages(locale), python=current_app.config['REPORT_PDF_PYTHON'],
+            node=current_app.config['REPORT_PDF_NODE'])
+        db.session.add(PublishedReportPDF(report_id=version_id, content=content))
+        db.session.commit()
+        return True
+    except IntegrityError:
+        # A concurrent worker may have won the unique insert. Never replace its bytes.
+        db.session.rollback()
+        if _has_report_pdf(version_id):
+            return True
+        reason = 'IntegrityError'
+    except Exception as exc:
+        db.session.rollback()
+        # Errors may contain report text or binary SQL parameters. Log neither.
+        reason = type(exc).__name__
+    current_app.logger.error('PDF unavailable for report version %s (%s)', version_id, reason)
+    return False
+
+
+def _add_report_pdf_link(links: dict, slug: str, version_id: int):
+    if _report_pdfs_enabled() and _has_report_pdf(version_id):
+        links['pdf'] = url_for('api_v1.get_results_report_pdf', slug=slug, version_id=version_id)
 
 
 def _stored_report_payload(
@@ -4556,11 +4628,30 @@ def _stored_report_payload(
          'link': f"{report_path}?version={row.id}{suffix}"}
         for row in earlier
     ]
+    _add_report_pdf_link(links, slug, stored.id)
     payload['links'] = links
     payload['frozen'] = True
     if stored.regenerated_at is not None:
         payload['regeneratedAt'] = utc_iso(stored.regenerated_at)
     return payload
+
+
+def _published_version(slug: str, version_id: int):
+    conv = Conversation.query.filter_by(slug=slug).first_or_404()
+    if not conv.closed_at or version_id > 2**63 - 1:
+        abort(404)
+    Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
+    return conv, _published_report_versions(conv).filter_by(id=version_id).first_or_404()
+
+
+def _results_report_pdf(slug: str, version_id: int) -> tuple[bytes, str]:
+    """A read never generates files, and no role can select another audience's copy."""
+    if not _report_pdfs_enabled():
+        abort(404)
+    _, stored = _published_version(slug, version_id)
+    _check_stored_cohort(stored)
+    pdf = PublishedReportPDF.query.filter_by(report_id=stored.id).first_or_404()
+    return pdf.content, f'report-{stored.built_at:%Y-%m-%d}-v{stored.id}.pdf'
 
 
 def _results_report_version_api_payload(slug: str, version_id: int, anonymous: bool = False) -> dict:
@@ -4569,13 +4660,8 @@ def _results_report_version_api_payload(slug: str, version_id: int, anonymous: b
     Participants, including moderators, see the public snapshot here. Only organizers
     of this consultation and site admins may open its organizers' copy.
     """
-    conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    if not conv.closed_at:
-        abort(404)
-    Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
-    versions = _published_report_versions(conv)
-    row = versions.filter_by(id=version_id).first_or_404()
-    current_id = versions.with_entities(PublishedReport.id).limit(1).scalar()
+    conv, row = _published_version(slug, version_id)
+    current_id = _published_report_versions(conv).with_entities(PublishedReport.id).limit(1).scalar()
     payload = _stored_report_copy(row, full_view=not anonymous and _can_organize(conv))
     payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
     payload['links'] = {
@@ -4584,6 +4670,7 @@ def _results_report_version_api_payload(slug: str, version_id: int, anonymous: b
         'conversation': _path_conversation(slug, page='report') + ('?anon=1' if anonymous else ''),
         'about': _path_conversation(slug, page='about'),
     }
+    _add_report_pdf_link(payload['links'], slug, row.id)
     payload['frozen'] = True
     if row.regenerated_at is not None:
         payload['regeneratedAt'] = utc_iso(row.regenerated_at)
@@ -6108,8 +6195,8 @@ def _reminder_bot_client_for():
     return lambda wiki, channel: make_client(wiki, settings.credentials_for(channel))
 
 
-def _reminder_message_settings() -> 'MessageSettings | None':
-    """Proto's public address for the links in a reminder, or None when it is not known.
+def _public_base_url() -> str | None:
+    """Proto's public address for permanent links in reports and reminders.
 
     Taken from the configured OAuth callback address, never from the request, so a
     link in a real message cannot follow a Host header. Only an https address with a
@@ -6118,8 +6205,15 @@ def _reminder_message_settings() -> 'MessageSettings | None':
     address = urlparse(current_app.config.get('OAUTH_REDIRECT_URI') or '')
     if address.scheme != 'https' or '@' in address.netloc or not address.hostname:
         return None
+    return f'{address.scheme}://{address.netloc}'
+
+
+def _reminder_message_settings() -> 'MessageSettings | None':
+    origin = _public_base_url()
+    if not origin:
+        return None
     return MessageSettings(
-        base_url=f'{address.scheme}://{address.netloc}',
+        base_url=origin,
         unanswered_threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'])
 
 
@@ -8881,6 +8975,10 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.config['OAUTH_CLIENT_ID']     = _read_secret('oauth-client-id')
     app.config['OAUTH_CLIENT_SECRET'] = _read_secret('oauth-client-secret')
+    # Optional isolated report renderer. Unknown modes leave it disabled.
+    app.config['REPORT_PDF_MODE'] = os.environ.get('REPORT_PDF_MODE', 'off')
+    app.config['REPORT_PDF_PYTHON'] = os.environ.get('REPORT_PDF_PYTHON', 'python3')
+    app.config['REPORT_PDF_NODE'] = os.environ.get('REPORT_PDF_NODE', 'node')
     app.config['OAUTH_REDIRECT_URI']  = _read_secret('oauth-redirect-uri')
     app.config['PARTICIAPI_BASE']     = (_read_secret('particiapi-base-url')
                                          or os.environ.get('PARTICIAPI_BASE_URL', 'http://localhost:8000'))
@@ -9067,6 +9165,25 @@ def create_app(test_config: dict | None = None) -> Flask:
             current_rev = MigrationContext.configure(_conn).get_current_revision()
         head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
         return alembic_cfg, current_rev, head_rev
+
+    @app.cli.command('render-report-pdfs')
+    @click.option('--version', type=click.IntRange(min=1), help='Retry just this version ID.')
+    @click.option('--limit', type=click.IntRange(1, 100), default=10, show_default=True)
+    def render_report_pdfs(version, limit):
+        """Fill missing public PDFs from the stored snapshots. Never regenerate reports."""
+        if not _report_pdfs_enabled():
+            raise click.ClickException('Set REPORT_PDF_MODE to job or inline after the preflight.')
+        pending = (db.session.query(PublishedReport.id)
+                   .join(Conversation, Conversation.id == PublishedReport.conversation_id)
+                   .outerjoin(PublishedReportPDF, PublishedReportPDF.report_id == PublishedReport.id)
+                   .filter(Conversation.closed_at.isnot(None), PublishedReportPDF.report_id.is_(None)))
+        if version is not None:
+            pending = pending.filter(PublishedReport.id == version)
+        ids = [row.id for row in pending.order_by(PublishedReport.id).limit(limit)]
+        failed = [vid for vid in ids if not _try_store_report_pdf(vid)]
+        click.echo(f'{len(ids) - len(failed)} PDF(s) stored.')
+        if failed:
+            raise click.ClickException('Failed report versions: ' + ', '.join(map(str, failed)))
 
     @app.cli.command('init-db')
     def init_db_cmd():
@@ -9836,6 +9953,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_results_report=_results_report_api_payload,
         regenerate_results_report=_regenerate_results_report_api_payload,
         resolve_results_report_version=_results_report_version_api_payload,
+        resolve_results_report_pdf=_results_report_pdf,
         resolve_admin_catalog=_admin_catalog_api_payload,
         require_admin_labels=_require_admin_labels,
         set_dashboard_listing=_set_dashboard_listing,

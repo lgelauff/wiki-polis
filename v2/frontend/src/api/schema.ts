@@ -860,6 +860,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/results/versions/{versionId}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the stored public PDF of this dated report
+         * @description The same anonymous snapshot for every reader after publication. This read never renders a PDF. The link is absent until the file is available.
+         */
+        get: operations["getResultsReportPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/intermediate-results": {
         parameters: {
             query?: never;
@@ -4698,6 +4718,8 @@ export interface components {
             conversation: string;
             about: string;
             identityReveal?: string;
+            /** @description Stored public PDF of the displayed version, only if available (#766). */
+            pdf?: string;
             /** @description Published report, site admins only (#759): POST here to rebuild the stored report from today's data. */
             regenerate?: string;
         };
@@ -8066,6 +8088,48 @@ export interface operations {
                 };
             };
             /** @description Unknown consultation, report not yet published, or no such version of this report */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["ModerationUnavailable"];
+        };
+    };
+    getResultsReportPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                versionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dated report attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description An access-code account from another consultation before publication (logout_required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unpublished, missing, disabled or not available for this consultation */
             404: {
                 headers: {
                     [name: string]: unknown;

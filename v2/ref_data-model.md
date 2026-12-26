@@ -93,6 +93,19 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
   `reminder_talk_names_consultation` bool=F (a talk-page note is public, so it names the
   consultation only when this is on).
 
+### `published_reports` and `published_report_pdfs` (#759, #766)
+
+Each publication or regeneration inserts a version keyed by `id`, linked to
+`conversation_id`. The most recent ID is current. The two JSON documents
+`full_payload` and `public_payload` hold the organizers' and public snapshots.
+Reader-specific answers and names are added per request. `built_at` dates each
+version and `regenerated_at` is set only for a regenerated report.
+
+Migration `b84afc5812ad` adds one optional PDF per version. The sole key,
+`published_report_pdfs.report_id`, references the version and cascades on deletion.
+`content` holds the immutable public file (MEDIUMBLOB on MariaDB). A missing row
+means no file is available. See [PDF operations](docs/guide_pdf-preflight.md).
+
 ### `participations` — one row per (participant, conversation)
 `id` PK · `participant_id` FK→participants (**RESTRICT**) · `conversation_id`
 FK→conversations (CASCADE) · `pseudonym` str(80) · `accepted_at` · `notify_email`
