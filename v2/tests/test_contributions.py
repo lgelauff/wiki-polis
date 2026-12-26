@@ -253,6 +253,7 @@ def test_featured_is_private_and_requires_the_latest_public_selection(
     item, = response.get_json()['data']['consultations']
     if case in ('original', 'informed', 'rewording'):
         assert item.pop('statementFeatured') is True
+        assert item.pop('recognitionSlug') == conversation.slug
     assert set(item) == {'title', 'href', 'phases', 'paused', 'counts'}
     assert 'private-otter' not in response.text and 'Do not echo' not in response.text
     if case in ('original', 'informed', 'rewording', 'not_approved'):
@@ -286,3 +287,89 @@ def test_featured_checks_live_authorship_and_approval_in_both_rounds(polis_table
             assert matched == ({'abc123'} if mapped == 1 else set())
     with patch.object(client, '_pg_query', return_value=None):
         assert client.get_own_featured_rounds([('abc123', 0, None, None)], subjects) == set()
+
+
+def test_recognition_is_explicit_scoped_rechecked_and_revocable(
+        app, auth_client, participant, conversation, admin_participant):
+    from db import RecognitionLink
+    from flask import g
+    from tests.conftest import login
+
+    # This fixture holds one application context across several independent browsers.
+    @app.before_request
+    def clear_test_actor():
+        g.pop('participant', None)
+
+    admin_client = app.test_client()
+    login(admin_client, admin_participant.mw_username)
+
+    app.config['PARTICIAPI_SUB_SECRET'] = 'bound'
+    conversation.active = False
+    conversation.closed_at = datetime(2026, 1, 1)
+    _join(participant, conversation, 'private-otter', 9, 10)
+    _join(admin_participant, conversation, 'different-otter')
+    cards = [FeaturedStatement(conversation=conversation, polis_statement_id=tid,
+                               confirmed_by_admin=True) for tid in (9, 10)]
+    db.session.add_all(cards)
+    db.session.flush()
+    payload = {'publication': 'final', 'resultsAvailable': True,
+               'statements': [{'statementId': card.polis_statement_id,
+                               'featuredStatementId': card.id, 'statement': f'Archived {i}'}
+                              for i, card in enumerate(cards)]}
+    db.session.add(PublishedReport(conversation_id=conversation.id, full_payload=payload,
+                                   public_payload=payload))
+    db.session.commit()
+    url = f'{URL}/{conversation.slug}/recognition'
+    link = '/api/v1/recognition'
+    visitor = app.test_client()
+    with patch('app.PolisServerClient.get_own_featured_matches',
+               return_value={(conversation.polis_id, 9)}) as matches:
+        item, = auth_client.get(url).get_json()['data']['items']
+        assert 'token' not in item and item['selectionId'] == cards[0].id
+        assert admin_client.get(url).get_json()['data']['items'] == []
+        body = dict(action='share', selectionId=item['selectionId'], preview=item['preview'],
+                    confirmDisclosure=True)
+        for override in [{'confirmDisclosure': False}, {'confirmDisclosure': 1},
+                         {'selectionId': True}, {'username': 'Another'}]:
+            assert auth_client.put(url, json={**body, **override}).status_code == 400
+        for override in [{'preview': 'f' * 64}, {'selectionId': cards[1].id}]:
+            assert auth_client.put(url, json={**body, **override}).status_code == 409
+        assert admin_client.put(url, json=body).status_code == 409
+        assert RecognitionLink.query.count() == 0
+        for _ in range(2):
+            assert auth_client.put(url, json=body).status_code == 200
+        shared, = auth_client.get(url).get_json()['data']['items']
+        token = shared['token']
+        assert RecognitionLink.query.one().token == token
+        assert visitor.get(link + '?token=' + token).status_code == 404
+
+        def read():
+            return visitor.get(link, headers={'X-Recognition-Link': token})
+
+        result = read()
+        assert result.headers['Cache-Control'] == 'no-store'
+        assert result.get_json() == {'data': {'title': conversation.title,
+            'username': participant.mw_username, 'statement': 'Archived 0'}}
+        revoke = {'action': 'revoke', 'selectionId': item['selectionId']}
+        assert admin_client.put(url, json=revoke).status_code == 200
+        assert read().status_code == 200
+        old = participant.mw_username
+        participant.mw_username = 'New wiki name'
+        db.session.commit()
+        assert read().status_code == 404
+        participant.mw_username = old
+        db.session.commit()
+        matches.return_value = set()
+        assert read().status_code == 404
+        matches.return_value = {(conversation.polis_id, 9)}
+        db.session.add(PublishedReport(conversation_id=conversation.id, full_payload=payload,
+                                       public_payload=payload))
+        db.session.commit()
+        assert read().status_code == 404
+        expired, = auth_client.get(url).get_json()['data']['items']
+        assert expired['shared'] and 'token' not in expired
+        assert auth_client.put(url, json=body).status_code == 409
+        matches.side_effect = AssertionError('Withdrawal must work offline')
+        assert auth_client.put(url, json=revoke).status_code == 200
+        assert RecognitionLink.query.count() == 0
+        assert read().status_code == 404

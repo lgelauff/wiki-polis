@@ -109,6 +109,7 @@ def create_api_v1_blueprint(
     submit_consultation_request: Callable[[dict], dict],
     review_consultation_request: Callable[[int, dict], dict],
     resolve_own_contributions: Callable[[], dict],
+    resolve_recognition: Callable,
     resolve_conversation_lane: Callable[[bool], dict],
     resolve_conversation_workspace: Callable[[str], dict],
     resolve_conversation_about: Callable[[str], dict],
@@ -400,6 +401,24 @@ def create_api_v1_blueprint(
         if request.args:
             return error_response('validation_failed', 'This view takes no parameters.', 400)
         return _no_store(jsonify({'data': resolve_own_contributions()}))
+
+    @bp.get('/contributions/<slug>/recognition')
+    @limiter.limit('30 per minute')
+    def get_recognition(slug):
+        return _no_store(jsonify({'data': resolve_recognition(slug)}))
+
+    @bp.put('/contributions/<slug>/recognition')
+    @limiter.limit('30 per minute')
+    def change_recognition(slug):
+        resolve_recognition(slug, write=True, body=request.get_json(silent=True))
+        return _no_store(jsonify({'data': {'saved': True}}))
+
+    @bp.get('/recognition')
+    @limiter.limit('30 per minute')
+    def view_recognition():
+        # Keep the capability out of request URLs, referrers and access logs.
+        content = resolve_recognition(token=request.headers.get('X-Recognition-Link'))
+        return _no_store(jsonify({'data': content}))
 
     @bp.get('/conversations')
     @limiter.limit('120 per minute')

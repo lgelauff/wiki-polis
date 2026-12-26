@@ -77,3 +77,31 @@ export const ownContributionsQuery = () => queryOptions({
   refetchOnWindowFocus: true,
   refetchOnMount: 'always',
 });
+
+const recognitionPath = '/contributions/{slug}/recognition';
+
+export const recognitionQuery = (slug: string) => queryOptions({
+  queryKey: ['recognition', slug],
+  queryFn: async ({signal}) => (
+    await requireApiData(api.GET(recognitionPath, {params: {path: {slug}}, signal, cache: 'no-store'}))
+  ).data.items,
+  gcTime: 0,
+  retry: false,
+  refetchOnMount: 'always',
+});
+
+export async function changeRecognition(slug: string, csrfToken: string, body: components['schemas']['RecognitionChoice']) {
+  return requireApiData(api.PUT(recognitionPath, {params: {path: {slug}}, body, headers: {'X-CSRFToken': csrfToken}}));
+}
+
+export const sharedRecognitionQuery = (token: string) => queryOptions({
+  queryKey: ['shared-recognition', token],
+  queryFn: async ({signal}) => (
+    await requireApiData(api.GET('/recognition', {
+      params: {header: {'X-Recognition-Link': token}}, signal, cache: 'no-store',
+    }))
+  ).data,
+  gcTime: 0,
+  retry: false,
+  refetchOnMount: 'always',
+});

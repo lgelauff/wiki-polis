@@ -96,6 +96,7 @@ from services.invites import (
     add_conversation_invites, build_invitation_roster, claim_username_invites,
     invitations_in_effect, remove_conversation_invite,
 )
+from services.recognition import manage_links, read_link
 from services.contributions import mark_report_contributions, own_contributions
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
@@ -2805,6 +2806,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/help',
     r'/help/(?:participation|phases|reports|organizing|moderating)',
     r'/privacy',
+    r'/recognition',
     r'/reminders',
     r'/accept/[^/]+',
     r'/c/[^/]+',
@@ -2852,14 +2854,27 @@ def _is_canonical_spa_path(path: str) -> bool:
     return _SPA_ROUTE_RE.fullmatch(path) is not None
 
 
-def _own_contributions_api_payload() -> dict:
+def _contribution_actor() -> Participant:
     participant = _current_participant()
     if participant is None:
         abort(401)
     if not has_wikimedia_identity(participant) or participant.conversation_id is not None:
         abort(403)
+    return participant
+
+
+def _recognition_api_payload(slug=None, *, write=False, body=None, token=None):
+    checks = dict(polis=_polis_server_client(), subject=_progress_subject,
+                  secret=current_app.config['SECRET_KEY'].encode(),
+                  check_cohort=Phase6ResultsFilter.check_cohort)
+    if slug is None:
+        return read_link(token, **checks)
+    return manage_links(_contribution_actor(), slug, write=write, body=body, **checks)
+
+
+def _own_contributions_api_payload() -> dict:
     return own_contributions(
-        participant, polis=_polis_server_client(), subject=_progress_subject,
+        _contribution_actor(), polis=_polis_server_client(), subject=_progress_subject,
         phases=_active_phases, link=_conversation_client_link,
     )
 
@@ -9792,6 +9807,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         ),
         review_consultation_request=_review_consultation_request,
         resolve_own_contributions=_own_contributions_api_payload,
+        resolve_recognition=_recognition_api_payload,
         resolve_conversation_lane=_conversation_lane_api_payload,
         resolve_conversation_workspace=_conversation_workspace_api_payload,
         resolve_conversation_about=_conversation_about_api_payload,

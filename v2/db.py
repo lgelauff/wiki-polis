@@ -745,6 +745,18 @@ class CopiedStatement(db.Model):
     )
 
 
+class RecognitionLink(db.Model):
+    """Revocable consent for one selection, tied to the exact preview (#486)."""
+    __tablename__ = 'recognition_links'
+    participation_id = db.Column(db.Integer, db.ForeignKey('participations.id', ondelete='CASCADE'),
+                                 primary_key=True)
+    selection_id = db.Column(db.Integer, db.ForeignKey('featured_statements.id', ondelete='CASCADE'),
+                             primary_key=True)
+    token = db.Column(db.String(48), nullable=False, unique=True)
+    preview = db.Column(db.String(64), nullable=False)
+    participation = db.relationship('Participation')
+
+
 class PublishedReport(db.Model):
     """One version of the published final report (#759).
 
