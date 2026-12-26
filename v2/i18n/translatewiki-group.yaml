@@ -465,6 +465,7 @@ TAGS:
     - admin-staff-reminder-label-type
     - admin-staff-reminder-not-approved
     - admin-staff-reminder-outcome-combined
+    - admin-staff-reminder-outcome-delayed
     - admin-staff-reminder-outcome-dry-run
     - admin-staff-reminder-outcome-expired
     - admin-staff-reminder-outcome-limit

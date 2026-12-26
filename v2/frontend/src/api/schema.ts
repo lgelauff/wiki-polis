@@ -2369,7 +2369,7 @@ export interface components {
                     /** @enum {string} */
                     channel: "email" | "talk";
                     /** @enum {string} */
-                    status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed";
+                    status: "pending" | "sent" | "dry_run" | "combined" | "skipped_expired" | "skipped_optout" | "not_sent_limit" | "failed" | "delayed_not_emailable";
                     /** @enum {string|null} */
                     reason: "not_emailable" | "refused" | "nobots" | "throttled" | "blocked" | "lagged" | "outcome_unknown" | "api_error" | null;
                     errorCode: string | null;

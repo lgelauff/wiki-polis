@@ -544,6 +544,12 @@ def test_a_mail_held_back_by_a_real_send_is_not_settled_as_a_dry_run_the_next_da
     reminder_id = response.get_json()['data']['reminderId']
     mail = ReminderDelivery.query.filter_by(reminder_id=reminder_id, channel='email').one()
     assert mail.status == 'delayed_not_emailable'
+    rows = response.get_json()['data']['rows']
+    assert [r['status'] for r in rows if r['channel'] == 'email'] == [mail.status]
+    schemas = admin_client.get('/api/v1/openapi.json').get_json()['components']['schemas']
+    result = schemas['StaffReminderDryRunResponse']['properties']['data']
+    fields = result['properties']['rows']['items']['properties']
+    assert mail.status in fields['status']['enum']
     assert mail.participation.participant_id == people['organizer'].id
 
     day_two = datetime.combine(mail.attempted_at.date() + timedelta(days=1), time(6))

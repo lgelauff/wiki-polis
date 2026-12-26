@@ -1650,6 +1650,7 @@
     "admin-staff-reminder-empty": "No staff member joined and ticked a channel.",
     "admin-staff-reminder-exists": "Not run: this message was already recorded for this consultation today. Try again tomorrow (UTC).",
     "admin-staff-reminder-paused": "Not run: reminders are paused on the server.",
+    "admin-staff-reminder-outcome-delayed": "Wiki-mail held for one day",
     "admin-staff-reminder-outcome-dry-run": "Would send",
     "admin-staff-reminder-outcome-combined": "Combined with another reminder",
     "admin-staff-reminder-outcome-limit": "Held back: daily limit",
