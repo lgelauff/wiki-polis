@@ -464,6 +464,8 @@ sent it) · `claimed_at` / `attempted_at` nullable. Unique `(reminder_id, partic
   `attempted_at` cleared) and kept, so the totals stay. Removing a participation clears
   only `participation_id` (the FK's SET NULL). Deleting the consultation deletes its
   reminders and their rows, totals included: the one exception to keeping them.
+  An in-flight claim or an unknown outcome still counts toward both daily limits,
+  even on a closed consultation. A run can unlink it from the next UTC day onwards.
 - `unanswered` reminders (#602): a row exists only for a person who had more statements
   left to answer than the site-wide number when the reminder was recorded. How many they
   had left is never stored, here or anywhere. These rows are unlinked from the person

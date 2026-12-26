@@ -160,6 +160,7 @@ class FakeClient:
         self.wiki = wiki
         self.emailable, self.allows, self.opted_out, self.fail = emailable, allows, opted_out, fail
         self.sent, self.posts, self.closed = [], [], False
+        self.mail_bodies = []
 
     def is_emailable(self, username):
         return bool(self.emailable)
@@ -177,6 +178,7 @@ class FakeClient:
         if self.fail:
             raise self.fail
         self.sent.append((username, subject))
+        self.mail_bodies.append(text)
 
     def post_talk_section(self, username, *, title, text, summary):
         if self.fail:
@@ -203,6 +205,27 @@ PERSON = SimpleNamespace(participant=SimpleNamespace(mw_username='Tester'))
 
 def _send(sender, channel, wiki='nlwiki'):
     return sender.send(channel=channel, wiki=wiki, participation=PERSON, reminders=[_rem()])
+
+
+def test_all_outgoing_messages_keep_the_same_private_settings_link(app):
+    local = FakeClient('nlwiki', emailable=False)
+    fallback, talk = FakeClient('metawiki'), FakeClient('nlwiki')
+    waits = []
+    sender, _ = _sender({('nlwiki', 'email'): local, ('metawiki', 'email'): fallback,
+                         ('nlwiki', 'talk'): talk}, sleep=waits.append, clock=lambda: 0)
+    reminders = [_rem(named=True), _rem(RESULTS, title='Secret', slug='secret')]
+    with sender:
+        for channel in ('email', 'talk'):
+            sender.send(channel=channel, wiki='nlwiki', participation=PERSON, reminders=reminders)
+        sender.not_emailable_note(wiki='nlwiki', participation=PERSON)
+    assert not local.sent and len(fallback.sent) == 1 and len(talk.posts) == 2
+    assert waits == [10.0]
+    for body in [*fallback.mail_bodies, *(post[2] for post in talk.posts)]:
+        assert re.findall(r'https://proto[.]example/reminders\S*', body) == [
+            'https://proto.example/reminders']
+        assert PERSON.participant.mw_username not in body
+    for _, _, text in talk.posts:
+        assert 'Secret' not in text and '/c/secret' not in text
 
 
 def test_mail_goes_from_the_consultations_wiki_when_it_can(app):
