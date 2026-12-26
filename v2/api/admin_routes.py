@@ -1191,10 +1191,17 @@ def register_admin_routes(
     @bp.put('/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>')
     def put_admin_featured_argument(conversation_id: int, argument_id: int):
         body = request.get_json(silent=True)
-        if (not isinstance(body, dict) or set(body) != {'hidden'}
-                or not isinstance(body['hidden'], bool)):
+        if (not isinstance(body, dict) or set(body) - {'hidden', 'duplicateOf'}
+                or not isinstance(body.get('hidden'), bool)):
             return error_response(
                 'validation_failed', 'Provide the desired hidden state.', 400,
+            )
+        if 'duplicateOf' in body and not (
+            body['hidden'] and type(body['duplicateOf']) is int
+            and 0 < body['duplicateOf'] <= 2**31 - 1 and body['duplicateOf'] != argument_id
+        ):
+            return error_response(
+                'validation_failed', 'A duplicate must name another argument to keep.', 400,
             )
         try:
             data = set_admin_featured_argument(

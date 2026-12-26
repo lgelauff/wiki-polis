@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from db import AdminRole, Argument, AuditEvent, FeaturedStatement, db
+from db import AdminRole, Argument, ArgumentVote, AuditEvent, FeaturedStatement, db
 from tests.conftest import login
 
 
@@ -205,6 +205,52 @@ def test_argument_visibility_is_idempotent_and_audited(
     assert AuditEvent.query.filter_by(
         operation='argument.moderate', conversation_id=conversation.id,
     ).count() == 1
+
+
+def test_duplicate_decision_is_scoped_reversible_and_never_transfers_ratings(
+    admin_client, conversation, participant,
+):
+    from app import _attach_report_arguments
+
+    selected, other = (FeaturedStatement(conversation_id=conversation.id, polis_statement_id=tid,
+                                         statement_text='Topic', confirmed_by_admin=True)
+                       for tid in (11, 12))
+    kept = Argument(featured_statement=selected, body='A proposal', side='pro', proposer_pseudonym='owl')
+    copy = Argument(featured_statement=selected, body='A proposal!', side='pro', proposer_pseudonym='bear')
+    opposite = Argument(featured_statement=selected, body='A proposal', side='con')
+    elsewhere = Argument(featured_statement=other, body='A proposal', side='pro')
+    hidden = Argument(featured_statement=selected, body='A proposal', side='pro', hidden=True)
+    rating = ArgumentVote(argument=copy, participant_id=participant.id)
+    db.session.add_all([kept, copy, opposite, elsewhere, hidden, rating])
+    db.session.commit()
+    base = f'/api/v1/admin/conversations/{conversation.id}/featured-arguments/'
+
+    def combine(duplicate, survivor):
+        return admin_client.put(base + str(duplicate.id), json={'hidden': True, 'duplicateOf': survivor})
+
+    for invalid in (False, None, '1', 0, copy.id):
+        assert combine(copy, invalid).status_code == 400
+    for invalid in (opposite.id, elsewhere.id, hidden.id, 99999):
+        assert combine(copy, invalid).status_code == 404
+    assert not copy.hidden
+    assert admin_client.put(base + str(copy.id), json={
+        'hidden': False, 'duplicateOf': kept.id,
+    }).status_code == 400
+
+    assert combine(copy, kept.id).get_json()['data']['changed']
+    assert not combine(copy, kept.id).get_json()['data']['changed']
+    assert combine(kept, copy.id).status_code == 404
+    event = AuditEvent.query.filter_by(operation='argument.moderate').one()
+    assert event.detail['duplicate_of'] == kept.id
+    assert copy.hidden and not kept.hidden
+    assert copy.proposer_pseudonym == 'bear' and copy.body == 'A proposal!'
+    assert copy.votes == [rating] and not kept.votes
+    output = {'statements': [{'fs_id': selected.id}]}
+    _attach_report_arguments(output)
+    assert output['statements'][0]['arguments']['pro'] == ['A proposal']
+    assert admin_client.put(base + str(copy.id), json={'hidden': False}).status_code == 200
+    _attach_report_arguments(output)
+    assert output['statements'][0]['arguments']['pro'] == ['A proposal!', 'A proposal']
 
 
 def test_argument_deletion_is_conversation_scoped(admin_client, conversation):

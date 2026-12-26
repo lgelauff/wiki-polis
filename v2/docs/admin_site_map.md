@@ -68,7 +68,7 @@ role.
 | | Featured | `…/moderation/featured` | add by statement number, remove; hide, unhide or delete arguments | the same | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
 | Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open) | the same | as organizer |
-| | Arguments | `…/content/arguments` | search, review possible duplicates, filter by visibility and moderate individual arguments | as organizer | as organizer |
+| | Arguments | `…/content/arguments` | search, compare possible duplicates, choose which copy to keep visible and moderate individual arguments | as organizer | as organizer |
 | | Participants | `…/content/participants` | usernames, roles and join dates where available; on wiki-based access the labels Invited, Eligible and No longer eligible, with the day of the check and, when the policy list is already cached, the rules not met; block, unblock; withdraw the access of a participant who joined with an access code (by pseudonym; the page shows nothing about the code) | pseudonyms only, no labels; block, unblock | as organizer |
 | Log | (none) | `…/log` | filter staff actions by category and person and export the current page as CSV | access page | limited to administrative actions without a consultation role, plus published moderation decisions after close |
 | (none) | Delete | `…/termination` (no console page links to it; the Overview has its own Delete) | access page | access page | the delete page; deletes only a consultation with no valid votes |
@@ -76,7 +76,27 @@ role.
 The roster omits individual access-code batches and redemption dates to protect
 pseudonyms. The site dashboard counts code attempts in aggregate from the time
 recording started. The public moderation log at `/c/<slug>/log` is separate from
-the staff log. Its audience changes at publication.
+the staff log. Its audience changes at close. Neither log offers a way to connect
+an individual withdrawal to a pseudonym.
+
+### Reviewing similar arguments (#232)
+
+In Content › Arguments, choose **Show possible duplicates only**. Compare the
+wording before choosing a copy to hide. The suggestions compare words within
+one statement and one side. A small difference such as a negation can reverse
+the meaning. Nothing changes until a moderator chooses an action.
+
+**Hide as a duplicate** leaves one argument visible. The server checks that the
+other copy is still visible on the same side of the same statement. **Unhide**
+restores the argument. Each argument keeps its original author, wording and
+ratings. A moderator cannot transfer endorsements or rewrite someone’s
+argument. Editing a participant’s words would need a separate decision about
+authorship and how to handle existing endorsements.
+
+Participants rate the shuffled list. When rating ends, the argument map ranks
+the visible arguments by endorsements. The participant download follows that
+map and, after publication, the saved report. An older publication keeps its
+original contents.
 
 ## Old addresses (bookmarks keep working)
 

@@ -7247,24 +7247,33 @@ def _remove_admin_featured_api_payload(conv_id: int, featured_id: int) -> dict:
     }
 
 
-def _require_admin_featured_argument(conv_id: int, argument_id: int):
+def _require_admin_featured_argument(
+    conv_id: int, argument_id: int, *, duplicate_of: int | None = None,
+):
     conv = _require_mod_for_conv(conv_id)
-    argument = (
-        Argument.query.join(FeaturedStatement)
-        .filter(
-            Argument.id == argument_id,
-            FeaturedStatement.conversation_id == conv.id,
-        ).first()
-    )
+    # Lock both rows in a consistent order so two simultaneous decisions to
+    # keep opposite copies cannot make both disappear (#232).
+    ids = [argument_id] if duplicate_of is None else [argument_id, duplicate_of]
+    rows = (Argument.query.join(FeaturedStatement)
+            .filter(Argument.id.in_(ids), FeaturedStatement.conversation_id == conv.id)
+            .order_by(Argument.id).populate_existing().with_for_update().all())
+    arguments = {item.id: item for item in rows}
+    argument = arguments.get(argument_id)
     if argument is None:
         raise ArgumentNotInFeaturedWorkspace()
+    if duplicate_of is not None:
+        kept = arguments.get(duplicate_of)
+        if (kept is None or kept.hidden or kept is argument or kept.side != argument.side
+                or kept.featured_statement_id != argument.featured_statement_id):
+            raise ArgumentNotInFeaturedWorkspace()
     return conv, argument
 
 
 def _set_admin_featured_argument_api_payload(
     conv_id: int, argument_id: int, body: dict,
 ) -> dict:
-    conv, argument = _require_admin_featured_argument(conv_id, argument_id)
+    duplicate_of = body.get('duplicateOf')
+    conv, argument = _require_admin_featured_argument(conv_id, argument_id, duplicate_of=duplicate_of)
     changed = set_featured_argument_visibility(
         argument=argument,
         hidden=body['hidden'],
@@ -7272,6 +7281,7 @@ def _set_admin_featured_argument_api_payload(
         audit=lambda target_id, hidden: record_audit(
             'argument.moderate', conv_id=conv.id,
             target_type='argument', target_id=target_id, hidden=hidden,
+            **({'duplicate_of': duplicate_of} if duplicate_of is not None else {}),
         ),
     )
     return {
