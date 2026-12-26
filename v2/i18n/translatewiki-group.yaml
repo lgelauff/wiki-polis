@@ -874,8 +874,16 @@ TAGS:
     - guidance-statement-check-specific
     - guidance-statement-check-statement
     - guidance-statement-crumb
+    - guidance-help-case
+    - guidance-help-case-body
     - guidance-help-example
+    - guidance-help-example-arguments
     - guidance-help-example-body
+    - guidance-help-example-desk
+    - guidance-help-example-evidence
+    - guidance-help-example-outcome
+    - guidance-help-example-statement
+    - guidance-help-example-training
     - guidance-help-index
     - guidance-help-moderating
     - guidance-help-moderating-1

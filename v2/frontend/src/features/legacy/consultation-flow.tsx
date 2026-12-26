@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react';
 
+import {InternalLink} from '../../internal-link';
 import {useMessage} from '../../i18n/messages';
 
 // How a consultation process works: three rounds, what each one teaches, and what they add up
@@ -202,7 +203,12 @@ export function ConsultationFlow() {
           <path d="M546 41 L552 47 L558 41" vectorEffect="non-scaling-stroke" />
         </g>
       </svg>
-      <p className="flow-outcome"><OutcomeIcon />{msg('flow-outcome')}</p>
+      <p className="flow-outcome">
+        <OutcomeIcon />
+        <span>{msg('flow-outcome')}{' '}
+          <InternalLink href="/help/reports">{msg('guidance-help-reports')}</InternalLink>
+        </span>
+      </p>
     </section>
   );
 }

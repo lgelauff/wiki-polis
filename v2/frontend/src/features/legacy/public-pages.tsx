@@ -25,6 +25,7 @@ export function ForkPage() {
               statements included (#678); before, only the statement box linked here. */}
           <p style={{fontSize: 15, lineHeight: 1.6, maxWidth: 520}}>
             <InternalLink href="/help/participation">{msg('guidance-help-participation')}</InternalLink>
+            {' · '}<InternalLink href="/help/reports">{msg('guidance-help-reports')}</InternalLink>
             {' · '}<InternalLink href="/help">{msg('guidance-help-index')}</InternalLink>
             {' · '}<InternalLink href="/help/statements">{msg('guidance-statement-heading')}</InternalLink>
           </p>

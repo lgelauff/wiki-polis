@@ -545,6 +545,16 @@ header {
 }
 
 .landing-section h2 { margin-bottom: 0.75rem; }
+.help-example { border-collapse: collapse; inline-size: 100%; margin-block: 1rem; }
+.help-example caption { text-align: start; font-weight: 600; padding-block: .5rem; }
+.help-example th, .help-example td {
+  border-block-end: 1px solid var(--hairline);
+  padding: .5rem;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.help-example th:first-child { text-align: start; }
+.help-example tbody th { font-weight: 400; }
 
 /* ── Section label (mono uppercase) ── */
 

@@ -50,6 +50,34 @@ function topics(msg: Message) {
 
 type Topic = keyof ReturnType<typeof topics>;
 
+function ExampleReport() {
+  const msg = useMessage();
+  return <>
+    <section className="landing-section">
+      <h2>{msg('guidance-help-example')}</h2>
+      <p>{msg('guidance-help-example-body')}</p>
+      <table className="help-example">
+        <caption>{msg('guidance-help-example-evidence')}</caption>
+        <thead><tr>
+          <th scope="col">{msg('guidance-help-example-statement')}</th>
+          <th scope="col">{msg('home-phase-explore')}</th>
+          <th scope="col">{msg('home-phase-informed-vote')}</th>
+        </tr></thead>
+        <tbody>
+          <tr><th scope="row">{msg('guidance-help-example-desk')}</th><td>80%</td><td>85%</td></tr>
+          <tr><th scope="row">{msg('guidance-help-example-training')}</th><td>45%</td><td>35%</td></tr>
+        </tbody>
+      </table>
+      <p>{msg('guidance-help-example-arguments')}</p>
+      <p>{msg('guidance-help-example-outcome')}</p>
+    </section>
+    <section className="landing-section">
+      <h2>{msg('guidance-help-case')}</h2>
+      <p>{msg('guidance-help-case-body')}</p>
+    </section>
+  </>;
+}
+
 export function HelpPage({topic}: {topic?: Topic}) {
   const msg = useMessage();
   const pages = topics(msg);
@@ -63,10 +91,9 @@ export function HelpPage({topic}: {topic?: Topic}) {
       <h1>{title}</h1>
       {page ? <>
         {page.paragraphs.map((paragraph, i) => <p className="landing-section" key={i}>{paragraph}</p>)}
-        {topic === 'reports' && <section className="landing-section">
-          <h2>{msg('guidance-help-example')}</h2>
-          <p>{msg('guidance-help-example-body')}</p>
-        </section>}
+        {topic === 'reports' && <ExampleReport />}
+        {(topic === 'participation' || topic === 'phases' || topic === 'organizing') &&
+          <p><InternalLink href="/help/reports">{pages.reports.title}</InternalLink></p>}
         {topic === 'participation' && <InternalLink href="/demo">{msg('fork-demo-title')}</InternalLink>}
         {topic === 'moderating' && <ConductLink />}
         {topic === 'organizing' && <InternalLink href="/help/statements">{msg('guidance-statement-heading')}</InternalLink>}
