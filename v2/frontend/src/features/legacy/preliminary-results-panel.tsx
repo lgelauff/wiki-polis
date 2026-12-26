@@ -43,11 +43,11 @@ function OpinionRows({statements, msg, marked = false}: {statements: Statement[]
 }
 
 export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
-  const panel = useRef<HTMLDivElement>(null);
-  useExpandOnPrint(panel);
   const {data} = useSuspenseQuery(resultsReportQuery(slug));
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
+  const panel = useRef<HTMLDivElement>(null);
+  useExpandOnPrint(panel);
   const {divisive} = rankOpinionStatements(data.statements, 'informed');
   const clearMajority = rankClearMajority(data.statements);
   const clearMajorityRule = useClearMajorityRule(data.publication);
