@@ -5,6 +5,12 @@ for a tool that has completed this cutover. This keeps the Python 3.13 image, sh
 home, WSGI entry point and venv. It does not require the separate buildservice pilot.
 See also [Toolforge Web](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Web).
 
+These commands and image names were checked against Wikitech on 2026-12-26.
+A published job has the default name `webservice`, its image supplies the
+command and port, and its logs use the jobs CLI. A restart of a missing job
+can report success. Always verify its presence and health. The live trial
+and any change to the serving backend remain with the tool owner.
+
 ## First trial on wiki-polis-dev
 
 The owner should plan a brief interruption. The two services would claim the same
@@ -73,9 +79,9 @@ Never flush all jobs to restart one. Interactive setup commands using
 `toolforge webservice python3.13 shell` remain the legacy debug shell. The jobs
 CLI has no corresponding interactive shell.
 
-With the marker present, `deploy.sh` checks for the serving job, runs the
-SPA build in a Node 22 job and, only with `--migrate`, runs the migration in
-a Python job with injected envvars. It requires a success file on the shared
+The marker changes only the serving job checks and restart. In either mode
+`deploy.sh` runs the SPA build in a Node 22 job and, only with `--migrate`,
+runs the migration in a Python job with injected envvars. It requires a success file on the shared
 home mount for each step. On failure check `toolforge jobs logs proto-deploy-build`
 or `toolforge jobs logs proto-deploy-migrate` promptly. A timeout does not
 prove the job stopped. Check job state and migration revision before retrying.
@@ -90,3 +96,74 @@ the tool home with its original options, for example
 `toolforge webservice python3.13 start`. Verify health, logs and scheduled jobs.
 Roll back the service before deploying a revision that predates marker support.
 These steps do not undo a database migration.
+
+## Timing a staging deploy
+
+The owner should record the old staging timings before changing the service.
+Keep the account, resource limits and migration workload comparable. Once
+the tool has the new script, use the same reviewed revision for a cold and
+a warm run. Supply a branch and full SHA and add `--migrate` only after
+reviewing and backing up the database.
+
+```bash
+# On the bastion after becoming wiki-polis-dev
+bash ~/wiki-polis/deploy.sh "$branch" --expect "$sha" --verify-staging
+```
+
+The account guard rejects this option outside `tools.wiki-polis-dev`. After the
+restart command, the probe polls for up to two minutes plus the last request
+timeouts. It reports the first observed healthy `/health` and a successful
+`/api/v1/session` with the expected short Git SHA. A previously running worker
+may answer first. On an unchanged revision the SHA cannot distinguish workers.
+Use job status and timestamped worker logs to confirm the new process.
+The probe exits nonzero on timeout, with the restart already requested.
+Check status and logs before retrying. It never rolls back the database.
+Compare elapsed time with `WSGI startup imports_ms=… create_app_ms=…` from
+the worker log. The difference includes scheduling, container start, routing
+and polling. It cannot isolate Kubernetes scheduling time.
+
+From a **local** checkout with Python Playwright and Chromium installed,
+run the following as soon as the target revision is ready and again when warm.
+
+```bash
+python v2/ops/measure_staging.py browser --staging
+```
+
+Omit `--staging` to test loopback on port 5000 or set `--local-port`.
+Use `--chromium /path/to/chromium` for an existing browser. Each run uses a
+fresh anonymous browser context and requests the homepage. Record first
+byte and completion for the shell, session and message bundle, and time to
+the visible consultations link. On a timeout (45 s), check the pending
+or failed request categories before attributing the delay to startup.
+Do not publish HAR files, session responses, cookies or raw logs.
+
+| Stage | Before cutover | After cutover | Warm repeat |
+| --- | --- | --- | --- |
+| Resolve + checkout, Python dependencies, SPA build (s) | pending | pending | pending |
+| Migration, scheduled jobs, restart command (s) | pending | pending | pending |
+| First healthy response, matching revision (s) | pending | pending | pending |
+| Worker imports, application setup (ms) | pending | pending | pending |
+| Browser shell, session, messages, visible action (ms) | pending | pending | pending |
+
+### Local baseline for #536
+
+Medians from 11 alternating runs per revision on one shared Linux runner
+with CPython 3.12.14, SQLite in memory and identical built assets, after
+a warm-up. Every run used a fresh interpreter. No Toolforge timings are
+implied.
+
+| Step (ms) | Before (`fb57ca3b`) | After (`86ddeae4`) |
+| --- | ---: | ---: |
+| WSGI import including app setup | 1136 | 944 |
+| CPU used during that import | 1031 | 901 |
+| First Flask test client and shell request | 34.0 | 36.3 |
+| Session request | 1.7 | 1.8 |
+
+To reproduce locally with a built SPA, run
+`v2/.venv/bin/python v2/ops/measure_startup.py --runs 11` from the repository root.
+For the import breakdown in a development checkout, use
+`FLASK_DEBUG=1 PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:///:memory: SECRET_KEY=$(printf '%040d' 0) v2/.venv/bin/python -X importtime -c 'import wsgi'`.
+The web worker skips Alembic and loads Markdown and name dictionaries on
+first use. Startup still validates production configuration before serving.
+One local fresh Chromium run reached the homepage action in 1.22 s. Repeat
+on staging to investigate the reported 45 s delay.

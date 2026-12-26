@@ -35,7 +35,7 @@ def test_deploy_script_prunes_refs_and_has_no_obsolete_component_warning():
 
 def test_deploy_script_gives_the_spa_build_pod_enough_memory():
     source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
-    assert '--mem 2Gi node20 shell' in source
+    assert 'run_deploy_job build node22 --mem 2Gi' in source
 
 
 def test_deploy_script_restarts_itself_once_when_the_checkout_changed_it():
@@ -341,13 +341,13 @@ def test_deploy_script_keeps_both_pip_installs_behind_the_stamp():
     assert source.index('\nfi\n', source.index(write)) < source.index('==> Building React frontend')
 
 
-def test_deploy_script_builds_the_spa_with_build_spa_sh_on_both_paths():
+def test_one_off_jobs_replace_build_shell_and_per_secret_lookups():
     source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
-    assert 'bash ~/wiki-polis/v2/bin/build-spa.sh' in source
-    assert '"$HOME/wiki-polis/v2/bin/build-spa.sh"' in source
-    assert 'npm ci' not in source.replace('`npm ci`', '')
-    # node20 stays until a node22 Toolforge image is confirmed (#536 part a).
-    assert '--mem 2Gi node20 shell' in source
+    assert 'node20' not in source
+    assert 'toolforge envvars' not in source
+    assert 'run_deploy_job migrate python3.13' in source
+    assert 'bash "$HOME/wiki-polis/v2/bin/build-spa.sh"' in (
+        REPO_ROOT / 'v2/bin/deploy-job.sh').read_text(encoding='utf-8')
 
 
 # --- A whole deploy.sh run against fakes (no network, no Toolforge, no real pip) ---
@@ -433,7 +433,9 @@ class _FakeDeploy:
             'if [ "$1" = ci ]; then rm -rf node_modules && mkdir node_modules; fi\n'
         ))
 
-    def run(self, *, pip_fails=False, self_changes=False, migrate=False):
+        _install_job_fakes(self)
+
+    def run(self, *, pip_fails=False, self_changes=False, migrate=False, verify=False):
         self.log.write_text('', encoding='utf-8')
         hashes = self.tmp_path / 'git-hashes'
         hashes.unlink(missing_ok=True)
@@ -448,7 +450,8 @@ class _FakeDeploy:
             'FAKE_SELF_CHANGES': '1' if self_changes else '',
         })
         result = subprocess.run(
-            ['bash', str(self.deploy), 'main'] + (['--migrate'] if migrate else []),
+            ['bash', str(self.deploy), 'main'] + (['--migrate'] if migrate else [])
+            + (['--verify-staging'] if verify else []),
             cwd=self.tmp_path, env=env, capture_output=True, text=True,
         )
         return result, self.log.read_text(encoding='utf-8').splitlines()
@@ -539,6 +542,10 @@ def test_the_self_restart_keeps_the_deploy_lock(tmp_path):
 
 def _use_webservice_job(deploy, *, fail_step=''):
     (deploy.home / '.wiki-polis-jobs-webservice').touch()
+    _install_job_fakes(deploy, fail_step=fail_step)
+
+
+def _install_job_fakes(deploy, *, fail_step=''):
     shutil.copyfile(REPO_ROOT / 'v2/bin/deploy-job.sh',
                     deploy.home / 'wiki-polis/v2/bin/deploy-job.sh')
     _fake_tool(deploy.home / 'www/python/venv/bin', 'flask', (
@@ -611,3 +618,24 @@ def test_failing_job_command_cannot_write_a_success_receipt(tmp_path, failed_pro
     assert result.returncode != 0
     assert not any('restart' in line for line in lines)
     assert not list(deploy.home.glob('.wiki-polis-deploy.*/success'))
+
+
+def test_legacy_service_uses_jobs_for_build_and_migration_then_its_own_restart(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    result, lines = deploy.run(migrate=True)
+    assert result.returncode == 0, result.stderr
+    assert lines.count('flask --app app db upgrade') == 1
+    assert lines.count('npm run build') == 1
+    assert lines[-1] == 'toolforge webservice --backend=kubernetes python3.13 restart'
+    assert not any('envvars' in line for line in lines)
+
+
+def test_verification_is_explicit_and_never_targets_production(tmp_path):
+    deploy = _FakeDeploy(tmp_path)
+    _fake_tool(deploy.bin_dir, 'python3', 'echo "verify $*" >> "$DEPLOY_TEST_LOG"\n')
+    result, lines = deploy.run(verify=True)
+    assert result.returncode == 0, result.stderr
+    assert 'readiness 0123456789abcdef0123456789abcdef01234567 --elapsed' in lines[-1]
+    _fake_tool(deploy.bin_dir, 'whoami', 'echo tools.wiki-polis\n')
+    result, lines = deploy.run(verify=True)
+    assert result.returncode != 0 and not lines
