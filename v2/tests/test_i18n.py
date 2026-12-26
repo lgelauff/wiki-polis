@@ -1,6 +1,7 @@
 """Unit tests for the i18n message loader/resolver (v2/i18n.py)."""
 
 import json
+import os
 
 import pytest
 from flask import g as flask_g
@@ -997,7 +998,7 @@ def test_the_catalogue_endpoint_never_serves_a_refused_translation(tmp_path, cli
 
 
 def _markup_violations(directory):
-    """'file: key: reason' for every translation in ``directory`` that would not be served.
+    """File, key and reason for every translation that would not be served.
 
     Reads the files from disk, not through i18n._MESSAGES, which has already dropped the
     offending values."""
@@ -1014,13 +1015,11 @@ def _markup_violations(directory):
                 # translatewiki's next export drops it. load() sets it aside either way.
                 continue
             if (problem := i18n.markup_problem(text, en[key])) is not None:
-                found.append(f'{path.name}: {key}: {problem}')
+                found.append((path.name, key, problem))
     return found
 
 
 def test_the_translation_gate_reports_a_bad_delivered_file(tmp_path):
-    # Catches the gate below passing vacuously: at present there is no delivered translation
-    # for it to read, so it is exercised here against one.
     (tmp_path / 'en.json').write_text(json.dumps({'hint': _EN_LINK, 'plain': 'Hello'}), encoding='utf-8')
     (tmp_path / 'qqq.json').write_text(json.dumps({'hint': '<img src=x>'}), encoding='utf-8')
     (tmp_path / 'nl.json').write_text(json.dumps({
@@ -1036,16 +1035,43 @@ def test_the_translation_gate_reports_a_bad_delivered_file(tmp_path):
     }), encoding='utf-8')
     violations = _markup_violations(tmp_path)
     assert len(violations) == 2
-    assert violations[0].startswith('de.json: hint: it drops the link')
-    assert violations[1].startswith('nl.json: hint: it adds markup') and 'onclick' in violations[1]
+    assert violations[0][:2] == ('de.json', 'hint')
+    assert violations[0][2].startswith('it drops the link')
+    assert violations[1][:2] == ('nl.json', 'hint')
+    assert violations[1][2].startswith('it adds markup') and 'onclick' in violations[1][2]
     # A key removed from English is not a violation: the gate must not block that change.
-    assert not any('gone' in line for line in violations)
+    assert not any(key == 'gone' for _, key, _ in violations)
 
 
-def test_every_delivered_translation_passes_the_markup_check():
+def _translation_annotation(filename, key, reason):
+    """Emit exactly one Actions error command, even for multiline catalogue data."""
+    def escape(value):
+        return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+
+    path = escape(filename).replace(':', '%3A').replace(',', '%2C')
+    return (f'::error file=v2/i18n/{path},title=Translation refused::'
+            f'{escape(key)}: {escape(reason)}')
+
+
+def test_translation_annotation_escapes_actions_commands():
+    assert _translation_annotation('a,b:c.json', 'key%0A', 'reason\r\n::warning::x') == (
+        '::error file=v2/i18n/a%2Cb%3Ac.json,title=Translation refused::'
+        'key%250A: reason%0D%0A::warning::x'
+    )
+
+
+def test_every_delivered_translation_passes_the_markup_check(capsys):
     """The CI gate: a translation that would not be served fails the change that brings it."""
     violations = _markup_violations(_I18N_DIR)
-    assert not violations, 'translations that would not be served:\n' + '\n'.join(violations)
+    if violations and os.environ.get('GITHUB_ACTIONS') == 'true':
+        # Actions needs a complete line outside pytest's capture and progress dots.
+        with capsys.disabled():
+            print()
+            for violation in violations:
+                print(_translation_annotation(*violation))
+    assert not violations, 'translations that would not be served:\n' + '\n'.join(
+        ': '.join(violation) for violation in violations
+    )
 
 
 # The source is ours, but it is the ceiling every translation is held to, so it is held to an
