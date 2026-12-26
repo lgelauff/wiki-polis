@@ -94,7 +94,8 @@ export function PrivacyPage() {
             close only if at least 25 people took part and every group has at least 10 people. The organizer decides when
             results open and publishes the final report, which closes the consultation; nobody can join after that.
           </p>
-          <p>Make sure to not give away your identity in the way you phrase your statements and arguments though.</p>
+          <p>Proto stores a public copy and a more detailed organizer copy of the report at publication. If a site administrator regenerates the report, earlier dated versions remain available. Anyone can read the public versions. Only organizers and site administrators can read the detailed earlier versions. Stored copies omit your personal answer markers, pseudonym and choice about showing your name.</p>
+          <p>When statement checks are on, submitting a draft sends it to this site for advice before it is added. Proto does not log the draft or send it to a third party for these checks. Check for identifying details yourself before submitting.</p>
         </div>
 
         <div className="landing-section">
@@ -174,14 +175,15 @@ export function PrivacyPage() {
             you can no longer do it. This is voluntary — and once you do it the connection is permanent: it stays on the
             record and is not designed to be reversible. If you never choose this, no such public connection is ever made.
           </p>
+          <p>If you wrote a featured statement, you can separately create an unlisted link showing your Wikimedia username, the consultation title and your statement. Anyone with the link can read it or share it. You must confirm each action, including creating or revoking a link. Revoking the link stops access through it. Copies others made may remain.</p>
         </div>
 
         <div className="landing-section">
           <h2>How long we keep things</h2>
           <ul className="accept-summary-list">
             <li>Your opinions (under your pseudonym) are kept forever so results and any published datasets stay valid. Because they are part of a community process, we are unable to delete them unless there are exceptional reasons to do so (e.g. a mistaken copypaste of private data or breach of the Code of Conduct)</li>
-            <li>The internal link between your Wikimedia account and your pseudonym is never public. We intend to remove it 180 days after a conversation closes. That removal is not automated yet; until it is, the link is kept.</li>
-            <li>A public connection you chose to make (above) is permanent, by your choice.</li>
+            <li>We intend to remove the internal link between your Wikimedia account and your consultation pseudonym 37 days after the final report is first published. This change is pending. The link is currently kept. Before removal starts, we need to reconcile that deadline with the current 60-day period for deciding whether to show your name.</li>
+            <li>If you choose to link your username publicly to your pseudonym, that choice is permanent. The separate link to a featured statement can be revoked.</li>
             <li>You cannot ask us to delete the internal link early: otherwise someone could influence a consultation and then erase the evidence.</li>
           </ul>
         </div>
