@@ -8,6 +8,9 @@
 > The signed-out sentence under **Roles** was updated afterwards, for the 401 on every admin
 > API call (2026-10-09); that is checked by the test suite, not yet in a browser.
 
+The branch adds the dashboard, task list, consultation switcher, argument list and log
+described below. These entries follow the route definitions and automated tests.
+
 Where every admin page lives, who may open it, and where the old addresses lead. The
 routes are defined in `v2/frontend/src/app.tsx`; the server serves them as app pages
 through `_SPA_ROUTE_PATTERNS` in `v2/app.py`. A page address grants nothing by itself:
@@ -31,12 +34,14 @@ answers 401). A practice session counts as signed out on every admin page.
 
 | Address | Page | Who can open it |
 |---|---|---|
-| `/admin` | **Admin home**: the consultations where you hold a role, with your role, the status, open flags and statements awaiting moderation | anyone with a role, and site admins (a site admin with no role sees an empty list and the link to the dashboard) |
-| `/site-admin` | **Site admin dashboard**: all consultations, the Practice Environment, new consultation, site admins | site admins |
+| `/admin` | **Admin home**: the consultations where you hold a role, with your role, the status and links to pending actions across those consultations | anyone with a role, and site admins (a site admin with no role sees an empty list and the link to the dashboard) |
+| `/site-admin` | **Site admin dashboard**: consultations, labels and activity, site-wide tasks, community requests, the Practice Environment, [new consultation or import](round_configuration.md), site admins | site admins |
 
 ## One consultation: `/admin/conversations/<id>`
 
-The sidebar has four sections: Overview, Settings, Moderation and Content. The pages of
+All three roles see Overview, Settings, Moderation and Content. Organizers and site
+admins also see Log. The consultation switcher uses the list visible to this account.
+The pages of
 Settings, Moderation and Content carry a tab strip; the bare section address opens the
 first tab. The sidebar's Settings link opens Basics, its Moderation link opens Flags (the
 address in the lifecycle DTO is the old `…/flags`), and its Content link opens
@@ -48,18 +53,25 @@ role.
 | Sidebar | Tab | Address | Organizer | Moderator | Site admin |
 |---|---|---|---|---|---|
 | Overview | (none) | `…/<id>` | phase stepper and statistics; readiness and Move on; scheduling the next phase; roles (list); configuration; "Ending the consultation" with only publishing the final report (early or at the end) and the report preview; no links to other pages | phase stepper and statistics; no phase controls, only "Only an organizer or site admin can change phases" and, when a transition is scheduled, when the next phase starts; roles (list) | as organizer, plus Pause, the advanced phase controls, adding and removing roles, and in "Ending the consultation" also delete, archive and reopen |
-| Settings | Basics | `…/settings` → `…/settings/basics` | edit, one Save | read-only (strict moderation as text) | edit, one Save; also the Practice Environment section |
+| Settings | Basics | `…/settings` → `…/settings/basics` | edit the setup, including home wiki, language and argument target, and [export it](round_configuration.md) | read-only (strict moderation as text) | as organizer, plus Practice Environment and wiki approval controls |
 | | Access | `…/settings/access` | edit, one Save; the eligibility policy is chosen from canivote's list, with its rules in plain words under it | read-only (the policy, its label and its rules as text) | edit, one Save |
 | | Invitations | `…/settings/invitations` (always a tab) | the list, Remove, and adding. While access is not an invitation list the tab looks the same but its content is greyed: a "not in effect" note on top, adding disabled, the list muted; Remove still works | the list with usernames, read-only (greyed the same way when not in effect) | as organizer |
 | | Access codes | `…/settings/vouchers` (a tab only when access is by access code, next to Invitations; the address keeps the earlier word "voucher") | per batch: its label, the day it was made, and how many codes are unused, used and withdrawn; never a code. While access is by code: make new codes under a label (shown once, with a CSV download and a printable list) and import their own codes (pasted or from a file). Always: withdraw a batch's unused codes, and withdraw one code by typing it (in use or not; the page says that nobody gets in with it and, if it was in use, that its account is logged out, never which participant) | the same counts, read-only; no form | as organizer |
 | | Roles | `…/settings/roles` | the list | the list | the list, and change roles |
-| Moderation | Queue | `…/moderation` → `…/moderation/queue` | approve, hide | approve, hide | as organizer |
+| Moderation | Queue | `…/moderation` → `…/moderation/queue` | check how long items have waited, approve or hide them | as organizer | as organizer |
 | | Flags | `…/moderation/flags` | mark as handled, with a note | mark as handled, with a note | as organizer |
 | | Featured | `…/moderation/featured` | add by statement number, remove; hide, unhide or delete arguments | the same | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
 | Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open) | the same | as organizer |
-| | Participants | `…/content/participants` | usernames; on wiki-based access the labels Invited, Eligible and No longer eligible, with the day of the check and, when the policy list is already cached, the rules not met; block, unblock; withdraw the access of a participant who joined with an access code (by pseudonym; the page shows nothing about the code) | pseudonyms only, no labels; block, unblock | as organizer |
+| | Arguments | `…/content/arguments` | search, review possible duplicates, filter by visibility and moderate individual arguments | as organizer | as organizer |
+| | Participants | `…/content/participants` | usernames, roles and join dates where available; on wiki-based access the labels Invited, Eligible and No longer eligible, with the day of the check and, when the policy list is already cached, the rules not met; block, unblock; withdraw the access of a participant who joined with an access code (by pseudonym; the page shows nothing about the code) | pseudonyms only, no labels; block, unblock | as organizer |
+| Log | (none) | `…/log` | filter staff actions by category and person and export the current page as CSV | access page | limited to administrative actions without a consultation role, plus published moderation decisions after close |
 | (none) | Delete | `…/termination` (no console page links to it; the Overview has its own Delete) | access page | access page | the delete page; deletes only a consultation with no valid votes |
+
+The roster omits individual access-code batches and redemption dates to protect
+pseudonyms. The site dashboard counts code attempts in aggregate from the time
+recording started. The public moderation log at `/c/<slug>/log` is separate from
+the staff log. Its audience changes at publication.
 
 ## Old addresses (bookmarks keep working)
 
