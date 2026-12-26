@@ -26,6 +26,7 @@ export function PrivacyPage() {
           <ul className="accept-summary-list">
             <li>Your Wikimedia username and user ID, through Wikimedia OAuth. Your password stays with Wikimedia; we never see it.</li>
             <li>If a consultation uses access codes instead: a keyed fingerprint of your code, never the code itself, and no name.</li>
+            <li>If you request a consultation, site administrators can see your Wikimedia username, proposed title and purpose. You can read their decision on your consultations page. The request is separate from your votes.</li>
             <li>If an organizer invited you by username: that username, and your user ID once you have logged in.</li>
             <li>When you log in, we may verify your eligibility through the canivote service.</li>
             <li>A pseudonym you choose for each conversation. It is linked internally to your login; see below for how long that link is kept.</li>

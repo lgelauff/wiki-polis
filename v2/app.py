@@ -54,7 +54,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          polis_server_config_error)
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
-from services import explore_packs, similar_statements, statement_checks
+from services import consultation_requests, explore_packs, similar_statements, statement_checks
 from services import admin_dashboard, admin_labels, consultation_counts, moderation_log
 from services.featured_visibility import visible_featured
 from services.featured_correction import (
@@ -2862,7 +2862,7 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         participant_subject=_progress_subject,
         joining_open=_joining_open,
     )
-    return lane.to_api(
+    payload = lane.to_api(
         conversation_link=_conversation_client_link,
         about_link=lambda slug: _path_conversation(slug, page='about'),
         explore_link=_conversation_client_link,
@@ -2872,6 +2872,9 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         reveal_link=lambda slug: _path_conversation(slug, page='reveal'),
         admin_link=_admin_client_link,
     )
+    if not demo and participant and has_wikimedia_identity(participant):
+        payload['ownRequest'] = consultation_requests.latest(participant)
+    return payload
 
 
 def _conversation_workspace_api_payload(slug: str) -> dict:
@@ -5572,13 +5575,19 @@ def _require_admin_labels():
     return admin_labels.LabelCommands(getattr(_current_participant(), 'id', None), record_audit)
 
 
+def _review_consultation_request(request_id, body):
+    if not _is_global_admin():
+        _refuse_admin()
+    return consultation_requests.review(request_id, body, record_audit)
+
+
 def _admin_catalog_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
     conversations = Conversation.query.order_by(Conversation.created_at.desc()).all()
     actor_id = getattr(_current_participant(), 'id', None)
     snapshots = admin_labels.snapshots_by_id([conv.id for conv in conversations])
-    return build_admin_catalog(
+    payload = build_admin_catalog(
         conversations=conversations,
         details=admin_dashboard.dashboard_details(
             conversations, actor_id=actor_id, phases=_active_phases, snapshots=snapshots),
@@ -5595,6 +5604,8 @@ def _admin_catalog_api_payload() -> dict:
         self_link=url_for('api_v1.get_admin_catalog'),
         conversation_link=_admin_client_link,
     )
+    payload['organizerRequests'] = consultation_requests.queue()
+    return payload
 
 
 def _set_dashboard_listing(conv_id: int, listing: str) -> dict:
@@ -5684,6 +5695,8 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
 
     # Duplicating (#408): the source and, when asked, its seed statements are read before
     # anything is created, so a source that cannot be read leaves nothing half-made.
+    approval = body.get('approval')
+    proposal = consultation_requests.pending(approval['requestId']) if approval else None
     template = body.get('round')
     if template and template['seedStatements'] and not managed:
         abort(400, description='Importing seed statements requires a new managed voting conversation.')
@@ -5735,6 +5748,11 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             setattr(conversation, field, value)
         if conversation.access_policy == 'demo':
             apply_demo_access_settings(conversation)
+        if proposal is not None:
+            consultation_requests.approve(
+                proposal, conversation, grant=approval['grantOrganizer'],
+                actor_id=getattr(_current_participant(), 'id', None),
+            )
         return conversation
 
     result = create_admin_conversation(
@@ -5764,6 +5782,9 @@ def _create_admin_conversation_api_payload(body: dict) -> dict:
             'catalog': url_for('api_v1.get_admin_catalog'),
         },
     }
+    if proposal is not None:
+        record_audit('consultation_request.approve', conv_id=conversation.id,
+                     target_type='request', target_id=proposal.id, granted=approval['grantOrganizer'])
     if template:
         payload['importedSeeds'] = round_configuration.import_seeds(
             conversation, template['seedStatements'],
@@ -9693,6 +9714,10 @@ def create_app(test_config: dict | None = None) -> Flask:
             for user in current_app.config.get('DEV_TEST_USERS', [])
         ],
         resolve_git_version=lambda: _GIT_VERSION,
+        submit_consultation_request=lambda body: consultation_requests.submit(
+            _current_participant(), body, record_audit,
+        ),
+        review_consultation_request=_review_consultation_request,
         resolve_conversation_lane=_conversation_lane_api_payload,
         resolve_conversation_workspace=_conversation_workspace_api_payload,
         resolve_conversation_about=_conversation_about_api_payload,

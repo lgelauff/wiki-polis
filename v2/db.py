@@ -215,6 +215,23 @@ class Conversation(db.Model):
                                           cascade='all, delete-orphan')
 
 
+class ConsultationRequest(db.Model):
+    __tablename__ = 'consultation_requests'
+
+    id = db.Column(db.Integer, primary_key=True)
+    participant_id = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='CASCADE'),
+                               nullable=False, index=True)
+    active_for = db.Column(db.Integer, unique=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='SET NULL'))
+    title = db.Column(db.String(255), nullable=False)
+    purpose = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), nullable=False)
+    reason = db.Column(db.String(500))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    participant = db.relationship('Participant')
+    conversation = db.relationship('Conversation')
+
+
 class ConsultationLabel(db.Model):
     """Working notes for the console only. Do not include in public DTOs or exports."""
     __tablename__ = 'consultation_labels'

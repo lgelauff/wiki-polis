@@ -194,6 +194,8 @@ ROUTE_ACCESS = {
 
     # A person's own reminder settings (#576 part b): no consultation access rule, since
     # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
+    ('POST', '/api/v1/consultation-requests'): OWN_ACCOUNT,
+    ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): SITE_ADMIN,
     ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
     ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
     # "Check again" for the caller's own paused wiki-mail (#580): no id in the URL or body.
@@ -261,6 +263,8 @@ CONDITIONAL_ROUTES = {
 
 # A schema-valid body for every write, so the access check is what answers.
 BODIES = {
+    ('POST', '/api/v1/consultation-requests'): {'title': 'Town', 'purpose': 'Discuss local changes'},
+    ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): {'action': 'decline', 'reason': ''},
     ('POST', f'{_ADMIN}/conversations'): {
         'slug': 'new-conv', 'title': 'New', 'introMarkdown': '', 'outroMarkdown': '',
         'accessPolicy': 'public', 'phaseRoute': 'default_7', 'eligibilityEventId': '',

@@ -785,3 +785,11 @@ export async function putDashboardListing(
     params: {path: {conversationId}}, body: {listing}, headers: {'X-CSRFToken': csrfToken},
   }))).data;
 }
+
+export async function reviewConsultationRequest(
+  requestId: number, body: components['schemas']['OrganizerRequestReview'], csrfToken: string,
+) {
+  return (await requireApiData(api.PUT('/admin/consultation-requests/{requestId}', {
+    params: {path: {requestId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}

@@ -236,3 +236,20 @@ test('dates follow the language the reader chose, not the browser', async () => 
   expect(await screen.findByText('aug 2026')).toBeVisible();
   expect(screen.getByText(/^Next:/)).toHaveTextContent('Next: Informed opinion 1 okt 2026, 12:00');
 });
+
+test('a Wikimedia user can request a consultation and sees the pending decision', async () => {
+  const sent: unknown[] = [];
+  server.use(everyState(), http.post(new URL('/api/v1/consultation-requests', location.origin).toString(),
+    async ({request}) => {
+      sent.push(await request.json());
+      return HttpResponse.json({data: {title: 'Town trees', reason: null, status: 'pending'}}, {status: 201});
+    }));
+  renderLane();
+  fireEvent.click(await screen.findByText('Request a consultation'));
+  fireEvent.change(screen.getByLabelText('Proposed title'), {target: {value: 'Town trees'}});
+  fireEvent.change(screen.getByLabelText('What would your community like to decide?'), {target: {value: 'Which trees?'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Send request'}));
+  expect(await screen.findByText('Your request for “Town trees” is waiting for review.')).toBeVisible();
+  expect(sent).toEqual([{title: 'Town trees', purpose: 'Which trees?'}]);
+  expect(screen.queryByText('Send request')).toBeNull();
+});

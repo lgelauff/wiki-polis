@@ -599,3 +599,22 @@ test('A portable round is previewed with private access and cannot set roles or 
   expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+test('reviewing a request opens a private draft and assigning the requester is optional', async () => {
+  const fixture = adminCatalogFixture();
+  fixture.organizerRequests = [{
+    id: 8, username: 'Editor', purpose: 'A private planning note', reason: null, status: 'pending', title: 'Town trees',
+  }];
+  server.use(http.get(CATALOG_URL, () => HttpResponse.json({data: fixture})));
+  renderPage();
+  const heading = await screen.findByRole('heading', {name: 'Consultation requests (1)'});
+  fireEvent.click(heading.closest('summary')!);
+  fireEvent.click(screen.getByRole('button', {name: 'Review and create'}));
+  expect(screen.getByLabelText('Title')).toHaveValue('Town trees');
+  expect(screen.getByLabelText(testMessages['admin-label-access']!)).toHaveValue('invite_only');
+  const role = screen.getByRole('checkbox', {name: 'Make Editor an organizer of this consultation'});
+  expect(role).toBeChecked();
+  fireEvent.click(role);
+  expect(role).not.toBeChecked();
+  expect(screen.queryByDisplayValue('A private planning note')).toBeNull();
+});

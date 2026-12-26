@@ -14,6 +14,7 @@ import {
 import {LabelManager, LabelPicker} from './admin-label-controls';
 import {ConsultationLabels, useLabelFilter} from './consultation-labels';
 import {DashboardCodeUse, DashboardDetails, DashboardListing} from './admin-dashboard-details';
+import {OrganizerRequests} from './organizer-requests';
 import {AdminReminderTest} from './admin-reminder-test';
 import {AdminShell} from './admin-shell';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
@@ -165,6 +166,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     ...defaults,
     phaseRoute: data.phaseRoutes[0]?.key ?? '',
   });
+  const proposal = data.organizerRequests?.find((row) =>
+    row.id === draft.approval?.requestId && row.status === 'pending');
   const [username, setUsername] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [adminsOpen, setAdminsOpen] = useState(false);
@@ -202,6 +205,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         void queryClient.invalidateQueries({queryKey: options.queryKey});
         return;
       }
+      void queryClient.invalidateQueries({queryKey: options.queryKey});
       navigate(result.links.manage);
     },
     onError: (error: Error) => {
@@ -368,6 +372,15 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
           {hidden.map(renderRow)}
         </Group>}
 
+        <OrganizerRequests rows={data.organizerRequests ?? []} csrfToken={csrfToken} onStart={(row) => {
+          setDuplicate(null);
+          setDraft({...defaults, title: row.title, phaseRoute: data.phaseRoutes[0]?.key ?? '',
+            accessPolicy: 'invite_only', approval: {requestId: row.id, grantOrganizer: true}});
+          setCreateError(null);
+          setCreatedLink(null);
+          setNewOpen(true);
+          newFormRef.current?.scrollIntoView({block: 'start'});
+        }} />
         <LabelManager catalog={data} csrfToken={csrfToken} />
 
         {/* Folded by default (owner, 2026-10-09): creating a consultation is rare, the list is what a
@@ -375,12 +388,25 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         <details className="admin-form admin-fold" open={newOpen} ref={newFormRef}
           onToggle={(event) => setNewOpen(event.currentTarget.open)}>
           <summary><h2>{msg('admin-new-conv-heading')}</h2></summary>
-          {!duplicate && !draft.round && <ImportConfiguration catalog={data} onLoad={(config) => {
+          {!duplicate && !draft.round && !draft.approval && <ImportConfiguration catalog={data} onLoad={(config) => {
             setDraft({...emptyConversation, ...config, accessPolicy: 'invite_only'});
             setCreateError(null);
             setCreatedLink(null);
           }} />}
           <form onSubmit={submitConversation}>
+            {draft.approval && <>
+              {proposal ? <>
+                <p>{msg('admin-proposal-review', proposal.username)}</p>
+                <label className="checkbox-label">
+                  <input type="checkbox" checked={draft.approval.grantOrganizer}
+                    onChange={(event) => setDraft({...draft, approval: {
+                      requestId: proposal.id, grantOrganizer: event.target.checked,
+                    }})} />
+                  {msg('admin-proposal-grant', proposal.username)}
+                </label>
+              </> : <p role="alert">{msg('adminconv-command-failed')}</p>}
+              <button type="button" className="admin-row__text-button" onClick={cancelDuplicate}>{msg('common-cancel')}</button>
+            </>}
             {draft.round && <>
               <p>{msg('admin-config-review', draft.round.seedStatements.length, draft.round.recommendationTier)}</p>
               <ol>{draft.round.seedStatements.map((row, i) => <li key={i}>
@@ -398,7 +424,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
             <label className="admin-field admin-field--medium">{msg('admin-label-slug')}<input type="text" className="admin-mono" placeholder={msg('admin-slug-ph')} required pattern="[a-z0-9]+(-[a-z0-9]+)*" title={msg('admin-slug-title')} value={draft.slug} onChange={(event) => setDraft({...draft, slug: event.target.value})} /></label>
             <ConsultationSetup options={data.wikiOptions} value={draft} onChange={(changes) => setDraft({...draft, ...changes})} />
             <label className="admin-field">{msg('admin-label-title')}<input type="text" required value={draft.title} onChange={(event) => setDraft({...draft, title: event.target.value})} /></label>
-            <label className="admin-field admin-field--medium">{msg('admin-label-access')}<select value={draft.accessPolicy} onChange={(event) => setDraft({...draft, accessPolicy: event.target.value as CreateRequest['accessPolicy']})}><option value="public">{msg('admin-common-policy-open')}</option><option value="invite_only">{msg('admin-common-policy-invited')}</option><option value="demo">{msg('admin-common-policy-practice')}</option></select></label>
+            <label className="admin-field admin-field--medium">{msg('admin-label-access')}<select value={draft.accessPolicy} onChange={(event) => setDraft({...draft, accessPolicy: event.target.value as CreateRequest['accessPolicy']})}><option value="public">{msg('admin-common-policy-open')}</option><option value="invite_only">{msg('admin-common-policy-invited')}</option>{!draft.approval && <option value="demo">{msg('admin-common-policy-practice')}</option>}</select></label>
             <label className="admin-field admin-field--medium">{msg('admin-label-route')}<select value={draft.phaseRoute} onChange={(event) => setDraft({...draft, phaseRoute: event.target.value})}>{data.phaseRoutes.map((route) => <option key={route.key} value={route.key}>{route.label}</option>)}</select></label>
             {/* No eligibility policy here: a policy is checked only under wiki-based access
                 (owner, 2026-12-02, answer 2b), which a new consultation does not have, and the
@@ -419,7 +445,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
               <label className="checkbox-label"><input type="checkbox" checked={duplicate.roles} onChange={(event) => setDuplicate({...duplicate, roles: event.target.checked})} />{msg('admin-duplicate-roles')}</label>
             </>}
             <div className="admin-form__actions">
-              <button type="submit" className="admin-button admin-button--primary" disabled={creation.isPending}>{msg('admin-btn-create-conv')}</button>
+              <button type="submit" className="admin-button admin-button--primary" disabled={creation.isPending || Boolean(draft.approval && !proposal)}>{msg('admin-btn-create-conv')}</button>
             </div>
             {createError && <p className="admin-error" role="alert">{createError}{createdLink && <>{' '}<InternalLink href={createdLink}>{msg('admin-btn-manage')}</InternalLink></>}</p>}
           </form>
