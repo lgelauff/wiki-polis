@@ -65,12 +65,20 @@ export function useContentFlag(slug: string, csrfToken: string) {
   return {mutation, refusal};
 }
 
-export function LegacyContentFlag({slug, target, csrfToken, corner = false}: {
+type FlagProps = {
   slug: string;
   target: Pick<FlagRequest, 'contentType' | 'targetId'>;
   csrfToken: string;
   corner?: boolean;
-}) {
+};
+
+export function LegacyContentFlag(props: FlagProps) {
+  // A new target must never inherit a draft or a receipt from the previous card.
+  const {slug, target} = props;
+  return <FlagForm key={[slug, target.contentType, target.targetId].join(':')} {...props} />;
+}
+
+function FlagForm({slug, target, csrfToken, corner = false}: FlagProps) {
   const msg = useMessage();
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const triggerRef = useRef<HTMLElement>(null);
