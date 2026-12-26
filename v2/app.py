@@ -43,9 +43,11 @@ from sqlalchemy.orm.attributes import set_committed_value
 from werkzeug.exceptions import ServiceUnavailable
 
 from db import (ACCOUNT_KIND_VOUCHER, ACCOUNT_KIND_WIKIMEDIA, AdminRole, Argument,
-                ArgumentSideState, ArgumentVote, AuditEvent, ContentFlag, Conversation,
+                ArgumentSideState, ArgumentVote, AuditEvent, CommandReceipt, ConsultationCounts,
+                ConsultationRequest, ContentFlag, Conversation, ConversationLabel,
                 ConversationBan, ConversationInvite, CopiedStatement, FeaturedStatement, Participant,
-                Participation, PublishedReport, PublishedReportPDF, Reminder, ReminderDelivery,
+                Participation, PublishedReport, PublishedReportPDF, RecognitionLink, Reminder,
+                ReminderDelivery, StatementPassSignal,
                 ReminderOptIn, StatementProvenance,
                 StatementRevision, StatementSimilarityScore, VoucherBatch, VoucherCode, db)
 from polis_admin import (PolisParticipantClient, PolisParticipantError,
@@ -8227,7 +8229,18 @@ def _seed_statement_lock_reason(conv: Conversation) -> str | None:
 def _delete_local_conversation(conv: Conversation) -> None:
     """Delete local rows owned by a conversation after external deletion guards pass."""
     conv_id = conv.id
-    ContentFlag.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
+    # SQLite deployments without FK enforcement can reuse deleted IDs. Clean
+    # child rows before their parent keys disappear, just as on MariaDB.
+    participation_ids = db.select(Participation.id).where(Participation.conversation_id == conv_id)
+    report_ids = db.select(PublishedReport.id).where(PublishedReport.conversation_id == conv_id)
+    RecognitionLink.query.filter(RecognitionLink.participation_id.in_(participation_ids)).delete(
+        synchronize_session=False)
+    PublishedReportPDF.query.filter(PublishedReportPDF.report_id.in_(report_ids)).delete(
+        synchronize_session=False)
+    ConsultationRequest.query.filter_by(conversation_id=conv_id).update(
+        {'conversation_id': None}, synchronize_session=False)
+    for model in (ConsultationCounts, ConversationLabel, CommandReceipt, StatementPassSignal, ContentFlag):
+        model.query.filter_by(conversation_id=conv_id).delete(synchronize_session=False)
     featured_ids = [
         row[0] for row in db.session.query(FeaturedStatement.id)
         .filter_by(conversation_id=conv_id)
@@ -8270,7 +8283,6 @@ def _delete_local_conversation(conv: Conversation) -> None:
             StatementProvenance.id.in_(provenance_ids)
         ).delete(synchronize_session=False)
 
-    participation_ids = db.session.query(Participation.id).filter_by(conversation_id=conv_id)
     ReminderOptIn.query.filter(ReminderOptIn.participation_id.in_(participation_ids)).delete(
         synchronize_session=False)
     reminder_ids = db.session.query(Reminder.id).filter_by(conversation_id=conv_id)

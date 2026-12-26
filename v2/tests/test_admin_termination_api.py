@@ -158,3 +158,35 @@ def test_deletion_reports_unknown_outcome_when_local_delete_cannot_be_staged():
 
     session.commit.assert_not_called()
     session.rollback.assert_called_once_with()
+
+
+def test_deletion_clears_grants_and_pdf_bytes_before_ids_can_be_reused(
+        admin_client, conversation, participant):
+    from db import (FeaturedStatement, Participation, PublishedReport, PublishedReportPDF,
+                    RecognitionLink, StatementPassSignal)
+
+    other = Conversation(slug='other', polis_id='second', title='Other')
+    for conv in (conversation, other):
+        part = Participation(conversation=conv, participant=participant, pseudonym='alias-' + conv.slug)
+        selection = FeaturedStatement(conversation=conv, polis_statement_id=0)
+        db.session.add_all([part, selection])
+        db.session.flush()
+        report = PublishedReport(conversation_id=conv.id, full_payload={}, public_payload={})
+        db.session.add(report)
+        db.session.flush()
+        db.session.add_all([
+            RecognitionLink(participation_id=part.id, selection_id=selection.id,
+                            token=conv.slug, preview='test'),
+            PublishedReportPDF(report_id=report.id, content=conv.slug.encode()),
+            StatementPassSignal(conversation_id=conv.id, participant_id=participant.id,
+                                statement_id=0, reason='unsure'),
+        ])
+    db.session.commit()
+    server = MagicMock()
+    server.get_valid_vote_count.return_value = 0
+    with patch('app._polis_server_client', return_value=server):
+        response = admin_client.delete(f'/api/v1/admin/conversations/{conversation.id}')
+    assert response.status_code == 200
+    assert RecognitionLink.query.one().token == 'other'
+    assert PublishedReportPDF.query.one().content == b'other'
+    assert StatementPassSignal.query.one().conversation_id == other.id
