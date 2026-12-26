@@ -199,6 +199,7 @@
 	"report-bar-title": "Eens $1 · Oneens $2 · Overgeslagen $3",
 	"report-most-divisive": "Meeste verdeeldheid",
 	"report-divisive-intro": "Stellingen waarbij eens en oneens het gelijkmatigst verdeeld waren.",
+	"report-arguments-download": "Argumentenoverzicht downloaden (JSON)",
 	"report-argmap-heading": "Argumenten in kaart brengen",
 	"report-argmap-placeholder": "Dit overzicht is nog niet klaar. Het laat straks zien hoeveel argumenten er per stelling zijn ingediend, welke argumenten vóór en tegen de meeste steun kregen, en hoeveel mensen hebben meegedaan aan het beoordelen van argumenten.",
 	"report-shift-heading": "Meningsverschuiving",
