@@ -88,9 +88,22 @@ function InformedRoundPending({heading, sub}: {heading: string; sub?: string}) {
  *  on each side the most supported first, the top three open and the rest behind "more"
  *  (#729). The server sends them in the report preview and in the full final report;
  *  a published report without any leaves the section out. */
+function argumentRows(report: Report) {
+  return argued(report).map((statement, order) => ({statement, order})).sort(byNumber);
+}
+
+/** Reuse the published ranking. Neither the live tab nor a privileged preview is
+ *  a source for the download. Never serialize a whole statement or its votes. */
+export function publishedArguments(report: Report) {
+  if (report.publication !== 'final' || report.notPublished) return [];
+  return argumentRows(report).map(({statement}) => ({
+    statement: statement.statement, for: statement.arguments!.for, against: statement.arguments!.against,
+  }));
+}
+
 function ArgumentMap({report}: {report: Report}) {
   const msg = useMessage();
-  const rows = argued(report).map((statement, order) => ({statement, order})).sort(byNumber);
+  const rows = argumentRows(report);
   if (rows.length === 0 && report.publication !== 'preview') return null;
   return <section className="report-section" aria-labelledby="report-arguments">
     <h2 className="report-section-heading" id="report-arguments">{msg('report-argmap-heading')} <PhaseSymbol phase="argument_mapping" /></h2>
@@ -373,7 +386,11 @@ function ReportActions({report, reportRef}: {report: Report; reportRef: RefObjec
     const note = msg('report-html-source', globalThis.location.href, dates.dateTime(new Date().toISOString()));
     downloadFile(reportHtml(reportRef.current, {title: report.title, note}), `${report.slug}-report.html`, 'text/html;charset=utf-8');
   }
+  const argumentMap = publishedArguments(report);
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
+    {argumentMap.length > 0 && <button type="button" className="btn-small" onClick={() =>
+      downloadFile(JSON.stringify(argumentMap, null, 2), `${report.slug}-arguments.json`, 'application/json')
+    }>{msg('report-arguments-download')}</button>}
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
     <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}

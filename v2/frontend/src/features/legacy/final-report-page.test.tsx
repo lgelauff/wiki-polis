@@ -6,7 +6,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
-import {FinalReportLegacyPage} from './final-report-page';
+import {FinalReportLegacyPage, publishedArguments} from './final-report-page';
 import {reportHtml} from './report-snapshot';
 import {formatDate} from '../../i18n/dates';
 import {MessageProvider} from '../../i18n/messages';
@@ -736,4 +736,15 @@ test('saved HTML and browser printing open all explanations and preserve the rea
   fireEvent(browser, new Event('afterprint'));
   expect(method.open).toBe(false);
   expect(reading.open).toBe(true);
+});
+
+test('the argument export preserves published rank and excludes previews, metadata and votes', async () => {
+  const row = reportFixture.statements[0]!;
+  const args = {for: ['First', 'Second'], against: ['Alternative']};
+  const report = {...reportFixture, statements: [{...row, arguments: args}]};
+  expect(publishedArguments(report)).toEqual([{statement: row.statement, ...args}]);
+  expect(publishedArguments(exploreOnlyFixture)).toEqual([]);
+  expect(publishedArguments({...report, notPublished: true})).toEqual([]);
+  renderReport(report);
+  expect(await screen.findByRole('button', {name: 'Download argument map (JSON)'})).toBeVisible();
 });
