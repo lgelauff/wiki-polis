@@ -108,6 +108,7 @@ def create_api_v1_blueprint(
     resolve_git_version: Callable[[], str],
     submit_consultation_request: Callable[[dict], dict],
     review_consultation_request: Callable[[int, dict], dict],
+    resolve_own_contributions: Callable[[], dict],
     resolve_conversation_lane: Callable[[bool], dict],
     resolve_conversation_workspace: Callable[[str], dict],
     resolve_conversation_about: Callable[[str], dict],
@@ -392,6 +393,13 @@ def create_api_v1_blueprint(
     def put_consultation_request(request_id):
         data = review_consultation_request(request_id, request.get_json(silent=True))
         return _no_store(jsonify({'data': data}))
+
+    @bp.get('/contributions')
+    @limiter.limit('30 per minute')
+    def get_own_contributions():
+        if request.args:
+            return error_response('validation_failed', 'This view takes no parameters.', 400)
+        return _no_store(jsonify({'data': resolve_own_contributions()}))
 
     @bp.get('/conversations')
     @limiter.limit('120 per minute')

@@ -445,6 +445,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller’s private counts for consultations they joined, excluding practice */
+        get: operations["getOwnContributions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations": {
         parameters: {
             query?: never;
@@ -3670,6 +3687,23 @@ export interface components {
             login: string;
             logout: string;
         };
+        ContributionCounts: {
+            /** @description One deliberate response per statement per voting round, including passes. Null if any round is unavailable. */
+            reactions: number | null;
+            statements: number;
+            arguments: number;
+        };
+        OwnContributionsResponse: {
+            data: {
+                consultations: {
+                    title: string;
+                    href: string;
+                    phases: string[];
+                    paused: boolean;
+                    counts: components["schemas"]["ContributionCounts"];
+                }[];
+            };
+        };
         ConversationLaneResponse: {
             data: components["schemas"]["ConversationLane"];
         };
@@ -6539,6 +6573,62 @@ export interface operations {
             };
             /** @description Conversation not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOwnContributions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Own counts only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnContributionsResponse"];
+                };
+            };
+            /** @description Unexpected query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Requires a multi-consultation Wikimedia account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

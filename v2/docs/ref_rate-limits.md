@@ -84,6 +84,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | PUT | `/api/v1/feature-preferences` | limit: 30 per minute | local write for one optional feature on the caller's account |
 | POST | `/api/v1/consultation-requests` | limit: 3 per hour | local request for a consultation |
 | PUT | `/api/v1/admin/consultation-requests/<int:request_id>` | limit: 60 per minute | local site administrator review |
+| GET | `/api/v1/contributions` | limit: 30 per minute | Private counts across the caller’s joined consultations, with one two-second Polis aggregate query. |
 | GET | `/api/v1/reminder-settings` | limit: 120 per minute | local; the signed-in person's own participations and reminder choices (#576 part b) |
 | PUT | `/api/v1/reminder-settings/<slug>` | limit: 30 per minute | local write of the caller's own reminder choices for one consultation; each tick on the page is one call |
 | POST | `/api/v1/reminder-mail-check` | limit: 3 per minute | the "check again" button for the caller's own paused wiki-mail (#580): for a paused person, one read at the MediaWiki API of each wiki they joined a consultation on, then Meta (two wikis today, up to 10 s each); for anyone else a local read and no upstream call |

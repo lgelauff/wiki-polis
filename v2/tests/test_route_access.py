@@ -197,6 +197,7 @@ ROUTE_ACCESS = {
     # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
     ('POST', '/api/v1/consultation-requests'): OWN_ACCOUNT,
     ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): SITE_ADMIN,
+    ('GET', '/api/v1/contributions'): OWN_ACCOUNT,
     ('GET', '/api/v1/reminder-settings'): OWN_ACCOUNT,
     ('PUT', '/api/v1/reminder-settings/<slug>'): OWN_ACCOUNT,
     # "Check again" for the caller's own paused wiki-mail (#580): no id in the URL or body.

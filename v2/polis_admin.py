@@ -432,11 +432,9 @@ _PHASE_RETURNS_SQL = f"""
 # and ``xids.zid`` (Polis migration 000015) does not exist on production, so they failed
 # with "column x.zid does not exist".
 
-# Statement vote progress per conversation for one participant. The subject differs per
-# conversation, so the request is (zinvite, subject) pairs as two parallel text arrays,
-# plus the issuer. One row per zinvite with approved statements: total approved
-# statements and how many the participant has answered (a pass counts as answered).
-_STATEMENTS_REMAINING_BULK_SQL = """
+# One person's read across multiple rounds. Every lookup is scoped to the
+# Particiapi issuer, the subject in that consultation and that round's zid.
+_OWN_ROUNDS_SQL = """
     WITH req AS (
         SELECT r.zinvite, r.subject
         FROM UNNEST(%s::text[], %s::text[]) AS r(zinvite, subject)
@@ -447,12 +445,38 @@ _STATEMENTS_REMAINING_BULK_SQL = """
         JOIN req ON req.zinvite = zi.zinvite
     ),
     pid_map AS (
-        SELECT zmap.zid, p.pid
+        SELECT zmap.zinvite, zmap.zid, p.pid
         FROM zmap
         JOIN particiapi_users pu ON pu.subject = zmap.subject
         JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
         JOIN participants p ON p.uid = pu.uid AND p.zid = zmap.zid
-    ),
+    )
+"""
+
+# A reaction is a deliberate response, including a pass. Ignore automatic
+# author votes. Replacements count once. No choice or participant id is read
+# into the application, only a count per requested round.
+_OWN_REACTIONS_SQL = _OWN_ROUNDS_SQL + f"""
+    SELECT z.zinvite, COUNT(DISTINCT c.tid)
+    FROM zmap z
+    LEFT JOIN pid_map p ON p.zinvite = z.zinvite AND p.zid = z.zid
+    LEFT JOIN votes_latest_unique v ON v.zid = z.zid AND v.pid = p.pid
+        AND {_not_system_account('v.pid', 'v.zid')}
+    LEFT JOIN comments c ON c.zid = z.zid AND c.tid = v.tid AND c.pid <> p.pid
+    GROUP BY z.zinvite
+"""
+
+
+def _own_round_params(subjects_by_zinvite: dict[str, str | None]) -> tuple | None:
+    pairs = [(z, subject) for z, subject in subjects_by_zinvite.items()
+             if _SAFE_ZINVITE.fullmatch(z or '') and subject]
+    if not pairs:
+        return None
+    return [z for z, _ in pairs], [subject for _, subject in pairs], PARTICIAPI_ISSUER
+
+
+# Progress on approved statements, including a pass as an answer.
+_STATEMENTS_REMAINING_BULK_SQL = _OWN_ROUNDS_SQL + """,
     total_stmts AS (
         SELECT zmap.zinvite, COUNT(c.tid)::int AS n_total
         FROM comments c
@@ -1693,6 +1717,19 @@ class PolisServerClient:
             counts.setdefault(int(p6_tid), {})[(int(explore_vote), int(informed_vote))] = int(people)
         return counts
 
+    def get_own_reaction_counts(
+        self, subjects_by_zinvite: dict[str, str | None],
+    ) -> dict[str, int]:
+        """Counts for the signed-in person (#483). An absent round means unknown."""
+        params = _own_round_params(subjects_by_zinvite)
+        if not self._db_url or not params:
+            return {}
+        rows = self._pg_query(
+            _OWN_REACTIONS_SQL, params, 'get_own_reaction_counts',
+            timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        return {zinvite: int(count) for zinvite, count in rows or ()}
+
     def get_statements_remaining_bulk(
         self,
         subjects_by_zinvite: dict[str, str | None],
@@ -1721,16 +1758,12 @@ class PolisServerClient:
         """
         if not self._db_url or not subjects_by_zinvite:
             return None
-        pairs = [
-            (zinvite, subject) for zinvite, subject in subjects_by_zinvite.items()
-            if _SAFE_ZINVITE.match(zinvite or '') and subject
-        ]
-        if not pairs:
+        params = _own_round_params(subjects_by_zinvite)
+        if not params:
             return {}
         rows = self._pg_query(
-            _STATEMENTS_REMAINING_BULK_SQL,
-            ([z for z, _ in pairs], [s for _, s in pairs], PARTICIAPI_ISSUER),
-            'get_statement_progress_bulk',
+            _STATEMENTS_REMAINING_BULK_SQL, params, 'get_statement_progress_bulk',
+            log_error_text=False,
         )
         if rows is None:
             return None

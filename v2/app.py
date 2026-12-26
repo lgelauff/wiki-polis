@@ -96,6 +96,7 @@ from services.invites import (
     add_conversation_invites, build_invitation_roster, claim_username_invites,
     invitations_in_effect, remove_conversation_invite,
 )
+from services.contributions import own_contributions
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
@@ -2848,6 +2849,18 @@ _SPA_ROUTE_RE = re.compile('|'.join(f'(?:{pattern})' for pattern in _SPA_ROUTE_P
 def _is_canonical_spa_path(path: str) -> bool:
     """Whether this path is owned by the React router (and so gets the SPA shell)."""
     return _SPA_ROUTE_RE.fullmatch(path) is not None
+
+
+def _own_contributions_api_payload() -> dict:
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    if not has_wikimedia_identity(participant) or participant.conversation_id is not None:
+        abort(403)
+    return own_contributions(
+        participant, polis=_polis_server_client(), subject=_progress_subject,
+        phases=_active_phases, link=_conversation_client_link,
+    )
 
 
 def _conversation_lane_api_payload(demo: bool) -> dict:
@@ -9726,6 +9739,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             _current_participant(), body, record_audit,
         ),
         review_consultation_request=_review_consultation_request,
+        resolve_own_contributions=_own_contributions_api_payload,
         resolve_conversation_lane=_conversation_lane_api_payload,
         resolve_conversation_workspace=_conversation_workspace_api_payload,
         resolve_conversation_about=_conversation_about_api_payload,

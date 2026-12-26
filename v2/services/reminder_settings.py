@@ -22,11 +22,10 @@ from db import (
     Conversation, Participant, Participation, REMINDER_CHANNELS,
     ReminderOptIn, db,
 )
-from services.identity import has_wikimedia_identity
+from services.identity import PRACTICE, has_wikimedia_identity, own_consultations
 from services.reminders import JOIN_TICK_TYPES, REMINDER_TYPES
 
 Settings = dict[str, dict[str, bool]]     # channel -> message type -> on
-PRACTICE = 'demo'                         # Conversation.access_policy of a practice consultation
 
 
 def can_get_reminders(participant: Participant) -> bool:
@@ -68,14 +67,7 @@ def own_settings(participant: Participant) -> list[tuple[Conversation, Settings]
     they did not join. Practice consultations are left out: opening one joins it
     without the reminder ticks, and no reminder is meant for practice.
     """
-    joined = (
-        db.session.query(Participation, Conversation)
-        .join(Conversation, Conversation.id == Participation.conversation_id)
-        .filter(Participation.participant_id == participant.id,
-                Conversation.access_policy != PRACTICE)
-        .order_by(Conversation.title, Conversation.id)
-        .all()
-    )
+    joined = own_consultations(participant)
     chosen: dict[int, list[tuple[str, str]]] = {}
     if joined:
         rows = ReminderOptIn.query.filter(

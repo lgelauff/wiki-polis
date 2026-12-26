@@ -254,6 +254,19 @@
         "404": {"description": "Conversation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/contributions": {
+      "get": {
+        "operationId": "getOwnContributions",
+        "summary": "The caller’s private counts for consultations they joined, excluding practice",
+        "responses": {
+          "200": {"description": "Own counts only", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnContributionsResponse"}}}},
+          "400": {"description": "Unexpected query parameters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Requires a multi-consultation Wikimedia account", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations": {
       "get": {
         "operationId": "getConversationLane",
@@ -2732,6 +2745,36 @@
         "properties": {
           "login": {"type": "string"},
           "logout": {"type": "string"}
+        }
+      },
+      "ContributionCounts": {
+        "type": "object", "additionalProperties": false,
+        "required": ["reactions", "statements", "arguments"],
+        "properties": {
+          "reactions": {"type": ["integer", "null"], "minimum": 0, "description": "One deliberate response per statement per voting round, including passes. Null if any round is unavailable."},
+          "statements": {"type": "integer", "minimum": 0},
+          "arguments": {"type": "integer", "minimum": 0}
+        }
+      },
+      "OwnContributionsResponse": {
+        "type": "object", "additionalProperties": false, "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["consultations"],
+            "properties": {
+              "consultations": {"type": "array", "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["title", "href", "phases", "paused", "counts"],
+                "properties": {
+                  "title": {"type": "string"},
+                  "href": {"type": "string"},
+                  "phases": {"type": "array", "items": {"type": "string"}},
+                  "paused": {"type": "boolean"},
+                  "counts": {"$ref": "#/components/schemas/ContributionCounts"}
+                }
+              }}
+            }
+          }
         }
       },
       "ConversationLaneResponse": {
