@@ -797,7 +797,7 @@ export interface paths {
         put?: never;
         /**
          * Rebuild the stored published report from today's data (site admins only)
-         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). The earlier version is kept as an archive, for site admins only. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
+         * @description Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). All readers can open the dated earlier versions. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.
          */
         post: operations["createResultsReportRegeneration"];
         delete?: never;
@@ -814,8 +814,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Return one stored version of the published report (site admins only)
-         * @description The organizers' copy of one version as it was built (#759), read as a site admin who did not join. version.current tells the published version from an earlier, archived one; earlier versions are never served to anyone else.
+         * Return one dated version of a published report
+         * @description Public after close (#766). Organizers of this consultation and site admins get the organizers' copy. Everyone else, including participants and moderators, gets the public snapshot. Neither includes personal answers, a pseudonym or identity-reveal state. version.current identifies the latest version.
          */
         get: operations["getResultsReportVersion"];
         put?: never;
@@ -4303,7 +4303,7 @@ export interface components {
              * @description Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated.
              */
             regeneratedAt?: string;
-            /** @description Published report served from its stored copy, site admins only (#759): the archived earlier versions, newest first, the published one left out. Absent for everyone else. */
+            /** @description On the current stored report, every reader gets the earlier versions in reverse publication order (#766). */
             earlierVersions?: {
                 id: number;
                 /** Format: date-time */
@@ -7795,16 +7795,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResultsReportResponse"];
                 };
             };
-            /** @description Sign-in required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Site admin permission required */
+            /** @description An access-code account from another consultation before publication (logout_required) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7813,7 +7804,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No such consultation, or no such version of its report */
+            /** @description Unknown consultation, report not yet published, or no such version of this report */
             404: {
                 headers: {
                     [name: string]: unknown;

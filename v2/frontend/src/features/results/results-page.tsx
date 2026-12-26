@@ -13,7 +13,7 @@ export function ResultsPage({slug, anonymous = false}: {slug: string; anonymous?
     : <FinalReportLegacyPage report={data} anonymous={anonymous} />;
 }
 
-/** One stored version of the published report (#759), for site admins: `?version=<id>`. */
+/** One stored version of the published report (#766): `?version=<id>`. */
 function ResultsVersionPage({slug, versionId}: {slug: string; versionId: number}) {
   const {data} = useSuspenseQuery(resultsReportVersionQuery(slug, versionId));
   return <FinalReportLegacyPage report={data} />;

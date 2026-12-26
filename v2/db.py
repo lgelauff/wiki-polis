@@ -751,8 +751,8 @@ class PublishedReport(db.Model):
     One row is written when the report is published, and one more each time a site admin
     regenerates it. The newest row is the published report: the report page is served from
     it, not computed again, so moderation after publication no longer changes what readers
-    see or quote. Earlier rows are kept as an archive (owner, #759): never served publicly,
-    listed and readable by site admins only.
+    see or quote. Every reader can open earlier versions (#766), with the organizers'
+    copy reserved for organizers and site admins.
 
     Two copies of the report payload (the API's ``ResultsReport``), each built for a reader
     who did not join: ``full_payload`` as an organizer reads it (exact counts, groups,

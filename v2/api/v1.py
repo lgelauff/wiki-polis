@@ -714,7 +714,7 @@ def create_api_v1_blueprint(
     @bp.get('/conversations/<slug>/results/versions/<int:version_id>')
     @limiter.limit('60 per minute')
     def get_results_report_version(slug: str, version_id: int):
-        # Site admins only (#759): one stored version of the published report.
+        # One dated version of a published report, without personal overlays (#766).
         return _no_store(jsonify({
             'data': resolve_results_report_version(slug, version_id),
         }))

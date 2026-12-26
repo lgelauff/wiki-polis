@@ -406,7 +406,7 @@ function ReportActions({report, reportRef, anonymous}: {report: Report; reportRe
   </div>;
 }
 
-/** The archive (#759), site admins only: the earlier versions, newest first, each opening
+/** The archive (#766): the earlier versions, newest first, each opening
  *  on this page, where it can be saved as HTML. */
 function EarlierVersions({report}: {report: Report}) {
   const msg = useMessage();
@@ -441,7 +441,7 @@ export function FinalReportLegacyPage({report, previewControls, anonymous = fals
       {previewControls}
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
-      {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}
+      {/* An archived version (#766): marked on the page and in its HTML file. */}
       {report.version && !report.version.current && <p className="report-preview-banner" role="note">{msg('report-version-banner', dates.dateTime(report.version.builtAt))}</p>}
       <p style={{marginBottom: '1.25rem'}} {...{[SNAPSHOT_OMIT]: ''}}><InternalLink href={report.links.conversation} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}><span className="dir-glyph" aria-hidden="true">←</span> {report.title}</InternalLink></p>
       <div className="report-header">

@@ -17,6 +17,7 @@ from `docs/route_authorization_matrix.md` and checked against the code. The test
   Access-code accounts outside their own consultation get 403 ``logout_required``
   (#514), including the two SIGNED_IN routes. Other callers follow these rules.
 
+  - Public report versions stay unavailable before close (404).
   - Feature preference routes allow a Wikimedia account, practice session or access-code
     account and refuse signed-out callers (401).
   - Admin routes are called on consultation A by eight callers: signed out, practice
@@ -85,6 +86,7 @@ ANY_ORGANIZER = 'any organizer'    # organizer of at least one consultation, or 
 ANY_ROLE = 'any role'              # a role in at least one consultation, or site admin
 PARTICIPANT = 'participant'        # signed in, and the consultation's access policy allows
 SIGNED_IN = 'signed in'            # signed in; access is reported in the answer, not refused
+PUBLISHED_REPORT = 'published report'  # stored versions are public only after close
 READER = 'reader'                  # the consultation's access policy; no sign-in needed
 LOGIN_REQUIRED = 'login required'  # `@login_required` (non-API)
 FEATURE_PREFERENCES = 'feature preferences'  # any account, its own settings only
@@ -143,7 +145,6 @@ ROUTE_ACCESS = {
     ('GET', f'{_CONV}/report-preview'): ORGANIZER,
     # Regenerating the published report (#759).
     ('POST', f'{_PART}/results/regeneration'): SITE_ADMIN,
-    ('GET', f'{_PART}/results/versions/<int:version_id>'): SITE_ADMIN,
     ('GET', f'{_CONV}/reminder-dry-run'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-dry-runs'): SITE_ADMIN,
     ('POST', f'{_CONV}/reminder-staff-sends'): SITE_ADMIN,
@@ -205,6 +206,7 @@ ROUTE_ACCESS = {
 
     # Participant API.
     ('GET', f'{_PART}/about'): READER,
+    ('GET', f'{_PART}/results/versions/<int:version_id>'): PUBLISHED_REPORT,
     # The three results routes, before close (every consultation here is open): the
     # access policy and participation (#645). After close the report and the redacted
     # log are public; that half is in tests/test_results_access.py.
@@ -594,6 +596,12 @@ def _expectations(key, world):
     """(caller, consultation, expected) for every call this route gets."""
     rule = ROUTE_ACCESS[key]
     calls = []
+    if rule == PUBLISHED_REPORT:
+        # All consultations in this fixture are open. Published reads are exercised
+        # with real versions in test_published_report_stored.py.
+        return [(caller, world['a'], LOGOUT_REQUIRED if caller == CODE_OTHER else (404, 'not_found'))
+                for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER, JOINED, AS_MODERATOR,
+                               AS_ORGANIZER, ORGANIZER_OTHER, AS_SITE_ADMIN)]
     if rule == FEATURE_PREFERENCES:
         return [(caller, world['a'], UNAUTHORIZED if caller == SIGNED_OUT else ALLOW)
                 for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER)]

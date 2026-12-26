@@ -483,7 +483,7 @@ def _protect_voucher_account():
     slug = (request.view_args or {}).get('slug')
     if slug and request.path.startswith('/api/v1/conversations/') and request.endpoint not in {
         'api_v1.get_identity_reveal', 'api_v1.create_identity_reveal',
-        'api_v1.create_results_report_regeneration', 'api_v1.get_results_report_version',
+        'api_v1.create_results_report_regeneration',
     }:
         conversation = Conversation.query.filter_by(slug=slug).first_or_404()
         if conversation.id == account.conversation_id:
@@ -492,7 +492,8 @@ def _protect_voucher_account():
                 conversation.closed_at or not is_gated_conversation(conversation)):
             return None
         if conversation.closed_at and request.endpoint in {
-            'api_v1.get_results_report', 'api_v1.get_moderation_log',
+            'api_v1.get_results_report', 'api_v1.get_results_report_version',
+            'api_v1.get_moderation_log',
         }:
             return None
     return error_response(
@@ -4414,16 +4415,15 @@ def _build_published_report_copies(conv) -> tuple[dict, dict]:
     return json.loads(json.dumps(full)), json.loads(json.dumps(public))
 
 
-def _published_report_versions(conv) -> list:
-    """Every stored version of the published report (#759), newest (the published one) first."""
+def _published_report_versions(conv):
+    """Stored versions for this consultation, newest first."""
     return (PublishedReport.query.filter_by(conversation_id=conv.id)
-            .order_by(PublishedReport.id.desc()).all())
+            .order_by(PublishedReport.id.desc()))
 
 
 def _current_published_report(conv):
     """The newest stored version: the published report (#759); None when none is stored."""
-    return (PublishedReport.query.filter_by(conversation_id=conv.id)
-            .order_by(PublishedReport.id.desc()).first())
+    return _published_report_versions(conv).first()
 
 
 def _drop_report_reads_cache(conv) -> None:
@@ -4528,12 +4528,15 @@ def _stored_report_payload(
         links['identityReveal'] = _path_conversation(slug, page='reveal')
     if site_admin:
         links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
-        # The archive (#759): site admins only, newest first, the published one left out.
-        payload['earlierVersions'] = [
-            {'id': row.id, 'builtAt': utc_iso(row.built_at),
-             'link': f"{_path_conversation(slug, page='report')}?version={row.id}"}
-            for row in _published_report_versions(conv) if row.id != stored.id
-        ]
+    # Every reader can open earlier versions (#766). Don't load their report bodies.
+    earlier = (_published_report_versions(conv)
+               .with_entities(PublishedReport.id, PublishedReport.built_at)
+               .filter(PublishedReport.id < stored.id))
+    payload['earlierVersions'] = [
+        {'id': row.id, 'builtAt': utc_iso(row.built_at),
+         'link': f"{_path_conversation(slug, page='report')}?version={row.id}"}
+        for row in earlier
+    ]
     payload['links'] = links
     payload['frozen'] = True
     if stored.regenerated_at is not None:
@@ -4542,20 +4545,19 @@ def _stored_report_payload(
 
 
 def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
-    """One stored version of the published report (#759), for site admins only.
+    """Read a dated snapshot without adding any of the reader's own data (#766).
 
-    The organizers' copy as it was built, read as a site admin who did not join reads it:
-    no own answers, no pseudonym. ``version`` says when it was built and whether it is the
-    published one; an earlier version is never served to anyone else.
+    Participants, including moderators, see the public snapshot here. Only organizers
+    of this consultation and site admins may open its organizers' copy.
     """
-    if not _is_global_admin():
-        _refuse_admin()
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    row = PublishedReport.query.filter_by(id=version_id, conversation_id=conv.id).first_or_404()
-    current = _current_published_report(conv)
-    if row.id == current.id:
-        Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
-    payload = _stored_report_copy(row, full_view=True)
+    if not conv.closed_at:
+        abort(404)
+    Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
+    versions = _published_report_versions(conv)
+    row = versions.filter_by(id=version_id).first_or_404()
+    current_id = versions.with_entities(PublishedReport.id).limit(1).scalar()
+    payload = _stored_report_copy(row, full_view=_can_organize(conv))
     payload['viewer'] = {'participating': False, 'pseudonym': None, 'revealState': None}
     payload['links'] = {
         'self': url_for('api_v1.get_results_report_version', slug=slug, version_id=row.id),
@@ -4565,7 +4567,7 @@ def _results_report_version_api_payload(slug: str, version_id: int) -> dict:
     payload['frozen'] = True
     if row.regenerated_at is not None:
         payload['regeneratedAt'] = utc_iso(row.regenerated_at)
-    payload['version'] = {'builtAt': utc_iso(row.built_at), 'current': row.id == current.id}
+    payload['version'] = {'builtAt': utc_iso(row.built_at), 'current': row.id == current_id}
     return payload
 
 
