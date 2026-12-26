@@ -348,7 +348,7 @@ the ToolsDB side:
 | `argument_votes`, `argument_side_states` | Which argument a participant approved, and which sides they skipped, keyed to `participant_id`. Argument ratings are stored in ToolsDB as a deliberate exception, because Polis has no place for them. | #359 |
 | `participations.new_stmt_ids` | Polis statement ids this participant authored; joins to public statement text. | — |
 | `participants.xid` | Stored here **and** in Polis `xids.xid`, and used as a cross-database join key (`polis_admin.py`). So `PARTICIAPI_SUB_SECRET` is not a necessary third factor. `xid_key_version = 1` rows are plain `sha256(mw_user_id)` over a sequential public id space. | #96 |
-| server-side `sessions` | Stored in ToolsDB (`SESSION_TYPE = 'sqlalchemy'`), holding `_p6_pa` — a live Particiapi credential for that participant's bound Polis identity, for up to 30 days. | — |
+| server-side `sessions` | ToolsDB sessions can hold account identity together with Particiapi credentials for both Explore and Informed opinion. The 30-day login lifetime and upstream credential expiry are independent. | [Risk assessment and proposed isolation](docs/prop_session-isolation.md) (#360) |
 
 So the rule to apply when adding a column is **directional**: do not add opinion content to
 ToolsDB, and do not widen the existing exceptions. Adding one means widening the surface
