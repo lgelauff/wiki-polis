@@ -75,6 +75,8 @@ Organizers and moderators also see each argument next to the pseudonym of the pe
 
 ## Moderation
 
+[Universal Code of Conduct](https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Universal_Code_of_Conduct)
+
 If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until the consultation closes, only the people who joined it, and its moderators and organizers, can read this log. After it closes, anyone can read it, without the dates and with "a participant" in place of each pseudonym; the moderator's username stays. The consultation's moderators and organizers still see the full log.
 
 The log also lists decisions on statements and arguments. It identifies the moderator and the item, never the author. Readers can see approved statements and visible arguments on approved featured statements. The consultation’s moderators and organizers can also see hidden and waiting statements.

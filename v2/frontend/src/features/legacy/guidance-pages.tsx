@@ -3,6 +3,7 @@ import type {ReactNode} from 'react';
 import {useMessage} from '../../i18n/messages';
 import {richHtml} from '../../i18n/rich-html';
 import {ArgumentCard, ArgumentColumn, ArgumentPanel, StatementCard} from './consultation-cards';
+import {ConductLink} from './conduct-link';
 import {LegacyShell} from './legacy-shell';
 export {HelpPage} from './help-page';
 
@@ -115,7 +116,7 @@ export function ArgumentGuidancePage() {
       </>}
       closing={msg('guidance-argument-moderation-heading')}
     >
-      {msg('guidance-argument-moderation-body')}
+      {msg('guidance-argument-moderation-body')}{' '}<ConductLink />
     </WritingGuide>
   );
 }
