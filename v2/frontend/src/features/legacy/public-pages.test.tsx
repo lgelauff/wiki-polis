@@ -196,3 +196,14 @@ test.each([
     expect(card.querySelector('.at-col--against .argument-text')).toHaveTextContent('Walking a dog');
   }
 });
+
+test('the entry page links to an illustrated report and a separate real case study', async () => {
+  renderRoute('/');
+  fireEvent.click(await screen.findByRole('link', {name: 'Reading the report'}));
+  const table = await screen.findByRole('table', {name: /same 100 people/});
+  const training = within(table).getByRole('row', {name: /Require training/});
+  expect(within(training).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['45%', '35%']);
+  expect(screen.getByText(/10 percentage points/)).toHaveTextContent('cannot tell us why');
+  expect(screen.getByRole('heading', {name: /vTaiwan/})).toBeVisible();
+  expect(screen.getByText(/Passenger safety/)).toBeVisible();
+});
