@@ -21,8 +21,9 @@ _SITE_CATEGORIES = {
     ),
     'access': (
         'invite.add', 'invite.remove', 'access_code.generate', 'access_code.import',
-        'access_code.withdraw_batch', 'access_code.withdraw_code',
-        'access_code.withdraw_participant',
+        # Individual withdrawals are audited only on a change. Even the presence
+        # of a row would allow someone to match a typed code to a pseudonym (#544).
+        'access_code.withdraw_batch',
     ),
     'phases': (
         'phase.advance', 'phase.set', 'phase.schedule.set', 'phase.schedule.cancel',

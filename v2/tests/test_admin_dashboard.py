@@ -38,6 +38,11 @@ def test_dashboard_uses_live_phase_local_activity_and_one_snapshot(
     db.session.add(AuditEvent(conversation_id=conversation.id, operation='phase.set', ts=datetime(2026, 8, 5, 1, 21, 45)))
     db.session.commit()
     assert _dashboard(admin_client)['lastActionDate'] == '2026-08-05'
+    for action in ('withdraw_code', 'withdraw_participant'):
+        db.session.add(AuditEvent(conversation_id=conversation.id, operation=f'access_code.{action}',
+                                  ts=datetime(2026, 8, 6)))
+    db.session.commit()
+    assert _dashboard(admin_client)['lastActionDate'] == '2026-08-05'
 
 
 def test_follow_hide_and_restore_are_private_and_scoped_to_the_current_account(

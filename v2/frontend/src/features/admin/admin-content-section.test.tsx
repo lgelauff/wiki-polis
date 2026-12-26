@@ -438,6 +438,17 @@ test('participants are one row each, with today’s figures and the access contr
   expect(row.textContent?.match(/since/g)).toHaveLength(1);
 });
 
+test('the access-code roster links only to consultation totals', async () => {
+  server.use(http.get(new URL('/api/v1/admin/conversations/7/settings', location.origin).toString(),
+    () => HttpResponse.json({data: {conversation: {gatingType: 'voucher'}}})));
+  renderContent(<AdminParticipantsPage conversationId={7} csrfToken={csrf} />,
+    '/admin/conversations/7/content/participants');
+  const link = await screen.findByRole('link', {name: 'View totals by code batch'});
+  expect(link).toHaveAttribute('href', '/admin/conversations/7/settings/vouchers');
+  expect(link.closest('.admin-row')).toBeNull();
+  expect(screen.getByText(/protects each participant’s pseudonym/)).toBeVisible();
+});
+
 test('participants have their local roles and join day without a time of day', async () => {
   server.use(http.get(new URL('/api/v1/admin/conversations/7/participants', location.origin).toString(),
     () => HttpResponse.json({data: {participants: [{

@@ -44,6 +44,10 @@ test('person and category filters page together, exporting exactly the visible r
   show();
   expect(await screen.findByText('Statement #1')).toBeVisible();
   expect(screen.getByText('Statement rejected')).toBeVisible();
+  fireEvent.click(screen.getByText('Transparency'));
+  expect(screen.getByText(/Until the consultation closes/)).toBeVisible();
+  expect(screen.getByText(/Individual code withdrawals/)).toBeVisible();
+  expect(screen.getByRole('link', {name: 'Moderation log'})).toHaveAttribute('href', '/c/community-strategy/log');
   const select = (name: string, value: string) =>
     fireEvent.change(screen.getByRole('combobox', {name}), {target: {value}});
   select('Category', 'moderation');

@@ -57,7 +57,10 @@ def dashboard_details(conversations, *, actor_id, phases, snapshots):
                                  db.func.max(Participation.accepted_at), db.func.max(Participation.last_engagement))
                 .group_by(Participation.conversation_id)}
     audited = dict(db.session.query(AuditEvent.conversation_id, db.func.max(AuditEvent.ts))
-                   .filter(AuditEvent.outcome == 'ok').group_by(AuditEvent.conversation_id).all())
+                   # An individual withdrawal must not signal a code's state (#544).
+                   .filter(AuditEvent.outcome == 'ok', AuditEvent.operation.notin_((
+                       'access_code.withdraw_code', 'access_code.withdraw_participant',
+                   ))).group_by(AuditEvent.conversation_id).all())
     usage = {cid: (issued, used) for cid, issued, used in
              db.session.query(VoucherBatch.conversation_id, db.func.count(VoucherCode.id),
                               db.func.count(VoucherCode.redeemed_at))

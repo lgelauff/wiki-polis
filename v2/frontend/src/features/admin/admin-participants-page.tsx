@@ -12,7 +12,7 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
 import {PersonAccessControl, PersonWithdrawAccess} from './admin-person-access';
-import {Membership} from './admin-membership';
+import {CodeMembershipNotice, Membership} from './admin-membership';
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {ruleCode, ruleText} from './eligibility-policy-field';
@@ -77,6 +77,7 @@ export function AdminParticipantsPage({
           <p className="admin-note">{msg('participants-progress-unavailable')}</p>
         )}
 
+        {settings.conversation.gatingType === 'voucher' && <CodeMembershipNotice conversationId={conversationId} />}
         {data.participants.length ? (
           <ul className="admin-rows">
             {data.participants.map((participant) => {
