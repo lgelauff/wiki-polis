@@ -15,6 +15,7 @@ them:
 - **Run a database migration** → [Database migrations](guide_deployment.md#database-migrations) (use `deploy.sh --migrate` for a [jobs service](ops/webservice-jobs.md)).
 - **Toolforge quirks** → [Toolforge gotchas](guide_deployment.md#toolforge-gotchas).
 - **Create voucher codes** → [Voucher codes](#voucher-codes) below (or in the admin console: Settings › Access codes).
+- **Check PDF rendering on staging** (**not live yet**) → [Offline WeasyPrint preflight](docs/guide_pdf-preflight.md).
 
 ## Seeds stored escaped before #616
 
