@@ -336,7 +336,10 @@ test('a statement over 280 characters is kept in full and waits at Submit until 
   expect(field).toHaveValue(over);
   expect(submit).toBeDisabled();
   expect(field).toHaveAttribute('aria-invalid', 'true');
-  expect(document.getElementById('composer-newstmt-count')).toHaveTextContent('(conv-composer-over-limit: 12)');
+  const feedback = field.nextElementSibling!;
+  expect(feedback).toHaveClass('statement-feedback');
+  expect(feedback.querySelector('#composer-newstmt-count [aria-live="polite"]'))
+    .toHaveTextContent('(conv-composer-over-limit: 12)');
   expect(field.getAttribute('aria-describedby')?.split(' ')).toEqual(['composer-newstmt-helper', 'composer-newstmt-count']);
 
   fireEvent.change(field, {target: {value: over.slice(12)}});
@@ -1129,4 +1132,41 @@ test('a short last pack can be corrected and finished without opening a review',
   fireEvent.click(await screen.findByRole('button', {name: 'Finish'}));
   expect(await screen.findByText(testMessages['conv-alldone-label']!)).toBeVisible();
   expect(submitted).toEqual([]);
+});
+
+test('editing a suggested wording leaves the draft unchanged until use', async () => {
+  const draft = 'Check with @editor before changing the page.';
+  const {field, posted} = await openCheckStep({
+    contact: {noticed: true, suggestion: 'Check before changing the page.'},
+  }, draft);
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-edit-suggestion)'}));
+  const copy = screen.getByRole('textbox', {name: '(conv-check-edit-suggestion)'});
+  expect(copy).toHaveFocus();
+  expect(copy).toHaveValue('Check before changing the page.');
+  const use = screen.getByRole('button', {name: '(conv-check-use)'});
+  fireEvent.change(copy, {target: {value: 'z'.repeat(281)}});
+  expect(copy).toHaveValue('z'.repeat(281));
+  expect(copy).toHaveAttribute('aria-invalid', 'true');
+  expect(use).toBeDisabled();
+  fireEvent.change(copy, {target: {value: 'Check the sources first.'}});
+  expect(field).toHaveValue(draft);
+  expect(use).toBeEnabled();
+  fireEvent.click(use);
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(field).toHaveValue('Check the sources first.');
+  expect(posted).toEqual([]);
+});
+
+test('declining a suggestion leaves the other advice and one submit action for the original', async () => {
+  const draft = 'Is @editor allowed to change this?';
+  const {field, posted} = await openCheckStep({
+    question: {noticed: true}, contact: {noticed: true, suggestion: 'Is change allowed?'},
+  }, draft);
+  fireEvent.click(screen.getByRole('button', {name: '(conv-check-decline)'}));
+  await waitFor(() => expect(screen.getByText('(conv-check-dismissed)')).toHaveFocus());
+  expect(field).toHaveValue(draft);
+  expect(screen.getByText('(conv-check-question)')).toBeVisible();
+  expect(screen.queryByText('Is change allowed?')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit)'}));
+  await waitFor(() => expect(posted).toEqual([draft]));
 });

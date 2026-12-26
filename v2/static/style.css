@@ -1485,9 +1485,19 @@ h3.conv-card-title-wrap {
   align-items: flex-end;
   max-width: 40%;
 }
-.v2-composer-tools .propose-charcount {
-  white-space: normal;
-  text-align: end;
+/* Allow the counter to wrap. Reserve room for the quiet pause prompt
+   so the box and action row stay put when the prompt appears. */
+.statement-feedback {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-block-size: 24px;
+  margin-block-start: 4px;
+}
+.statement-feedback .propose-charcount { margin-inline-start: auto; text-align: end; }
+.v2-composer .propose-charcount { white-space: normal; font-size: 13px; }
+@media (max-width: 560px) {
+  .statement-feedback:has(.writing-tips-nudge) { min-block-size: 3.25rem; }
 }
 
 .statement-family-order {
@@ -1642,8 +1652,12 @@ h3.conv-card-title-wrap {
   margin-top: 4px;
 }
 .statement-check-suggestion {
-  margin: 4px 0;
+  margin-block: 4px 12px;
 }
+.statement-check-suggestion p { margin: 0 0 4px; }
+.statement-check-suggestion label { display: block; margin-block-end: 4px; }
+.statement-check-suggestion .v2-composer-btns { margin-block-start: 4px; }
+.statement-check { overflow-wrap: anywhere; }
 .statement-check-existing {
   margin: 4px 0;
   padding-inline-start: 10px;
@@ -1684,6 +1698,7 @@ h3.conv-card-title-wrap {
 
 .v2-composer-btns {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
