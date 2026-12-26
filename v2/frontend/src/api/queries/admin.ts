@@ -751,3 +751,29 @@ export const adminEligibilityPoliciesQuery = () => queryOptions({
   queryFn: async () => (await requireApiData(api.GET('/admin/eligibility-policies'))).data,
   staleTime: (query) => (query.state.data?.available ? 600_000 : 0),
 });
+
+export async function postAdminLabel(body: components['schemas']['AdminLabelCreate'], csrfToken: string) {
+  return (await requireApiData(api.POST('/admin/labels', {
+    body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function putAdminLabel(
+  labelId: number, body: components['schemas']['AdminLabelUpdate'], csrfToken: string,
+) {
+  return (await requireApiData(api.PUT('/admin/labels/{labelId}', {
+    params: {path: {labelId}}, body, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function deleteAdminLabel(labelId: number, csrfToken: string) {
+  return (await requireApiData(api.DELETE('/admin/labels/{labelId}', {
+    params: {path: {labelId}}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}
+
+export async function putConversationLabels(conversationId: number, labelIds: number[], csrfToken: string) {
+  return (await requireApiData(api.PUT('/admin/conversations/{conversationId}/labels', {
+    params: {path: {conversationId}}, body: {labelIds}, headers: {'X-CSRFToken': csrfToken},
+  }))).data;
+}

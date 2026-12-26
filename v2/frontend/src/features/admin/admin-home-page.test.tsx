@@ -39,6 +39,9 @@ function stubAssign() {
 
 function row(id: number, overrides: Partial<Row> = {}): Row {
   return {
+    labels: [], automaticLabels: {phases: [], sizes: {
+      participants: null, statements: null, responses: null, takenAt: '2026-01-03T09:30:00Z',
+    }},
     id, title: `Consultation ${id}`, role: 'Organizer', status: 'active', openFlags: 0, pendingStatements: 0,
     links: {overview: `/admin/conversations/${id}`},
     ...overrides,

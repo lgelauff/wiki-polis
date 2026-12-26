@@ -23,6 +23,7 @@ const SCHEDULE_URL = new URL('/api/v1/admin/conversations/7/schedule', globalThi
  *  informed-voting round, and the advanced controls visible. Enough branches in one
  *  fixture to cover parameters, plurals, inline markup and aria labels. */
 const lifecycle: Lifecycle = {
+  labels: [], automaticLabels: {phases: [], sizes: null},
   conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: 'active', publication: 'not_applicable', closedAt: null, identityReveal: null},
   operator: {roleLabel: 'Global admin'},
   phase: {linear: true, currentIndex: 1, activeKeys: ['submission'], steps: [
