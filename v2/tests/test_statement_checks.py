@@ -277,3 +277,12 @@ def test_the_fallback_that_lists_everything_as_approved_is_never_used(
         response = _check(auth_client, 'similar', {'text': 'Meetings should be short!'})
     assert response.status_code == 200
     assert response.get_json()['data']['noticed'] is False
+
+
+def test_titles_are_still_paused_and_do_not_repeat_direct_hints():
+    for text in ('School lunches', 'Dog personalities', 'The future of pets'):
+        assert statement_checks.run('title', text, 'en') is None
+        assert 'title' in statement_checks.would_notice(text, 'en-GB')
+        assert 'title' not in statement_checks.would_notice(text, 'fr')
+    for text in ('Dogs bark', 'Dog Personalities?', 'I Think About Pets', 'I Disagree'):
+        assert 'title' not in statement_checks.would_notice(text, 'en')

@@ -150,3 +150,23 @@ def test_to_dict_is_serialisable():
     d = advise("Editors should disclose paid contributions.").to_dict()
     assert set(d) == {"ok", "flags"}
     assert all(set(f) == {"check", "severity", "message"} for f in d["flags"])
+
+
+@pytest.mark.parametrize('text', [
+    'Dogs bark', 'Walking helps', 'Bikes help cities', 'Rents keep rising',
+    'We need housing', 'More bike lanes', 'We sing', 'I teach',
+    'School Lunches:', 'About Climate Policy…', 'Community Health！',
+])
+def test_length_alone_or_a_punctuated_heading_never_triggers_a_title(text):
+    assert not _warned(advise(text), CheckId.FORM)
+
+
+def test_the_paused_rule_against_the_pre_712_example_table():
+    import json
+
+    from tools.compare_title_rules import compare
+
+    inputs = (json.dumps({'language': 'en', 'text': text}) for text in REAL_CLAIMS + TITLES)
+    assert compare(inputs)['before'] == {
+        'both': 8, 'previous_only': 10, 'current_only': 0, 'neither': 0,
+    }

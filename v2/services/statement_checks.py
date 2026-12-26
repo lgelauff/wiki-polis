@@ -94,8 +94,8 @@ def _advisor(check: CheckId) -> Callable[[str], Finding]:
 
 
 def _title(text: str) -> Finding:
-    """A topic or title rather than a claim; a question is the question check's."""
-    if _QUESTION_END.search(text):
+    """Leave a question or explicit personal wrapper to its own hint (#737)."""
+    if _QUESTION_END.search(text) or _FRAMING.match(text):
         return Finding(False)
     return Finding(warns(CheckId.FORM, text))
 
@@ -105,6 +105,10 @@ class Criterion:
     run: Callable[[str], Finding]
     # Primary language subtags it supports; None for every language.
     languages: frozenset[str] | None
+
+    def supports(self, language: str | None) -> bool:
+        primary = re.split(r'[-_]', language or '')[0].lower()
+        return self.languages is None or primary in self.languages
 
 
 ENGLISH = frozenset({'en'})
@@ -126,16 +130,10 @@ CRITERIA: dict[str, Criterion] = {
 }
 
 
-def _primary(language: str | None) -> str:
-    return re.split(r'[-_]', language or '')[0].lower()
-
-
 def available(language: str | None) -> list[str]:
     """The criteria that run for a consultation in this language, in display order."""
-    primary = _primary(language)
     return [name for name, criterion in CRITERIA.items()
-            if name not in PAUSED
-            and (criterion.languages is None or primary in criterion.languages)]
+            if name not in PAUSED and criterion.supports(language)]
 
 
 def run(name: str, text: str, language: str | None) -> Finding | None:
@@ -148,12 +146,9 @@ def run(name: str, text: str, language: str | None) -> Finding | None:
 def would_notice(text: str, language: str | None) -> list[str]:
     """The paused checks that would have spoken on this text, for the server log only
     (names, never the text). Only checks that support the language are run."""
-    primary = _primary(language)
     names = []
     for name in sorted(PAUSED):
         criterion = CRITERIA[name]
-        if criterion.languages is not None and primary not in criterion.languages:
-            continue
-        if criterion.run(text).noticed:
+        if criterion.supports(language) and criterion.run(text).noticed:
             names.append(name)
     return names
