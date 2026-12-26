@@ -237,7 +237,7 @@ test('pauses and resumes from the legacy lifecycle control', async () => {
   await screen.findByRole('heading', {name: 'Community strategy'});
   fireEvent.click(screen.getByRole('button', {name: 'Pause'}));
   expect(await screen.findByRole('button', {name: 'Resume'})).toBeVisible();
-  expect(screen.getByText(/identity-reveal clock has/)).toBeVisible();
+  expect(screen.getByText(/Participants cannot respond until you resume/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: 'Resume'}));
   expect(await screen.findByRole('button', {name: 'Pause'})).toBeVisible();
 });

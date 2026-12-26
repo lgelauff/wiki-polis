@@ -611,9 +611,11 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
             <div className="admin-form">
               <form onSubmit={submitImport}>
                 <input type="hidden" name="csrf_token" value={csrfToken} />
+                <p className="admin-note" id="seed-import-help">{msg('stmts-import-help', data.seeding.maxCharactersPerStatement)}</p>
                 <label className="admin-field">{msg('stmts-import-label')}
                   <textarea
                     name="statement_texts"
+                    aria-describedby="seed-import-help"
                     rows={8}
                     readOnly={importMutation.isPending}
                     value={importText}

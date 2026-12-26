@@ -183,6 +183,7 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
       <div className="admin-page">
         <h1>{msg('admin-shell-moderation')}</h1>
         <AdminTabStrip label={msg('admin-shell-moderation')} tabs={tabs} current="queue" />
+        <p className="admin-note">{msg('admin-moderation-queue-help')}</p>
 
         <div className="admin-toolbar">
           {/* Not a labelled group: the three positions are three toggle buttons, each
