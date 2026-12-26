@@ -65,3 +65,15 @@ export async function submitConsultationRequest(
     body, headers: {'X-CSRFToken': csrfToken},
   }))).data;
 }
+
+/** One signed-in person's private counts. Fetch only when the view is opened. */
+export const ownContributionsQuery = () => queryOptions({
+  queryKey: ['own-contributions'],
+  queryFn: async ({signal}) => (
+    await requireApiData(api.GET('/contributions', {signal, cache: 'no-store'}))
+  ).data,
+  gcTime: 0,
+  retry: false,
+  refetchOnWindowFocus: true,
+  refetchOnMount: 'always',
+});

@@ -10,6 +10,7 @@ import {
 } from '../../api/queries';
 import {ParticipantTasks} from './participant-tasks';
 import {ConsultationRequest} from './consultation-request';
+import {OwnContributions} from './own-contributions';
 import {ConsultationFlow} from './consultation-flow';
 import {LegacyShell} from './legacy-shell';
 import {LoginGlobe} from './login-prompt';
@@ -20,6 +21,7 @@ import {outputLabel, outputPending, outputTooltip, phaseLabel} from '../../i18n/
 import {useDateFormat} from '../../i18n/dates';
 import {useLoginHref} from '../../login-href';
 
+type HomeMode = 'yours' | 'browse' | 'contributions';
 type ConversationCard = components['schemas']['ConversationCard'];
 type ConversationOutput = components['schemas']['ConversationOutput'];
 
@@ -350,11 +352,21 @@ function AnonymousLane({
 }
 
 export function ConversationLanePage({space}: {space: ConversationSpace}) {
+  const {data: session} = useSuspenseQuery(sessionQuery());
+  // A change of account or space closes the private view, even on client-side navigation.
+  const key = `${space}:${session.state}:${session.user?.username ?? ''}`;
+  return <ConversationLane key={key} space={space} session={session} />;
+}
+
+function ConversationLane({space, session}: {
+  space: ConversationSpace;
+  session: components['schemas']['Session'];
+}) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(conversationLaneQuery(space));
-  const {data: session} = useSuspenseQuery(sessionQuery());
   const login = useLoginHref(session.links.login);
-  const [mode, setMode] = useState<'yours' | 'browse'>(() => {
+  const personal = space === 'real' && session.state === 'authenticated';
+  const [mode, setMode] = useState<HomeMode>(() => {
     try {
       return localStorage.getItem('home-mode') === 'browse' ? 'browse' : 'yours';
     } catch {
@@ -382,9 +394,19 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  function changeMode(next: 'yours' | 'browse') {
-    try { localStorage.setItem('home-mode', next); } catch { /* Storage can be unavailable. */ }
+  function changeMode(next: HomeMode) {
+    // Opening the private view is never a saved preference on this device.
+    if (next !== 'contributions') {
+      try { localStorage.setItem('home-mode', next); } catch { /* Storage can be unavailable. */ }
+    }
     setMode(next);
+  }
+
+  function modeButton(next: HomeMode, label: string) {
+    return <button className={`home-mode-btn${mode === next ? ' home-mode-btn--active' : ''}`}
+      data-target={next} type="button" aria-pressed={mode === next} onClick={() => changeMode(next)}>
+      {label}
+    </button>;
   }
 
   function openPending(output: ConversationOutput, trigger: HTMLButtonElement) {
@@ -425,28 +447,31 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
           <ConsultationFlow />
           <PhaseLegend />
           <div className="home-mode-toggle" role="group" aria-label={msg('home-view-mode-aria')}>
-            <button className={`home-mode-btn${mode === 'yours' ? ' home-mode-btn--active' : ''}`} data-target="yours" type="button" aria-pressed={mode === 'yours'} onClick={() => changeMode('yours')}>{msg('home-mode-yours')}</button>
-            <button className={`home-mode-btn${mode === 'browse' ? ' home-mode-btn--active' : ''}`} data-target="browse" type="button" aria-pressed={mode === 'browse'} onClick={() => changeMode('browse')}>{msg('home-mode-browse')}</button>
+            {modeButton('yours', msg('home-mode-yours'))}
+            {modeButton('browse', msg('home-mode-browse'))}
+            {personal && modeButton('contributions', msg('about-contrib-heading'))}
           </div>
-          <div id="home-yours" hidden={mode !== 'yours'}>
-            <ParticipantTasks groups={groups} />
-            <JoinedSection conversations={groups.needsAttention} label={msg('home-section-needs-attention')} sectionId="sec-attention" state="needs_attention" onPending={openPending} />
-            <JoinedSection conversations={groups.caughtUp} label={msg('home-section-caught-up')} sectionId="sec-caught-up" state="caught_up" onPending={openPending} />
-            <JoinedSection conversations={groups.inactive} label={msg('home-section-inactive')} sectionId="sec-inactive" state="inactive" onPending={openPending} />
-            <JoinedSection conversations={groups.archived} label={msg('home-section-closed')} sectionId="sec-closed" state="archived" onPending={openPending} />
-            {joinedEmpty && <div className="home-empty"><p className="muted">{msg('home-empty-none-joined')}</p></div>}
-          </div>
-          <div id="home-browse" hidden={mode !== 'browse'}>
-            <AvailableSection conversations={groups.available} onPending={openPending} />
-          </div>
-          <ModeratingSection conversations={groups.moderating} />
-          {space === 'real' && session.state === 'authenticated' &&
-            <ConsultationRequest current={data.ownRequest} csrfToken={session.csrfToken} />}
-          {/* A single-consultation (access-code) account is listed only its own consultation
-              (#405 part a). Keep that account until they explicitly log out (#514). */}
-          {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
-            <InternalLink href="/switch-account">{msg('home-single-account-login-more')}</InternalLink>
-          </p>}
+          {mode === 'contributions' ? <OwnContributions /> : <>
+            <div id="home-yours" hidden={mode !== 'yours'}>
+              <ParticipantTasks groups={groups} />
+              <JoinedSection conversations={groups.needsAttention} label={msg('home-section-needs-attention')} sectionId="sec-attention" state="needs_attention" onPending={openPending} />
+              <JoinedSection conversations={groups.caughtUp} label={msg('home-section-caught-up')} sectionId="sec-caught-up" state="caught_up" onPending={openPending} />
+              <JoinedSection conversations={groups.inactive} label={msg('home-section-inactive')} sectionId="sec-inactive" state="inactive" onPending={openPending} />
+              <JoinedSection conversations={groups.archived} label={msg('home-section-closed')} sectionId="sec-closed" state="archived" onPending={openPending} />
+              {joinedEmpty && <div className="home-empty"><p className="muted">{msg('home-empty-none-joined')}</p></div>}
+            </div>
+            <div id="home-browse" hidden={mode !== 'browse'}>
+              <AvailableSection conversations={groups.available} onPending={openPending} />
+            </div>
+            <ModeratingSection conversations={groups.moderating} />
+            {personal &&
+              <ConsultationRequest current={data.ownRequest} csrfToken={session.csrfToken} />}
+            {/* A single-consultation (access-code) account is listed only its own consultation
+                (#405 part a). Keep that account until they explicitly log out (#514). */}
+            {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
+              <InternalLink href="/switch-account">{msg('home-single-account-login-more')}</InternalLink>
+            </p>}
+          </>}
         </>}
       </div>
 

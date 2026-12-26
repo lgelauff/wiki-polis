@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -67,10 +67,10 @@ function everyState(authenticated = true) {
   }}));
 }
 
-function renderLane() {
+function renderLane(path = '/consultations', client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/consultations']}><App /></MemoryRouter>
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -134,6 +134,7 @@ test('under qqx, nothing on the signed-out lane is English', async () => {
   renderLane();
   await screen.findByRole('heading', {name: '(home-open-consultations)'});
 
+  expect(screen.queryByRole('button', {name: '(about-contrib-heading)'})).toBeNull();
   expect(untranslatedCopy([document.querySelector('.home-container')], [...TITLES, 'Dev editor'])).toEqual([]);
 });
 
@@ -154,6 +155,7 @@ test('a single-consultation account gets one link to log in with another account
   renderLane();
   await screen.findByRole('heading', {name: '(home-section-needs-attention)'});
 
+  expect(screen.queryByRole('button', {name: '(about-contrib-heading)'})).toBeNull();
   // A Wikimedia login would replace the current account without confirmation.
   const link = screen.getByRole('link', {name: '(home-single-account-login-more)'});
   expect(link).toHaveAttribute('href', '/switch-account');
@@ -276,4 +278,115 @@ test('tasks link to open phases and separate optional linking from work', async 
   expect(tasks.getAllByRole('link')).toHaveLength(2);
   expect(screen.getByText('You can stay anonymous by doing nothing.')).toBeVisible();
   expect(screen.getByRole('link', {name: /Budget.*Username linking/})).toHaveAttribute('href', '/c/budget/reveal');
+});
+
+const contributionsURL = new URL('/api/v1/contributions', location.origin).toString();
+const contributions = [
+  {title: 'Community strategy', href: '/c/community-strategy', phases: ['submission'], paused: true,
+    counts: {reactions: 49, statements: 2, arguments: 4}},
+  {title: 'Archive policy', href: '/c/archive-policy', phases: ['closed'], paused: false,
+    counts: {reactions: 51, statements: 3, arguments: 16}},
+] satisfies components['schemas']['OwnContributionsResponse']['data']['consultations'];
+
+function reached(element: HTMLElement, label: string) {
+  const list = within(element).getByRole('list', {name: `${label} — milestones reached`});
+  return within(list).getAllByRole('listitem').map((item) => item.textContent);
+}
+
+test('the private view replaces pseudonyms, counts only on demand and forgets the overview on exit', async () => {
+  const requests: string[] = [];
+  serveSession('authenticated');
+  server.use(everyState(), http.get(contributionsURL, ({request}) => {
+    requests.push(request.url);
+    return HttpResponse.json({data: {consultations: contributions}});
+  }));
+  const client = createQueryClient();
+  renderLane('/consultations', client);
+  const button = await screen.findByRole('button', {name: 'Your contributions'});
+  expect(requests).toEqual([]);
+  expect(document.body).toHaveTextContent('quiet-otter');
+
+  fireEvent.click(button);
+  const panel = await screen.findByRole('region', {name: 'Your contributions'});
+  expect(requests).toEqual([contributionsURL]);
+  expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(localStorage.getItem('home-mode')).not.toBe('contributions');
+  expect(document.body).not.toHaveTextContent('quiet-otter');
+  expect(panel).not.toHaveTextContent('Example editor');
+
+  const total = within(panel).getByRole('region', {name: 'Across all consultations'});
+  expect(within(total).getAllByText(/^[0-9]+$/, {selector: 'strong'}).map((el) => el.textContent))
+    .toEqual(['100', '5', '20']);
+  expect(reached(total, 'Reactions')).toEqual(['✓ 1', '✓ 10', '✓ 25', '✓ 50', '✓ 100']);
+  expect(reached(total, 'Statements submitted')).toEqual(['✓ 1', '✓ 3', '✓ 5']);
+  expect(reached(total, 'Arguments written')).toEqual(['✓ 5', '✓ 10', '✓ 20']);
+  const [first, second] = within(panel).getAllByRole('article');
+  expect(within(first!).getByRole('link', {name: 'Community strategy'})).toHaveAttribute('href', '/c/community-strategy');
+  expect(first).toHaveTextContent('Explore');
+  expect(first).toHaveTextContent('paused');
+  expect(second).toHaveTextContent('Closed');
+  expect(reached(first!, 'Reactions')).toEqual(['✓ 1', '✓ 10', '✓ 25']);
+  expect(reached(first!, 'Statements submitted')).toEqual(['✓ 1']);
+  expect(within(first!).queryByRole('list', {name: /Arguments written/})).toBeNull();
+  expect(reached(second!, 'Arguments written')).toEqual(['✓ 5', '✓ 10']);
+
+  fireEvent.click(screen.getByRole('button', {name: 'Your consultations'}));
+  expect(panel).not.toBeInTheDocument();
+  await waitFor(() => expect(client.getQueryData(['own-contributions'])).toBeUndefined());
+  fireEvent.click(button);
+  await screen.findByRole('region', {name: 'Your contributions'});
+  expect(requests).toHaveLength(2);
+});
+
+test('a missing round withholds the combined reaction count and its milestones until retry', async () => {
+  const [first, second] = contributions;
+  server.use(everyState(), http.get(contributionsURL, () => HttpResponse.json({data: {consultations: [
+    {...first, counts: {...first!.counts, reactions: null}}, second,
+  ]}})));
+  renderLane();
+  fireEvent.click(await screen.findByRole('button', {name: 'Your contributions'}));
+  const total = await screen.findByRole('region', {name: 'Across all consultations'});
+  expect(screen.getAllByText('Unavailable')).toHaveLength(2);
+  expect(within(total).queryByRole('list', {name: /Reactions/})).toBeNull();
+  expect(reached(total, 'Arguments written')).toEqual(['✓ 5', '✓ 10', '✓ 20']);
+  server.use(http.get(contributionsURL, () => HttpResponse.json({data: {consultations: contributions}})));
+  fireEvent.click(screen.getByRole('button', {name: 'Try again'}));
+  expect(await screen.findByText('100', {selector: 'strong'})).toBeVisible();
+  expect(screen.queryByText('Unavailable')).toBeNull();
+});
+
+test('the private view handles failure and an empty account without echoing server details', async () => {
+  server.use(everyState(), http.get(contributionsURL, () => HttpResponse.json(
+    {error: {code: 'internal_error', message: 'Sensitive detail'}}, {status: 500})));
+  renderLane();
+  fireEvent.click(await screen.findByRole('button', {name: 'Your contributions'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your contributions could not be loaded');
+  expect(document.body).not.toHaveTextContent('Sensitive detail');
+  server.use(http.get(contributionsURL, () => HttpResponse.json({data: {consultations: []}})));
+  fireEvent.click(screen.getByRole('button', {name: 'Try again'}));
+  expect(await screen.findByText(/You are not taking part in any consultation/)).toBeVisible();
+  expect(screen.queryByText('Across all consultations')).toBeNull();
+});
+
+test('all contribution labels including milestones and phase names are translated', async () => {
+  server.use(everyState(), http.get(contributionsURL, () => HttpResponse.json({data: {consultations: contributions}})));
+  renderAsQqx();
+  renderLane();
+  fireEvent.click(await screen.findByRole('button', {name: '(about-contrib-heading)'}));
+  const panel = await screen.findByRole('region', {name: '(about-contrib-heading)'});
+  expect(untranslatedCopy([panel], contributions.map((item) => item.title))).toEqual([]);
+});
+
+test('Practice does not offer a private overview even for a Wikimedia account', async () => {
+  server.use(everyState());
+  serveSession('authenticated');
+  server.use(http.get(contributionsURL, () => HttpResponse.json({data: {consultations: contributions}})));
+  renderLane();
+  fireEvent.click(await screen.findByRole('button', {name: 'Your contributions'}));
+  await screen.findByRole('region', {name: 'Your contributions'});
+  fireEvent.click(screen.getByRole('link', {name: 'Practice Environment'}));
+  await waitFor(() => expect(screen.queryByRole('button', {name: 'Your contributions'})).toBeNull());
+  expect(await screen.findByRole('button', {name: 'Your consultations'})).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('link', {name: 'Consultations'}));
+  expect(await screen.findByRole('button', {name: 'Your contributions'})).toHaveAttribute('aria-pressed', 'false');
 });

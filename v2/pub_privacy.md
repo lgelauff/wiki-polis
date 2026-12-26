@@ -44,6 +44,8 @@ What this does and does not mean:
 
 ## How your opinions stay private
 
+If you use a Wikimedia account, you can open Your contributions on the consultations page. Only you can see this overview of your counts and milestones across consultations. It leaves out practice activity, pseudonyms and how you voted. Proto calculates it when you open it and does not save a separate profile.
+
 While a conversation is collecting opinions, no screen shows who voted what on statements — not to other participants, not to the public. Organizers and moderators can see, for each participant, how many statements they have voted on (not how), how many arguments they have written and prioritised, and when they last took part.
 
 Results are shown only in aggregate. Before a consultation closes, only the people who joined it see results, and only for voting rounds that have ended. While it is open, they see the number of participants as a range, such as 10–14. Its organizers and moderators and the site administrators see the results of ended rounds in their admin views.
