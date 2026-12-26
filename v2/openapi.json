@@ -560,6 +560,12 @@
             "in": "path",
             "required": true,
             "schema": {"type": "string", "minLength": 1}
+          },
+          {
+            "name": "includeAnswers",
+            "in": "query",
+            "description": "Include the participant's own completed statements and responses for review.",
+            "schema": {"type": "boolean", "default": false}
           }
         ],
         "responses": {
@@ -2947,6 +2953,7 @@
               {"type": "null"}
             ]
           },
+          "answers": {"type": "array", "items": {"$ref": "#/components/schemas/ExploreAnswer"}},
           "progress": {"$ref": "#/components/schemas/ExploreProgress"},
           "newStatement": {"$ref": "#/components/schemas/NewStatementAvailability"},
           "capabilities": {"$ref": "#/components/schemas/ExploreCapabilities"},
@@ -2962,6 +2969,16 @@
           "text": {"type": "string", "minLength": 1},
           "isMeta": {"type": "boolean"},
           "isSeed": {"type": "boolean"}
+        }
+      },
+      "ExploreAnswer": {
+        "type": "object",
+        "required": ["statement", "voted", "choice"],
+        "additionalProperties": false,
+        "properties": {
+          "statement": {"$ref": "#/components/schemas/ExploreStatement"},
+          "voted": {"type": "boolean", "description": "False for a statement the participant authored but did not answer."},
+          "choice": {"type": ["string", "null"], "enum": ["agree", "pass", "disagree", null], "description": "Null when there was no vote or it cannot be read."}
         }
       },
       "ExploreProgress": {

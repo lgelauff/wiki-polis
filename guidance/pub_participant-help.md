@@ -28,6 +28,10 @@ two-in-one statement is useful signal in itself [1].
 After you vote, you'll be offered a choice: suggest different wording for the statement you
 just voted on, move on to the next one, or propose a new statement of your own.
 
+While Explore is open, expand **Your responses** below the card to review earlier answers.
+Choose **change** next to a statement and select a new answer to replace the old one.
+The list opens automatically when you reach the end.
+
 ![The voting screen: one statement shown with Agree, Disagree, and Pass buttons.](assets/phase-vote.png)
 <!-- SCREENSHOT TODO: the voting card — a single statement with the Agree / Disagree / Pass controls and the progress indicator. Drop the PNG at guidance/assets/phase-vote.png -->
 *Voting: read each statement and choose Agree, Disagree, or Pass.*

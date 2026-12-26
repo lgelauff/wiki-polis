@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react';
 import {useMutation, useQuery, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useParams} from 'react-router-dom';
 
@@ -12,6 +12,7 @@ import {
   sessionQuery,
 } from '../../api/queries';
 import {NavigationRedirect} from './external-redirect';
+import {ExploreAnswerReview, VoteChoices, voteErrorCopy} from './explore-answers';
 import {LegacyArgumentMappingPanel} from './argument-mapping-panel';
 import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
@@ -20,12 +21,12 @@ import {LegacyShell} from './legacy-shell';
 import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
-import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
+import {PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
 import {WritingTipsButton, WritingTipsNudge, useWritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
-import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
+import {choiceLabel, phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
 import {LoginPrompt} from './login-prompt';
@@ -210,29 +211,6 @@ export const VOTE_INPUT_GUARD_MS = 500;
 /** How long they ignore a keyboard activation (Enter/Space): the new card's Agree button has
  *  the focus, so a held or repeated Enter from the Next statement button would land on it (#505). */
 export const VOTE_KEY_GUARD_MS = 1500;
-
-function VoteChoices({disabled, focus, onVote}: {disabled: boolean; focus: boolean; onVote: (choice: VoteChoice, keyboard: boolean) => void}) {
-  const msg = useMessage();
-  // A keyboard activation is a click with `detail === 0` that follows an Enter or Space keydown
-  // on the same button. Assistive technology also clicks with `detail === 0`, but without a
-  // keydown: it gets the pointer window, not the longer key window (p527-03).
-  const keyed = useRef<EventTarget | null>(null);
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    keyed.current = event.key === 'Enter' || event.key === ' ' ? event.currentTarget : null;
-  };
-  const activate = (choice: VoteChoice) => (event: MouseEvent<HTMLButtonElement>) => {
-    const keyboard = event.detail === 0 && keyed.current === event.currentTarget;
-    keyed.current = null;
-    onVote(choice, keyboard);
-  };
-  return (
-    <div className="vote-choice-row" id="vote-choice-row">
-      <button type="button" className="vote-choice" data-type="agree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('agree')} autoFocus={focus}><span className="vote-dot vote-dot--agree" />{msg('conv-vote-agree')}</button>
-      <button type="button" className="vote-choice" data-type="neutral" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('pass')}><span className="vote-dot vote-dot--pass" />{msg('conv-vote-pass')}</button>
-      <button type="button" className="vote-choice" data-type="disagree" disabled={disabled} onKeyDown={onKeyDown} onClick={activate('disagree')}><span className="vote-dot vote-dot--disagree" />{msg('conv-vote-disagree')}</button>
-    </div>
-  );
-}
 
 function Progress({progress}: {progress: Explore['progress']}) {
   const msg = useMessage();
@@ -561,7 +539,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
                 : <VoteChoices disabled={vote.isPending} focus={!accessLost} onVote={castVote} />}
               {receipt && (
                 <p className="voted-badge" data-type={receipt.choice === 'pass' ? 'neutral' : receipt.choice}>
-                  <span className="voted-badge-check"><svg width="7" height="7" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.5L4.8 9L10 3.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span> <span id="voted-label">{msg('conv-vote-you-voted', receipt.choice === 'agree' ? msg('conv-vote-agree') : receipt.choice === 'disagree' ? msg('conv-vote-disagree') : msg('conv-vote-pass'))}</span>
+                  <span className="voted-badge-check"><svg width="7" height="7" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.5L4.8 9L10 3.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span> <span id="voted-label">{msg('conv-vote-you-voted', choiceLabel(msg, receipt.choice))}</span>
                   <button type="button" className="change-vote-btn" onClick={() => setReceipt(null)}>{msg('conv-vote-change')}</button>
                 </p>
               )}
@@ -583,9 +561,14 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
             {data.newStatement.unlocked && <p className="all-done-sub">{msg('conv-alldone-sub')}</p>}
           </div>
         )}
-        {vote.error && <div id="conv-error" role="alert"><p className="muted">{accessLostRefusalCopy(msg, vote.error) ?? consentRefusalCopy(msg, vote.error) ?? maintenanceCopy(msg, vote.error) ?? msg('conv-err-submit-vote')}</p></div>}
+        {vote.error && <div id="conv-error" role="alert"><p className="muted">{voteErrorCopy(msg, vote.error)}</p></div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
+      {data.progress.completed > 0 && (
+        <ExploreAnswerReview key={statementId ?? 'done'} slug={slug} csrfToken={csrfToken}
+          currentId={statementId} canChange={!accessLost && data.capabilities.vote}
+          busy={loadingNext || vote.isPending} />
+      )}
     </div>
   );
 }

@@ -117,7 +117,7 @@ def create_api_v1_blueprint(
     access_code_page_limits: Callable[[Callable], Callable],
     access_code_entry_limits: Callable[[Callable], Callable],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
-    resolve_explore_state: Callable[[str], dict],
+    resolve_explore_state: Callable[[str, bool], dict],
     resolve_argument_mapping: Callable[[str], dict],
     resolve_informed_voting: Callable[[str], dict],
     submit_informed_vote: Callable[[str, int, str], dict],
@@ -597,7 +597,7 @@ def create_api_v1_blueprint(
     @limiter.limit('180 per minute')
     def get_explore_state(slug: str):
         try:
-            data = resolve_explore_state(slug)
+            data = resolve_explore_state(slug, request.args.get('includeAnswers') == 'true')
         except ExploreUpstreamError:
             return error_response(
                 'upstream_unavailable',

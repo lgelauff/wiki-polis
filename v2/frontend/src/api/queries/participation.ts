@@ -130,6 +130,18 @@ export const exploreStateQuery = (slug: string) => queryOptions({
   staleTime: 0,
 });
 
+/** Read only when reviewing. The ordinary queue never carries the participant's
+ *  answers, and this separate list is dropped when its view unmounts. */
+export const exploreAnswersQuery = (slug: string) => queryOptions({
+  queryKey: ['explore-answers', slug],
+  queryFn: async () => (
+    await requireApiData(api.GET('/conversations/{slug}/explore', {
+      params: {path: {slug}, query: {includeAnswers: true}},
+    }))
+  ).data.answers ?? [],
+  gcTime: 0,
+});
+
 export async function putExploreVote(
   slug: string,
   statementId: number,

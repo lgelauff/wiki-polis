@@ -19,6 +19,13 @@ import type {Message} from './messages';
  *  keeps matching. Without that scan these keys would rot exactly as the previous
  *  generation did when the templates using them were deleted. */
 
+/** Button labels: the same present-tense messages as the Explore tab's buttons. */
+export function choiceLabel(msg: Message, choice: components['schemas']['ExploreVoteRequest']['choice']): string {
+  return choice === 'agree' ? msg('conv-vote-agree')
+    : choice === 'disagree' ? msg('conv-vote-disagree')
+      : msg('conv-vote-pass');
+}
+
 /** Phase identifiers as they appear in `scheduled_transition.target` and the phase DTOs. */
 const PHASE_MESSAGES: Record<string, string> = {
   preparation: 'phase-label-preparation',

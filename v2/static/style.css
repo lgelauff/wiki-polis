@@ -1167,6 +1167,25 @@ h3.conv-card-title-wrap {
 }
 
 
+.explore-review {
+  margin-block: 20px;
+  padding: 14px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.explore-review summary { cursor: pointer; font-weight: 600; }
+.explore-review ul { list-style: none; margin: 0; padding: 0; }
+.explore-review li { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline-soft); }
+.explore-review p { margin: 0 0 6px; }
+.explore-review-response { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.explore-review .change-vote-btn { font-size: inherit; opacity: 1; }
+.explore-review .vote-choice-row { margin-top: 8px; }
+.explore-review .vote-choice { min-width: 0; padding-inline: 4px; }
+.explore-review .vote-choice[aria-pressed="true"] { border-color: var(--ink); }
+
 .propose-submitted {
   display: flex;
   align-items: center;

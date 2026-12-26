@@ -3460,6 +3460,7 @@ export interface components {
             title: string;
             pseudonym: string;
             currentStatement: components["schemas"]["ExploreStatement"] | null;
+            answers?: components["schemas"]["ExploreAnswer"][];
             progress: components["schemas"]["ExploreProgress"];
             newStatement: components["schemas"]["NewStatementAvailability"];
             capabilities: components["schemas"]["ExploreCapabilities"];
@@ -3470,6 +3471,16 @@ export interface components {
             text: string;
             isMeta: boolean;
             isSeed: boolean;
+        };
+        ExploreAnswer: {
+            statement: components["schemas"]["ExploreStatement"];
+            /** @description False for a statement the participant authored but did not answer. */
+            voted: boolean;
+            /**
+             * @description Null when there was no vote or it cannot be read.
+             * @enum {string|null}
+             */
+            choice: "agree" | "pass" | "disagree" | null;
         };
         ExploreProgress: {
             completed: number;
@@ -6013,7 +6024,10 @@ export interface operations {
     };
     getExploreState: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Include the participant's own completed statements and responses for review. */
+                includeAnswers?: boolean;
+            };
             header?: never;
             path: {
                 slug: string;

@@ -152,6 +152,12 @@ The core loop:
 4. The participant picks one, or does nothing (Move on is the default path).
 5. The UI resets for the next statement.
 
+During Explore, **Your responses** lists earlier answers to currently visible statements.
+It expands automatically when there are no cards left. A participant can replace a
+response without advancing the queue or increasing the response count. The list reads
+only the participant's own choices from Polis on demand. A missing choice is shown as
+unavailable and a participant's own statements have no voting controls.
+
 There is no discussion on the voting screen. No visible vote counts. No indication of how others voted. The experience is fast and private.
 
 After voting on all available statements, the participant is shown a brief completion screen. The "Propose a new statement" option remains available there if quota permits. If new statements are added by others after the participant finishes, those appear on the next session.

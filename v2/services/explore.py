@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import requests
 
+from services.vote_choices import POLIS_CHOICES
+
 logger = logging.getLogger(__name__)
 
 # Particiapi rejects its session cookie after PERMANENT_SESSION_LIFETIME (7 days upstream,
@@ -525,6 +527,7 @@ def build_explore_state(
     families: dict | None = None,
     recent_answers: list[int] | None = None,
     new_statements_closed: bool = False,
+    read_own_votes: Callable[[list[int]], dict[int, int] | None] | None = None,
 ) -> dict:
     """Build a privacy-safe, stable participant queue projection.
 
@@ -587,7 +590,7 @@ def build_explore_state(
     effective_unlock = min(new_statement_unlock_at, total or new_statement_unlock_at)
     new_statement_unlocked = completed >= effective_unlock or current is None
     quota_remaining = max(0, new_statement_max - new_statements_used)
-    return {
+    state = {
         'currentStatement': current,
         'progress': {
             'completed': completed,
@@ -605,3 +608,18 @@ def build_explore_state(
             'remaining': quota_remaining,
         },
     }
+
+    # Request a single read only when the participant opens their review (#784).
+    # A hidden statement or an authored-but-unanswered one is never looked up.
+    if read_own_votes is not None:
+        answered = [s for s in statements if s['id'] in completed_ids]
+        editable = voted - authored
+        tids = [s['id'] for s in answered if s['id'] in editable]
+        choices = (read_own_votes(tids) if tids else None) or {}
+        state['answers'] = [{
+            'statement': statement,
+            'voted': statement['id'] in editable,
+            'choice': (POLIS_CHOICES.get(choices.get(statement['id']))
+                       if statement['id'] in editable else None),
+        } for statement in answered]
+    return state

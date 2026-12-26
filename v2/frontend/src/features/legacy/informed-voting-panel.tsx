@@ -3,6 +3,7 @@ import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-que
 
 import type {components} from '../../api/schema';
 import {informedVotingQuery, putInformedVote} from '../../api/queries';
+import {choiceLabel} from '../../i18n/server-labels';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {nodeSlot, withNodes} from '../../i18n/message-nodes';
@@ -22,13 +23,6 @@ const voteValues: Array<{choice: Choice; value: number}> = [
   {choice: 'pass', value: 0},
   {choice: 'disagree', value: 1},
 ];
-
-/** Button labels: the same present-tense messages as the Explore tab's buttons. */
-function choiceLabel(msg: Message, choice: Choice): string {
-  return choice === 'agree' ? msg('conv-vote-agree')
-    : choice === 'disagree' ? msg('conv-vote-disagree')
-      : msg('conv-vote-pass');
-}
 
 /** The confirmation once a vote is saved reports it, so it is past tense: "Agreed", not the
  *  button's "Agree". Separate messages, because the tense is the point of the difference. */
