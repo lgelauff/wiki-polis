@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from unittest.mock import patch
 
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 from db import (ACCOUNT_KIND_VOUCHER, Conversation, Participant, Participation, ReminderOptIn, db)
@@ -49,6 +50,34 @@ def test_cutoff_counts_shared_identities_once_and_excludes_practice_and_codes(ap
     assert Participation.query.count() == 7
     assert ReminderOptIn.query.count() == 1
     assert participant.xid_key_version == 1
+
+
+def test_retention_cli_counts_mail_rows_without_reading_notes_or_pauses(app, participant):
+    from db import ReminderMailState
+
+    conv = Conversation(slug='old', title='Old', polis_id='old', active=False,
+                        access_policy='public', closed_at=NOW - timedelta(days=181))
+    db.session.add_all([
+        Participation(participant=participant, conversation=conv, pseudonym='alias'),
+        ReminderMailState(participant_id=participant.id, note_wiki='private-wiki',
+                          note_claimed_at=NOW, paused_at=NOW),
+    ])
+    db.session.commit()
+    queries = []
+
+    def capture_sql(conn, cursor, statement, params, context, many):
+        if 'reminder_mail_states' in statement:
+            queries.append(statement.lower())
+
+    event.listen(db.engine, 'before_cursor_execute', capture_sql)
+    try:
+        counts = identity_inventory(days=180, now=NOW)
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', capture_sql)
+    assert counts['mail_states_on_affected_accounts'] == 1
+    assert all(type(count) is int for count in counts.values())
+    assert len(queries) == 1
+    assert 'note_' not in queries[0] and 'paused_at' not in queries[0]
 
 
 def test_cli_exposes_only_counts_and_has_no_write_mode(app):
