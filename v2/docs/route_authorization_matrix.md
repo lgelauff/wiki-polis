@@ -20,12 +20,12 @@ The thing to know before reading the tables: **there are no per-view authorizati
 decisions left in the route layer.** The React SPA owns every page, so Flask serves
 three kinds of thing, and only two of them carry an authorization decision:
 
-1. **The SPA shell.** 40 canonical paths (`_SPA_ROUTE_PATTERNS` in `app.py`) plus the
+1. **The SPA shell.** Canonical paths (`_SPA_ROUTE_PATTERNS` in `app.py`) plus the
    `/app/*` mirror are answered by the `_serve_canonical_spa_request` before-request hook
    and the `spa_shell` view. The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
    `request.host` on purpose, so `TRUSTED_HOSTS` validation still applies.
-2. **The JSON API.** All 90 `/api/v1/*` routes. This is where authorization actually
+2. **The JSON API.** All `/api/v1/*` routes. This is where authorization actually
    happens. `v2/api/v1.py` and `v2/api/admin_routes.py` are **thin adapters**: they
    validate the request body and translate exceptions into the error envelope, and they
    contain no authorization logic at all. Every decision is made by the app-layer
@@ -91,7 +91,7 @@ on those routes — send a schema-valid body when sweeping.
 
 ## Participant API — `/api/v1/conversations/*`
 
-24 routes. All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
+All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
 (`csrf` in `app.py`), and the SPA passes the token it reads from `GET /api/v1/session`.
 
 | Route | Method | Class | Authorization | Enforced by |
@@ -125,7 +125,7 @@ on those routes — send a schema-valid body when sweeping.
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
 `/api/v1/openapi.json` — are listed under "Public routes" below, with the two access-code
-routes. 24 + 3 + 2 (public) + 3 (own account) + 58 (admin) = the 90 `/api/v1/*` routes.
+routes.
 
 ---
 
@@ -159,10 +159,10 @@ pseudonym.
 
 ## Admin API — `/api/v1/admin/*`
 
-58 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
+Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
 global-admin-only, except two reads: the admin home (any role in at least one consultation)
 and the eligibility policies (organizer of at least one). Conversation-scoped acts are
-moderator-or-better, and 17 routes are organizer-or-better: moving the phase on and
+moderator-or-better, and some routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
 settings, statement-moderation policy, Phase 6 initialization, adding or removing
 invitations, the five access-code writes, publishing the final report (early or at the end)
