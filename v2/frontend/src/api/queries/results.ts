@@ -46,7 +46,7 @@ export const resultsReportQuery = (slug: string, anonymous = false) => queryOpti
   queryKey: anonymous ? ['results-report', slug, 'anonymous'] : ['results-report', slug],
   queryFn: async () => (
     await requireApiData(api.GET('/conversations/{slug}/results', {
-      params: {path: {slug}, query: anonymous ? {anon: 1} : undefined},
+      params: {path: {slug}, query: anonymous ? {anon: 1} : {}},
     }))
   ).data,
   staleTime: 30_000,
@@ -67,7 +67,7 @@ export const resultsReportVersionQuery = (slug: string, versionId: number, anony
   queryKey: ['results-report-version', slug, versionId, anonymous],
   queryFn: async () => (
     await requireApiData(api.GET('/conversations/{slug}/results/versions/{versionId}', {
-      params: {path: {slug, versionId}, query: anonymous ? {anon: 1} : undefined},
+      params: {path: {slug, versionId}, query: anonymous ? {anon: 1} : {}},
     }))
   ).data,
   staleTime: 60_000,
