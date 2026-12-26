@@ -199,6 +199,18 @@ test('output symbols and the scheduled phase read the catalogue, not the server 
   expect(chip.querySelector('time')).toHaveAttribute('title', 'Shown in your local timezone');
 });
 
+test('a timeline symbol can be tapped without following the card link', async () => {
+  server.use(everyState());
+  renderLane();
+  const symbol = (await screen.findAllByRole('img', {name: 'Informed opinion'}))[0]!;
+  expect(symbol.closest('a')).toBeNull();
+  expect(symbol).toHaveAttribute('tabindex', '0');
+  fireEvent.click(symbol);
+  expect(symbol).toHaveFocus();
+  expect(symbol).toHaveAttribute('data-name', 'Informed opinion');
+  expect(screen.getByText('Username linking')).toBeVisible();
+});
+
 test('a closed card shows its month, and the reveal chips their days', async () => {
   server.use(everyState());
   renderLane();

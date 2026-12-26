@@ -1,3 +1,4 @@
+import {PhaseSymbol, PHASE_SYMBOL} from './phase-symbol';
 import type {ReactNode} from 'react';
 
 import type {components} from '../../api/schema';
@@ -18,11 +19,6 @@ type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
 type Round = 'initial' | 'informed';
 
-/** The phases the report names, each with its symbol (#720). The other route phases
- *  (featured selection, clean-up) are the organizers' steps and get no pill. */
-const PHASE_SYMBOL: Record<string, string> = {
-  submission: 'explore', argument_mapping: 'arguments', informed_voting: 'informed-vote', public_results: 'report',
-};
 const ROUND_PHASE: Record<Round, string> = {initial: 'submission', informed: 'informed_voting'};
 
 /** Lists in Highlights stop at three statements; lists in Responses at five, the rest behind "more". */
@@ -31,20 +27,10 @@ const SECTION_ROWS = 5;
 /** Where people split: both sides at least a quarter of the responses (mock-up v3). */
 const SPLIT_SHARE = 25;
 
-/** A phase symbol, always in its circle. The name is said once in the timeline and by the
- *  Highlights heading; elsewhere it comes on hover, tap or focus. */
-export function PhaseSymbol({phase}: {phase: string}) {
-  const msg = useMessage();
-  const name = phaseLabel(msg, phase);
-  return <span className="report-sym" role="img" aria-label={name} title={name} data-name={name} tabIndex={0}>
-    <span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase]}`} aria-hidden="true" />
-  </span>;
-}
-
 function PhaseChip({phase}: {phase: string}) {
   const msg = useMessage();
   return <span className="report-phase-chip">
-    <span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase]}`} /></span>
+    <PhaseSymbol phase={phase} decorative />
     {phaseLabel(msg, phase)}
   </span>;
 }
@@ -218,7 +204,7 @@ export function ReportTimeline({report}: {report: Report}) {
       const pause = Boolean(next && phase.endedAt && next.startedAt && Date.parse(phase.endedAt) < Date.parse(next.startedAt));
       return <li key={phase.key} className={pause ? 'report-step--pause' : undefined}>
         <div className="report-step-pill">
-          <span className="report-step-name"><span className="report-sym" aria-hidden="true"><span className={`phase-symbol phase-symbol--${PHASE_SYMBOL[phase.key]}`} /></span>{phaseLabel(msg, phase.key)}</span>
+          <span className="report-step-name"><PhaseSymbol phase={phase.key} decorative />{phaseLabel(msg, phase.key)}</span>
           <span className="report-step-dates">{when}</span>
         </div>
         {lines.length > 0 && <ul className="report-step-counts">{lines.map((line, at) => <li key={at}>{line}</li>)}</ul>}

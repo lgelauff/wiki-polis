@@ -118,6 +118,17 @@ function serve(payload: Workspace, state: Explore = explore) {
   );
 }
 
+test('phase tabs keep their names and a single keyboard stop', async () => {
+  serve({...workspace, tabs: [...workspace.tabs, {key: 'arguments', label: 'Arguments', dataHref: '/arguments'}]});
+  renderWorkspace();
+  const tabs = await screen.findAllByRole('tab');
+  expect(tabs.map(tab => tab.tabIndex)).toEqual([0, -1]);
+  expect(tabs[1]).toHaveAccessibleName('Arguments');
+  expect(tabs[1]!.querySelector('.phase-symbol--arguments')).toHaveAttribute('aria-hidden', 'true');
+  expect(tabs[0]!.querySelector('.phase-symbol--explore')).not.toBeNull();
+  expect(tabs[0]!.querySelector('[tabindex]')).toBeNull();
+});
+
 test('renders the voting workspace from the catalogue English', async () => {
   serve(workspace, oneMoreAfterResponse);
   renderWorkspace();

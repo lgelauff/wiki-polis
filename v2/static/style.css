@@ -3657,7 +3657,8 @@ a { color: var(--pass); }
   vertical-align: middle;
 }
 .report-sym .phase-symbol { width: 64%; height: 64%; }
-.report-sym[data-name]:focus::after {
+.report-sym[aria-hidden="true"] { margin-inline-end: .3em; }
+.report-sym[data-name]:is(:focus, :hover)::after {
   content: attr(data-name);
   position: absolute;
   top: calc(100% + 4px);
@@ -4625,6 +4626,7 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
   overflow: hidden;
 }
 .conv-card-main {
+  position: relative;
   min-width: 0;
   flex: 1;
   display: flex;
@@ -4635,7 +4637,19 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
   text-decoration: none;
   color: inherit;
 }
-.conv-card-main:focus-visible {
+.conv-card-main .conv-card-title a { text-decoration: none; }
+.conv-card-main .conv-card-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.conv-input-badge .report-sym {
+  color: inherit;
+  border: none;
+  cursor: help;
+}
+.conv-input-badge:first-child .report-sym::after { left: 0; transform: none; }
+.conv-card-main:has(.conv-card-title a:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   border-radius: 8px;
