@@ -133,20 +133,6 @@ routes.
 
 ---
 
-## Optional features — `/api/v1/feature-preferences`
-
-Both routes use only the current session's account (#677). A Wikimedia account carries
-choices across consultations. Access codes and practice guests each have their own account.
-No participant identifier, consultation, pseudonym or draft is accepted or returned.
-The routes send `Cache-Control: no-store` and the write requires a CSRF token.
-
-| Route | Method | Class | Authorization | Enforced by |
-|---|---|---|---|---|
-| `/api/v1/feature-preferences` | GET | feature preferences | Any signed-in account, including practice and access codes. Signed out gets 401. Rate-limited 120/min | `_feature_preferences_actor` → `feature_preferences.read` |
-| `/api/v1/feature-preferences` | PUT | feature preferences | Same as GET. Sets one known feature to true or false. Rate-limited 30/min | `_feature_preferences_actor` → `feature_preferences.set_preference` |
-
----
-
 ## Own-account API — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
 
 3 routes (#576 part b, #580): a person's own reminder choices, per consultation, channel and
@@ -172,6 +158,20 @@ pseudonym.
 | `/api/v1/reminder-settings` | GET | signed in with a Wikimedia account (401 signed out; 403 `forbidden` for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
 | `/api/v1/reminder-settings/<slug>` | PUT | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |
 | `/api/v1/reminder-mail-check` | POST | as the GET. "Check again" for the caller's own paused wiki-mail (#580): the route takes no id, no name and no body, so the account asked about is always the caller's own. A wiki is asked only while the caller is paused. The pause ends only when a wiki answers that the account can receive wiki-mail; any other answer, an error, or no bot login configured leaves it. The answer is one word (`not_paused`, `resumed`, `still_paused`, `check_failed`). Nothing is posted, mailed or recorded, and no state row is created. Refused under maintenance mode like every write. Rate-limited 3/min | `_reminder_mail_check_api_payload` → `reminder_mail_check.check_again` |
+
+---
+
+## Optional features — `/api/v1/feature-preferences`
+
+Both routes use only the current session's account (#677). A Wikimedia account carries
+choices across consultations. Access codes and practice guests each have their own account.
+No participant identifier, consultation, pseudonym or draft is accepted or returned.
+The routes send `Cache-Control: no-store` and the write requires a CSRF token.
+
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/feature-preferences` | GET | feature preferences | Any signed-in account, including practice and access codes. Signed out gets 401. Rate-limited 120/min | `_feature_preferences_actor` → `feature_preferences.read` |
+| `/api/v1/feature-preferences` | PUT | feature preferences | Same as GET. Sets one known feature to true or false. Rate-limited 30/min | `_feature_preferences_actor` → `feature_preferences.set_preference` |
 
 ---
 
