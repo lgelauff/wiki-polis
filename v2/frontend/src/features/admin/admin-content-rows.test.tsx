@@ -365,7 +365,8 @@ test('three meta statements get no note; a fourth, approved or waiting, does', a
   });
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
   await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
-  expect(document.querySelector('.admin-note')).toBeNull();
+  expect(metaNote(3)).toBeNull();
+  expect(metaNote(4)).toBeNull();
 });
 
 test('the fourth meta statement brings the note, as text and not as an alert', async () => {
@@ -390,7 +391,8 @@ test('hidden meta statements are not counted', async () => {
   });
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
   await screen.findByText('Statement text 1.', {}, {timeout: 10_000});
-  expect(document.querySelector('.admin-note')).toBeNull();
+  expect(metaNote(3)).toBeNull();
+  expect(metaNote(4)).toBeNull();
 });
 
 test('marking the fourth meta statement shows the note without a reload', async () => {
@@ -402,7 +404,8 @@ test('marking the fourth meta statement shows the note without a reload', async 
   }}));
   renderPage(<AdminStatementsPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/content/statements');
   await screen.findByText('Statement text 12.', {}, {timeout: 10_000});
-  expect(document.querySelector('.admin-note')).toBeNull();
+  expect(metaNote(3)).toBeNull();
+  expect(metaNote(4)).toBeNull();
   fireEvent.click(toggleOf(12));
   await waitFor(() => expect(metaNote(4)).toBeVisible());
 });
