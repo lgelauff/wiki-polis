@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -27,8 +27,23 @@ test('renders the entry fork with the legacy shell and card contract', async () 
   expect(screen.getByRole('link', {name: /Try out the platform/})).toHaveClass('fork-card--demo');
   expect(screen.getByRole('link', {name: /Participate in open consultations/})).toHaveClass('fork-card--real');
   expect(screen.getByRole('link', {name: /Open an issue/})).toHaveAttribute('target', '_blank');
-  expect(screen.getByText('test-version')).toBeVisible();
+  const footer = within(screen.getByRole('contentinfo'));
+  expect(footer.getByRole('link', {name: 'About Proto on Meta-Wiki'})).toHaveAttribute('href', 'https://meta.wikimedia.org/wiki/Proto');
+  expect(footer.getByRole('link', {name: /^CC0/})).toHaveAttribute('href', 'https://creativecommons.org/publicdomain/zero/1.0/');
+  expect(footer.getByText('Version test-version')).toHaveAttribute('title', 'The code revision running on this site');
   expect(document.querySelector('link[data-react-legacy-styles]')).toBeNull();
+});
+
+test('the mobile header disclosure controls the account menu', async () => {
+  renderRoute('/');
+  const toggle = await screen.findByRole('button', {name: 'Menu'});
+  const menu = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+  expect(menu.querySelector('.header-identity')).not.toBeNull();
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('renders server-projected developer login shortcuts without environment logic', async () => {
