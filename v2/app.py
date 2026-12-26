@@ -96,7 +96,7 @@ from services.invites import (
     add_conversation_invites, build_invitation_roster, claim_username_invites,
     invitations_in_effect, remove_conversation_invite,
 )
-from services.contributions import own_contributions
+from services.contributions import mark_report_contributions, own_contributions
 from services.conversation_about import build_conversation_about
 from services.conversation_lanes import (build_conversation_lane)
 from services.conversation_workspace import build_conversation_workspace
@@ -4386,6 +4386,8 @@ def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
     if conv.closed_at:
         # Computed live: published before reports were stored, or the copy failed (#759).
         payload['frozen'] = False
+        if participation is not None:
+            mark_report_contributions(payload, participation)
         # Organizers and site admins are told so on the page (owner, #759).
         if can_organize:
             payload['organizes'] = True
@@ -4501,6 +4503,7 @@ def _stored_report_payload(
     if not can_organize:
         payload.pop('metaStatementsByGroup', None)
     if participation is not None:
+        mark_report_contributions(payload, participation, built_at=stored.built_at)
         if 'answerPairs' in payload and not _gave_enough_responses_for_tables(conv, participant):
             del payload['answerPairs']
         if stored_report_takes_own_answers(payload):
