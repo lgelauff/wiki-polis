@@ -29,8 +29,8 @@ root. A safe container entrypoint must:
 5. continue using `MIGRATION_MODE=1 flask --app app db upgrade` for migrations before
    the webservice restart.
 
-Do not rely on a root-level `Procfile` until the root `pyproject.toml`, left over from the
-first version of the app, is removed or the build context is proven to ignore it.
+Do not rely on a root-level `Procfile` until the root `pyproject.toml` and `uv.lock`, left over
+from the first version of the app, are removed or the build context is proven to ignore them.
 
 ## Staging pilot
 

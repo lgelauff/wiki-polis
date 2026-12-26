@@ -43,8 +43,8 @@ Following the classes and naming rules in
 | `docs/ref_toolforge-compliance.md` | tracks-code | Toolforge and Wikimedia compliance requirements, how each is met, and which test enforces it |
 | `docs/route_authorization_matrix.md` | tracks-code | Which route requires which authorization. Verified against a named commit; see its banner for how to keep it true |
 | `docs/admin_site_map.md` | tracks-code | Every admin console page: its address, who can open it, what each role sees, and where the old addresses lead |
-| `docs/ref_rate-limits.md` | tracks-code | The rate limit of every route, and why |
-| `docs/guide_reminder-run.md` | operational | The reminder run: the scheduled job, and what to do when it is stuck |
+| `docs/ref_rate-limits.md` | tracks-code | The rate limit of every `/api/v1` route, and why |
+| `docs/guide_reminder-run.md` | operational | The reminder run: the job line to add (not scheduled yet), and what to do when a run is stuck |
 | `docs/documentation-standards.md` | operational | Doc lifespans, naming rules, and the canonical-source map |
 | `openapi.json` | contract | The browser/API contract. The SPA's TypeScript types are generated from it |
 | `log_changelog.md` | append-only | What was built, and when. Never edited retroactively |
@@ -91,7 +91,7 @@ Following the classes and naming rules in
 | `adr/` | Architecture decision records |
 | `figures/` | Diagrams |
 | `tools/` | Scripts you run yourself: sending an update to people who agreed to it, the report and statistics tools |
-| `bin/` | Wrappers for the scheduled jobs |
+| `bin/` | Shell wrappers: the frontend build, the phase scheduler, and two jobs that are not scheduled yet |
 
 `cache/`, `tmp/`, `archive/`, `private/` and `design_handoff_propose_and_arguments/` are
 git-ignored, so they are absent from a fresh clone.

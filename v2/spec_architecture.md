@@ -149,9 +149,10 @@ No second registration needed.
 
 ## Particiapi
 
-We use stock Particiapi with `PARTICIAPI_AUTHENTICATION_DISABLED=True`. No fork needed for
-auth — Flask handles Wikimedia OAuth entirely. (An `email_verified` patch was prepared as
-a general upstream improvement; it is not a blocker for our deployment.)
+We use Particiapi with `PARTICIAPI_AUTHENTICATION_DISABLED=True`; Flask handles Wikimedia OAuth
+entirely. Our trusted-subject change, which lets Flask say who the participant is, is on a fork
+(see [`ref_cross-device-identity.md`](ref_cross-device-identity.md)). (An `email_verified`
+patch was prepared as a general upstream improvement; it is not a blocker for our deployment.)
 
 ---
 
@@ -160,15 +161,15 @@ a general upstream improvement; it is not a blocker for our deployment.)
 | Layer | Technology | Notes |
 |---|---|---|
 | Auth wrapper / admin | Python / Flask | Runs on Toolforge |
-| Polis API abstraction | Particiapi (stock, auth disabled) | Runs on VPS via Docker Compose; Flask calls it server-side, the browser never does |
+| Polis API abstraction | Particiapi (with our trusted-subject change; auth disabled) | Runs on VPS via Docker Compose; Flask calls it server-side, the browser never does |
 | Browser UI | React 19 SPA (`v2/frontend/`) + Vite | The only browser surface. Flask serves the shell document and a same-origin JSON API at `/api/v1/*`; the SPA owns all client routing. See [ADR 0004](adr/0004-versioned-browser-api-and-spa.md) |
 | Database (our data) | MariaDB via SQLAlchemy | Toolforge ToolsDB (SQLite in dev/tests) |
 | Database (Polis data) | PostgreSQL | VPS, managed by the Polis Docker container |
-| Polis runtime | Stock Polis (Node.js) | VPS via Docker Compose; no fork |
+| Polis runtime | Polis (Node.js) with a one-line patch ([#594](https://github.com/lgelauff/wiki-polis/issues/594)) | VPS via Docker Compose; image built from `v2/ops/polis-server/` |
 | Moderation | SPA admin panel + Polis admin UI | Statement moderation (approve/hide/seed) and argument moderation (hide/delete) in the SPA admin, reached through `/api/v1/admin/*`; Polis admin UI for clustering/math |
 | Message catalogues | Translatewiki + `v2/i18n/*.json` | The SPA fetches `/api/v1/i18n/<locale>`; the server refuses translations whose markup signature or plural slots differ from English |
 | Statement similarity (optional) | Embedding sidecar — FastAPI + sentence-transformers | `v2/embedding_sidecar/`; Flask calls it directly over HTTP, best-effort with a short timeout; falls back to stdlib `difflib` if unset/unreachable — no hard dependency |
-| Join eligibility (optional) | External eligibility service (HTTP) | Arbitrary endpoint set via `ACCOUNT_ELIGIBILITY_URL`; only invoked for conversations with an `eligibility_event_id`; fails closed if unconfigured or erroring |
+| Join eligibility (optional) | External eligibility service (HTTP) | Arbitrary endpoint set via `ACCOUNT_ELIGIBILITY_URL`; only invoked for conversations whose access is wiki-based (`gating_type='wiki_based'`); fails closed if unconfigured or erroring |
 
 ### How a request reaches Polis
 
