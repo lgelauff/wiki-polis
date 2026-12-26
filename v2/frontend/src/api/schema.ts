@@ -2519,6 +2519,8 @@ export interface components {
             confirmedPreconditionIds: string[];
             /** @description Publish early (#738): must be lifecycle publicationReadiness.earlyClose.route; any other route answers 409 route_not_shorter */
             phaseRoute?: string;
+            /** @description The phase key the page showed as current (#762). When the conversation has moved since, the answer is 409 transition_conflict and nothing is published. Optional: without it the server does not check. */
+            sourcePhase?: string;
         };
         AdminPublicationResponse: {
             data: {

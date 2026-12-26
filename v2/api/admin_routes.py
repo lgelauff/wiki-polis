@@ -1275,9 +1275,11 @@ def register_admin_routes(
         body = request.get_json(silent=True)
         confirmed = body.get('confirmedPreconditionIds') if isinstance(body, dict) else None
         route = body.get('phaseRoute') if isinstance(body, dict) else None
+        source = body.get('sourcePhase') if isinstance(body, dict) else None
         if (not isinstance(body, dict)
-                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'phaseRoute'}
+                or not {'confirmedPreconditionIds'} <= set(body) <= {'confirmedPreconditionIds', 'phaseRoute', 'sourcePhase'}
                 or ('phaseRoute' in body and (not isinstance(route, str) or not route))
+                or ('sourcePhase' in body and (not isinstance(source, str) or not source))
                 or not isinstance(confirmed, list)
                 or any(not isinstance(value, str) or not value for value in confirmed)
                 or len(set(confirmed)) != len(confirmed)):
@@ -1296,6 +1298,8 @@ def register_admin_routes(
             return error_response('phase6_missing', 'Initialize informed voting before publishing.', 409)
         except PublicationFeaturedUnconfirmed:
             return error_response('featured_unconfirmed', 'Confirm at least one featured statement before publishing.', 409)
+        except PhaseTransitionConflict:
+            return error_response('transition_conflict', 'The conversation changed concurrently. Reload before retrying.', 409)
         return _no_store(jsonify({'data': data})), 201
 
     @bp.put('/admin/conversations/<int:conversation_id>/roles/<int:participant_id>')

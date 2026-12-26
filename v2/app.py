@@ -6914,8 +6914,14 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
     # Publishing, early or at the end, is the organizers' (and site admins') (owner,
     # 2026-12-20); a moderator gets nothing.
     conv = _require_organizer_for_conv(conv_id)
+    # Hold the conversation row for the whole publication, as Move on and the scheduled
+    # job do (#762), and re-read it: every check below must see the state under the lock,
+    # not the copy read before it, or a schedule that fired in between is overwritten.
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
     publish_final_report(
         conversation=conv,
+        expected_source=body.get('sourcePhase'),
+        current_source=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
         in_cleanup_window=_in_cleanup_window(conv),
         required_precondition_ids=_PUBLICATION_READINESS_IDS,
         confirmed_precondition_ids=set(body['confirmedPreconditionIds']),

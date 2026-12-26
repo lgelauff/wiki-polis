@@ -239,18 +239,28 @@ function ClosedDescription({lifecycle}: {lifecycle: Lifecycle}) {
 /** "Ending the consultation": publishing (early or at the end) and the report preview are
  *  the organizers' and site admins' (owner, 2026-12-20); deleting, archiving and reopening
  *  stay with site admins, so organizers never load the termination state. */
-function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, onArchive, archivePending, onPublished}: {
+function DangerSection({conversationId, csrfToken, lifecycle, siteAdmin, fail, onArchive, archivePending, onPublished, onMovedOn}: {
   conversationId: number; csrfToken: string; lifecycle: Lifecycle; siteAdmin: boolean; fail: (error: Error) => void;
-  onArchive: (archived: boolean) => void; archivePending: boolean; onPublished: (lifecycle: Lifecycle) => void;
+  onArchive: (archived: boolean) => void; archivePending: boolean; onPublished: (lifecycle: Lifecycle) => void; onMovedOn: () => void;
 }) {
   const msg = useMessage();
   const locale = useLocale();
   // Publishing early (#738) takes the shorter route the server offers; it re-checks it.
   const early = lifecycle.publicationReadiness.earlyClose;
+  // The page sends the phase it shows (#762), as Move on does (#346): when the consultation
+  // has moved since, the server answers transition_conflict and publishes nothing.
+  const sourcePhase = lifecycle.phase.steps[lifecycle.phase.currentIndex]?.key;
   const publication = useMutation({
-    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, early ? {confirmedPreconditionIds, phaseRoute: early.route} : {confirmedPreconditionIds}, csrfToken),
+    mutationFn: (confirmedPreconditionIds: string[]) => createAdminPublication(conversationId, {confirmedPreconditionIds, ...(early ? {phaseRoute: early.route} : {}), ...(sourcePhase ? {sourcePhase} : {})}, csrfToken),
     onSuccess: (result) => onPublished(result.lifecycle),
-    onError: fail,
+    onError: (error) => {
+      if (error instanceof ApiContractError && error.code === 'transition_conflict') {
+        setConfirmed([]);
+        onMovedOn();
+        return;
+      }
+      fail(error);
+    },
   });
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const closed = lifecycle.conversation.status === 'closed';
@@ -434,7 +444,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       {isAdmin && <AdminStaffReminder conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <AdminParticipantReminder conversationId={conversationId} csrfToken={csrfToken} />}
       {isAdmin && <AdminUpdatesDownload conversationId={conversationId} csrfToken={csrfToken} />}
-      {(isAdmin || (canOrganize && data.conversation.status !== 'archived')) && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} siteAdmin={isAdmin} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} onPublished={setLifecycle} />}
+      {(isAdmin || (canOrganize && data.conversation.status !== 'archived')) && <DangerSection conversationId={conversationId} csrfToken={csrfToken} lifecycle={data} siteAdmin={isAdmin} fail={fail} onArchive={(archived) => archiveMutation.mutate(archived)} archivePending={archiveMutation.isPending} onPublished={setLifecycle} onMovedOn={() => {notify('error', msg('adminconv-phase-already-moved')); void queryClient.invalidateQueries({queryKey: lifecycleOptions.queryKey});}} />}
     </div>
   </AdminShell>;
 }
