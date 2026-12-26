@@ -219,6 +219,29 @@
   min-block-size: 100%;
 }
 
+.admin-shell__consultations {
+  overflow-wrap: anywhere;
+}
+
+.admin-shell__consultations summary {
+  cursor: pointer;
+  padding-block: .5rem;
+  font-weight: 600;
+}
+
+.admin-shell__consultations ul {
+  max-block-size: 15rem;
+  overflow-y: auto;
+  list-style: none;
+  padding: .25rem;
+  margin: 0;
+}
+
+.admin-shell__consultations a {
+  display: block;
+  padding-block: .375rem;
+}
+
 .admin-shell__mark {
   display: inline-flex;
   align-items: center;

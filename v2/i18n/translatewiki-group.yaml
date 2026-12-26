@@ -316,6 +316,8 @@ TAGS:
     - admin-participant-reminder-run-done
     - admin-participant-reminder-not-yet
     - admin-participant-reminder-type-unanswered
+    - admin-switch-consultation
+    - admin-switch-empty
     - admin-updates-download-heading
     - admin-updates-download-summary
     - admin-updates-download-purpose
