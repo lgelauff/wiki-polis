@@ -91,3 +91,11 @@ def test_unverifiable_seeds_are_not_silently_omitted(admin_client, conversation)
     with patch('app.PolisServerClient.get_statements', return_value=None):
         response = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/configuration')
     assert response.status_code == 503
+
+
+def test_export_never_truncates_more_seeds_than_a_new_round_can_accept(admin_client, conversation):
+    seeds = [{'tid': index, 'txt': f'Seed {index}', 'is_seed': True} for index in range(201)]
+    with patch('app.PolisServerClient.get_statements', return_value=([], seeds, [])):
+        response = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/configuration')
+    assert response.status_code == 422
+    assert 'Seed 200' not in response.text

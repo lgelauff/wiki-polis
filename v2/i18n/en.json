@@ -910,6 +910,7 @@
     "admin-proposal-confirm": "Decline this request and prevent this account from requesting more consultations?",
     "admin-proposal-grant": "Make $1 an organizer of this consultation",
     "admin-proposal-review": "Creating this consultation approves the request from $1.",
+    "admin-config-limit": "The saved setup exceeds the import limits. Check the language, wiki, seed lengths and the limit of 200 original seeds.",
     "admin-label-slug": "Slug (URL-safe, immutable)",
     "admin-slug-title": "Lowercase letters, numbers, and hyphens only — no spaces or special characters (e.g. climate-2026)",
     "admin-label-title": "Title",

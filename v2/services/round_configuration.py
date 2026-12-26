@@ -1,10 +1,17 @@
 """Portable setup for a fresh consultation (#211, #212). No participant fields."""
 
+import json
+
+from services.consultation_setup import valid_setup
 from services.admin_catalog import DuplicateSeedStatementsUnavailable, duplicate_statements
 from services.text_rules import clean_text, fits
 
 # Bound the synchronous work of one import, independent of the CSV paste UI.
 MAX_SEEDS = 200
+
+
+class IncompatibleConfiguration(ValueError):
+    """The current setup cannot be loaded by this version. Never silently truncate it."""
 
 
 def valid_round(value):
@@ -35,7 +42,7 @@ def portable_configuration(conversation, *, tier, buckets, copied_tids):
     seeds = duplicate_statements(buckets, 'seeds')
     if seeds is None or None in copied_tids:
         raise DuplicateSeedStatementsUnavailable()
-    return {
+    config = {
         'title': conversation.title,
         'slug': conversation.slug,
         'homeLanguage': conversation.language,
@@ -52,6 +59,11 @@ def portable_configuration(conversation, *, tier, buckets, copied_tids):
                                if seed.source_tid not in copied_tids],
         },
     }
+
+    if (not valid_setup(config) or not valid_round(config['round'])
+            or len(json.dumps(config, ensure_ascii=False, indent=2).encode()) > 2 * 1024 * 1024):
+        raise IncompatibleConfiguration()
+    return config
 
 
 def import_seeds(target, seeds, *, add_seeds_each, upstream_errors, audit):
