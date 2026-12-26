@@ -10,7 +10,7 @@ from alembic.script import ScriptDirectory
 from db import db
 
 
-_EMPTY_RUN = {'fired': 0, 'aborted': 0, 'skipped': 0, 'failed': 0}
+_EMPTY_RUN = {'fired': 0, 'aborted': 0, 'statements_closed': 0, 'skipped': 0, 'failed': 0}
 
 
 def _stamp(app, which):

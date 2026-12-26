@@ -54,7 +54,11 @@ str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; render
     dedicated Polis conversation (see `phase6_polis_conversation_id`).
 - `phase_route` str(32)='default_7' · `recommended_quantities` JSON nullable, default `{}`.
 - `scheduled_transition_at` (nullable) · `scheduled_transition_target` str(32) nullable ·
-  `scheduled_transition_frozen` bool=F.
+  `scheduled_transition_frozen` bool=F · `scheduled_close_statements` bool=F. The last flag
+  marks a pending closure of new statements 24 hours before Explore ends. The scheduler
+  clears it when it applies the closure. Clearing the schedule also clears the pending flag.
+- `new_statements_closed` bool=F. Set manually or by the scheduler. Blocks new participant
+  statements while leaving votes, rewording suggestions and staff seeding available.
 - `report_filter_snapshot` JSON nullable. Stores `excluded_tids` and `excluded_pids` for the
   reported Polis round. Explore-only publications add `round: "submission"`. For older
   Explore-only publications without that marker, the report reads the current moderation

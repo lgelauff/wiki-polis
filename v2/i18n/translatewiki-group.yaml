@@ -479,6 +479,7 @@ TAGS:
     - adminconv-roles-summary
     - adminconv-roles-summary-count
     - adminconv-save-phases
+    - adminconv-schedule-close-statements
     - adminconv-schedule-nothing-to-cancel
     - adminconv-schedule-title
     - adminconv-scheduled-aria

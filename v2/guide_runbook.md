@@ -148,7 +148,9 @@ flask --app app vouchers set-link-resume <slug> never-ends
 - **Scheduled phase transitions (`phase-scheduler` job).** A Toolforge scheduled job, defined
   in `jobs.yaml` at the repo root, runs `v2/bin/phase-scheduler.sh` →
   `flask --app app process-phase-schedules` on a `*/5 * * * *` cron cadence, applying any
-  scheduled phase transition whose time has passed. `deploy.sh` reconciles it via
+  scheduled phase transition whose time has passed. It also checks for pending closures
+  of new statements in the last 24 hours of Explore. The CLI counts those separately.
+  `deploy.sh` reconciles it via
   `toolforge jobs load ~/wiki-polis/jobs.yaml` on every deploy, so the schedule is re-asserted
   each time (a failure to load is non-fatal to the web deploy but printed loudly — see
   `deploy.sh`). **If a scheduled transition didn't fire, this job is where to look:**

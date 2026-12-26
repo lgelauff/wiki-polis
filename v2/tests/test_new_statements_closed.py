@@ -257,3 +257,21 @@ def test_existing_consultations_stay_open_and_the_downgrade_drops_the_column(app
     model = {c['name']: (str(c['type']), c['nullable'])
              for c in sa.inspect(db.engine).get_columns('conversations')}
     assert migrated['new_statements_closed'] == model['new_statements_closed']
+
+
+def test_scheduled_closure_migration_preserves_existing_schedules():
+    script = ScriptDirectory(str(VERSIONS.parent))
+    migration = script.get_revision('ab304e3a79cd').module
+    engine = sa.create_engine('sqlite://')
+    with engine.begin() as conn:
+        conn.execute(sa.text('CREATE TABLE conversations (id INTEGER PRIMARY KEY, '
+                             'new_statements_closed BOOLEAN NOT NULL)'))
+        conn.execute(sa.text('INSERT INTO conversations VALUES (1, 0), (2, 1)'))
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+            assert conn.execute(sa.text(
+                'SELECT new_statements_closed, scheduled_close_statements '
+                'FROM conversations ORDER BY id')).all() == [(0, 0), (1, 0)]
+            migration.downgrade()
+            assert [column['name'] for column in sa.inspect(conn).get_columns('conversations')] == [
+                'id', 'new_statements_closed']

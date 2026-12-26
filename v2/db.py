@@ -128,6 +128,9 @@ class Conversation(db.Model):
     scheduled_transition_target = db.Column(db.String(32), nullable=True)
     scheduled_transition_frozen = db.Column(db.Boolean, nullable=False, default=False,
                                             server_default=sa.false())
+    # Pending one-shot action on the Explore schedule, consumed when it fires (#304).
+    scheduled_close_statements = db.Column(db.Boolean, nullable=False, default=False,
+                                           server_default=sa.false())
     report_filter_snapshot = db.Column(db.JSON, nullable=True)
     # Reminders (#577): the wiki the bot sends from, and whether a talk-page note
     # names the consultation (it is public, so off by default).
