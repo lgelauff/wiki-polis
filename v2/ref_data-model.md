@@ -217,6 +217,46 @@ nullable (`eligible`|`not_eligible`|`indeterminate`; NULL while no call has answ
 enum(`moderator`, `organizer`) · `granted_at` · `granted_by` FK→participants (**SET NULL**). Unique
 `(participant_id, conversation_id, role)`.
 
+### `consultation_labels` and `conversation_labels` (#499)
+
+Site admins maintain the label library. A name of up to 50 characters has one
+Unicode casefolded key across both kinds. The library stores the original spelling,
+a palette key, an optional description, creation time and creator. Removing the
+creator sets that reference to NULL. Removing a consultation or label removes its
+links. Changes to the library and assignments are audited by id without label text.
+
+The site dashboard sees both kinds. Admin home and consultation headers use the
+same projection restricted to authorized consultations. Only site admins can see
+`site_admin` labels. Shared labels and automatic labels also reach organizers and
+moderators of that consultation. No participant screens or exports receive either.
+
+### `consultation_counts` — dashboard size labels (#500)
+
+One aggregate row per consultation records the snapshot time (UTC) and three totals.
+The phase scheduler refreshes missing snapshots and those at least 15 minutes old.
+Phase transitions also refresh the affected consultation after commit. A failed
+lookup clears that snapshot and the dashboard says counts are unavailable. A live
+action phase label comes directly from the phase flags even when counts are missing.
+
+- **Responses** count each participant once per round and statement. Explore and
+  informed voting are separate rounds. Agree, disagree and pass all qualify.
+  Changing a vote adds nothing. The Arguments round counts a proposal, approval or
+  ranking, once even across several arguments or both sides of the same statement.
+  A skipped side alone adds nothing. Hiding a statement leaves other people's
+  responses intact. The submitting author's automatic vote counts only while their
+  statement is active and has not been rejected. The Polis system account never counts.
+- **Participants** count each person with any such response once across the three
+  rounds. Polis uses the same user within the two voting rounds. A consultation-scoped
+  subject joins this to local argument contributors in memory. If the populations
+  cannot be matched reliably, sizes are unavailable. No individual identifiers,
+  text or vote values are stored in the snapshot.
+- **Statements** count active, approved statements in Explore, including seeds.
+  Copies made for the informed vote do not increase this count.
+
+Dashboard, Admin home and the console header all display the highest threshold
+reached in each group. A size filter includes larger consultations. Below ten the
+group has no chip. A missing snapshot is distinct from a successful zero count.
+
 ### `statement_revisions` — spelling and grammar (#600, #757)
 One row per correction, ordered by `id`. Each records the consultation, Explore
 statement id, old and new wording, organizer and time. The first old wording and

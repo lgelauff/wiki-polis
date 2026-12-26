@@ -77,9 +77,11 @@ def test_lists_only_the_callers_consultations_with_role_status_and_open_flags(cl
     # Newest first; only the two consultations the caller holds a role in.
     assert data['conversations'] == [
         {'id': moderated.id, 'title': 'Title moderated', 'role': 'Moderator', 'status': 'paused',
+         'labels': [], 'automaticLabels': {'phases': [], 'sizes': None},
          'openFlags': 2, 'pendingStatements': None,
          'links': {'overview': f'/admin/conversations/{moderated.id}'}},
         {'id': organized.id, 'title': 'Title organized', 'role': 'Organizer', 'status': 'active',
+         'labels': [], 'automaticLabels': {'phases': [], 'sizes': None},
          'openFlags': 0, 'pendingStatements': None,
          'links': {'overview': f'/admin/conversations/{organized.id}'}},
     ]

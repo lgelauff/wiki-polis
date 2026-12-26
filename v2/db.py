@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import mysql
 from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
@@ -198,6 +199,45 @@ class Conversation(db.Model):
     roles              = db.relationship('AdminRole', back_populates='conversation')
     featured_statements = db.relationship('FeaturedStatement', back_populates='conversation',
                                           cascade='all, delete-orphan')
+
+
+class ConsultationLabel(db.Model):
+    """Working notes for the console only. Do not include in public DTOs or exports."""
+    __tablename__ = 'consultation_labels'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(50), nullable=False)
+    # Casefold in Python for the same Unicode semantics on SQLite and MariaDB.
+    # Up to three code points per input character. Keep accents distinct.
+    name_key = db.Column(db.String(150).with_variant(
+        mysql.VARCHAR(150, charset='utf8mb4', collation='utf8mb4_bin'), 'mysql', 'mariadb'),
+        nullable=False, unique=True)
+    kind = db.Column(db.String(16), nullable=False)
+    colour = db.Column(db.String(16), nullable=False)
+    description = db.Column(db.String(255), nullable=False, default='')
+    created_by = db.Column(db.Integer, db.ForeignKey('participants.id', ondelete='SET NULL'))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class ConversationLabel(db.Model):
+    __tablename__ = 'conversation_labels'
+
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                primary_key=True)
+    label_id = db.Column(db.Integer, db.ForeignKey('consultation_labels.id', ondelete='CASCADE'),
+                         primary_key=True)
+
+
+class ConsultationCounts(db.Model):
+    """Latest successful snapshot only. No row when counts are unavailable."""
+    __tablename__ = 'consultation_counts'
+
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
+                                primary_key=True)
+    participants = db.Column(db.Integer, nullable=False)
+    statements = db.Column(db.Integer, nullable=False)
+    responses = db.Column(db.Integer, nullable=False)
+    taken_at = db.Column(db.DateTime, nullable=False)
 
 
 class Participation(db.Model):

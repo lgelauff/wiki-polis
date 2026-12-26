@@ -55,7 +55,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import explore_packs, similar_statements, statement_checks
-from services import moderation_log
+from services import admin_labels, consultation_counts, moderation_log
 from services.featured_visibility import visible_featured
 from services.featured_correction import (
     CorrectionDuplicate, CorrectionNoOriginal, approved_texts, correct_statement, corrections,
@@ -1948,6 +1948,7 @@ def _process_one_scheduled_transition(conv_id: int, now: datetime) -> str:
         current_app.logger.warning(
             'Scheduled phase transition fired for %s but vis_type sync failed',
             conv.slug)
+    _refresh_phase_counts(conv)
     return 'fired'
 
 
@@ -5519,11 +5520,20 @@ def _managed_polis_creation() -> bool:
     ))
 
 
+def _require_admin_labels():
+    if not _is_global_admin():
+        _refuse_admin()
+    return admin_labels.LabelCommands(getattr(_current_participant(), 'id', None), record_audit)
+
+
 def _admin_catalog_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
+    conversations = Conversation.query.order_by(Conversation.created_at.desc()).all()
     return build_admin_catalog(
-        conversations=Conversation.query.order_by(Conversation.created_at.desc()).all(),
+        conversations=conversations,
+        labels=admin_labels.all_labels(),
+        labels_by_id=admin_labels.visible_labels(conversations, site_admin=True, phases=_active_phases),
         global_admins=Participant.query.filter_by(is_global_admin=True).order_by(
             Participant.mw_username,
         ).all(),
@@ -5579,6 +5589,8 @@ def _admin_home_api_payload() -> dict:
             }
     return build_admin_home(
         roles=roles,
+        labels_by_id=admin_labels.visible_labels(
+            (role.conversation for role in roles), site_admin=site_admin, phases=_active_phases),
         open_flags=open_flags,
         pending_statements=pending_statements,
         site_admin=site_admin,
@@ -6285,6 +6297,8 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
         )
     return build_admin_lifecycle(
         conversation=conv,
+        labels=admin_labels.visible_labels(
+            [conv], site_admin=_is_global_admin(participant), phases=_active_phases)[conv.id],
         role_label=_conversation_role_label(conv, participant),
         phase_sequence=sequence,
         current_stage_index=_current_stage_index(conv),
@@ -7167,6 +7181,12 @@ def _update_admin_recommendation_tier_api_payload(
     }
 
 
+def _refresh_phase_counts(conv):
+    """Refresh only after the phase transaction has succeeded."""
+    _invalidate_phase6_results_cache(conv)
+    consultation_counts.refresh_counts(conv.id, polis=_polis_server_client(), subject=_progress_subject)
+
+
 def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str],
                                  expected_source: str | None = None):
     return advance_conversation_phase(
@@ -7179,7 +7199,7 @@ def _advance_admin_phase_command(conv: Conversation, confirmed_ids: set[str],
         sync_phase6=_sync_phase6_featured,
         apply_transition=_apply_phase_transition,
         sync_visibility=_sync_vis_type,
-        invalidate_results=_invalidate_phase6_results_cache,
+        invalidate_results=_refresh_phase_counts,
         audit=record_audit,
         logger=current_app.logger,
         expected_source=expected_source,
@@ -7299,7 +7319,7 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
         clear_schedule=_clear_scheduled_transition,
         session=db.session, audit=record_audit,
         sync_visibility=_sync_vis_type,
-        invalidate_results=_invalidate_phase6_results_cache,
+        invalidate_results=_refresh_phase_counts,
     )
     return {
         'changed': result.changed,
@@ -7321,7 +7341,7 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         phase6_required=_route_has_phase(conv, 'informed_voting'),
         publish=_publish_final_report,
         session=db.session,
-        invalidate_results=_invalidate_phase6_results_cache,
+        invalidate_results=_refresh_phase_counts,
         audit=record_audit,
         requested_route=body.get('phaseRoute'),
         early_route=_early_close_route(conv),
@@ -9237,6 +9257,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                            f'code expects {head_rev}).')
                 return
         result = _process_due_scheduled_transitions()
+        consultation_counts.refresh_due_counts(polis=_polis_server_client(), subject=_progress_subject)
         click.echo(
             'Scheduled transitions: '
             f'{result["fired"]} fired, {result["aborted"]} aborted, '
@@ -9643,6 +9664,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         regenerate_results_report=_regenerate_results_report_api_payload,
         resolve_results_report_version=_results_report_version_api_payload,
         resolve_admin_catalog=_admin_catalog_api_payload,
+        require_admin_labels=_require_admin_labels,
         resolve_admin_home=_admin_home_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,
         grant_global_admin=_grant_global_admin_api_payload,

@@ -684,6 +684,35 @@ _ANSWER_CHANGE_COUNTS_SQL = """
 # The cross tables are an extra on the results page: a slow one is left out, not waited for.
 _ANSWER_TABLES_TIMEOUT_MS = 5000
 
+# Consultation snapshots (#500). One response per participant, round and
+# statement. Keep votes on hidden statements except the author's automatic
+# response to their own removed submission. Group by uid across both rounds,
+# returning only the subject needed to deduplicate local argument contributors.
+# A missing zinvite suppresses the entire result, even if the other round exists.
+_CONSULTATION_COUNTS_SQL = f"""
+    WITH rounds AS (
+        SELECT zid, zinvite FROM zinvites WHERE zinvite = ANY(%s)
+    ), voters AS (
+        SELECT p.uid, COUNT(DISTINCT (v.zid, v.tid)) AS responses
+        FROM rounds r JOIN votes_latest_unique v ON v.zid = r.zid
+        JOIN participants p ON p.zid = v.zid AND p.pid = v.pid
+        LEFT JOIN comments c ON c.zid = v.zid AND c.tid = v.tid
+        WHERE {_not_system_account('v.pid', 'v.zid')}
+          AND (c.pid IS DISTINCT FROM v.pid OR (c.active AND c.mod >= 0))
+        GROUP BY p.uid
+    ), visible AS (
+        SELECT COUNT(*) AS statements FROM rounds r JOIN comments c ON c.zid = r.zid
+        WHERE r.zinvite = %s AND c.active AND c.mod = 1
+    )
+    SELECT visible.statements, (
+        SELECT pu.subject FROM particiapi_users pu
+        JOIN particiapi_issuers pi ON pi.issid = pu.issid
+        WHERE pi.issuer = %s AND pu.uid = voters.uid
+    ), voters.responses
+    FROM visible LEFT JOIN voters ON TRUE
+    WHERE (SELECT COUNT(*) FROM rounds) = %s
+"""
+
 # The About figures. Participants and votes leave out the system account; the
 # statement counts still count the statements it seeded.
 _POLIS_STATS_SQL = f"""
@@ -1408,6 +1437,19 @@ class PolisServerClient:
             return None
         rows = self._pg_query(_ROUND_OPINION_MATH_SQL, (zinvite,), 'get_round_opinion_math')
         return parse_round_opinion_math(*rows[0]) if rows else None
+
+    def get_consultation_counts(self, explore: str, informed: str | None):
+        """Approved Explore statements and (scoped subject, responses) per voter."""
+        rounds = [explore, informed] if informed else [explore]
+        if not self._db_url or any(not _SAFE_ZINVITE.fullmatch(z or '') for z in rounds):
+            return None
+        rows = self._pg_query(
+            _CONSULTATION_COUNTS_SQL, (rounds, explore, PARTICIAPI_ISSUER, len(rounds)),
+            'get_consultation_counts', timeout_ms=_OWN_VOTES_TIMEOUT_MS,
+        )
+        if not rows:
+            return None
+        return int(rows[0][0]), [(name, int(n)) for _, name, n in rows if n is not None]
 
     def get_polis_stats(self, zinvite: str) -> dict | None:
         """Return conversation stats from Polis Postgres, or None if unavailable."""
