@@ -28,3 +28,13 @@ thead { background: #e7eef4; }
 .p6-bar-disagree, .report-flow-seg--disagree, .report-flow-band--disagree { background: #aa4248; fill: #aa4248; }
 .report-flow-svg { width: 45mm; height: 25mm; }
 thead .sr-only { display: inline; }
+
+/* A caption on a page of its own leaves no table to tag in WeasyPrint.
+   Keep the short highlight tables together and leave room for their labels. */
+caption { break-after: avoid; text-align: start; font-weight: bold; margin-bottom: .35em; }
+.report-hl-table { break-inside: avoid; margin-block: .6em; }
+.report-hl-num { width: 7em; text-align: end; overflow-wrap: normal; }
+.report-hl-table tbody th { font-weight: normal; }
+.report-hl-details { margin-inline-start: .7em; }
+.report-subtitle { margin-bottom: .7em; }
+.report-badge { border: 1px solid #8095ac; border-radius: .3em; padding: .2em .5em; }
