@@ -455,6 +455,8 @@ def _protect_voucher_account():
     if request.endpoint in {
         'api_v1.get_session', 'api_v1.openapi_spec', 'api_v1.get_messages',
         'api_v1.get_access_code_page', 'api_v1.enter_access_code_route',
+        # Own-account options (#677) never select a different identity.
+        'api_v1.get_feature_preferences', 'api_v1.put_feature_preferences',
     }:
         return None
     account = _signed_in_voucher_account()
