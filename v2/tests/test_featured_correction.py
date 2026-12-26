@@ -219,7 +219,7 @@ def test_after_two_corrections_the_report_has_the_original_and_the_latest_text(
     _correct(admin_client, conversation, selection)
     _correct(admin_client, conversation, selection, text='We should meet less often.')
     server = MagicMock()
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.return_value = None
 
     from app import _build_explore_results
     with app.test_request_context(), patch('app._polis_server_client', return_value=server):

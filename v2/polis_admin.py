@@ -282,16 +282,16 @@ def _not_system_account(pid: str, zid: str) -> str:
     )
 
 
-# Per-statement vote counts for a Phase 6 (informed voting) conversation.
+# Per-statement vote counts for either Explore or informed voting.
 # Uses votes_latest_unique (one vote per participant per statement) — the same
 # table Polis math uses — so counts are deduplicated and authoritative.
-# allowed_tids filters to confirmed featured statements; hidden/moderated tids
+# allowed_tids limits the query to the visible set in this round. Hidden tids
 # are excluded by passing only the non-moderated set from the caller.
 # excluded_pids is an array of Polis participant IDs (ints) to exclude from counts
 # within this round only. Proto retains all votes after a ban (#660).
 # The system account's votes are always left out (see _not_system_account).
 # Raw vote sign: -1 = agree, +1 = disagree, 0 = pass (Polis convention).
-_PHASE6_VOTE_COUNTS_SQL = f"""
+_ROUND_VOTE_COUNTS_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT
       v.tid,
@@ -307,10 +307,10 @@ _PHASE6_VOTE_COUNTS_SQL = f"""
     GROUP BY v.tid
 """
 
-# Total distinct participant count for a Phase 6 conversation, optionally
+# Total distinct participant count for either round, optionally
 # excluding round-local pids, and never counting the system account.
 # Used as the denominator for participation rate.
-_PHASE6_PARTICIPANT_COUNT_SQL = f"""
+_ROUND_PARTICIPANT_COUNT_SQL = f"""
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(DISTINCT v.pid)
     FROM votes_latest_unique v, z
@@ -1295,13 +1295,13 @@ class PolisServerClient:
             return None
         return int(rows[0][0]) if rows else 0
 
-    def get_phase6_vote_counts(
+    def get_round_vote_counts(
         self,
         zinvite: str,
         allowed_tids: list[int],
         excluded_pids: list[int] | None = None,
     ) -> dict[int, dict] | None:
-        """Return per-statement vote counts for a Phase 6 conversation.
+        """Return per-statement vote counts for the round identified by zinvite.
 
         Queries votes_latest_unique (one vote per participant per statement).
         Only counts votes for tids in allowed_tids — caller passes the
@@ -1322,9 +1322,9 @@ class PolisServerClient:
             return {}
         pids = list(excluded_pids or [])
         rows = self._pg_query(
-            _PHASE6_VOTE_COUNTS_SQL,
+            _ROUND_VOTE_COUNTS_SQL,
             (zinvite, allowed_tids, pids),
-            'get_phase6_vote_counts',
+            'get_round_vote_counts',
         )
         if rows is None:
             return None
@@ -1338,12 +1338,12 @@ class PolisServerClient:
             for r in rows
         }
 
-    def get_phase6_participant_count(
+    def get_round_participant_count(
         self,
         zinvite: str,
         excluded_pids: list[int] | None = None,
     ) -> int | None:
-        """Return the number of distinct participants in a Phase 6 conversation.
+        """Return the number of distinct participants who voted in the specified round.
 
         Excludes any round-local pids in excluded_pids.
         Returns None if Postgres is unavailable.
@@ -1352,9 +1352,9 @@ class PolisServerClient:
             return None
         pids = list(excluded_pids or [])
         rows = self._pg_query(
-            _PHASE6_PARTICIPANT_COUNT_SQL,
+            _ROUND_PARTICIPANT_COUNT_SQL,
             (zinvite, pids),
-            'get_phase6_participant_count',
+            'get_round_participant_count',
         )
         if rows is None:
             return None

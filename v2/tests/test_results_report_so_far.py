@@ -28,10 +28,10 @@ def _server(*, counts, hidden=(), approved=(), participants=30):
     """A Polis stats client: Explore counts per tid, and the approved and hidden Explore
     statements."""
     server = MagicMock()
-    server.get_phase6_vote_counts.side_effect = (
+    server.get_round_vote_counts.side_effect = (
         lambda _zinvite, tids, _pids: {tid: counts[tid] for tid in tids if tid in counts}
     )
-    server.get_phase6_participant_count.return_value = participants
+    server.get_round_participant_count.return_value = participants
     server.get_polis_stats.return_value = None
     server.get_valid_vote_count.return_value = 120
     server.get_statements.return_value = (
@@ -162,7 +162,7 @@ def test_preview_while_explore_is_open_shows_no_results(admin_client, conversati
 
     assert data['resultsAvailable'] is False
     assert data['statements'] == []
-    server.get_phase6_vote_counts.assert_not_called()
+    server.get_round_vote_counts.assert_not_called()
 
 
 def test_preview_while_arguments_are_open_leaves_them_out(admin_client, conversation):
@@ -195,8 +195,8 @@ def test_explore_results_degrade_without_the_results_database(admin_client, conv
     _after_arguments(conversation)
     _featured(conversation)
     server = _server(counts={})
-    server.get_phase6_vote_counts.side_effect = None
-    server.get_phase6_vote_counts.return_value = None
+    server.get_round_vote_counts.side_effect = None
+    server.get_round_vote_counts.return_value = None
     server.get_statements.return_value = None
 
     with patch('app._polis_server_client', return_value=server):
@@ -290,8 +290,8 @@ def test_legacy_explore_report_recovers_current_moderation(client, conversation,
     # publication) and the timeline's statement counts (#728).
     assert server.get_statements.call_args_list == [call(conversation.polis_id)] * 3
     # The results read, then the timeline's responses over the published statements (#728).
-    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
-    assert server.get_phase6_vote_counts.call_count == 2
+    assert server.get_round_vote_counts.call_args_list[0] == call(conversation.polis_id, [1], [])
+    assert server.get_round_vote_counts.call_count == 2
     db.session.refresh(conversation)
     assert conversation.report_filter_snapshot == snapshot
 
@@ -425,7 +425,7 @@ def test_a_report_without_an_informed_vote_lists_every_approved_statement(admin_
     ]
     assert data['statements'][2]['originalStatement'] == 'Statement 5'
     assert data['statements'][0]['initial']['counts']['voters'] == 20
-    assert server.get_phase6_vote_counts.call_args_list[0] == call(conversation.polis_id, [1, 2, 5], [])
+    assert server.get_round_vote_counts.call_args_list[0] == call(conversation.polis_id, [1, 2, 5], [])
 
 
 def test_the_published_list_leaves_out_meta_and_unapproved_statements(admin_client, conversation):
@@ -474,7 +474,7 @@ def test_legacy_explore_report_withholds_results_when_moderation_is_unavailable(
 
     assert data['resultsAvailable'] is False
     assert data['statements'] == []
-    server.get_phase6_vote_counts.assert_not_called()
+    server.get_round_vote_counts.assert_not_called()
 
 
 _PUBLICATION_CHECKS = {

@@ -30,8 +30,8 @@ def _polis(counts=COUNTS):
     stack = ExitStack()
     for name, value in {
         'get_statements': ([], [{'tid': 1, 'txt': 'One'}, {'tid': 2, 'txt': 'Two'}], []),
-        'get_phase6_vote_counts': counts,
-        'get_phase6_participant_count': 12,
+        'get_round_vote_counts': counts,
+        'get_round_participant_count': 12,
         'get_round_opinion_math': None,
         'set_vis_type': True,
     }.items():

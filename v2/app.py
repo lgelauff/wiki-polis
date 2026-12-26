@@ -948,14 +948,13 @@ def _build_phase6_results(
     # for a short TTL (see _phase6_agg_cached). The per-participant overlay below
     # stays per-request, outside the cache.
     def _fetch_phase6_aggregate():
-        p6c = client.get_phase6_vote_counts(p6_zinvite, allowed_p6_tids, excluded_pids)
-        p6t = client.get_phase6_participant_count(p6_zinvite, excluded_pids)
+        p6c = client.get_round_vote_counts(p6_zinvite, allowed_p6_tids, excluded_pids)
+        p6t = client.get_round_participant_count(p6_zinvite, excluded_pids)
         pg_ok = p6c is not None
         p2c = p2t = None
         if p2_tids and pg_ok:
-            # Reuse get_phase6_vote_counts against the Phase 2 zinvite — same SQL works.
-            p2c = client.get_phase6_vote_counts(p2_zinvite, p2_tids, excluded_pids)
-            p2t = client.get_phase6_participant_count(p2_zinvite, excluded_pids)
+            p2c = client.get_round_vote_counts(p2_zinvite, p2_tids, excluded_pids)
+            p2t = client.get_round_participant_count(p2_zinvite, excluded_pids)
         pa = None
         try:
             pa = PolisParticipantClient(
@@ -1118,8 +1117,8 @@ def _build_explore_results(
     tids = [tid for tid, _fs, _text in rows]
 
     def _fetch_explore_aggregate():
-        counts = client.get_phase6_vote_counts(zinvite, tids, excluded_pids)
-        total = (client.get_phase6_participant_count(zinvite, excluded_pids)
+        counts = client.get_round_vote_counts(zinvite, tids, excluded_pids)
+        total = (client.get_round_participant_count(zinvite, excluded_pids)
                  if counts is not None else None)
         return {'counts': counts, 'total': total}
 
@@ -3855,7 +3854,7 @@ def _report_contributions(conv) -> dict:
                 and int(row['tid']) not in excluded_tids]
 
     def _responses(zinvite, tids, excluded_pids):
-        counts = client.get_phase6_vote_counts(zinvite, tids, sorted(excluded_pids))
+        counts = client.get_round_vote_counts(zinvite, tids, sorted(excluded_pids))
         return sum(row['n_voters'] for row in counts.values()) if isinstance(counts, dict) else None
 
     def _read():
@@ -3917,7 +3916,7 @@ def _report_statement_families(conv, *, excluded_tids=frozenset(), excluded_pids
         parents = _parent_map(conv.id)
         pids = sorted(excluded_pids)
         tids = sorted(published)
-        counts = client.get_phase6_vote_counts(conv.polis_id, tids, pids) if tids else {}
+        counts = client.get_round_vote_counts(conv.polis_id, tids, pids) if tids else {}
         # Pairs are read only among statements that have a published edit or parent.
         linked = sorted({tid for tid in tids if parents.get(tid) is not None}
                         | {parent for parent in parents.values() if parent in published})
@@ -4040,7 +4039,7 @@ def _read_meta_inputs(conv, *, excluded_pids, with_groups: bool,
         statements = meta_report.meta_statements(rows, frozen_excluded_tids=frozen_excluded_tids)
         if not statements:
             return {'statements': statements, 'counts': {}, 'math': None, 'math_failed': False}
-        counts = client.get_phase6_vote_counts(
+        counts = client.get_round_vote_counts(
             zinvite, [item['tid'] for item in statements], sorted(excluded_pids),
         )
         if counts is None:

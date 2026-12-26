@@ -24,8 +24,8 @@ def _client():
 
 
 @pytest.mark.parametrize(('name', 'pids'), [
-    ('_PHASE6_VOTE_COUNTS_SQL', ['v.pid']),
-    ('_PHASE6_PARTICIPANT_COUNT_SQL', ['v.pid']),
+    ('_ROUND_VOTE_COUNTS_SQL', ['v.pid']),
+    ('_ROUND_PARTICIPANT_COUNT_SQL', ['v.pid']),
     ('_POLIS_STATS_SQL', ['v.pid']),
     ('_MATCHED_ROUND_PARTICIPANT_COUNT_SQL', ['p2.pid', 'p6.pid']),
 ])
@@ -48,12 +48,12 @@ def test_the_statement_counts_of_the_about_figures_are_unchanged():
 def test_the_moderation_filter_parameters_are_unchanged():
     client = _client()
     with patch.object(client, '_pg_query', return_value=[(5, 3, 2, 1, 6)]) as query:
-        assert client.get_phase6_vote_counts('abc123', [5], [7]) == {
+        assert client.get_round_vote_counts('abc123', [5], [7]) == {
             5: {'n_agree': 3, 'n_disagree': 2, 'n_pass': 1, 'n_voters': 6},
         }
     assert query.call_args.args[1] == ('abc123', [5], [7])
     with patch.object(client, '_pg_query', return_value=[(4,)]) as query:
-        assert client.get_phase6_participant_count('abc123') == 4
+        assert client.get_round_participant_count('abc123') == 4
     assert query.call_args.args[1] == ('abc123', [])
     with patch.object(client, '_pg_query', return_value=[(3, 9, 3.0, 2.0, 11, 11)]) as query:
         assert client.get_polis_stats('abc123')['n_participants'] == 3
