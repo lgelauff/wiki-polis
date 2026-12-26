@@ -137,10 +137,14 @@ routes.
 
 ---
 
-## Own-account API — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
+## Own-account API
 
-3 routes (#576 part b, #580): a person's own reminder choices, per consultation, channel and
-message type, and whether their own wiki-mail is paused. Same-origin JSON, CSRF-protected by the global `CSRFProtect` like every other
+The private contributions view (#483, #484) only accepts the current account and takes no
+parameters. Only the person who joined a consultation can see their contributions in it.
+The browser calculates milestones from the returned counts without storing a profile.
+
+The three reminder routes (#576 part b, #580) cover a person's own choices per consultation,
+channel and message type, and whether their own wiki-mail is paused. Same-origin JSON, CSRF-protected by the global `CSRFProtect` like every other
 write. No route takes a participant or participation id: the consultation is named by its
 slug and the participation is looked up for the signed-in caller only, so another person's
 choices can be neither read nor changed. Nothing is recorded about who changed what (no
@@ -161,6 +165,7 @@ pseudonym.
 |---|---|---|---|---|
 | `/api/v1/consultation-requests` | POST | own account | Wikimedia account, one pending request | `consultation_requests.submit` |
 | `/api/v1/admin/consultation-requests/<int:request_id>` | PUT | site admin | Site administrators review requests | `_review_consultation_request` |
+| `/api/v1/contributions` | GET | own account | Multi-consultation Wikimedia accounts only. No target parameter or staff override. Private counts for the caller’s own real consultations, without usernames, pseudonyms, or answers. | `_own_contributions_api_payload` → `own_contributions` |
 | `/api/v1/reminder-settings` | GET | own account | signed in with a Wikimedia account (401 signed out; 403 for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
 | `/api/v1/reminder-settings/<slug>` | PUT | own account | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |
 | `/api/v1/reminder-mail-check` | POST | own account | as the GET. "Check again" for the caller's own paused wiki-mail (#580): the route takes no id, no name and no body, so the account asked about is always the caller's own. A wiki is asked only while the caller is paused. The pause ends only when a wiki answers that the account can receive wiki-mail; any other answer, an error, or no bot login configured leaves it. The answer is one word (`not_paused`, `resumed`, `still_paused`, `check_failed`). Nothing is posted, mailed or recorded, and no state row is created. Refused under maintenance mode like every write. Rate-limited 3/min | `_reminder_mail_check_api_payload` → `reminder_mail_check.check_again` |
