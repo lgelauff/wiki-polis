@@ -910,7 +910,7 @@
       }
     },
     "/conversations/{slug}/statement-checks/{criterion}": {
-      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
+      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "framing", "contact", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
       "post": {
         "operationId": "checkStatementDraft",
         "summary": "One check on a draft statement at the Check step (#559 part a)",
@@ -2937,7 +2937,7 @@
         "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "statementChecks", "capabilities", "links"],
         "additionalProperties": false,
         "properties": {
-          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
+          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "framing", "contact", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "pseudonym": {"type": "string"},

@@ -437,6 +437,8 @@
     "conv-composer-submit": "Submit & next",
     "conv-composer-submit-first": "Submit",
     "conv-check-running": "Checking…",
+    "conv-check-contact": "This may include contact details. Consider leaving them out to protect privacy.",
+    "conv-check-framing": "Try stating the idea directly so others can agree or disagree with it.",
     "conv-check-question": "This reads as a question. A statement is a claim others can agree or disagree with.",
     "conv-check-label": "There is a label or a remark around the claim.",
     "conv-check-one-claim": "This may contain more than one claim. If so, write them as separate statements.",

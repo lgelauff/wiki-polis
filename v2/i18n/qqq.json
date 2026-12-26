@@ -436,6 +436,8 @@
 	"conv-composer-submit": "Submit button in the statement composers.",
 	"conv-composer-submit-first": "Main button of the statement box. It runs quick checks on the draft first. When none notices anything, the statement is sent straight away. When one does, it shows what was noticed, one line per finding above the buttons, where {{msg-proto|conv-composer-submit}} sends the statement. Advice only: the participant can always submit.\n\nSee also:\n* {{msg-proto|conv-composer-submit}}",
 	"conv-check-running": "Text of the button {{msg-proto|conv-composer-submit-first}} while the checks run (usually under a second).",
+	"conv-check-contact": "Advice at Submit when a draft appears to contain an email address, phone number or user handle. The writer can review a suggestion with these removed or keep the original.",
+	"conv-check-framing": "Advice at Submit for a draft that opens with a reaction or personal framing such as “I disagree” or “I think”. The writer may still submit.",
 	"conv-check-question": "A point in the Check step: the draft ends with a question mark.",
 	"conv-check-label": "A point in the Check step: the draft starts with a short label and a colon (\"Suggested rewording: …\") or ends with a remark in brackets (\"(I think)\"). Followed by the text without it, {{msg-proto|conv-check-suggestion}}.",
 	"conv-check-one-claim": "A point in the Check step: the draft may join two claims. Only for consultations in English.",

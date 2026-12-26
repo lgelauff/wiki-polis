@@ -834,7 +834,7 @@ export interface paths {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+                criterion: "question" | "framing" | "contact" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };
@@ -3455,7 +3455,7 @@ export interface components {
         };
         ExploreState: {
             /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
-            statementChecks: ("question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
+            statementChecks: ("question" | "framing" | "contact" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -7034,7 +7034,7 @@ export interface operations {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+                criterion: "question" | "framing" | "contact" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };

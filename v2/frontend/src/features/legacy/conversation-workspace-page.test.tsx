@@ -643,6 +643,17 @@ test('Check lists what was noticed as text, moves focus to the step and sends no
   expect(screen.getByRole('button', {name: '(conv-composer-submit)'})).toBeEnabled();
 });
 
+test('privacy and phrasing are optional tips and never silently change a submission', async () => {
+  const draft = 'I think @editor should join.';
+  const {heading, posted} = await openCheckStep({
+    contact: {noticed: true, suggestion: 'I think should join.'}, framing: {noticed: true},
+  }, draft);
+  expect(heading).toHaveTextContent('(conv-check-contact)');
+  expect(heading).toHaveTextContent('(conv-check-framing)');
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit)'}));
+  await waitFor(() => expect(posted).toEqual([draft]));
+});
+
 test('with nothing noticed, Submit sends the text as typed, without a step', async () => {
   const posted: string[] = [];
   serve(workspace, {

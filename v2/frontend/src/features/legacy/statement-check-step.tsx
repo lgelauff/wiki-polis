@@ -15,6 +15,8 @@ export const CHECK_TIMEOUT_MS = 4000;
 
 const MESSAGES: Record<Criterion, string> = {
   question: 'conv-check-question',
+  framing: 'conv-check-framing',
+  contact: 'conv-check-contact',
   label: 'conv-check-label',
   'one-claim': 'conv-check-one-claim',
   neutral: 'conv-check-neutral',
