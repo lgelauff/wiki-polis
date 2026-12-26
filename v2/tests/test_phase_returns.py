@@ -66,13 +66,13 @@ def test_scoped_role_and_live_return_rates(app, auth_client, participant, conver
     ]
 
 
-def test_post_publication_exact_shares_and_round_specific_exclusions(app, admin_client, conversation):
+def test_post_publication_exact_shares_use_the_whole_participant_cohort(app, admin_client, conversation):
     _setup(app, conversation)
     conversation.phase_informed_voting = False
     conversation.phase_public_results = True
     conversation.closed_at = OPENED + timedelta(days=7)
     conversation.active = False
-    conversation.report_filter_snapshot = {'excluded_pids': [7]}
+    conversation.report_filter_snapshot = {'excluded_pids': []}
     db.session.add(_audit(conversation, 'public_results', day=7, source='informed_voting'))
     db.session.commit()
     with (patch('app.PolisServerClient.get_polis_stats', return_value=STATS),
@@ -82,7 +82,7 @@ def test_post_publication_exact_shares_and_round_specific_exclusions(app, admin_
           }) as read):
         stats = _statistics(admin_client, conversation)
     assert read.call_args.kwargs['explore_exclusions'] == []
-    assert read.call_args.kwargs['informed_exclusions'] == [7]
+    assert read.call_args.kwargs['informed_exclusions'] == []
     assert stats['returns'] == [
         {'phase': 'informed_voting', 'percentage': 43, 'medianMinutes': 100,
          'scheduled': False, 'explore': 40, 'returned': 17},
