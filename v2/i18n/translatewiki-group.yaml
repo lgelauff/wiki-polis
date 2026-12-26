@@ -456,6 +456,14 @@ TAGS:
     - adminconv-phase-submission
     - adminconv-preview-report-final
     - adminconv-preview-report-preliminary
+    - adminconv-preview-versions
+    - adminconv-preview-preliminary
+    - adminconv-preview-final
+    - adminconv-preview-visible
+    - adminconv-preview-after-informed
+    - adminconv-preview-at-publication
+    - adminconv-preview-skipped
+    - adminconv-preview-move
     - adminconv-preview-unavailable
     - adminconv-publish-early
     - adminconv-publish-irrev

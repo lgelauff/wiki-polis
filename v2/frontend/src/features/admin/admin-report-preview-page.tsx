@@ -5,6 +5,8 @@ import {ApiContractError} from '../../api/client';
 import {adminReportPreviewQuery} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import {InternalLink} from '../../internal-link';
+import type {components} from '../../api/schema';
+import {PreliminaryResults} from '../legacy/preliminary-results-panel';
 import {FinalReportLegacyPage} from '../legacy/final-report-page';
 import {LegacyShell} from '../legacy/legacy-shell';
 
@@ -29,12 +31,37 @@ function PreviewUnavailable({conversationId}: {conversationId: number}) {
   );
 }
 
+type Visibility = NonNullable<components['schemas']['ResultsReport']['participantVisibility']>;
+
+function ParticipantViews({conversationId, visibility}: {conversationId: number; visibility: Visibility | undefined}) {
+  const msg = useMessage();
+  const base = `/admin/conversations/${conversationId}/report-preview?view=participant`;
+  const status: Record<Visibility, string> = {
+    visible: msg('adminconv-preview-visible'),
+    after_informed: msg('adminconv-preview-after-informed'),
+    publication: msg('adminconv-preview-at-publication'),
+    skipped: msg('adminconv-preview-skipped'),
+  };
+  return <section className="participant-previews" aria-label={msg('adminconv-preview-versions')}>
+    <nav aria-label={msg('adminconv-preview-versions')}>
+      <strong>{msg('adminconv-preview-versions')}</strong>
+      <InternalLink href={base} aria-current={visibility && visibility !== 'publication' ? 'page' : undefined}>
+        {msg('adminconv-preview-preliminary')}
+      </InternalLink>
+      <InternalLink href={`${base}&mode=final`} aria-current={visibility === 'publication' ? 'page' : undefined}>
+        {msg('adminconv-preview-final')}
+      </InternalLink>
+    </nav>
+    {visibility && <p role="status">{status[visibility]}</p>}
+  </section>;
+}
+
 /** A site admin's or organizer's preview of the results report, in any phase until publication. It renders
  *  the report page itself; the server marks the data `publication: 'preview'`, which puts the
  *  banner and the Preview badge on it. Opening it publishes nothing. Like the report, it has
  *  the participant-facing header, not the admin console's. Once the report is published there
  *  is nothing to preview, so the page goes to the published report. */
-export function AdminReportPreviewPage({conversationId}: {conversationId: number}) {
+export function AdminReportPreviewPage({conversationId, siteAdmin = false}: {conversationId: number; siteAdmin?: boolean}) {
   // Not suspense: see adminReportPreviewQuery. Errors (401, 403) still reach the admin
   // access boundary; while loading, the page shows nothing, as a suspended page does.
   // A 409 does not: the boundary rethrows what it does not know, and with no boundary
@@ -42,14 +69,25 @@ export function AdminReportPreviewPage({conversationId}: {conversationId: number
   // `?route=` previews the shorter route that publishing early would set (#738).
   // `?mode=final` is the final report preview: what Publish would publish now (#738).
   const params = new URLSearchParams(useLocation().search);
+  const view = params.get('view') === 'participant' ? 'participant' : undefined;
   const route = params.get('route') ?? undefined;
   const mode = params.get('mode') === 'final' ? 'final' : undefined;
   const {data, error} = useQuery({
-    ...adminReportPreviewQuery(conversationId, route, mode),
+    ...adminReportPreviewQuery(conversationId, route, mode, view),
     throwOnError: (failure) => !isPreviewUnavailable(failure),
   });
   if (isPreviewUnavailable(error)) return <PreviewUnavailable conversationId={conversationId} />;
   if (!data) return null;
   if (data.state === 'published') return <Navigate replace to={data.reportPath} />;
-  return <FinalReportLegacyPage report={data.report} />;
+  const controls = siteAdmin && <ParticipantViews conversationId={conversationId} visibility={data.report.participantVisibility} />;
+  if (data.report.publication === 'preliminary') {
+    return <LegacyShell title={data.report.title}>
+      <div className="container report-page" style={{maxWidth: 800}}>
+        {controls}
+        <InternalLink href={data.report.links.conversation}>{data.report.title}</InternalLink>
+        <PreliminaryResults data={data.report} />
+      </div>
+    </LegacyShell>;
+  }
+  return <FinalReportLegacyPage report={data.report} previewControls={controls} />;
 }
