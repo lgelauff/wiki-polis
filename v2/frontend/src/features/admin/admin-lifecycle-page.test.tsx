@@ -168,6 +168,40 @@ const moderatorLifecycle: Lifecycle = {
   capabilities: {advancePhase: false, pause: false, publish: false, editSettings: false, useAdvancedPhases: false, initializePhase6: false, archive: false, previewReport: false},
 };
 
+test('organizers see return rates, with bands while live and exact counts after publication', async () => {
+  const row: components['schemas']['AdminPhaseReturn'] = {
+    phase: 'argument_mapping', percentage: {lower: 40, upper: 50}, scheduled: true,
+    returned: null, explore: null, medianMinutes: 1550,
+  };
+  serve({...lifecycle, statistics: {...lifecycle.statistics, returns: [row]}});
+  const open = renderConsole();
+  const name = testMessages['adminconv-returns-heading']!;
+  const live = within(await screen.findByRole('region', {name}));
+  expect(live.getByText('40% to 50%')).toBeVisible();
+  expect(live.getByText('Scheduled opening')).toBeVisible();
+  expect(live.getByText(/1 d 1 h 50 min/)).toBeVisible();
+  expect(live.queryByText(/of 40 Explore respondents/)).toBeNull();
+  open.unmount();
+
+  serve({...closedLifecycle, statistics: {...closedLifecycle.statistics, returns: [
+    {...row, phase: 'informed_voting', percentage: 45, returned: 18, explore: 40, scheduled: null, medianMinutes: null},
+  ]}});
+  renderConsole();
+  const closed = within(await screen.findByRole('region', {name}));
+  expect(closed.getByText('45%')).toBeVisible();
+  expect(closed.getByText('18 of 40 Explore respondents')).toBeVisible();
+  expect(closed.queryByText(/Median time|Manual opening|Scheduled opening/)).toBeNull();
+});
+
+test('the moderator view has no return statistics', async () => {
+  serve({...moderatorLifecycle, statistics: {...moderatorLifecycle.statistics, returns: [
+    {phase: 'argument_mapping', percentage: 25, returned: 10, explore: 40, scheduled: false, medianMinutes: 2},
+  ]}});
+  renderConsole();
+  await screen.findByRole('heading', {name: 'Community strategy'});
+  expect(screen.queryByRole('region', {name: testMessages['adminconv-returns-heading']!})).toBeNull();
+});
+
 test.each([
   ['an organizer or site admin', () => lifecycle],
   ['a moderator', () => moderatorLifecycle],
