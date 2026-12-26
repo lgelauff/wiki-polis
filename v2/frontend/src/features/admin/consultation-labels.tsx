@@ -1,4 +1,4 @@
-import {useEffect} from 'react';
+import {useEffect, useMemo, useRef} from 'react';
 import {useLocation, useNavigate} from 'react-router-dom';
 
 import type {components} from '../../api/schema';
@@ -70,31 +70,56 @@ function filterFor(key: string, msg: Message) {
     matches: (row: Row) => row.labels.some((label) => manualKey(label.name) === key)};
 }
 
+function filterLocation({search, hash}: {search: string; hash: string}, keys: string[]) {
+  const params = new URLSearchParams(search);
+  params.delete('label');
+  for (const key of new Set(keys)) params.append('label', key);
+  return {search: params.toString(), hash};
+}
+
 /** Apply the same bookmarkable AND filter to the site dashboard and Admin home. */
-export function useLabelFilter<T extends Row>(rows: T[]) {
+export function useLabelFilter<T extends Row>(rows: T[], labels?: Label[]) {
   const msg = useMessage();
   const navigate = useNavigate();
   const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  const keys = [...new Set(params.getAll('label'))];
+  const keys = useMemo(() => [...new Set(new URLSearchParams(location.search).getAll('label'))],
+    [location.search]);
   const filters = keys.map((key) => filterFor(key, msg));
+  const filtered = rows.filter((row) => filters.every(({matches}) => matches(row)));
+
+  // Follow edits by ID in the full site catalog. A stale bookmark or an empty
+  // result on its own must never silently broaden the user's filter.
+  const previous = useRef(labels);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = labels;
+    if (!before || !labels || before === labels || !keys.length) return;
+    const updated = keys.flatMap((key) => {
+      const old = before.find((label) => manualKey(label.name) === key);
+      if (!old) return [key];
+      const current = labels.find((label) => label.id === old.id);
+      return current ? [manualKey(current.name)] : [];
+    });
+    if (updated.length !== keys.length || updated.some((key, index) => key !== keys[index])) {
+      navigate(filterLocation(location, updated), {replace: true});
+    }
+  }, [labels, keys, location, navigate]);
+
   function set(next: string[]) {
-    params.delete('label');
-    next.forEach((key) => params.append('label', key));
-    navigate({search: params.toString(), hash: location.hash});
+    navigate(filterLocation(location, next));
   }
   return {
-    filtered: rows.filter((row) => filters.every(({matches}) => matches(row))),
+    filtered,
     filter: (key: string) => { if (!keys.includes(key)) set([...keys, key]); },
     bar: filters.length > 0 && <ActiveFilters names={filters.map(({name}) => name).join(', ')}
-      clear={() => set([])} />,
+      empty={!filtered.length} clear={() => set([])} />,
   };
 }
 
-function ActiveFilters({names, clear}: {names: string; clear: () => void}) {
+function ActiveFilters({names, empty, clear}: {names: string; empty: boolean; clear: () => void}) {
   const msg = useMessage();
   const announce = useAnnounce();
-  const text = msg('admin-labels-filtering', names);
+  const text = empty ? msg('admin-labels-no-matches', names) : msg('admin-labels-filtering', names);
   useEffect(() => { announce?.(text); }, [announce, text]);
   return <div className="consultation-labels">
     {text}

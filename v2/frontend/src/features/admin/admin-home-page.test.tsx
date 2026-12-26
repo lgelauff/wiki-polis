@@ -240,7 +240,7 @@ test('task links reach the relevant moderation, scheduling and preview screens',
     row(11, {pendingStatements: null}),
   ]);
   renderAt('/admin');
-  const tasks = within(await screen.findByRole('region', {name: 'Tasks'}));
+  const tasks = within(await screen.findByRole('region', {name: 'Tasks across all consultations you manage'}));
   for (const [name, path] of [
     ['Review 2 flags', '7/moderation/flags'],
     ['Moderate 1 statement', '7/moderation/queue'],
@@ -274,7 +274,7 @@ test('the site dashboard adds pending requests and keeps hidden consultation tas
     })),
   );
   renderAt('/site-admin');
-  const tasks = within(await screen.findByRole('region', {name: 'Tasks'}));
+  const tasks = within(await screen.findByRole('region', {name: 'Tasks across all consultations you manage'}));
   expect(await tasks.findByRole('link', {name: 'Moderate 3 statements'}))
     .toHaveAttribute('href', '/admin/conversations/7/moderation/queue');
   const request = tasks.getByRole('link', {name: 'Review 1 consultation request'});

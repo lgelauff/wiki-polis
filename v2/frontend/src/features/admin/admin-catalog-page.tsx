@@ -325,7 +325,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     grant.mutate();
   }
 
-  const {filtered, filter, bar} = useLabelFilter(data.conversations);
+  const {filtered, filter, bar} = useLabelFilter(data.conversations, data.labels);
   const renderRow = (conversation: Row) => <ConversationRow key={conversation.id} conversation={conversation}
     catalog={data} csrfToken={csrfToken} filter={filter} onDuplicate={(row) => { void startDuplicate(row); }} />;
   const hidden = filtered.filter((row) => row.dashboard.listing === 'hidden');
@@ -355,12 +355,12 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         {data.conversations.some((row) => row.dashboard.listing !== null) &&
           <p className="admin-note">{msg('admin-dashboard-list-hint')}</p>}
         {bar}
-        <div className="admin-table-wrap">
+        {(!bar || consultations.length > 0) && <div className="admin-table-wrap">
           <table className="admin-table consultation-table" aria-labelledby="admin-convs-heading">
             <ColumnHeads />
             <tbody>{consultations.map(renderRow)}</tbody>
           </table>
-        </div>
+        </div>}
 
         {practice.length > 0 && <Group label={msg('base-mode-demo')} count={practice.length}>
           {practice.map(renderRow)}
