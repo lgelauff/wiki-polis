@@ -1,5 +1,5 @@
 """Private label controls and projections (#499, #500)."""
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -91,18 +91,21 @@ def test_replace_is_atomic_and_audited_and_delete_cascades(admin_client, admin_p
 
 @pytest.mark.parametrize('role', ['moderator', 'organizer'])
 def test_authorized_projections_never_include_other_consultations_or_private_labels(
-        admin_client, conversation, participant, role):
+        app, admin_client, conversation, participant, role, monkeypatch):
+    monkeypatch.setitem(app.config, 'POLIS_DATABASE_URL', 'postgres://unused')
+    taken = datetime.now(timezone.utc).replace(microsecond=0)
     other = Conversation(slug='other', title='Other', polis_id='other123')
     db.session.add(other)
     conversation.phase_submission = True
     db.session.add(AdminRole(conversation_id=conversation.id, participant_id=participant.id, role=role))
     db.session.add(ConsultationCounts(conversation_id=conversation.id, participants=59, statements=7,
-                                      responses=2677, taken_at=datetime(2026, 8, 1)))
+                                      responses=2677, taken_at=taken))
     db.session.commit()
     _create(admin_client, {**PILOT, 'name': 'Different project'}, other)
     _create(admin_client, PRIVATE, conversation)
     shared = _create(admin_client, PILOT, conversation)
-    with patch('app.PolisServerClient.get_consultation_counts') as fetch:
+    with patch('app.PolisServerClient.get_consultation_counts') as fetch, \
+            patch('app.PolisServerClient._pg_query', return_value=None):
         assert len(_row(admin_client, conversation)['labels']) == 2
         # The fixture keeps one app context across requests. Drop the previous actor.
         g.pop('participant', None)
@@ -113,7 +116,7 @@ def test_authorized_projections_never_include_other_consultations_or_private_lab
             assert data['labels'] == [{'id': shared, **PILOT, 'description': ''}]
             assert data['automaticLabels'] == {
                 'phases': ['submission'], 'sizes': {'participants': 50, 'statements': None,
-                                                  'responses': 2500, 'takenAt': '2026-08-01T00:00:00+00:00'}}
+                                                  'responses': 2500, 'takenAt': taken.isoformat()}}
         assert all(text not in home.text for text in ['Different project', 'Check data', 'Internal'])
         assert admin_client.get(f'{ROOT}/conversations/{other.id}').status_code == 403
         fetch.assert_not_called()

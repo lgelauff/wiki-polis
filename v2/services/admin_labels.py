@@ -6,7 +6,8 @@ from typing import Callable
 
 from sqlalchemy.exc import IntegrityError
 
-from db import ConsultationCounts, ConsultationLabel, Conversation, ConversationLabel, db
+from db import ConsultationLabel, Conversation, ConversationLabel, db
+from services.consultation_counts import snapshots_by_id
 from services.conversation_lanes import ACTION_PHASES
 
 COLOURS = ('blue', 'green', 'purple', 'orange', 'red', 'teal',
@@ -41,11 +42,6 @@ def _label(row):
 def all_labels():
     return [_label(row) for row in ConsultationLabel.query.order_by(
         ConsultationLabel.kind, ConsultationLabel.name_key)]
-
-
-def snapshots_by_id(ids):
-    return {row.conversation_id: row for row in ConsultationCounts.query.filter(
-        ConsultationCounts.conversation_id.in_(ids))}
 
 
 def visible_labels(conversations, *, site_admin, phases, snapshots=None):

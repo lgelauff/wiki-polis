@@ -260,15 +260,16 @@ class ConversationLabel(db.Model):
 
 
 class ConsultationCounts(db.Model):
-    """Latest successful snapshot only. No row when counts are unavailable."""
+    """Last refresh attempt. All totals are null while in progress or unavailable."""
     __tablename__ = 'consultation_counts'
 
     conversation_id = db.Column(db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'),
                                 primary_key=True)
-    participants = db.Column(db.Integer, nullable=False)
-    statements = db.Column(db.Integer, nullable=False)
-    responses = db.Column(db.Integer, nullable=False)
-    taken_at = db.Column(db.DateTime, nullable=False)
+    generation = db.Column(db.Integer, nullable=False, server_default='0')
+    participants = db.Column(db.Integer)
+    statements = db.Column(db.Integer)
+    responses = db.Column(db.Integer)
+    taken_at = db.Column(db.DateTime)  # Null until scheduled refresh begins.
 
 
 class Participation(db.Model):

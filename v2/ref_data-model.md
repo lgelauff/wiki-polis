@@ -232,11 +232,21 @@ moderators of that consultation. No participant screens or exports receive eithe
 
 ### `consultation_counts` — dashboard size labels (#500)
 
-One aggregate row per consultation records the snapshot time (UTC) and three totals.
-The phase scheduler refreshes missing snapshots and those at least 15 minutes old.
-Phase transitions also refresh the affected consultation after commit. A failed
-lookup clears that snapshot and the dashboard says counts are unavailable. A live
-action phase label comes directly from the phase flags even when counts are missing.
+One row per consultation records the latest attempt time (UTC), a generation
+number and three totals. A worker locks the consultation briefly to claim a
+refresh and clear old totals. It commits before contacting Polis. Overlapping
+scheduler runs recheck the timestamp under the lock. Only the current generation
+may write results, so an older request cannot undo a phase change.
+
+Manual phase changes request a refresh after commit. Scheduled changes clear the
+timestamp and totals so the job can finish all due transitions before contacting
+Polis for counts. With a statistics database configured, each scheduler tick
+tries up to 50 missing or due snapshots, oldest attempt first. It stops starting
+requests after 20 seconds or two consecutive failures. Attempts, including
+failures, are due again after 15 minutes. A phase change can bring this forward.
+The dashboard marks counts unavailable while a refresh is pending, after a failed
+lookup, when the database is unconfigured or after 20 minutes without a refresh
+(one scheduler tick past due). Phase labels always use the current phase flags.
 
 - **Responses** count each participant once per round and statement. Explore and
   informed voting are separate rounds. Agree, disagree and pass all qualify.
@@ -266,10 +276,11 @@ A choice has no effect on access, notifications or another admin's view. The
 composite key references the account and consultation with cascading deletion.
 
 Joined is the live count of participations. Respondents and responses use the
-same snapshot as the automatic labels. Last action is the latest recorded join,
-participant engagement or successful consultation audit event. Engagement updates
-are throttled, so this time can lag a recent participant action. The dashboard
-names only assigned organizers and does not identify who acted last.
+same snapshot as the automatic labels. Last action is the UTC calendar day of the
+latest recorded join, participant engagement or successful consultation audit
+event. Engagement updates are throttled, so this date can lag a recent action.
+The API returns only the date. It omits the time of day and the actor's identity.
+Organizers are listed separately by assignment.
 
 The access code summary distinguishes lifetime issued and ever-redeemed codes
 (including later withdrawals) from entry counters, which start at zero on deployment.

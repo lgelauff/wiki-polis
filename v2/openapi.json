@@ -1769,14 +1769,14 @@
       "AdminLabelSet": {"type": "object", "required": ["labelIds"], "additionalProperties": false, "properties": {"labelIds": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "uniqueItems": true}}},
       "AdminLabelChangeResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["labelId", "catalog"], "additionalProperties": false, "properties": {"labelId": {"type": ["integer", "null"], "description": "Id on creation or update."}, "catalog": {"$ref": "#/components/schemas/AdminCatalog"}}}}},
       "DashboardListing": {"type": "string", "enum": ["normal", "following", "hidden"]},
-      "DashboardDetails": {"type": "object", "required": ["listing", "phases", "organizers", "joined", "respondents", "responses", "lastActionAt", "codeUse"], "additionalProperties": false, "properties": {
+      "DashboardDetails": {"type": "object", "required": ["listing", "phases", "organizers", "joined", "respondents", "responses", "lastActionDate", "codeUse"], "additionalProperties": false, "properties": {
         "listing": {"oneOf": [{"$ref": "#/components/schemas/DashboardListing"}, {"type": "null"}], "description": "Private to this account. Null for a configured site admin without a local account."},
         "phases": {"type": "array", "items": {"type": "string"}},
         "organizers": {"type": "array", "items": {"type": "string"}},
         "joined": {"type": "integer", "minimum": 0},
         "respondents": {"type": ["integer", "null"], "minimum": 0},
         "responses": {"type": ["integer", "null"], "minimum": 0},
-        "lastActionAt": {"type": ["string", "null"], "format": "date-time"},
+        "lastActionDate": {"type": ["string", "null"], "format": "date"},
         "codeUse": {"type": ["object", "null"], "description": "Lifetime issued and used codes. Accepted and invalid entries are counted from deployment onwards.", "required": ["issued", "used", "accepted", "invalid"], "additionalProperties": false, "properties": {"issued": {"type": "integer", "minimum": 0}, "used": {"type": "integer", "minimum": 0}, "accepted": {"type": "integer", "minimum": 0}, "invalid": {"type": "integer", "minimum": 0}}}
       }},
       "AdminCatalogResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminCatalog"}}},
