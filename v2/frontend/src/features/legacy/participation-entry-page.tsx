@@ -333,6 +333,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
         <h1 id="accept-title" style={{fontSize: 30, fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.02em', lineHeight: 1.2, margin: 0}}>
           {data.conversation.title}
         </h1>
+        {/* The server renders organizer Markdown and sanitizes it with nh3 in render_markdown. */}
         {data.conversation.descriptionHtml && (
           <div style={{fontSize: 15, lineHeight: 1.6, color: 'var(--body)', marginTop: 14}} dangerouslySetInnerHTML={{__html: data.conversation.descriptionHtml}} />
         )}
@@ -381,6 +382,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
                 <span>{msg('accept-notify-email')}</span>
               </label>
             ) : (
+              // Catalogue link labels are already filtered. Escape again as a safety net in HTML.
               <p className="muted" style={{marginTop: '.25rem'}} dangerouslySetInnerHTML={richHtml(
                   msg('accept-notify-email-unavailable',
                     `<a href="https://meta.wikimedia.org/wiki/Special:Preferences#mw-prefsection-personal" target="_blank" rel="noopener">`
@@ -397,6 +399,7 @@ function JoinPage({data, csrfToken, voucher, onRefused}: {
           <div className="accept-section" id="accept-privacy-note">
             <h2>{msg('accept-privacy-heading')}</h2>
             <p>{msg(voucher ? 'accept-privacy-summary-voucher' : 'accept-privacy-summary')}</p>
+            {/* The extra escape keeps the filtered licence label plain text inside this HTML link. */}
             <p id="accept-licence-note" dangerouslySetInnerHTML={richHtml(msg('accept-licence-intro',
               `<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">`
               + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />
