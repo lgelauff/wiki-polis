@@ -7,7 +7,7 @@ import {afterEach, expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {FinalReportLegacyPage, withoutOwnAnswers} from './final-report-page';
-import {reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
+import {embedPhaseSymbols, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {formatDate, formatDateTime} from '../../i18n/dates';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
@@ -200,7 +200,7 @@ test('the HTML file carries no own answers and no pseudonym; the page keeps them
 
   fireEvent.click(button);
 
-  expect(downloads).toHaveLength(1);
+  await waitFor(() => expect(downloads).toHaveLength(1));
   const html = downloads[0]!;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   expect(doc.querySelectorAll('.lens-mark')).not.toHaveLength(0);
@@ -252,6 +252,7 @@ test('the HTML file opens the answer-pairs table on the pair of a reader without
 
   fireEvent.click(button);
 
+  await waitFor(() => expect(downloads).toHaveLength(1));
   const doc = new DOMParser().parseFromString(downloads[0]!, 'text/html');
   expect(titles(doc.body)).toEqual([text(2), text(1)]);
   expect(titles(page)).toEqual([text(1), text(0)]);
@@ -279,4 +280,38 @@ test('Ctrl+P on the reveal callout link gives focus back to the link afterwards'
   act(() => { globalThis.dispatchEvent(new Event('afterprint')); });
 
   expect(document.activeElement).toBe(document.querySelector('.reveal-callout-link'));
+});
+
+/** The phase symbols are masks the styles name by address; opened from disk, the file has no
+ *  site to load them from. */
+const symbolUrl = (name: string) => new URL(`/static/img/phases/${name}.svg`, globalThis.location.origin).toString();
+
+test('the HTML file carries the phase symbols its styles use', async () => {
+  downloads.length = 0;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1" stroke="#000"/></svg>';
+  server.use(http.get(symbolUrl('explore'), () => HttpResponse.text(svg)));
+  const style = document.createElement('style');
+  style.textContent = '.phase-symbol--explore { --phase-symbol-url: url("/static/img/phases/explore.svg"); }';
+  document.head.append(style);
+  try {
+    renderReport();
+    fireEvent.click(await screen.findByRole('button', {name: message('report-download-html')}, {timeout: 5000}));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+  } finally {
+    style.remove();
+  }
+  expect(downloads[0]).not.toContain('/static/img/phases/');
+  const data = /--phase-symbol-url:\s*url\(data:image\/svg\+xml;base64,([^)]+)\)/.exec(downloads[0]!);
+  expect(atob(data![1]!)).toBe(svg);
+});
+
+test('a phase symbol that cannot be loaded keeps its address; the others are embedded', async () => {
+  server.use(
+    http.get(symbolUrl('explore'), () => HttpResponse.text('<svg/>')),
+    http.get(symbolUrl('report'), () => new HttpResponse(null, {status: 404})),
+    http.get(symbolUrl('dataset'), () => HttpResponse.error()),
+  );
+  // Without quotes, as the build writes them.
+  const html = await embedPhaseSymbols(['explore', 'report', 'dataset'].map((name) => `url(/static/img/phases/${name}.svg)`).join(' '));
+  expect(html).toBe('url(data:image/svg+xml;base64,PHN2Zy8+) url(/static/img/phases/report.svg) url(/static/img/phases/dataset.svg)');
 });

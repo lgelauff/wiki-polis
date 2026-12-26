@@ -16,7 +16,7 @@ import {evenestPair, ResultsAnswerPairs} from './results-answer-tables';
 import {smallCountLimit} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
-import {downloadFile, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
+import {downloadFile, embedPhaseSymbols, printReport, reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {argued, byNumber, CorrectedNote, hasLandscape, informedRound, LegacyVoteBar, moderationNoteShown, PhaseSymbol, ReadingGuide, ReportContents, ReportHighlights, ReportResponses, ReportTimeline, StatementLine, StatementNumber, TestMinimumsBanner} from './report-sections';
 
 type Report = components['schemas']['ResultsReport'];
@@ -393,12 +393,12 @@ function ReportActions({report, reportRef, unmarked}: {
 }) {
   const msg = useMessage();
   const dates = useDateFormat();
-  function download() {
+  async function download() {
     if (!reportRef.current) return;
     const note = msg('report-html-source', globalThis.location.href, dates.dateTime(new Date().toISOString()));
     let html = '';
     unmarked(() => { html = reportHtml(reportRef.current!, {title: report.title, note}); });
-    downloadFile(html, `${report.slug}-report.html`, 'text/html;charset=utf-8');
+    downloadFile(await embedPhaseSymbols(html), `${report.slug}-report.html`, 'text/html;charset=utf-8');
   }
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>

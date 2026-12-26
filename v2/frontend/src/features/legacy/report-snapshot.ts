@@ -3,7 +3,7 @@
  *  The report the page shows is the copy the server stored at publication, so the file is
  *  that copy as this reader sees it, in their language. It is made from the page itself:
  *  the rendered report, every "more" opened, links made absolute, the page's styles
- *  inlined, no script. Nothing is sent to the server. */
+ *  and phase symbols inlined, no script. The report is not sent to the server. */
 
 import {escapeHtml} from '../../i18n/rich-html';
 
@@ -56,6 +56,26 @@ ${clone.outerHTML}
 </body>
 </html>
 `;
+}
+
+const PHASE_SYMBOL_URL = /url\(\s*["']?(\/static\/img\/phases\/[\w-]+\.svg)["']?\s*\)/g;
+
+/** `html` with the phase symbols its styles name by address put into the file, so they also
+ *  show when it is opened from disk. A symbol that cannot be read in time keeps its address:
+ *  the file is saved without it. */
+export async function embedPhaseSymbols(html: string): Promise<string> {
+  const paths = new Set(Array.from(html.matchAll(PHASE_SYMBOL_URL), (match) => match[1]!));
+  const embedded = new Map<string, string>();
+  await Promise.all(Array.from(paths, async (path) => {
+    try {
+      const response = await fetch(path, {signal: AbortSignal.timeout(3000)});
+      // Base64 needs no quotes, so it cannot end an attribute wherever the address stood.
+      if (response.ok) embedded.set(path, `url(data:image/svg+xml;base64,${btoa(await response.text())})`);
+    } catch {
+      // Offline or too slow: the report matters more than its symbols.
+    }
+  }));
+  return html.replace(PHASE_SYMBOL_URL, (address, path: string) => embedded.get(path) ?? address);
 }
 
 export function downloadFile(content: string, filename: string, type: string) {
