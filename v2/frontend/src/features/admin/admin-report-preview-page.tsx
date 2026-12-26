@@ -33,7 +33,7 @@ function PreviewUnavailable({conversationId}: {conversationId: number}) {
 
 type Visibility = NonNullable<components['schemas']['ResultsReport']['participantVisibility']>;
 
-function ParticipantViews({conversationId, visibility}: {conversationId: number; visibility?: Visibility}) {
+function ParticipantViews({conversationId, visibility}: {conversationId: number; visibility: Visibility | undefined}) {
   const msg = useMessage();
   const base = `/admin/conversations/${conversationId}/report-preview?view=participant`;
   const status: Record<Visibility, string> = {

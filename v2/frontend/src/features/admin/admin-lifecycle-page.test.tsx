@@ -693,3 +693,12 @@ test('scheduling the end of Arguments has no early statement closure option', as
   await screen.findByLabelText(testMessages['adminconv-scheduled-aria']!);
   expect(screen.queryByRole('checkbox', {name: testMessages['adminconv-schedule-close-statements']!})).toBeNull();
 });
+
+test.each([true, false])('the Move on preview is limited to site admins (site admin = %s)', async (siteAdmin) => {
+  serve({...lifecycle, capabilities: {...lifecycle.capabilities, useAdvancedPhases: siteAdmin}});
+  renderConsole();
+  await screen.findByRole('list', {name: 'Consultation phase progress'}, {timeout: 10_000});
+  const link = screen.queryByRole('link', {name: testMessages['adminconv-preview-move']!});
+  if (siteAdmin) expect(link).toHaveAttribute('href', '/admin/conversations/7/report-preview?view=participant&mode=final');
+  else expect(link).toBeNull();
+});

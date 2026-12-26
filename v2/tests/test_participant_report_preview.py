@@ -1,10 +1,13 @@
 """The site-admin comparison (#734) must not advance, close or publish anything."""
 
+from unittest.mock import patch
+
 import pytest
 
 from db import AdminRole, AuditEvent, db
 from tests.conftest import login
 from tests.test_admin_final_report_preview import _polis, _row, _setup
+from tests.test_results_report_api import _results
 
 
 def _url(conv):
@@ -57,3 +60,20 @@ def test_a_skipped_round_does_not_promise_preliminary_results(admin_client, conv
 def test_participant_comparison_does_not_accept_a_route_override(admin_client, conversation):
     assert admin_client.get(_url(conversation) + '&route=short_results').status_code == 400
     assert admin_client.get(_url(conversation).replace('participant', 'unknown')).status_code == 400
+
+
+def test_visible_preliminary_is_banded_and_has_no_personal_marks(admin_client, conversation):
+    conversation.phase_public_results = True
+    conversation.phase_informed_voting = False
+    conversation.phase6_polis_conversation_id = 'private-phase6-id'
+    db.session.commit()
+    with patch('app._build_phase6_results', return_value=_results()):
+        data = admin_client.get(_url(conversation)).get_json()['data']
+    assert data['participantVisibility'] == 'visible'
+    assert data['publication'] == 'preliminary'
+    statement = data['statements'][0]
+    assert statement['informed']['percentages']['agree'] == {'lower': 70, 'upper': 80}
+    assert statement['informed']['counts'] is None
+    assert statement['initial'] is None
+    assert statement['clearMajority'] == {'round': 'informed', 'side': 'for'}
+    assert data['viewer']['pseudonym'] is None
