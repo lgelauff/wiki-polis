@@ -23,14 +23,12 @@ from html.parser import HTMLParser
 from typing import NoReturn
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urljoin
 
-import coolname
 from urllib.parse import unquote
 
 import requests
 from dotenv import load_dotenv
 from flask import (Flask, abort, current_app, g, jsonify,
                    has_request_context, redirect, request, send_from_directory, session, url_for)
-from flask_migrate import Migrate
 from flask_session import Session
 from flask_limiter import Limiter
 from flask_limiter.util import get_qualified_name, get_remote_address
@@ -2624,6 +2622,8 @@ def _generate_pseudonyms(count: int = 5) -> list[str]:
     ``PseudonymSuggestionsUnavailable`` instead of returning a short list; the log line
     carries counts only.
     """
+    import coolname  # Load the name dictionaries only when a join needs them.
+
     free: list[str] = []
     drawn: set[str] = set()
     tries = 0
@@ -8900,7 +8900,7 @@ def _register_branded_error_pages(app) -> None:
         return render_error_page(code), code, headers
 
 
-def create_app(test_config: dict | None = None) -> Flask:
+def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Flask:
     app = Flask(__name__)
 
     # ── Dev DB isolation ──────────────────────────────────────────────────────
@@ -9154,7 +9154,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     i18n.log_refusals(app.logger)
 
     db.init_app(app)
-    Migrate(app, db)
+    # No HTTP route runs a migration. Keep Alembic out of the WSGI import path.
+    if not web_only:
+        from flask_migrate import Migrate
+        Migrate(app, db)
     Session(app)
     csrf.init_app(app)
     app.session_interface = PublicReadSessions(app)
@@ -10377,7 +10380,16 @@ def _register_routes(app: Flask) -> None:
         return jsonify(result), status_code
 
 
-app = create_app()
+def __getattr__(name):
+    """Keep `from app import app` and Flask CLI discovery without creating a
+    second, CLI-enabled application when WSGI imports the factory (#536).
+    """
+    if name != 'app':
+        raise AttributeError(name)
+    globals()['app'] = default = create_app()
+    return default
+
 
 if __name__ == '__main__':
+    app = create_app()
     app.run(host='127.0.0.1', debug=app.debug)
