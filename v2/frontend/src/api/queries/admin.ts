@@ -485,14 +485,14 @@ export type AdminReportPreview =
  *  refetch, so leaving the tab and coming back adds no rows. Read it with `useQuery`, not
  *  `useSuspenseQuery`: suspense raises gcTime to at least a second, so a quick reopen
  *  would be served from the cache. */
-export const adminReportPreviewQuery = (conversationId: number, route?: string, mode?: 'final') => queryOptions({
-  queryKey: ['admin-report-preview', conversationId, route ?? null, mode ?? null],
+export const adminReportPreviewQuery = (conversationId: number, route?: string, mode?: 'final', view?: 'participant') => queryOptions({
+  queryKey: ['admin-report-preview', conversationId, route ?? null, mode ?? null, view ?? null],
   queryFn: async (): Promise<AdminReportPreview> => {
     try {
-      const query = {...(route ? {route} : {}), ...(mode ? {mode} : {})};
+      const query = {...(route ? {route} : {}), ...(mode ? {mode} : {}), ...(view ? {view} : {})};
       const {data} = await requireApiData(api.GET(
         '/admin/conversations/{conversationId}/report-preview',
-        {params: route || mode ? {path: {conversationId}, query} : {path: {conversationId}}},
+        {params: route || mode || view ? {path: {conversationId}, query} : {path: {conversationId}}},
       ));
       return {state: 'preview', report: data};
     } catch (error) {

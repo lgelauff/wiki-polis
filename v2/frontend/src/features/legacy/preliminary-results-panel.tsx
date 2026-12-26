@@ -42,6 +42,11 @@ function OpinionRows({statements, msg, marked = false}: {statements: Statement[]
 
 export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   const {data} = useSuspenseQuery(resultsReportQuery(slug));
+  return <PreliminaryResults data={data} />;
+}
+
+/** The participant panel and the site admin's preview differ only in how they load data. */
+export function PreliminaryResults({data}: {data: components['schemas']['ResultsReport']}) {
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
   const {divisive} = rankOpinionStatements(data.statements, 'informed');

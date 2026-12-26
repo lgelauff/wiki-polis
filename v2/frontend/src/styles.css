@@ -1046,3 +1046,22 @@ h1[tabindex="-1"]:focus { outline: none; }
 .report-versions { flex-basis: 100%; font-size: 13px; }
 .report-versions p { margin: .5rem 0 .25rem; }
 .report-versions ul { margin: 0; padding-inline-start: 1.25rem; }
+
+.move-on-actions, .participant-previews nav {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.move-on-actions > a { margin-inline-start: auto; font-size: .875rem; }
+.participant-previews {
+  padding: 1rem;
+  margin-block-end: 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: .5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+.participant-previews a { padding-block: .5rem; }
+.participant-previews [aria-current] { font-weight: 700; text-decoration-thickness: .16em; }
+.participant-previews p { margin: .25rem 0 0; color: var(--body); }

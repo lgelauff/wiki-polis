@@ -3659,6 +3659,11 @@ export interface components {
                 current: boolean;
             };
             /**
+             * @description Only in a site administrator's participant preview. Indicates when participants can see the version.
+             * @enum {string}
+             */
+            participantVisibility?: "visible" | "after_informed" | "skipped" | "publication";
+            /**
              * @description Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else.
              * @constant
              */
@@ -8207,6 +8212,8 @@ export interface operations {
                 route?: string;
                 /** @description final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted */
                 mode?: "final";
+                /** @description Site administrators only. Render the participant version in any phase without personal answers. Without mode this gives preliminary results. With mode=final this projects the final report if participation ended today. Cannot be combined with route. */
+                view?: "participant";
             };
             header?: never;
             path: {

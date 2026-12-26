@@ -1,6 +1,7 @@
 import {useRef, type RefObject} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
+import type {ReactNode} from 'react';
 import type {components} from '../../api/schema';
 import {regenerateResultsReport, resultsReportQuery, sessionQuery} from '../../api/queries';
 import {LegacyShell} from './legacy-shell';
@@ -393,7 +394,7 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
-export function FinalReportLegacyPage({report}: {report: Report}) {
+export function FinalReportLegacyPage({report, previewControls}: {report: Report; previewControls?: ReactNode}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
   // The report preview (never published) is marked on the page itself, so a
@@ -411,6 +412,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
     <span>{msg('report-crumb')}</span>
   </span>}>
     <div className="container report-page" style={{maxWidth: 800}} ref={reportRef}>
+      {previewControls}
       {/* The final report preview (#738) is the published report's page with this banner only. */}
       {(preview || report.notPublished) && <p className="report-preview-banner" role="note" dangerouslySetInnerHTML={richHtml(msg('report-preview-banner'))} />}
       {/* An archived version (#759), site admins only: marked on the page and in its HTML file. */}

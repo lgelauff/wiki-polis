@@ -105,7 +105,7 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
     case 'settings-access':
       return <AdminSettingsPage conversationId={conversationId} csrfToken={session.csrfToken} tab="access" />;
     case 'report-preview':
-      return <AdminReportPreviewPage conversationId={conversationId} />;
+      return <AdminReportPreviewPage conversationId={conversationId} siteAdmin={session.capabilities.administerSite} />;
     case 'termination':
       return <><AdminHeader /><AdminTerminationPage conversationId={conversationId} csrfToken={session.csrfToken} /></>;
     case 'statements':
