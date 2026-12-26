@@ -1890,7 +1890,7 @@ export interface components {
         };
         FeaturePreferenceRequest: {
             /** @enum {string} */
-            feature: "writingTips" | "nextStatementTip" | "rewordTip" | "proposeTip" | "argumentsTip" | "reportTip";
+            feature: "writingTips" | "statementChecks" | "nextStatementTip" | "rewordTip" | "proposeTip" | "argumentsTip" | "reportTip";
             enabled: boolean;
         };
         FeaturePreference: {
@@ -1901,6 +1901,7 @@ export interface components {
         FeaturePreferencesResponse: {
             data: {
                 writingTips: components["schemas"]["FeaturePreference"];
+                statementChecks: components["schemas"]["FeaturePreference"];
                 nextStatementTip: components["schemas"]["FeaturePreference"];
                 rewordTip: components["schemas"]["FeaturePreference"];
                 proposeTip: components["schemas"]["FeaturePreference"];

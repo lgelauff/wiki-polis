@@ -249,6 +249,8 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const queryClient = useQueryClient();
   // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
   // statement goes straight in. Something noticed: the step shows, with its own Submit.
+  const offersChecks = data.statementChecks.length > 0;
+  const checkPreference = useHelpPreference(offersChecks ? 'statementChecks' : undefined, csrfToken);
   const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
     mode === 'suggest' ? data.currentStatement?.id ?? null : null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -285,7 +287,12 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   const unknownOutcome = mutation.error instanceof ApiContractError
     && (mutation.error.code === 'command_outcome_unknown' || mutation.error.code === 'idempotency_conflict');
   async function submit() {
-    if (unknownOutcome) { mutation.mutate('as-typed'); return; }
+    // Never send a draft for optional checks without a known enabled setting.
+    // Submission itself still goes through the usual server validation.
+    if (unknownOutcome || !checkPreference.enabled || checkPreference.saving) {
+      mutation.mutate('as-typed');
+      return;
+    }
     const findings = await checks.run(text);
     if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
   }
@@ -326,11 +333,14 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
           {!suggest && <div className="v2-composer-quota">{msg('conv-newstmt-remaining', data.newStatement.remaining, data.newStatement.quota)}</div>}
         </div>
         <div className="v2-composer-tools">
+          {offersChecks && !checks.running && !checks.step && !farRewording && !unknownOutcome && (
+            <FeatureToggle icon="check" name={msg('conv-check-preference')} preference={checkPreference} />
+          )}
           <FeatureToggle name={msg('conv-writing-tips')} preference={preference} />
           <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
         </div>
       </div>
-      {preference.saveFailed && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
+      {(preference.saveFailed || checkPreference.saveFailed) && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
       {preference.enabled && <WritingTipsNudge text={text} tips={tips} />}
       <textarea ref={textareaRef} readOnly={checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording} className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
       <div className="v2-composer-footer">

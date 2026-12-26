@@ -7,7 +7,7 @@ import {FeatureToggle, useFeaturePreference} from './feature-toggle';
 /** Optional help belongs to a participating account, after consent and while it has access. */
 export const HelpAvailable = createContext(false);
 
-export function useHelpPreference(feature: keyof typeof cards | 'writingTips' | undefined, csrfToken: string) {
+export function useHelpPreference(feature: Parameters<typeof useFeaturePreference>[0], csrfToken: string) {
   return useFeaturePreference(useContext(HelpAvailable) ? feature : undefined, csrfToken);
 }
 
