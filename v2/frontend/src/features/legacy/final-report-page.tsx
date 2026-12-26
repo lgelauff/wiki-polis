@@ -1,4 +1,5 @@
-import {useRef, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useState, type RefObject} from 'react';
+import {flushSync} from 'react-dom';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
@@ -11,7 +12,7 @@ import {useDateFormat} from '../../i18n/dates';
 import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
-import {ResultsAnswerPairs} from './results-answer-tables';
+import {evenestPair, ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
 import {ResultsSupportLine} from './results-support-line';
@@ -357,19 +358,51 @@ function RegenerateReport({report}: {report: Report}) {
   </>;
 }
 
+/** The report as a reader who did not take part sees it: the reader's own answers and
+ *  pseudonym left out, everything else of their view kept. The HTML file and the printout
+ *  are made from it, so a saved or printed copy never shows how its reader answered (#327,
+ *  owner N8). */
+export function withoutOwnAnswers(report: Report): Report {
+  return {
+    ...report,
+    dataAvailability: {...report.dataAvailability, ...cleared(report.dataAvailability, false)},
+    // Every viewer* and personal* field of a statement, so a field added later is left
+    // out too.
+    statements: report.statements.map((statement) => ({...statement, ...cleared(statement, null)})),
+    viewer: {participating: false, pseudonym: null, revealState: null},
+    // The pair the table opens on is chosen among the statements the reader answered:
+    // the copy opens on the pair a reader without own answers gets.
+    ...report.answerPairs && {answerPairs: {...report.answerPairs, default: evenestPair(report.answerPairs)}},
+  };
+}
+
+/** A field that holds the reader's own answers: viewer* or personal*. */
+const OWN_FIELD = /^(viewer|personal)[A-Z]/;
+
+/** The reader's own fields of `value`, each set to `empty`. */
+function cleared<T extends object>(value: T, empty: null | false): Partial<T> {
+  return Object.fromEntries(Object.keys(value).filter((key) => OWN_FIELD.test(key)).map((key) => [key, empty])) as Partial<T>;
+}
+
 /** The published report's own actions (#759): the HTML file and the browser's print view
- *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both. */
-function ReportActions({report, reportRef}: {report: Report; reportRef: RefObject<HTMLDivElement | null>}) {
+ *  (its "Save as PDF" makes the PDF), and for a site admin, Regenerate. Left out of both.
+ *  `unmarked` runs its action while the page shows the report without the reader's own
+ *  answers (#327). */
+function ReportActions({report, reportRef, unmarked}: {
+  report: Report; reportRef: RefObject<HTMLDivElement | null>; unmarked: (action: () => void) => void;
+}) {
   const msg = useMessage();
   const dates = useDateFormat();
   function download() {
     if (!reportRef.current) return;
     const note = msg('report-html-source', globalThis.location.href, dates.dateTime(new Date().toISOString()));
-    downloadFile(reportHtml(reportRef.current, {title: report.title, note}), `${report.slug}-report.html`, 'text/html;charset=utf-8');
+    let html = '';
+    unmarked(() => { html = reportHtml(reportRef.current!, {title: report.title, note}); });
+    downloadFile(html, `${report.slug}-report.html`, 'text/html;charset=utf-8');
   }
   return <div className="report-actions" {...{[SNAPSHOT_OMIT]: ''}}>
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
-    <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
+    <button type="button" className="btn-small" onClick={() => reportRef.current && unmarked(() => printReport(reportRef.current!))}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
     {/* A report still computed live (#759): site admins can regenerate it; organizers are
         told a site admin can (owner, B4). */}
@@ -393,13 +426,49 @@ function EarlierVersions({report}: {report: Report}) {
   </div>;
 }
 
-export function FinalReportLegacyPage({report}: {report: Report}) {
+export function FinalReportLegacyPage({report: served}: {report: Report}) {
   const dates = useDateFormat();
   const msg: Message = useMessage();
+  // While the file is made, the page shows the report without the reader's own answers
+  // (#327), and is drawn back right after.
+  const [plain, setPlain] = useState(false);
+  const reportRef = useRef<HTMLDivElement>(null);
+  const report = useMemo(() => plain ? withoutOwnAnswers(served) : served, [plain, served]);
+  function unmarked(action: () => void) {
+    flushSync(() => setPlain(true));
+    try {
+      action();
+    } finally {
+      flushSync(() => setPlain(false));
+    }
+  }
+  // The browser's own print command goes around the Print button: the printout is made
+  // without the reader's own answers all the same.
+  useEffect(() => {
+    // The reveal callout is left out of the printout; focus on its link would drop to the
+    // page, so it goes back to the link once the callout is back.
+    let focused: Element | null = null;
+    const before = () => {
+      focused = document.activeElement;
+      flushSync(() => setPlain(true));
+    };
+    const after = () => {
+      flushSync(() => setPlain(false));
+      if (focused && !focused.isConnected) {
+        reportRef.current?.querySelector<HTMLElement>('.reveal-callout-link')?.focus();
+      }
+      focused = null;
+    };
+    globalThis.addEventListener('beforeprint', before);
+    globalThis.addEventListener('afterprint', after);
+    return () => {
+      globalThis.removeEventListener('beforeprint', before);
+      globalThis.removeEventListener('afterprint', after);
+    };
+  }, []);
   // The report preview (never published) is marked on the page itself, so a
   // screenshot of it cannot pass for the published report.
   const preview = report.publication === 'preview';
-  const reportRef = useRef<HTMLDivElement>(null);
   // The published report, not a preview of it: the one that is stored and can be saved.
   const published = report.publication === 'final' && !report.notPublished;
   // The preview's tab title says it is a preview; the published report keeps the shell's.
@@ -425,7 +494,7 @@ export function FinalReportLegacyPage({report}: {report: Report}) {
           ? <span className="report-badge report-badge--preview">{msg('report-badge-preview')}</span>
           : <span className="report-badge">{msg('report-badge-final')}</span>}
       </div>
-      {published && <ReportActions report={report} reportRef={reportRef} />}
+      {published && <ReportActions report={served} reportRef={reportRef} unmarked={unmarked} />}
       <ReportTimeline report={report} />
       <ReportContents report={report} />
       <ResultsBody report={report} />

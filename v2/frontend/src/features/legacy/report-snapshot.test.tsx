@@ -1,18 +1,25 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
-import {FinalReportLegacyPage} from './final-report-page';
+import {FinalReportLegacyPage, withoutOwnAnswers} from './final-report-page';
 import {reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {formatDate, formatDateTime} from '../../i18n/dates';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
 import {testMessages} from '../../test/handlers';
+
+/** The file a download would save, as its content; nothing is saved. */
+const downloads = vi.hoisted(() => [] as string[]);
+vi.mock('./report-snapshot', async (original) => ({
+  ...await original<typeof import('./report-snapshot')>(),
+  downloadFile: (content: string) => { downloads.push(content); },
+}));
 
 /** The published report's file, print view and Regenerate (#759). Structural only. */
 const report: components['schemas']['ResultsReport'] = {
@@ -152,4 +159,124 @@ test('on a live report an organizer is told a site admin can regenerate; a reade
   await screen.findByRole('button', {name: message('report-download-html')}, {timeout: 5000});
   expect(screen.queryByText(message('report-live-note-organizer'))).toBeNull();
   expect(screen.queryByText(message('report-live-note'))).toBeNull();
+});
+
+/** #327: the reader's own answers and pseudonym stay on the screen; the file and the
+ *  printout are the reader's full view without them (owner, N8). Structural only. */
+const personalStatement = (id: number, viewerChoice: components['schemas']['ResultsStatement']['viewerChoice']) => ({
+  statementId: 100 + id, featuredStatementId: id, statement: `Statement ${id}`, originalStatement: null, initial: null,
+  informed: {counts: {agree: 10, pass: 2, disagree: 8, voters: 20}, percentages: {agree: 50, pass: 10, disagree: 40}, belowFloor: false},
+  number: id, agreementShift: null, clearMajority: null, viewerChoice, viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+});
+const quadrants = {belowFloor: false, base: 20, percentages: [[40, 10], [30, 20]], counts: [[8, 2], [6, 4]]};
+const personalReport: components['schemas']['ResultsReport'] = {
+  ...report,
+  resultsAvailable: true,
+  participation: {initialRound: 30, informedRound: 30},
+  dataAvailability: {detailedCounts: true, opinionGroups: false, personalLens: true, responseFloor: 10},
+  statements: [personalStatement(1, 'agree'), personalStatement(2, 'disagree'), personalStatement(3, 'pass')],
+  answerPairs: {default: {a: 1, b: 2}, pairs: [{a: 1, b: 2, grid: quadrants, quadrants}]},
+  viewer: {participating: true, pseudonym: 'quiet-otter', revealState: 'open'},
+  links: {...report.links, identityReveal: '/c/community-strategy/reveal'},
+};
+
+/** What marks the reader's own answers or names them: the marks on the support line and
+ *  their legend, the own cell of a pair table, the "yours" column, the pseudonym. */
+function ownMarks(root: ParentNode) {
+  return [
+    ...Array.from(root.querySelectorAll('.lens-mark')).filter((node) => !node.classList.contains('lens-mark--plain')),
+    ...Array.from(root.querySelectorAll('.lens-legend, .lens-cell--own, .lens-cell-own, .reveal-callout')),
+    ...Array.from(root.querySelectorAll('th')).filter((node) => node.textContent === message('results-lens-col-yours')),
+  ].length + ((root as Element).textContent ?? (root as Document).body.textContent ?? '').split('quiet-otter').length - 1;
+}
+
+test('the HTML file carries no own answers and no pseudonym; the page keeps them', async () => {
+  downloads.length = 0;
+  renderReport(personalReport);
+  const button = await screen.findByRole('button', {name: message('report-download-html')}, {timeout: 5000});
+  const page = document.querySelector('.report-page')!;
+  expect(ownMarks(page)).toBeGreaterThan(0);
+  const before = ownMarks(page);
+
+  fireEvent.click(button);
+
+  expect(downloads).toHaveLength(1);
+  const html = downloads[0]!;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(doc.querySelectorAll('.lens-mark')).not.toHaveLength(0);
+  expect(ownMarks(doc.body)).toBe(0);
+  expect(html).not.toContain('quiet-otter');
+  expect(ownMarks(page)).toBe(before);
+});
+
+test('the printout carries no own answers and no pseudonym, from the button or the browser', async () => {
+  let printed = -1;
+  const print = vi.fn(() => { printed = ownMarks(document.querySelector('.report-page')!); });
+  vi.stubGlobal('print', print);
+  renderReport(personalReport);
+  const button = await screen.findByRole('button', {name: message('report-print-pdf')}, {timeout: 5000});
+  const page = () => document.querySelector('.report-page')!;
+  const before = ownMarks(page());
+  expect(before).toBeGreaterThan(0);
+
+  fireEvent.click(button);
+  expect(print).toHaveBeenCalledOnce();
+  expect(printed).toBe(0);
+  expect(ownMarks(page())).toBe(before);
+
+  // The browser's own print command (Ctrl+P) goes around the button.
+  act(() => { globalThis.dispatchEvent(new Event('beforeprint')); });
+  expect(ownMarks(page())).toBe(0);
+  act(() => { globalThis.dispatchEvent(new Event('afterprint')); });
+  expect(ownMarks(page())).toBe(before);
+});
+
+/** The answer-pairs table opens on a pair chosen among the statements the reader answered;
+ *  the file opens on the pair a reader without own answers gets (#327). */
+test('the HTML file opens the answer-pairs table on the pair of a reader without own answers', async () => {
+  downloads.length = 0;
+  const steady = {counts: {agree: 16, pass: 2, disagree: 2, voters: 20}, percentages: {agree: 80, pass: 10, disagree: 10}, belowFloor: false};
+  const table = (counts: number[][]) => ({belowFloor: false, base: 20, percentages: counts.map((row) => row.map((cell) => cell * 5)), counts});
+  const pair = (a: number, b: number, counts: number[][]) => ({a, b, grid: table(counts), quadrants: table(counts)});
+  renderReport({
+    ...personalReport,
+    statements: personalReport.statements.map((statement) => ({...statement, informed: steady})),
+    // The server's default for this reader is (1, 2); the most even pair is (2, 3).
+    answerPairs: {default: {a: 1, b: 2}, pairs: [pair(1, 2, [[8, 2], [6, 4]]), pair(1, 3, [[9, 1], [1, 9]]), pair(2, 3, [[5, 5], [5, 5]])]},
+  });
+  const button = await screen.findByRole('button', {name: message('report-download-html')}, {timeout: 5000});
+  const titles = (root: ParentNode) => Array.from(root.querySelectorAll('.lens-pairs .lens-grid-title'), (node) => node.textContent);
+  const text = (index: number) => personalReport.statements[index]!.statement;
+  const page = document.querySelector('.report-page')!;
+  expect(titles(page)).toEqual([text(1), text(0)]);
+
+  fireEvent.click(button);
+
+  const doc = new DOMParser().parseFromString(downloads[0]!, 'text/html');
+  expect(titles(doc.body)).toEqual([text(2), text(1)]);
+  expect(titles(page)).toEqual([text(1), text(0)]);
+});
+
+test('every viewer* and personal* field is cleared, a field added later included', () => {
+  const statement = {...personalStatement(1, 'agree'), personalDelta: {initial: 'agree', informed: 'agree', changed: false}, viewerLater: 'agree'};
+  const cleaned = withoutOwnAnswers({
+    ...personalReport,
+    dataAvailability: {...personalReport.dataAvailability, personalLater: true} as typeof personalReport.dataAvailability,
+    statements: [statement as typeof personalReport.statements[number]],
+  });
+  const own = (value: object) => Object.entries(value).filter(([key, field]) => /^(viewer|personal)[A-Z]/.test(key) && field !== null && field !== false);
+  expect(own(cleaned.statements[0]!)).toEqual([]);
+  expect(own(cleaned.dataAvailability)).toEqual([]);
+  expect(Object.keys(cleaned.statements[0]!)).toContain('viewerLater');
+});
+
+test('Ctrl+P on the reveal callout link gives focus back to the link afterwards', async () => {
+  renderReport(personalReport);
+  await screen.findByRole('button', {name: message('report-print-pdf')}, {timeout: 5000});
+  document.querySelector<HTMLElement>('.reveal-callout-link')!.focus();
+
+  act(() => { globalThis.dispatchEvent(new Event('beforeprint')); });
+  act(() => { globalThis.dispatchEvent(new Event('afterprint')); });
+
+  expect(document.activeElement).toBe(document.querySelector('.reveal-callout-link'));
 });
