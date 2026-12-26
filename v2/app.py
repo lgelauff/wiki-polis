@@ -4349,8 +4349,8 @@ def _build_results_report_payload(
     would leave it, with no participation and as an organizer.
     """
     slug = conv.slug
-    snapshot = conv.report_filter_snapshot if isinstance(conv.report_filter_snapshot, dict) else {}
-    all_hidden = bool(conv.closed_at and snapshot.get('all_featured_hidden'))
+    snapshot = conv.report_filter_snapshot
+    all_hidden = bool(conv.closed_at and isinstance(snapshot, dict) and snapshot.get('all_featured_hidden'))
     informed_in_route = not all_hidden and _route_has_phase(conv, 'informed_voting')
     full_view = participation is not None or can_organize
     matched_rounds = None
@@ -4425,7 +4425,7 @@ def _build_results_report_payload(
         explore_filter = _explore_report_filter(snapshot)
         excluded_pids = explore_filter.excluded_pids if explore_filter else frozenset()
         by_group = can_organize
-        saved = snapshot.get('explore_meta')
+        saved = snapshot.get('explore_meta') if isinstance(snapshot, dict) else None
         inputs = None
         if saved is not None:
             try:
