@@ -1,6 +1,6 @@
 import {saveFile} from './save-file';
 
-/** A username can begin with a spreadsheet formula. Neutralize before quoting. */
+/** A username or statement can begin with a spreadsheet formula. Neutralize before quoting. */
 function cell(value: string | null) {
   if (value === null) return '';
   const text = /^\s*[=+@-]|^[\t\r\n]/.test(value) ? `'${value}` : value;

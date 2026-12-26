@@ -1,3 +1,5 @@
+import {downloadCsv} from '../../csv';
+import {canDownloadStatements, statementCsv} from './report-statements';
 import {PhaseSymbol} from './phase-symbol';
 import {useRef, type RefObject} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
@@ -396,6 +398,10 @@ function ReportActions({report, reportRef, anonymous}: {report: Report; reportRe
     {!anonymous && !report.version && <InternalLink href={`/c/${encodeURIComponent(report.slug)}/report?anon=1`}>
       {msg('report-anonymous')}
     </InternalLink>}
+    {canDownloadStatements(report) && <button type="button" className="btn-small" onClick={() => {
+      const file = statementCsv(report);
+      if (file) downloadCsv(report.slug + '-statements.csv', file);
+    }}>{msg('report-download-statements')}</button>}
     {argumentMap.length > 0 && <button type="button" className="btn-small" onClick={() =>
       downloadFile(JSON.stringify(argumentMap, null, 2), `${report.slug}-arguments.json`, 'application/json')
     }>{msg('report-arguments-download')}</button>}

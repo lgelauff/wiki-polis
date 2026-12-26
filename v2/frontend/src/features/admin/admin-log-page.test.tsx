@@ -10,7 +10,7 @@ import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
 import {server} from '../../test/server';
 import {AdminLogPage} from './admin-log-page';
-import {csv} from './admin-csv';
+import {csv} from '../../csv';
 
 type Audit = components['schemas']['AdminAudit'];
 const endpoint = new URL('/api/v1/admin/conversations/7/audit', globalThis.location.origin).toString();

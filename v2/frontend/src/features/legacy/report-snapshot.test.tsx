@@ -8,6 +8,7 @@ import {afterEach, expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {FinalReportLegacyPage} from './final-report-page';
+import {statementCsv} from './report-statements';
 import {reportHtml, SNAPSHOT_OMIT} from './report-snapshot';
 import {formatDate, formatDateTime} from '../../i18n/dates';
 import {MessageProvider} from '../../i18n/messages';
@@ -221,4 +222,29 @@ test('only an available stored PDF gets a download link, including on earlier ve
   const download = await screen.findByRole('link', {name});
   expect(download).toHaveAttribute('href', pdf);
   expect(download).toHaveAttribute('download');
+});
+
+test('the statement dataset labels meta rows and keeps private and suppressed values out', async () => {
+  const values = {
+    ...report, resultsAvailable: true,
+    statements: [{
+      statementId: 45, featuredStatementId: 1, number: 2, statement: 'More trees', originalStatement: 'SECRET',
+      initial: null, informed: {counts: null, percentages: {agree: 52, pass: 0, disagree: 48}, belowFloor: false},
+      agreementShift: null, clearMajority: null, viewerChoice: 'agree' as const, viewerSubmitted: true,
+      viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+    }],
+    metaStatements: [{statement: '=hidden,"text"', tally: {
+      counts: null, percentages: {agree: 88, pass: 12, disagree: 0}, belowFloor: true,
+    }}],
+  };
+  const rows = statementCsv(values)?.split('\r\n');
+  expect(rows?.[0]).toContain('number,statement,meta,explore_status');
+  expect(rows?.slice(1)).toEqual([
+    '2,More trees,false,unavailable,,,,published,52,0,48',
+    ',"\'=hidden,""text""",true,withheld,,,,not_asked,,,', '',
+  ]);
+  expect(statementCsv({...values, publication: 'preview'})).toBeNull();
+  expect(statementCsv({...values, resultsAvailable: false})).toBeNull();
+  renderReport(values);
+  expect(await screen.findByRole('button', {name: message('report-download-statements')})).toBeVisible();
 });

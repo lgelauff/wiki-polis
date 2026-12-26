@@ -104,3 +104,17 @@ The server's shared reporting rules apply the floors, rounding, bands, ranges an
 - The preview is provisional. Opening it before publication is audited as `report.preview`. After publication, the link opens the published report.
 
 The standalone `polis_report` tool has its own [methodology](tools/polis_report/METHODOLOGY.md).
+
+## Published statement data (#322)
+
+A final report with results offers a CSV of its published statements. The
+`meta` column is `true` for questions about the participant and `false` for
+topic statements. For each round the file gives the published percentages and
+a status. Suppressed cells are blank with status `withheld`. Missing tallies
+are `unavailable`. Meta statements are only asked in Explore, so their informed
+columns are blank with status `not_asked`.
+
+The export uses the selected version, including any wording corrections in
+that version. It omits original wording, author and viewer fields, group rows,
+raw responses and individual votes. Preview and preliminary results have no
+such download. The separate decision on releasing individual data is #231.

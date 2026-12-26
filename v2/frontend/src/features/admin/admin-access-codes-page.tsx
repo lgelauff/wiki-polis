@@ -15,7 +15,7 @@ import {
 import {admissionName} from './admin-invitations-page';
 import {AdminSettingsFrame} from './admin-settings-page';
 import {useAnnouncer} from './admin-announcer';
-import {csv, downloadCsv} from './admin-csv';
+import {csv, downloadCsv} from '../../csv';
 import {AdminTime} from './admin-time';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {useMessage} from '../../i18n/messages';
