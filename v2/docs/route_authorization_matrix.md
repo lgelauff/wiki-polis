@@ -195,6 +195,14 @@ termination read, deleting an empty consultation, the staff reminder runs and th
 as well, and the updates download needs a signed-in participant row as its actor (a
 practice session is refused).
 
+The Overview loads its history separately. Moderators have no access to the management
+events or actors. The numbers are cumulative operational totals, without individual
+responses, opinion breakdowns, join times or reminder recipients.
+
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/admin/conversations/<int:conversation_id>/activity` | GET | organizer | conversation **organizer** or global admin | `_admin_activity_api_payload` (app.py) |
+
 One row carries a clarification a table of routes cannot know: role *grant* is
 global-admin-only even though role *listing* is moderator-gated
 (`_replace_admin_roles_api_payload` calls `_require_mod_for_conv` and then

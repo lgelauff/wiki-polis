@@ -471,6 +471,154 @@
 }
 
 
+/* Overview history. Both plots share a chronological axis and the same event
+   guides. The votes use their own scale so a large round keeps the people legible. */
+.admin-shell .admin-activity p {
+  margin-block: .5rem;
+}
+
+.admin-shell .activity-scroll {
+  overflow-x: auto;
+  padding-block: .5rem;
+}
+
+.admin-shell .activity-charts {
+  min-inline-size: 19rem;
+  margin-inline: 4.5rem 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .activity-legend,
+.admin-shell .activity-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+}
+
+.admin-shell .activity-legend {
+  margin-block: .5rem 1rem;
+}
+
+.admin-shell .activity-legend span::before {
+  content: '';
+  display: inline-block;
+  inline-size: 1.5rem;
+  margin-inline-end: .5rem;
+  border-block-start: 3px solid var(--accent);
+  vertical-align: middle;
+}
+
+.admin-shell .activity-legend span + span::before {
+  border-block-start: 3px dashed var(--shell-ink);
+}
+
+.admin-shell .activity-plot,
+.admin-shell .activity-axis {
+  position: relative;
+}
+
+.admin-shell .activity-plot {
+  block-size: 7rem;
+  margin-block-end: 1.25rem;
+  border-block: 1px solid var(--shell-line);
+}
+
+.admin-shell .activity-plot span {
+  position: absolute;
+  inset-inline-end: calc(100% + .5rem);
+  inset-block-start: 0;
+  transform: translateY(-50%);
+}
+
+.admin-shell .activity-plot span:last-of-type {
+  inset-block-start: 100%;
+}
+
+.admin-shell .activity-plot svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  fill: none;
+}
+
+.admin-shell .activity-plot :is(path, line) {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--shell-line);
+}
+
+.admin-shell .activity-plot path {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.admin-shell .activity-plot path + path {
+  stroke: var(--shell-ink);
+  stroke-dasharray: 6 4;
+}
+
+.admin-shell .activity-axis {
+  block-size: 2.5rem;
+}
+
+.admin-shell .admin-activity .activity-marker {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 0;
+  min-inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--shell-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-shell .activity-marker:is([aria-expanded="true"], :hover) {
+  background: var(--accent);
+  color: var(--shell-surface);
+}
+
+.admin-shell .activity-popup {
+  position: absolute;
+  inset-block-end: calc(100% + .25rem);
+  z-index: 1;
+  inline-size: min(100%, 22rem);
+  max-block-size: 11rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  padding: .75rem;
+  border: 1px solid var(--shell-line);
+  border-radius: .5rem;
+  background: var(--shell-surface);
+}
+
+.admin-shell .activity-popup ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-shell .activity-popup li {
+  margin-block-start: .5rem;
+}
+
+.admin-shell .activity-dates {
+  justify-content: space-between;
+  color: var(--shell-muted);
+}
+
+.admin-shell .activity-dates span:only-child {
+  margin-inline: auto;
+}
+
+.admin-shell .admin-activity summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
 /* One list, one grid: every row of a list shares the list's three columns (text, facts,
    actions) through subgrid, so counts, facts and buttons line up from row to row whatever
    each row's text is. The text is always the first column and the actions the last, even
