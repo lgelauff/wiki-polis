@@ -18,7 +18,7 @@ import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {accessKindLabel, refusedFields} from '../../i18n/server-labels';
-import {MarkdownTextEditor} from './markdown-text-editor';
+import {MarkdownTextEditor} from './lazy-markdown-text-editor';
 
 type Catalog = components['schemas']['AdminCatalog'];
 type CreateRequest = components['schemas']['AdminConversationCreateRequest'];
