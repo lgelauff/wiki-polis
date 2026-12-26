@@ -294,7 +294,7 @@ function Methodology({informed, preview, floor}: {informed: InformedRound; previ
 
 /** The sections in their fixed order (#724): Highlights, Responses, then the parts later
  *  issues rebuild (arguments, opinion landscape, participant questions), as they are. */
-function ResultsBody({report}: {report: Report}) {
+function ResultsBody({report, printOnly}: {report: Report; printOnly: boolean}) {
   const msg = useMessage();
   if (!report.resultsAvailable) return <>
     <div className="landing-section"><p className="muted">{msg('report-no-results')}</p></div>
@@ -311,7 +311,7 @@ function ResultsBody({report}: {report: Report}) {
     <ReportHighlights report={report} />
     <ReportResponses report={report} />
     {informed === 'included' && report.dataAvailability.detailedCounts && <ResultsSupportLine statements={report.statements}
-      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} />}
+      personal={report.dataAvailability.personalLens} floor={report.dataAvailability.responseFloor} headingLevel={2} printOnly={printOnly} />}
     {informed === 'pending' && <InformedRoundPending heading={msg('report-shift-heading')} sub={msg('report-shift-sub')} />}
     <ReportFamilies report={report} />
     <ArgumentMap report={report} />
@@ -400,6 +400,7 @@ function ReportActions({report, reportRef, anonymous}: {report: Report; reportRe
       downloadFile(JSON.stringify(argumentMap, null, 2), `${report.slug}-arguments.json`, 'application/json')
     }>{msg('report-arguments-download')}</button>}
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
+    {report.links.pdf && <a className="btn-small" href={report.links.pdf} download>{msg('report-download-pdf')}</a>}
     <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
     {/* A report still computed live (#759): site admins can regenerate it; organizers are
@@ -425,7 +426,7 @@ function EarlierVersions({report}: {report: Report}) {
 }
 
 /** The shared page, saved HTML and publication PDF. The PDF supplies no reader controls. */
-export function ReportDocument({report, children}: {report: Report; children?: ReactNode}) {
+export function ReportDocument({report, children, printOnly = false}: {report: Report; children?: ReactNode; printOnly?: boolean}) {
   const dates = useDateFormat();
   const msg = useMessage();
   const preview = report.publication === 'preview';
@@ -442,7 +443,7 @@ export function ReportDocument({report, children}: {report: Report; children?: R
     {children}
     <ReportTimeline report={report} />
     <ReportContents report={report} />
-    <ResultsBody report={report} />
+    <ResultsBody report={report} printOnly={printOnly} />
     <HowToRead report={report} />
   </>;
 }

@@ -27,3 +27,4 @@ thead { background: #e7eef4; }
 .p6-bar-pass, .report-flow-seg--pass, .report-flow-band--pass { background: #a4afbd; fill: #a4afbd; }
 .p6-bar-disagree, .report-flow-seg--disagree, .report-flow-band--disagree { background: #aa4248; fill: #aa4248; }
 .report-flow-svg { width: 45mm; height: 25mm; }
+thead .sr-only { display: inline; }
