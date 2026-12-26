@@ -169,6 +169,8 @@ def test_renderer_refuses_personal_or_staff_snapshots_before_spawning(admin_clie
 @pytest.mark.skipif(not os.environ.get('REPORT_PDF_TEST_PYTHON'), reason='optional offline renderer')
 def test_real_renderer(app, admin_client, conversation):
     _enable(app)
+    # Even a link on the renderer's own synthetic origin has no browser router.
+    app.config['OAUTH_REDIRECT_URI'] = 'https://example.invalid/oauth-callback'
     app.config['REPORT_PDF_PYTHON'] = os.environ['REPORT_PDF_TEST_PYTHON']
     conversation.title = 'Café <img src="https://example.invalid/x"> Καλημέρα'
     _publish(admin_client, conversation)

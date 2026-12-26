@@ -2,6 +2,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import type {components} from '../../api/schema';
 import {createMessage, MessageCatalogue, textDirection} from '../../i18n/messages';
 import {formatDateTime} from '../../i18n/dates';
+import {InternalLink} from '../../internal-link';
 import {ReportDocument} from './final-report-page';
 
 type Publication = {
@@ -23,7 +24,7 @@ export function renderPublication({report, locale, catalogue, builtAt, online}: 
       <style>{css}</style>
     </head>
     <body><main>
-      <p className="source"><a href={online}>{msg('report-pdf-online')}</a>
+      <p className="source"><InternalLink href={online}>{msg('report-pdf-online')}</InternalLink>
         {' · '}<time dateTime={builtAt}>{formatDateTime(locale, builtAt)}</time></p>
       <MessageCatalogue msg={msg} locale={locale}>
         <ReportDocument report={report} printOnly />

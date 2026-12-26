@@ -400,7 +400,9 @@ function ReportActions({report, reportRef, anonymous}: {report: Report; reportRe
       downloadFile(JSON.stringify(argumentMap, null, 2), `${report.slug}-arguments.json`, 'application/json')
     }>{msg('report-arguments-download')}</button>}
     <button type="button" className="btn-small" onClick={download}>{msg('report-download-html')}</button>
-    {report.links.pdf && <a className="btn-small" href={report.links.pdf} download>{msg('report-download-pdf')}</a>}
+    {report.links.pdf && <InternalLink className="btn-small" href={report.links.pdf} download>
+      {msg('report-download-pdf')}
+    </InternalLink>}
     <button type="button" className="btn-small" onClick={() => reportRef.current && printReport(reportRef.current)}>{msg('report-print-pdf')}</button>
     {report.links.regenerate && !report.version && <RegenerateReport report={report} />}
     {/* A report still computed live (#759): site admins can regenerate it; organizers are
