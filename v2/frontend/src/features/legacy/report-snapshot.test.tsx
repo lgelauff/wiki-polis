@@ -125,8 +125,8 @@ test('the HTML file is the report alone: actions left out, every "more" open, li
   expect(doc.querySelector('.report-snapshot-note')!.textContent).toBe('Saved from here.');
 });
 
-test('a site admin sees the earlier versions, each opening on the report page', async () => {
-  renderReport({...report, links: {...report.links, regenerate: '/r'}, earlierVersions: [
+test('a reader sees the earlier versions, each opening on the report page', async () => {
+  renderReport({...report, earlierVersions: [
     {id: 4, builtAt: '2026-07-01T12:00:00Z', link: '/c/community-strategy/report?version=4'},
   ]});
   expect(await screen.findByText(message('report-versions-heading'), {}, {timeout: 5000})).toBeVisible();

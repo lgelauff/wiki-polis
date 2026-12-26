@@ -62,7 +62,7 @@ export async function regenerateResultsReport(slug: string, csrfToken: string) {
   ).data;
 }
 
-/** Site admins only (#759): one stored version of the published report. */
+/** One dated version of a published report, without personal overlays (#766). */
 export const resultsReportVersionQuery = (slug: string, versionId: number) => queryOptions({
   queryKey: ['results-report-version', slug, versionId],
   queryFn: async () => (

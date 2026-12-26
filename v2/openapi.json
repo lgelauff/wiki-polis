@@ -794,7 +794,7 @@
       "post": {
         "operationId": "createResultsReportRegeneration",
         "summary": "Rebuild the stored published report from today's data (site admins only)",
-        "description": "Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). The earlier version is kept as an archive, for site admins only. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.",
+        "description": "Takes the moderation snapshot and the meta statements again from the current moderation, rebuilds the report and replaces the stored copy (#759). The closing date stays; the report gives the regeneration's date as its publication date (regeneratedAt). All readers can open the dated earlier versions. Recorded in the public moderation log (ReportRegenerated). Also stores a first copy of a report published before reports were stored. Returns the report as the caller reads it.",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
           "200": {"description": "The regenerated report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
@@ -809,8 +809,8 @@
     "/conversations/{slug}/results/versions/{versionId}": {
       "get": {
         "operationId": "getResultsReportVersion",
-        "summary": "Return one stored version of the published report (site admins only)",
-        "description": "The organizers' copy of one version as it was built (#759), read as a site admin who did not join. version.current tells the published version from an earlier, archived one; earlier versions are never served to anyone else.",
+        "summary": "Return one dated version of a published report",
+        "description": "Public after close (#766). Organizers of this consultation and site admins get the organizers' copy. Everyone else, including participants and moderators, gets the public snapshot. Neither includes personal answers, a pseudonym or identity-reveal state. version.current identifies the latest version.",
         "parameters": [
           {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
           {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
@@ -818,9 +818,8 @@
         "responses": {
           "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "The stored version", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
-          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "403": {"description": "Site admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-          "404": {"description": "No such consultation, or no such version of its report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+          "403": {"description": "An access-code account from another consultation before publication (logout_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Unknown consultation, report not yet published, or no such version of this report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
         }
       }
     },
@@ -3707,7 +3706,7 @@
           "frozen": {"type": "boolean", "description": "Published report only (#759): true when served from the copy stored at publication or at the last regeneration, false when computed live (published before reports were stored, or the copy could not be made). Absent from preliminary results and previews."},
           "organizes": {"type": "boolean", "const": true, "description": "Only on a published report still computed live (frozen false, #759), and only when the reader is an organizer of the consultation or a site admin: the page then says the report still changes. Absent everywhere else."},
           "regeneratedAt": {"type": "string", "format": "date-time", "description": "Published report only: when a site admin last regenerated it (#759); the report gives this as its publication date. Absent when it was never regenerated."},
-          "earlierVersions": {"type": "array", "description": "Published report served from its stored copy, site admins only (#759): the archived earlier versions, newest first, the published one left out. Absent for everyone else.", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}}}},
+          "earlierVersions": {"type": "array", "description": "On the current stored report, every reader gets the earlier versions in reverse publication order (#766).", "items": {"type": "object", "required": ["id", "builtAt", "link"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "builtAt": {"type": "string", "format": "date-time"}, "link": {"type": "string", "description": "The report page showing this version"}}}},
           "version": {"type": "object", "description": "Only on getResultsReportVersion (#759): when this stored version was built, and whether it is the published one.", "required": ["builtAt", "current"], "additionalProperties": false, "properties": {"builtAt": {"type": "string", "format": "date-time"}, "current": {"type": "boolean"}}},
           "participantVisibility": {"type": "string", "enum": ["visible", "after_informed", "skipped", "publication"], "description": "Only in a site administrator's participant preview. Indicates when participants can see the version."},
           "notPublished": {"type": "boolean", "const": true, "description": "Only on the final report preview (report-preview?mode=final, #738): the report as Publish would publish it now, not published yet. Absent everywhere else."},

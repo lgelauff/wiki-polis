@@ -169,15 +169,18 @@ def test_each_reader_gets_their_own_view_of_the_copy(app, admin_client, conversa
     assert 'organizes' not in organizer_view
 
 
-def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
-    app, admin_client, conversation, participant,
-):
+def _publish_then_regenerate(admin_client, conversation):
     _publish(admin_client, conversation)
     first = _report(admin_client)
-    assert first['earlierVersions'] == []
     with _polis(LATER):
         g.pop('participant', None)
         assert admin_client.post(REGENERATE).status_code == 200
+    return first
+
+
+def test_regeneration_preserves_the_original_version_and_date(admin_client, conversation):
+    first = _publish_then_regenerate(admin_client, conversation)
+    assert first['earlierVersions'] == []
     versions = PublishedReport.query.order_by(PublishedReport.id).all()
     assert len(versions) == 2
     current = _report(admin_client)
@@ -196,19 +199,78 @@ def test_regeneration_keeps_the_earlier_version_for_site_admins_only(
     g.pop('participant', None)
     assert admin_client.get(f'{RESULTS}/versions/999').status_code == 404
 
-    # Nobody else sees the archive or reads a version.
-    from db import AdminRole
-    db.session.add(AdminRole(participant_id=participant.id, conversation_id=conversation.id,
-                             role='organizer'))
+
+def test_readers_can_open_dated_versions_without_personal_overlays(
+    app, admin_client, conversation, participant,
+):
+    from db import ACCOUNT_KIND_VOUCHER, AdminRole, Conversation, Participant
+
+    _publish_then_regenerate(admin_client, conversation)
+    [earlier] = _report(admin_client)['earlierVersions']
+    other = Conversation(slug='other', polis_id='other123', title='Other',
+                         active=False, closed_at=conversation.closed_at)
+    db.session.add(other)
+    db.session.flush()
+    voucher = Participant(account_kind=ACCOUNT_KIND_VOUCHER, conversation_id=other.id, xid='v' * 64)
+    db.session.add_all([voucher, Participation(participant_id=participant.id,
+                                               conversation_id=conversation.id,
+                                               pseudonym='blue heron')])
     db.session.commit()
-    organizer = app.test_client()
-    login(organizer, 'testuser')
-    assert 'earlierVersions' not in _report(organizer)
-    assert 'earlierVersions' not in _report(app.test_client())
+    joined = app.test_client()
+    login(joined, 'testuser')
+    code = app.test_client()
+    with code.session_transaction() as session:
+        session['xid'] = voucher.xid
+    url = f"{RESULTS}/versions/{earlier['id']}"
+
+    def read_version(client):
+        assert _report(client)['earlierVersions'] == [earlier]
+        g.pop('participant', None)
+        response = client.get(url)
+        assert response.status_code == 200
+        return response.get_json()['data']
+
+    archived = read_version(admin_client)
+    public = read_version(app.test_client())
+    assert public['version'] == archived['version']
+    assert public['moderation']['excludedStatements'] is None
+    assert _tallies(public)[0]['counts'] is None
+    assert _tallies(archived)[0]['counts'] is not None
+    assert public['viewer'] == {'participating': False, 'pseudonym': None, 'revealState': None}
+    assert 'regenerate' not in public['links']
+    assert read_version(code) == read_version(joined) == public
+    role = AdminRole(participant_id=participant.id, conversation_id=conversation.id,
+                     role='moderator')
+    db.session.add(role)
+    db.session.commit()
+    assert read_version(joined) == public
+    role.role = 'organizer'
+    db.session.commit()
+    assert read_version(joined) == archived
+    assert archived['viewer'] == public['viewer']
+    assert 'regenerate' not in archived['links']
     g.pop('participant', None)
-    assert organizer.get(f'{RESULTS}/versions/{versions[0].id}').status_code == 403
+    assert joined.get(url.replace('test-conv', 'other')).status_code == 404
+
+
+def test_versions_require_publication_and_supported_cohorts(app, admin_client, conversation):
+    _publish_then_regenerate(admin_client, conversation)
+    first = PublishedReport.query.order_by(PublishedReport.id).first()
+    url = f'{RESULTS}/versions/{first.id}'
+    public = app.test_client()
     g.pop('participant', None)
-    assert app.test_client().get(f'{RESULTS}/versions/{versions[0].id}').status_code == 401
+    conversation.report_filter_snapshot = {'explore_filter': {'excluded_pids': [2]}}
+    db.session.commit()
+    assert public.get(url).status_code == 503
+    conversation.report_filter_snapshot = {'excluded_pids': []}
+    first.full_payload = {**first.full_payload, 'moderation': {'excludedParticipants': 1}}
+    db.session.commit()
+    assert public.get(url).status_code == 503
+    conversation.closed_at = None
+    db.session.commit()
+    assert public.get(url).status_code == 404
+    g.pop('participant', None)
+    assert admin_client.get(url).status_code == 404
 
 
 def test_a_live_report_tells_its_organizers_only(app, admin_client, conversation, participant):
