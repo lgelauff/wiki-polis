@@ -182,6 +182,7 @@ def test_explore_vote_is_idempotent_put_and_translates_agree_sign(
     assert response.status_code == 200
     assert response.get_json()['data'] == {
         'statementId': 7,
+        'pack': {'number': 1, 'size': 2, 'next': 0, 'reviewable': False},
         'choice': 'agree',
         'passReason': None,
         'links': {'explore': '/api/v1/conversations/test-conv/explore'},

@@ -1073,3 +1073,60 @@ test('the mid-deck review opens on demand, leaving the active card and failed ed
   expect(screen.getByText(explore.currentStatement!.text, {selector: '#statement-text'})).toBeVisible();
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
 });
+
+const PACK_URL = EXPLORE_URL + '/packs';
+
+function serveCheckpoint(size: number, next: number) {
+  const submitted: unknown[] = [];
+  let votes = 0;
+  serve(workspace);
+  server.use(
+    http.get(EXPLORE_URL, () => HttpResponse.json({data: {
+      ...explore,
+      currentStatement: votes ? (next ? {...explore.currentStatement, text: 'Next pack', id: 27} : null) : explore.currentStatement,
+      progress: {completed: size - (votes ? 0 : 1), total: size + next, remaining: next + (votes ? 0 : 1), allDone: !!votes && !next},
+    }})),
+    http.put(VOTE_URL, async ({request}) => HttpResponse.json({data: {
+      statementId: 12, choice: ((await request.json()) as {choice: string}).choice,
+      pack: votes++ ? undefined : {number: 1, size, next, reviewable: true}, passReason: null, links: {explore: EXPLORE_URL},
+    }})),
+    http.post(PACK_URL, async ({request}) => {
+      submitted.push(await request.json());
+      return HttpResponse.json({data: {answers: Array.from({length: size}, (_, index) => ({
+        text: 'Response ' + index, choice: 'agree',
+      }))}});
+    }),
+  );
+  renderWorkspace();
+  return submitted;
+}
+
+test('the tenth answer offers private review in a read-only table and a way to continue', async () => {
+  const submitted = serveCheckpoint(10, 10);
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
+  const banner = await screen.findByRole('heading', {name: /responded to 10 statements/});
+  await waitFor(() => expect(banner).toHaveFocus());
+  expect(screen.getByRole('button', {name: /Next 10/})).toBeEnabled();
+  expect(submitted).toEqual([]);
+  fireEvent.click(screen.getByRole('button', {name: 'Review these responses'}));
+  const table = await screen.findByRole('table', {name: 'Pack 1'});
+  expect(submitted).toEqual([{number: 1, compare: false}]);
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+  expect(within(table).getAllByRole('rowheader')).toHaveLength(10);
+  expect(within(table).getAllByText('Agree')).toHaveLength(10);
+  expect(screen.queryByRole('button', {name: /Agree|Disagree|change/})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Next 10'}));
+  expect(await screen.findByText('Next pack', {selector: ':not(.sr-only)'})).toBeVisible();
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('a short last pack can be corrected and finished without opening a review', async () => {
+  const submitted = serveCheckpoint(3, 0);
+  fireEvent.click(await screen.findByRole('button', {name: 'Agree'}));
+  await screen.findByRole('heading', {name: /responded to 3 statements/});
+  fireEvent.click(screen.getByRole('button', {name: 'change'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Disagree'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Finish'}));
+  expect(await screen.findByText(testMessages['conv-alldone-label']!)).toBeVisible();
+  expect(submitted).toEqual([]);
+});

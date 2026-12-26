@@ -4,6 +4,7 @@ import type {components} from '../../api/schema';
 import {intermediateResultsQuery} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {PackComparisons} from './explore-packs';
 import {richHtml} from '../../i18n/rich-html';
 
 type Position = components['schemas']['IntermediateResultPosition'];
@@ -18,7 +19,7 @@ function ResultRow({position}: {position: Position}) {
   </div>;
 }
 
-export function LegacyIntermediateResultsPanel({slug}: {slug: string}) {
+export function LegacyIntermediateResultsPanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
   const {data} = useSuspenseQuery(intermediateResultsQuery(slug));
@@ -26,6 +27,7 @@ export function LegacyIntermediateResultsPanel({slug}: {slug: string}) {
     <h2>{msg('conv-results-heading')}{data.participantCount !== null && <>{' '}<span className="muted" style={{fontSize: 13, fontWeight: 400, marginLeft: '.75rem'}}>{typeof data.participantCount === 'number'
           ? msg('conv-participant-count', data.participantCount)
           : msg('results-participant-range', formatCount(data.participantCount))}</span></>}</h2>
+    {data.packs && data.packs.length > 0 && <PackComparisons slug={slug} csrfToken={csrfToken} numbers={data.packs} />}
     {data.state === 'ready' ? <>
       <p className="muted" style={{fontSize: 13}}>{msg('conv-intermediate-methodology')}</p>
       {data.smallSample && <div className="notice-low-n" dangerouslySetInnerHTML={richHtml(msg('results-small-sample-notice'))} />}

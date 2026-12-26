@@ -127,6 +127,7 @@ def create_api_v1_blueprint(
     access_code_entry_limits: Callable[[Callable], Callable],
     resolve_pseudonym_suggestions: Callable[[str], list[str]],
     resolve_explore_state: Callable[[str, bool], dict],
+    open_explore_pack: Callable[[str, int, bool], dict],
     resolve_argument_mapping: Callable[[str], dict],
     resolve_informed_voting: Callable[[str], dict],
     submit_informed_vote: Callable[[str, int, str], dict],
@@ -637,6 +638,16 @@ def create_api_v1_blueprint(
                 502,
             )
         return _no_store(jsonify({'data': data}))
+
+    @bp.post('/conversations/<slug>/explore/packs')
+    @limiter.limit('60 per minute')
+    def post_explore_pack(slug: str):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) != {'number', 'compare'}
+                or type(body['number']) is not int or body['number'] < 1
+                or type(body['compare']) is not bool):
+            return error_response('validation_failed', 'Choose a pack and view.', 400)
+        return _no_store(jsonify({'data': open_explore_pack(slug, body['number'], body['compare'])}))
 
     @bp.get('/conversations/<slug>/arguments')
     @limiter.limit('120 per minute')

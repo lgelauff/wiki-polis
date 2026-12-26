@@ -546,7 +546,7 @@ class ArgumentSideState(db.Model):
 
 class AuditEvent(db.Model):
     """Append-only accountability record (#135) for admin/moderation write actions
-    and changes of Explore family order (#506). NEVER updated. Holds ids / enums /
+    and Explore order and pack events (#506, #505). NEVER updated. Holds ids / enums /
     counts only — never statement text, vote content, usernames, xid, or any PII
     (the writer's contract, see record_audit).
 

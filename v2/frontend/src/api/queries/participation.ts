@@ -281,3 +281,15 @@ export async function postPracticeConsent(slug: string, csrfToken: string) {
     }))
   ).data;
 }
+
+/** Only invoked when the participant opens a completed pack. The first opening
+ *  is recorded, so the request uses POST and the current CSRF token. */
+export async function openExplorePack(slug: string, number: number, compare: boolean, csrfToken: string) {
+  return (
+    await requireApiData(api.POST('/conversations/{slug}/explore/packs', {
+      params: {path: {slug}},
+      body: {number, compare},
+      headers: {'X-CSRFToken': csrfToken},
+    }))
+  ).data;
+}

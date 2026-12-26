@@ -549,6 +549,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{slug}/explore/packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a completed Explore pack and record the first opening */
+        post: operations["openExplorePack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{slug}/explore": {
         parameters: {
             query?: never;
@@ -3784,10 +3801,30 @@ export interface components {
         ExploreVoteResponse: {
             data: components["schemas"]["ExploreVoteReceipt"];
         };
+        ExplorePack: {
+            number: number;
+            size: number;
+            /** @description Number in the next pack given the current deck. Zero at the end. */
+            next: number;
+            /** @description Whether this deployment supports private answer reads. */
+            reviewable: boolean;
+        };
+        ExplorePackReview: {
+            /** @description Only present in comparisons. */
+            floor?: number;
+            answers: {
+                text: string;
+                /** @enum {string} */
+                choice: "agree" | "pass" | "disagree";
+                /** @description Only in a comparison after Explore ends, excluding meta statements. Banded shares and voter ranges only. */
+                tally?: components["schemas"]["VoteTally"];
+            }[];
+        };
         ExploreVoteReceipt: {
             statementId: number;
             /** @enum {string} */
             choice: "agree" | "pass" | "disagree";
+            pack?: components["schemas"]["ExplorePack"];
             /** @enum {string|null} */
             passReason: "unsure" | "confusing" | null;
             links: {
@@ -3876,6 +3913,8 @@ export interface components {
             state: "ready" | "pending";
             participantCount: components["schemas"]["ReportedParticipantCount"];
             smallSample: boolean;
+            /** @description Numbers of the caller's completed Explore packs, when review is available. */
+            packs?: number[];
             consensus: components["schemas"]["IntermediateResultPosition"][];
             groups: components["schemas"]["IntermediateResultGroup"][];
             links: components["schemas"]["IntermediateResultsLinks"];
@@ -6387,6 +6426,92 @@ export interface operations {
             };
             /** @description Pseudonym conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    openExplorePack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    number: number;
+                    /** @description False during Explore for private review. True only when Intermediate results are available. */
+                    compare: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The caller's visible answers in the order first given */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ExplorePackReview"];
+                    };
+                };
+            };
+            /** @description Invalid pack or view */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such completed pack */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A pack cannot be opened in this view now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Responses unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -575,6 +575,29 @@
         }
       }
     },
+    "/conversations/{slug}/explore/packs": {
+      "post": {
+        "operationId": "openExplorePack",
+        "summary": "Open a completed Explore pack and record the first opening",
+        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["number", "compare"], "additionalProperties": false,
+          "properties": {
+            "number": {"type": "integer", "minimum": 1},
+            "compare": {"type": "boolean", "description": "False during Explore for private review. True only when Intermediate results are available."}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "The caller's visible answers in the order first given", "content": {"application/json": {"schema": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/ExplorePackReview"}}}}}},
+          "400": {"description": "Invalid pack or view", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "No such completed pack", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "409": {"description": "A pack cannot be opened in this view now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "503": {"description": "Responses unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/conversations/{slug}/explore": {
       "get": {
         "operationId": "getExploreState",
@@ -3271,6 +3294,29 @@
           "data": {"$ref": "#/components/schemas/ExploreVoteReceipt"}
         }
       },
+      "ExplorePack": {
+        "type": "object", "required": ["number", "size", "next", "reviewable"], "additionalProperties": false,
+        "properties": {
+          "number": {"type": "integer", "minimum": 1},
+          "size": {"type": "integer", "minimum": 1},
+          "next": {"type": "integer", "minimum": 0, "description": "Number in the next pack given the current deck. Zero at the end."},
+          "reviewable": {"type": "boolean", "description": "Whether this deployment supports private answer reads."}
+        }
+      },
+      "ExplorePackReview": {
+        "type": "object", "required": ["answers"], "additionalProperties": false,
+        "properties": {
+          "floor": {"type": "integer", "minimum": 1, "description": "Only present in comparisons."},
+          "answers": {"type": "array", "items": {
+            "type": "object", "required": ["text", "choice"], "additionalProperties": false,
+            "properties": {
+              "text": {"type": "string"},
+              "choice": {"type": "string", "enum": ["agree", "pass", "disagree"]},
+              "tally": {"$ref": "#/components/schemas/VoteTally", "description": "Only in a comparison after Explore ends, excluding meta statements. Banded shares and voter ranges only."}
+            }
+          }}
+        }
+      },
       "ExploreVoteReceipt": {
         "type": "object",
         "required": ["statementId", "choice", "passReason", "links"],
@@ -3278,6 +3324,7 @@
         "properties": {
           "statementId": {"type": "integer", "minimum": 0},
           "choice": {"type": "string", "enum": ["agree", "pass", "disagree"]},
+          "pack": {"$ref": "#/components/schemas/ExplorePack"},
           "passReason": {
             "type": ["string", "null"],
             "enum": ["unsure", "confusing", null]
@@ -3425,6 +3472,7 @@
           "state": {"type": "string", "enum": ["ready", "pending"], "description": "Pending when there are no intermediate results available to show."},
           "participantCount": {"$ref": "#/components/schemas/ReportedParticipantCount"},
           "smallSample": {"type": "boolean"},
+          "packs": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the caller's completed Explore packs, when review is available."},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},
           "groups": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultGroup"}},
           "links": {"$ref": "#/components/schemas/IntermediateResultsLinks"}

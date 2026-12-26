@@ -572,6 +572,33 @@ _OWN_VOTES_BY_SUBJECT_SQL = """
     WHERE v.tid = ANY(%s)
 """
 
+# Pack order is the order of FIRST answers (#505), whatever mode the participant
+# selected at the time. Replacing an answer changes its value, never its position.
+# Exclude authors' automatic votes up front. Filter moderation AFTER slicing so
+# removing a statement does not move somebody else's card into this pack.
+_OWN_EXPLORE_PACK_SQL = """
+    WITH pack AS (
+        SELECT p.zid, p.pid, v.tid, MIN(v.created) AS first_answer
+        FROM zinvites z
+        JOIN particiapi_users pu ON pu.subject = %s
+        JOIN particiapi_issuers pi ON pi.issid = pu.issid AND pi.issuer = %s
+        JOIN participants p ON p.uid = pu.uid AND p.zid = z.zid
+        JOIN votes v ON v.zid = p.zid AND v.pid = p.pid
+        JOIN comments c ON c.zid = v.zid AND c.tid = v.tid AND c.pid <> p.pid
+        WHERE z.zinvite = %s
+        GROUP BY p.zid, p.pid, v.tid
+        ORDER BY first_answer, v.tid
+        LIMIT %s OFFSET %s
+    )
+    SELECT c.tid, c.txt, c.is_meta, v.vote
+    FROM pack
+    JOIN comments c ON c.zid = pack.zid AND c.tid = pack.tid
+    JOIN votes_latest_unique v ON v.zid = pack.zid AND v.pid = pack.pid AND v.tid = pack.tid
+    WHERE c.active = TRUE AND c.mod = 1
+    ORDER BY pack.first_answer, pack.tid
+"""
+
+
 # How many responses one participant gave over the given rounds of a consultation, by
 # their conversation-scoped subject: every statement they answered counts once, passes
 # included. Params: text[] of zinvites, subject, issuer. Only the count leaves Postgres.
@@ -1799,6 +1826,21 @@ class PolisServerClient:
         if rows is None:
             return None
         return {int(r[0]): int(r[1]) for r in rows}
+
+    def get_own_explore_pack(
+        self, zinvite: str, subject: str | None, *, offset: int, size: int,
+    ) -> list[dict] | None:
+        """Current answers to the visible statements in one completed pack, never cached."""
+        if not self._db_url or not subject or not _SAFE_ZINVITE.match(zinvite or ''):
+            return None
+        rows = self._pg_query(
+            _OWN_EXPLORE_PACK_SQL, (subject, PARTICIAPI_ISSUER, zinvite, size, offset),
+            'get_own_explore_pack', timeout_ms=_OWN_VOTES_TIMEOUT_MS, log_error_text=False,
+        )
+        if rows is None:
+            return None
+        return [{'tid': int(tid), 'txt': text, 'is_meta': bool(meta), 'vote': int(vote)}
+                for tid, text, meta, vote in rows]
 
     def get_own_response_count(
         self,
