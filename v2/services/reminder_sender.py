@@ -41,7 +41,7 @@ from typing import Callable, Protocol
 from db import Participation, Reminder
 from services import reminder_wikis
 from services.reminder_messages import (
-    MessageSettings, build_email, build_not_emailable_note, build_talk,
+    MessageSettings, ReminderMessage, build_email, build_not_emailable_note, build_talk,
 )
 from services.wiki_bot import BLOCKED, FALLBACK_WIKI, NOT_EMAILABLE, NOBOTS, WikiBotError
 
@@ -114,46 +114,44 @@ class LiveSender:
         return self._clients[key]
 
     def send(self, *, channel, wiki, participation, reminders) -> Outcome:
-        username = participation.participant.mw_username
-        # Built first: a text that cannot be built fails before any wiki is asked.
+        # Build first so a bad message fails before any wiki is asked.
+        build = build_email if channel == 'email' else build_talk
         try:
-            message = (build_email if channel == 'email' else build_talk)(reminders, self._messages)
+            message = build(reminders, self._messages)
         except ValueError:
             return Outcome('failed', reason='api_error', error_code='bad_message')
-        answering = wiki
-        try:
-            if channel == 'email':
-                client = self._client(wiki, 'email')
-                answering = client.wiki
-                can_mail = client.mail_status(username)
-                if can_mail is not True and wiki != FALLBACK_WIKI:
-                    if FALLBACK_WIKI in self._mail_blocked:
-                        # The batch keys a block on the consultation's wiki, so a block
-                        # on Meta during a fallback is remembered here.
-                        return Outcome('failed', reason=BLOCKED, sent_via=FALLBACK_WIKI)
-                    client = self._client(FALLBACK_WIKI, 'email')
-                    answering = client.wiki
-                    can_mail = client.mail_status(username)
-                if can_mail is None:
-                    # The wiki knows no such account (renamed, vanished) or gave no
-                    # answer about it. That says nothing about the person's wiki-mail,
-                    # so it is not ``not_emailable``: no note, no delay, no pause (#579).
-                    return Outcome('failed', reason='api_error', error_code=NO_SUCH_ACCOUNT,
-                                   sent_via=answering)
-                if not can_mail:
-                    return Outcome('failed', reason=NOT_EMAILABLE, sent_via=answering)
-                return self._email(client, username, message)
-            return self._talk(wiki, username, message)
-        except WikiBotError as exc:
-            if channel == 'email' and exc.reason == BLOCKED:
-                self._mail_blocked.add(answering)
-            return Outcome('failed', reason=exc.reason, error_code=exc.code, sent_via=answering)
+        return self._deliver(channel, wiki, participation.participant.mw_username, message)
 
     def not_emailable_note(self, *, wiki, participation) -> Outcome:
-        username = participation.participant.mw_username
+        return self._deliver('talk', wiki, participation.participant.mw_username,
+                             build_not_emailable_note(self._messages))
+
+    def _deliver(self, channel: str, wiki: str, username: str, message: ReminderMessage) -> Outcome:
+        """Both kinds of talk post use the same opt-outs, spacing and error handling.
+        Only an account check can fall back to Meta, never a failed write."""
         try:
-            return self._talk(wiki, username, build_not_emailable_note(self._messages))
+            if channel != 'email':
+                return self._talk(wiki, username, message)
+
+            client = self._client(wiki, 'email')
+            can_mail = client.mail_status(username)
+            if can_mail is not True and wiki != FALLBACK_WIKI:
+                wiki = FALLBACK_WIKI
+                if wiki in self._mail_blocked:
+                    return Outcome('failed', reason=BLOCKED, sent_via=wiki)
+                client = self._client(wiki, 'email')
+                can_mail = client.mail_status(username)
+            if can_mail is None:
+                # A missing account says nothing about mail preferences (#579).
+                return Outcome('failed', reason='api_error', error_code=NO_SUCH_ACCOUNT,
+                               sent_via=wiki)
+            if not can_mail:
+                return Outcome('failed', reason=NOT_EMAILABLE, sent_via=wiki)
+            return self._email(client, username, message)
         except WikiBotError as exc:
+            if channel == 'email' and exc.reason == BLOCKED:
+                # Remember a block on Meta even when it was only the fallback.
+                self._mail_blocked.add(wiki)
             return Outcome('failed', reason=exc.reason, error_code=exc.code, sent_via=wiki)
 
     def _email(self, client, username, message) -> Outcome:

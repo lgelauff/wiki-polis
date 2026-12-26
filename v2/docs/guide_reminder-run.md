@@ -27,6 +27,42 @@ Exit codes: `0` done, or skipped (maintenance mode, paused); `1` done, but a rem
 wiki the bot does not know, or the bot was blocked; `2` refused, nothing changed (bad
 arguments, or another reminder run holds the lock); `3` the run broke off (see the log).
 
+## Delivery rules and open decisions (#589)
+
+A staff send and a participant dry run share one batch. The database lock protects the
+daily limits across separate reminders for the same person. A row claim alone protects
+only that row. After claiming, the batch checks permission, opt-in and expiry again
+for each item before combining the remaining ones. A staff run also rechecks roles.
+
+| Rule | Wiki-mail | Talk page |
+| --- | --- | --- |
+| Combine per person and UTC day | Across wikis | On each wiki separately |
+| Check before writing | Account on the consultation wiki, then Meta if needed | Bot exclusion templates and the wiki’s MassMessage opt-out category |
+| Limit | Global daily mail cap | Per-wiki edit spacing, including one-time notes |
+| Privacy | Named consultation and contact page | Name and link only when that consultation allows it |
+
+Keep both channels because people opt in separately. Approval controls automatic
+selection and the wiki’s edit interval. A super admin’s manual trigger still uses all
+the other checks. Participant sends remain dry runs. Every message includes the same
+signed-in `/reminders` link without a consultation ID, user ID or token.
+
+The console and command counts distinguish pending, combined, expired, opted-out,
+limited, failed, dry-run and sent rows. A delayed mail stays separate because it can
+be tried the next day only by a real sender. A refusal never triggers the one-time
+note or a retry. A block stops further attempts for that channel on the answering wiki.
+An unknown result consumes a slot as a precaution. Even if the consultation just
+closed, that claim stays linked through its UTC day. The next run can then unlink
+it under the usual retention rules.
+
+Two decisions remain with the owner before enabling participant delivery.
+
+- The cap resets at midnight UTC for both the preview and the batch. Runs either
+  side of midnight can together use two days’ allowance. Confirm Wikimedia’s window
+  before choosing a rolling limit. A rolling count must also respect next-day
+  unlinking of unanswered-item rows.
+- The footer names Proto and Protowikibot. Wiki-mail links to the Proto contact page.
+  Decide whether to name an individual operator and which public link to use.
+
 ## The job line
 
 Feature PRs do not edit `jobs.yaml`: `deploy.sh` loads it on every deploy, so a line merged
