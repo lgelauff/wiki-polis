@@ -307,16 +307,29 @@ message, existing translations that still carry it will fail the check. Give the
 new key instead: the old translations become stale, which CI accepts, and translators see a
 new message. This is the MediaWiki convention for a change that invalidates translations.
 
-### When a translatewiki export fails the check
+### Requiring translation checks for merges
 
-The failing test names the file, the key, and why: where the text leaves the grammar, the tags
-and attributes it added, or a placeholder it added or dropped.
+The [Translation safety workflow](../../.github/workflows/translation-safety.yml)
+runs the `translation-safety` job on pull requests, merge queue candidates and
+pushes to `main`. It checks every delivered catalogue against the English source,
+checks the source markup allowlist and renders the catalogue with the pinned
+browser library. Refusals appear as GitHub Actions error annotations with a file,
+message key and reason. A malformed file is reported at catalogue level.
 
-1. Fix the message on translatewiki.net, or ask on its talk page; the next export carries the
-   fix. Never hand-edit `<code>.json` — the next export overwrites it.
-2. Merging the export in the meantime is safe for readers, because `i18n.load()` serves English
-   for that one message. Merging does leave CI red until the fix arrives.
+The repository owner chose both controls in [#390](https://github.com/lgelauff/wiki-polis/issues/390).
+The workflow alone cannot enforce either one.
 
-The group config (`translatewiki-group.yaml`) expects exports as pull requests. The check can
-only stop a translation before it lands if `main` requires the CI checks to pass; until branch
-protection is on, a failing export can still be merged or pushed. Tracked in #390.
+1. Confirm with translatewiki staff that exports arrive as pull requests, as requested
+   in [the group configuration](translatewiki-group.yaml). Verify the next export
+   follows that path.
+2. After a successful run, use the repository ruleset for `main` to require pull
+   requests and the `translation-safety` check from GitHub Actions before merging.
+   Keep the other required tests. Check that the exporter has no bypass.
+3. Verify that a failing check prevents a merge. Correct rejected translations on
+   translatewiki and wait for the corrected export to pass. Leave delivered locale
+   files untouched here. The runtime loader falls back to English if a refused
+   translation ever reaches a deployment.
+
+An upstream report on banana-i18n’s handling of markup in plural branches and
+self-closing tags is a separate maintainer action. Keep the local checks in place
+when updating the dependency.
