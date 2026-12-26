@@ -495,3 +495,19 @@ def test_voted_statements_for_participants_guards():
     assert client.get_voted_statements_for_participants('abc123', [None]) == {}
     with patch.object(client, '_pg_query', return_value=None):
         assert client.get_voted_statements_for_participants('abc123', ['x']) is None
+
+
+def test_hidden_statements_are_read_once_for_a_lane_and_scoped_by_round():
+    client = PolisServerClient('http://polis', 'a@b.com', 'pw', db_url='postgresql://localhost/polis')
+    with patch.object(client, '_pg_query', return_value=[('abc123', 0), ('xyz456', 3)]) as read:
+        assert client.get_hidden_statement_ids(['xyz456', 'abc123', 'abc123']) == {
+            'abc123': {0}, 'xyz456': {3},
+        }
+        read.assert_called_once()
+        sql, params, _ = read.call_args.args
+        assert 'c.mod = -1' in sql and 'votes' not in sql
+        assert params == (['abc123', 'xyz456'],)
+        assert read.call_args.kwargs['timeout_ms'] > 0
+        read.return_value = None
+        assert client.get_hidden_statement_ids(['abc123']) is None
+        assert client.get_hidden_statement_ids(['bad id']) is None

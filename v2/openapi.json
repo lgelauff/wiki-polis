@@ -604,6 +604,7 @@
           }
         ],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {
             "description": "Current argument-mapping state",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentMappingResponse"}}}
@@ -633,6 +634,7 @@
         "summary": "Return the participant's informed-voting cards and progress",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Current informed-voting state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformedVotingResponse"}}}},
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access is denied or participant is banned", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -648,6 +650,7 @@
         "description": "Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report. A final report is served from the copy stored at publication (#759, frozen true), with only the reader's own answers, pseudonym, reveal state and links added per request; a report published before reports were stored is computed live (frozen false).",
         "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Aggregate results report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
           "401": {"description": "Authentication required before close", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "403": {"description": "Conversation access denied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -712,6 +715,7 @@
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformedVoteRequest"}}}},
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Informed vote stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformedVoteResponse"}}}},
           "400": {"description": "Invalid choice", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "404": {"description": "Featured statement is not available in this round", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -731,6 +735,7 @@
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateArgumentRequest"}}}},
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Existing identical argument returned", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentSubmissionResponse"}}}},
           "201": {"description": "Argument created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentSubmissionResponse"}}}},
           "400": {"description": "Invalid argument", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -752,6 +757,7 @@
           {"name": "side", "in": "path", "required": true, "schema": {"type": "string", "enum": ["pro", "con"]}}
         ],
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Contribution side is skipped", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentSkipResponse"}}}},
           "400": {"description": "Invalid side", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -772,6 +778,7 @@
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentPriorityRequest"}}}},
         "responses": {
+          "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Priority state stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArgumentPriorityResponse"}}}},
           "400": {"description": "Invalid selection state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
           "401": {"description": "Authentication required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -1296,6 +1303,7 @@
     "/admin/conversations/{conversationId}/report-preview": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "route", "in": "query", "required": false, "description": "Preview as on the shorter route that publishing early would set (#738); any other route answers 409", "schema": {"type": "string"}}, {"name": "mode", "in": "query", "required": false, "description": "final: the final report preview (#738), exactly what Publish would publish now (with route, publishing early on it), with publication 'final' and notPublished true. Without route it answers 409 where Publish is not offered. Nothing is published, closed or snapshotted", "schema": {"type": "string", "enum": ["final"]}}],
       "get": {"operationId": "getAdminConversationReportPreview", "summary": "Preview the results report in any phase, for site admins and the consultation's organizers", "description": "Never publishes, snapshots or changes the conversation. Uses the live moderation filter. It has the published report's full shape (cross-round comparison, opinion groups, rows sorted by shift) even while informed voting is open, unlike the public results endpoint; context.status is always provisional. Once the report is published it answers 409 conversation_closed with details.report, the published report's path. Publication is always 'preview' (with mode=final: 'final' and notPublished true), the viewer is always a non-participant, and links.conversation points back to the admin console. Each call writes one report.preview audit event.", "responses": {
+        "503": {"$ref": "#/components/responses/ModerationUnavailable"},
         "200": {"description": "Report preview", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
@@ -1407,7 +1415,7 @@
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "404": {"description": "Conversation or statement not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-        "409": {"description": "Last featured statement is protected during argument mapping", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Cannot move the last featured statement to pending during argument mapping", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "502": {"description": "Statement service unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
@@ -1425,6 +1433,7 @@
     "/admin/conversations/{conversationId}/featured-statements": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {"operationId": "getAdminFeaturedStatements", "summary": "Return selected statements, transparent candidate metrics, and argument moderation state", "responses": {
+        "503": {"$ref": "#/components/responses/ModerationUnavailable"},
         "200": {"description": "Featured workspace", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminFeaturedWorkspaceResponse"}}}},
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Conversation moderation permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
@@ -1561,7 +1570,7 @@
         "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
         "409": {"description": "Publication state or readiness conflict", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
-        "503": {"description": "Explore moderation data unavailable for an Explore-only report; publication can be retried", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        "503": {"description": "Moderation data unavailable for one of the reported rounds. Publication can be retried.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
     "/openapi.json": {
@@ -1575,6 +1584,9 @@
     }
   },
   "components": {
+    "responses": {
+      "ModerationUnavailable": {"description": "Statement moderation data is temporarily unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+    },
     "schemas": {
       "AdminCatalogResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminCatalog"}}},
       "AdminCatalog": {"type": "object", "required": ["conversations", "configuredAdmins", "globalAdmins", "phaseRoutes", "creation", "links"], "additionalProperties": false, "properties": {
@@ -1661,8 +1673,8 @@
         "capabilities": {"type": "object", "required": ["manage", "correctText"], "additionalProperties": false, "properties": {"manage": {"type": "boolean"}, "correctText": {"type": "boolean", "description": "The viewer may correct a selected statement's text now (#600): an organizer or site admin, between the voting rounds, before the informed vote exists."}}},
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
-      "AdminFeaturedSelection": {"type": "object", "required": ["featuredId", "statementId", "text", "systemSuggested", "provenance", "arguments"], "additionalProperties": false, "properties": {
-        "featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": ["string", "null"]}, "systemSuggested": {"type": "boolean"}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
+      "AdminFeaturedSelection": {"type": "object", "required": ["featuredId", "statementId", "text", "systemSuggested", "hidden", "provenance", "arguments"], "additionalProperties": false, "properties": {
+        "featuredId": {"type": "integer", "minimum": 1}, "statementId": {"type": "integer", "minimum": 0}, "text": {"type": ["string", "null"]}, "systemSuggested": {"type": "boolean"}, "hidden": {"type": "boolean", "description": "Hidden in Explore. Retained for moderation only."}, "provenance": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/AdminStatementProvenance"}]},
         "arguments": {"type": "array", "items": {"type": "object", "required": ["id", "side", "body", "proposerPseudonym", "hidden", "createdAt"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "side": {"type": "string", "enum": ["pro", "con"]}, "body": {"type": "string"}, "proposerPseudonym": {"type": ["string", "null"]}, "hidden": {"type": "boolean"}, "createdAt": {"type": ["string", "null"], "format": "date-time"}}}}
       }},
       "AdminFeaturedCandidate": {"type": "object", "required": ["statementId", "text", "seed", "votes", "provenance"], "additionalProperties": false, "properties": {

@@ -552,3 +552,17 @@ test('a failed new vote on a card answered earlier shows the error and keeps the
   // The answer on record is still the earlier one.
   expect(pressed(32)).toEqual({agree: 'false', pass: 'false', disagree: 'true'});
 });
+
+test('a card hidden while the participant is voting disappears when the server refuses it', async () => {
+  renderAsQqx();
+  const cards = [unanswered, {...answered, voted: false}];
+  server.use(http.put(url('/api/v1/conversations/community-strategy/featured-statements/31/informed-vote'), () => {
+    cards.shift();
+    return HttpResponse.json({error: {code: 'not_found', message: 'No longer available.'}}, {status: 404});
+  }));
+  renderPanel(workspace(), cards);
+  await screen.findByText(STATEMENT);
+  fireEvent.click(within(cardShell(31)).getByRole('button', {name: '(conv-vote-agree)'}));
+  await waitFor(() => expect(screen.queryByText(STATEMENT)).toBeNull());
+  expect(cardShell(32)).toBeVisible();
+});

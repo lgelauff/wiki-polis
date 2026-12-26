@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {
   argumentMappingQuery,
@@ -81,7 +82,11 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
     if (value.status !== 'pending') setState(value.status);
   }, [value.status]);
   const refresh = () => queryClient.invalidateQueries(argumentMappingQuery(slug));
+  function refreshIfRemoved(error: Error) {
+    if (error instanceof ApiContractError && error.code === 'not_found') void refresh();
+  }
   const submit = useMutation({
+    onError: refreshIfRemoved,
     mutationFn: () => createArgument(
       slug, featuredId, {side, body: body.trim()}, csrfToken,
     ),
@@ -93,6 +98,7 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
     },
   });
   const skip = useMutation({
+    onError: refreshIfRemoved,
     mutationFn: () => skipArgumentContribution(slug, featuredId, side, csrfToken),
     onMutate: (): void => submit.reset(),
     onSuccess: async () => {
@@ -174,7 +180,10 @@ function ArgumentCard({mapping, slug, csrfToken, side, item, prioritization}: {
       setSelected(next);
       setImportance((count) => Math.max(0, count + (next ? 1 : -1)));
     },
-    onError: (_error, next) => {
+    onError: (error, next) => {
+      if (error instanceof ApiContractError && error.code === 'not_found') {
+        void queryClient.invalidateQueries(argumentMappingQuery(slug));
+      }
       setSelected(!next);
       setImportance((count) => Math.max(0, count + (next ? -1 : 1)));
     },
@@ -334,13 +343,15 @@ export function LegacyArgumentMappingPanel({slug, csrfToken}: {slug: string; csr
   const msg = useMessage();
   const {data} = useSuspenseQuery(argumentMappingQuery(slug));
   const [collapsed, setCollapsed] = useState(false);
-  const [index, setIndex] = useState(() => {
+  // A refresh can remove the current card or any card before it (#786).
+  const [currentId, setCurrentId] = useState(() => {
     const match = globalThis.location.hash.match(/^#fs-(\d+)$/);
-    if (!match) return 0;
-    const target = Number(match[1]);
-    const found = data.featuredStatements.findIndex((item) => item.id === target);
-    return Math.max(0, found);
+    return match ? Number(match[1]) : data.featuredStatements[0]?.id;
   });
+  const index = Math.max(0, data.featuredStatements.findIndex((item) => item.id === currentId));
+  function setIndex(position: number) {
+    setCurrentId(data.featuredStatements[position]?.id);
+  }
   useEffect(() => {
     try {
       setCollapsed(globalThis.localStorage.getItem(`at-orient-${slug}`) === 'collapsed');

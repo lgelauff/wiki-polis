@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {informedVotingQuery, putInformedVote} from '../../api/queries';
 import {InternalLink} from '../../internal-link';
@@ -253,7 +254,12 @@ export function LegacyInformedVotingPanel({workspace, csrfToken}: {
     // Clear any previous failure before the new attempt, so a retry that succeeds
     // does not leave the error badge standing.
     onMutate: () => setNetworkErrorId(null),
-    onError: (_error, variables) => setNetworkErrorId(variables.card.featuredStatementId),
+    onError: (error, variables) => {
+      setNetworkErrorId(variables.card.featuredStatementId);
+      if (error instanceof ApiContractError && error.code === 'not_found') {
+        void queryClient.invalidateQueries(informedVotingQuery(workspace.slug));
+      }
+    },
   });
   useClearedByConsent(vote.error, () => { vote.reset(); setNetworkErrorId(null); });
 

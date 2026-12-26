@@ -56,6 +56,7 @@ from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import similar_statements, statement_checks
 from services import moderation_log
+from services.featured_visibility import visible_featured
 from services.featured_correction import (closed_reason, correct_featured_text, corrections,
                                           match_key)
 from services.markdown_text import render_markdown
@@ -3547,6 +3548,14 @@ def _own_informed_votes(
         return None
 
 
+def _featured_hidden_tids(conv):
+    """Never serve or change featured cards on a failed moderation lookup."""
+    hidden = _polis_server_client().get_hidden_statement_ids([conv.polis_id])
+    if hidden is None:
+        abort(503, description='Statement moderation data is temporarily unavailable. Try again.')
+    return hidden.get(conv.polis_id, set())
+
+
 def _informed_voting_api_payload(slug: str) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(
         slug, allow_banned_read=True, allow_access_lost_read=True,
@@ -3560,6 +3569,7 @@ def _informed_voting_api_payload(slug: str) -> dict:
             conversation_id=conv.id,
             participation=participation,
             participant_payload=participant_payload,
+            hidden_tids=_featured_hidden_tids(conv),
             read_own_votes=lambda tids: _own_informed_votes(conv, participant, tids),
         )
         links = {
@@ -3590,10 +3600,8 @@ def _informed_vote_api_payload(
 ) -> dict:
     conv, participant, participation = _require_informed_voting_api_context(slug)
     require_practice_consent(conv, participation)
-    featured = FeaturedStatement.query.filter_by(
+    featured = visible_featured(conv.id, _featured_hidden_tids(conv)).filter_by(
         id=featured_statement_id,
-        conversation_id=conv.id,
-        confirmed_by_admin=True,
     ).first()
     if featured is None or featured.phase6_polis_statement_id is None:
         abort(404, description='Featured statement is not available in this round.')
@@ -4551,6 +4559,7 @@ def _submit_argument_api_payload(
     conv, _participant, participation = _require_argument_api_context(slug)
     require_practice_consent(conv, participation)
     result = submit_argument_command(
+        hidden_tids=_featured_hidden_tids(conv),
         conversation=conv,
         participation=participation,
         featured_statement_id=featured_statement_id,
@@ -4580,6 +4589,7 @@ def _skip_argument_api_payload(
     conv, _participant, participation = _require_argument_api_context(slug)
     require_practice_consent(conv, participation)
     skip_argument_contribution(
+        hidden_tids=_featured_hidden_tids(conv),
         conversation=conv,
         participation=participation,
         featured_statement_id=featured_statement_id,
@@ -4600,6 +4610,7 @@ def _set_argument_priority_api_payload(
     conv, _participant, participation = _require_argument_api_context(slug)
     require_practice_consent(conv, participation)
     _vote, selected_count, budget = set_argument_priority(
+        hidden_tids=_featured_hidden_tids(conv),
         conversation=conv,
         participation=participation,
         argument_id=argument_id,
@@ -5857,7 +5868,8 @@ def _updates_download_file(conv_id: int, file: str | None) -> 'updates_download.
         left=lambda conversation, participants: updates_download.statements_left(
             conversation, participants, subject=_progress_subject,
             progress=polis.get_statement_progress_for_participants,
-            voted=polis.get_voted_statements_for_participants))
+            voted=polis.get_voted_statements_for_participants,
+            hidden=polis.get_hidden_statement_ids))
     db.session.add(AuditEvent(
         actor_participant_id=actor.id, conversation_id=conv.id,
         operation='updates.download', target_type='updates_download', target_id=file,
@@ -6508,6 +6520,7 @@ def _admin_featured_api_payload(conv_id: int) -> dict:
     return build_featured_workspace(
         conversation=conv,
         confirmed=confirmed,
+        hidden_tids=_featured_hidden_tids(conv) if confirmed else set(),
         candidates=candidates,
         provenance_by_tid=_provenance_map(
             conv.id, list(confirmed_tids) + candidate_tids,
@@ -7461,8 +7474,7 @@ def _build_featured_data(conv, participation, can_mod=False):
     Moderators see hidden arguments (marked); participants never see them.
     Order is deterministically randomised per participant.
     """
-    fss = (FeaturedStatement.query
-           .filter_by(conversation_id=conv.id, confirmed_by_admin=True)
+    fss = (visible_featured(conv.id, _featured_hidden_tids(conv))
            .options(joinedload(FeaturedStatement.arguments)
                     .joinedload(Argument.votes))
            .order_by(FeaturedStatement.created_at)

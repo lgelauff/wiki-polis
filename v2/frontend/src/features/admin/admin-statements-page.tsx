@@ -5,12 +5,16 @@ import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-que
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
+  adminFeaturedWorkspaceQuery,
   adminLifecycleQuery,
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
+  argumentMappingQuery,
+  informedVotingQuery,
   postAdminSeedStatement,
   postAdminStatementImport,
   putAdminStatementMeta,
+  resultsReportQuery,
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
@@ -345,6 +349,12 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
       return {...workspace, statements};
     });
     setToast(null);
+    // Clear the previous selection and results before returning to these screens.
+    const {slug} = data.conversation;
+    for (const {queryKey} of [
+      adminFeaturedWorkspaceQuery(conversationId), argumentMappingQuery(slug),
+      informedVotingQuery(slug), resultsReportQuery(slug),
+    ]) queryClient.removeQueries({queryKey, type: 'inactive'});
     // The row leaves the list when the switch is on another position; focus goes to the next
     // row and the result is said, every time, through the shell's live region.
     if (status !== LIST[position]) rowRemoved(statement.id);

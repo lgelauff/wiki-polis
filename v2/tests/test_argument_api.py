@@ -435,3 +435,33 @@ def test_content_flag_api_validates_statement_target(
 
     assert response.status_code == 201
     assert ContentFlag.query.one().statement_tid == 73
+
+
+def test_hidden_featured_statement_blocks_stale_argument_actions_and_restores_votes(
+    auth_client, participant,
+):
+    conversation, _, featured, arguments = _argument_fixture(participant)
+    base = '/api/v1/conversations/argument-api'
+    statement = f'{base}/featured-statements/{featured.id}'
+    with (
+        patch('app._statement_text_map', return_value={}),
+        patch('app.PolisServerClient.get_hidden_statement_ids',
+              return_value={conversation.polis_id: {73}}) as hidden,
+    ):
+        data = auth_client.get(f'{base}/arguments').get_json()['data']
+        assert not data['featuredStatements'] and data['progress']['total'] == 0
+        assert auth_client.post(f'{statement}/arguments', json={
+            'side': 'pro', 'body': 'A new reason.',
+        }).status_code == 404
+        assert auth_client.put(f'{statement}/contributions/pro/skip').status_code == 404
+        for index, selected in ((0, False), (1, True)):
+            assert auth_client.put(f'{base}/arguments/{arguments[index].id}/priority',
+                                   json={'selected': selected}).status_code == 404
+        hidden.return_value = None
+        assert auth_client.get(f'{base}/arguments').status_code == 503
+        hidden.return_value = {}
+        data = auth_client.get(f'{base}/arguments').get_json()['data']
+        assert data['progress']['total'] == 1
+        pro = data['featuredStatements'][0]['sides']['pro']
+        assert pro['arguments'][0]['selected'] is True
+        assert pro['contribution']['status'] == 'skipped'

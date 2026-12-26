@@ -286,7 +286,7 @@ def _listed(conv: Conversation, participant: Participant | None, *,
 
 
 def _informed_all_done(conv: Conversation, subject: str | None,
-                       polis_client) -> tuple[bool | None, bool]:
+                       polis_client, hidden_tids) -> tuple[bool | None, bool]:
     """An informed vote on every featured statement the informed deck can answer, as its
     own ``allDone`` counts (#519). None when it cannot be known: no subject, or the Polis
     lookup failed; then the consultation is not called caught up. The second value says
@@ -299,7 +299,7 @@ def _informed_all_done(conv: Conversation, subject: str | None,
         return None, True
     if subject not in answered:
         return None, False
-    votable = votable_statement_ids(conv.id)
+    votable = votable_statement_ids(conv.id, hidden_tids=hidden_tids)
     return bool(votable) and votable <= answered[subject], False
 
 
@@ -437,18 +437,28 @@ def build_conversation_lane(
     # The informed read is one Polis query per consultation inside the page load: after
     # the first failure the rest are skipped and stay unknown, so an outage costs one
     # short wait, not one per consultation.
+    # One moderation read for both phases across the whole lane. Unknown progress
+    # stays unknown if Polis cannot tell us which cards are visible.
+    zinvites = [conv.polis_id for conv in joined_conversations
+                if conv.active and not conv.paused
+                and (conv.phase_argument_mapping or conv.phase_informed_voting)]
+    hidden = polis_client.get_hidden_statement_ids(zinvites) if zinvites else {}
     polis_failed = False
     for conv in joined_conversations:
         signal = lane.signals_map[conv.id]
         if not participant_can_act(active=conv.active, paused=conv.paused,
                                    phases=signal['phases']):
             continue
+        if hidden is None:
+            continue
+        hidden_tids = hidden.get(conv.polis_id, set())
         if 'argument_mapping' in signal['phases']:
-            signal['arguments_done'] = arguments_all_done(conv, lane.pseudonym_map[conv.id])
+            signal['arguments_done'] = arguments_all_done(
+                conv, lane.pseudonym_map[conv.id], hidden_tids=hidden_tids)
         if ('informed_voting' in signal['phases'] and conv.phase6_polis_conversation_id
                 and not polis_failed):
             signal['informed_done'], polis_failed = _informed_all_done(
-                conv, participant_subject(participant, conv), polis_client)
+                conv, participant_subject(participant, conv), polis_client, hidden_tids)
 
     buckets: dict[ConversationBucket, list[Conversation]] = {
         'needs_attention': [], 'caught_up': [], 'inactive': [], 'archived': [],

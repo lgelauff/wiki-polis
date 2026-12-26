@@ -302,10 +302,13 @@ def build_admin_participant_roster(
     answered_by_subject = None
     votable: set[int] = set()
     if informed_started and polis_pg_configured:
-        votable = votable_statement_ids(conversation.id)
-        answered_by_subject = polis_client.get_voted_statements_for_participants(
-            conversation.phase6_polis_conversation_id, list(progress_subjects.values()),
-        )
+        hidden = polis_client.get_hidden_statement_ids([conversation.polis_id])
+        if hidden is not None:
+            votable = votable_statement_ids(
+                conversation.id, hidden_tids=hidden.get(conversation.polis_id, set()))
+            answered_by_subject = polis_client.get_voted_statements_for_participants(
+                conversation.phase6_polis_conversation_id, list(progress_subjects.values()),
+            )
     informed_progress_unavailable = (
         informed_started and polis_pg_configured and answered_by_subject is None
     )

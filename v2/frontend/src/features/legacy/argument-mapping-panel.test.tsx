@@ -590,3 +590,19 @@ test('a failed save is announced with the text box: its error is in the box\'s d
   expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
   expect(document.getElementById(error.id)).toBe(error);
 });
+
+test('a stale action on the last card refreshes the deck and leaves a visible statement', async () => {
+  const data = mapping();
+  data.featuredStatements.pop();
+  serve(data);
+  server.use(http.put(url('/api/v1/conversations/community-strategy/featured-statements/9/contributions/con/skip'), () => {
+    data.featuredStatements.pop();
+    return HttpResponse.json({error: {code: 'not_found', message: 'No longer available.'}}, {status: 404});
+  }));
+  renderPanel();
+  await screen.findByText(STATEMENTS[0]!);
+  fireEvent.click(document.querySelector('#fs-8 .at-navbtn--next')!);
+  fireEvent.click(document.querySelector('#fs-9 .contribute-wrapper[data-side="con"] .contribute-direct-skip')!);
+  await waitFor(() => expect(document.getElementById('fs-9')).toBeNull());
+  expect(document.getElementById('fs-8')).not.toHaveAttribute('aria-hidden');
+});

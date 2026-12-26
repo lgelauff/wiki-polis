@@ -279,9 +279,9 @@ test('Featured\'s row buttons are named for their row', async () => {
   server.use(http.get(url('/api/v1/admin/conversations/7/featured-statements'), () => HttpResponse.json({data: {
     conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
     selected: [
-      {featuredId: 61, statementId: 12, text: 'First featured.', systemSuggested: true, provenance: null,
+      {featuredId: 61, statementId: 12, text: 'First featured.', hidden: false, systemSuggested: true, provenance: null,
         arguments: [argument(71, 'First argument.'), argument(72, 'Second argument.')]},
-      {featuredId: 62, statementId: 13, text: 'Second featured.', systemSuggested: true, provenance: null, arguments: []},
+      {featuredId: 62, statementId: 13, text: 'Second featured.', hidden: true, systemSuggested: true, provenance: null, arguments: []},
     ],
     candidates: [
       {statementId: 14, text: 'First candidate.', seed: false, votes: {agree: 1, pass: 0, disagree: 0, total: 1, agreementPercent: null, agreementMarked: false}, provenance: null},
@@ -294,6 +294,7 @@ test('Featured\'s row buttons are named for their row', async () => {
   renderPage(<AdminFeaturedPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/moderation/featured');
 
   await screen.findByText('First featured.', {exact: false}, {timeout: 10_000});
+  expect(screen.getByText('Second featured.', {exact: false})).toHaveTextContent(m('featured-statement-hidden'));
   // The name is an attribute, not hidden text in the button, so a row read as text does not
   // repeat its argument (#758).
   const names = (word: string) => main().getAllByRole('button', {name: new RegExp(`^${word}`)})

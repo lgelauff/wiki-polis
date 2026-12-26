@@ -56,7 +56,7 @@ def agreement(agree: int, disagree: int, *, floor: int, mark_share: float) -> tu
 
 
 def build_featured_workspace(
-    *, conversation, confirmed, candidates, provenance_by_tid,
+    *, conversation, confirmed, candidates, provenance_by_tid, hidden_tids,
     statement_text_by_tid,
     recommendation: int, self_link: str, lifecycle_link: str,
     agreement_floor: int = 10, agreement_mark_share: float = 0.7,
@@ -79,6 +79,7 @@ def build_featured_workspace(
             'statementId': row.polis_statement_id,
             'text': row.statement_text or statement_text_by_tid.get(row.polis_statement_id),
             'systemSuggested': bool(row.suggested_by_system),
+            'hidden': row.polis_statement_id in hidden_tids,
             'provenance': provenance(row.polis_statement_id),
             'arguments': [{
                 'id': argument.id,

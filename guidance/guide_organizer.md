@@ -223,6 +223,22 @@ arguments. Keep the set focused: the admin panel recommends a target by the topi
 tier — **15** featured statements for a *Medium topic* (the default), 8 for a *Simple
 topic*, 24 for a *Complex topic*. Curation quality drives the argument layer.
 
+### Hiding or removing a featured statement
+
+**Hide** a statement under **Moderation → Statements** to reject it. It disappears
+from Explore, Arguments, the informed vote, preliminary results and both report
+previews. It no longer counts towards participants’ progress. You can still find it
+marked **Hidden** under **Moderation → Featured**. Approve it again to bring it back
+with its arguments and votes.
+
+**Remove** a statement under **Moderation → Featured** if you want to keep it in
+Explore but leave it out of the later rounds. Removing it deletes its arguments.
+
+When you publish, the report leaves out hidden statements. If you hid every
+featured statement, it shows the remaining approved Explore statements alone.
+If Proto cannot check moderation, try publishing again later. A published report
+stays as it was until a site admin regenerates it.
+
 ## 7. Review results and publish (the preliminary-results window)
 
 After you turn on public results (and before you close) there is a **preliminary-results

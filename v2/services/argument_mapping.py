@@ -4,6 +4,7 @@ from sqlalchemy.orm import joinedload
 
 from db import (ARGUMENT_SIDES, Argument, ArgumentSideState, ArgumentVote, Conversation,
                 FeaturedStatement, Participation)
+from services.featured_visibility import visible_featured
 
 
 def _prioritization_complete(*, both_contributions_done: bool, argument_count: int,
@@ -125,7 +126,8 @@ def build_argument_mapping_state(
     }
 
 
-def arguments_all_done(conversation: Conversation, participation: Participation) -> bool:
+def arguments_all_done(conversation: Conversation, participation: Participation, *,
+                       hidden_tids) -> bool:
     """Whether the argument tab would tell this participant ``allDone`` (#519, BB-6):
     every confirmed featured statement has a contribution or skip on both sides, and the
     prioritising that this opens is finished. For the home page's "caught up" pile.
@@ -136,8 +138,7 @@ def arguments_all_done(conversation: Conversation, participation: Participation)
     featured statement, or new arguments that open prioritising, make it False again.
     """
     featured = (
-        FeaturedStatement.query
-        .filter_by(conversation_id=conversation.id, confirmed_by_admin=True)
+        visible_featured(conversation.id, hidden_tids)
         .options(joinedload(FeaturedStatement.arguments))
         .all()
     )
