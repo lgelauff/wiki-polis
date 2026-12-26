@@ -56,6 +56,10 @@ test('"Writing tips" opens a non-modal pop-up with the four tips, and Esc closes
   expect(dialog).not.toHaveAttribute('aria-modal', 'true');
   expect(dialog.querySelectorAll('li')).toHaveLength(4);
   expect(dialog).toHaveFocus();
+  const link = screen.getByRole('link', {name: /conv-tip-guide/});
+  expect(link).toHaveAttribute('href', '/help/statements');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener');
   // The text box is still there and usable beside it.
   expect(box).not.toHaveAttribute('aria-hidden');
   expect(screen.getByRole('button', {name: '(conv-writing-tips)', expanded: true})).toBeInTheDocument();

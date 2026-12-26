@@ -8,26 +8,29 @@ type Feature = components['schemas']['FeaturePreferenceRequest']['feature'];
 
 /** Use the account's stored setting or the server default (#677). Waiting on a preference
  *  never blocks the frame itself. Only change the display once the server confirms the save. */
-export function useFeaturePreference(feature: Feature, csrfToken: string) {
+export function useFeaturePreference(feature: Feature | undefined, csrfToken: string) {
   const client = useQueryClient();
   const options = featurePreferencesQuery();
-  const read = useQuery(options);
-  const preference = read.data?.[feature];
+  const read = useQuery({...options, enabled: feature !== undefined});
+  const preference = feature && read.data?.[feature];
   const enabled = preference?.choice ?? preference?.default;
   const save = useMutation({
-    mutationFn: (next: boolean) => putFeaturePreference({feature, enabled: next}, csrfToken),
-    onSuccess: async (data) => {
+    mutationKey: ['feature-preference', feature],
+    mutationFn: (choice: {feature: Feature; enabled: boolean}) => putFeaturePreference(choice, csrfToken),
+    onSuccess: async (data, choice) => {
       await client.cancelQueries({queryKey: options.queryKey});
-      client.setQueryData(options.queryKey, data);
+      // Another frame may have saved a different feature while this request was in flight.
+      client.setQueryData(options.queryKey, (previous) =>
+        previous ? {...previous, [choice.feature]: data[choice.feature]} : data);
     },
   });
   return {
     enabled,
     saving: save.isPending,
     saveFailed: save.isError,
-    readFailed: read.isError,
+    readFailed: feature !== undefined && read.isError,
     retry: () => { void read.refetch(); },
-    toggle: () => { if (!save.isPending && enabled !== undefined) save.mutate(!enabled); },
+    toggle: () => { if (feature && !save.isPending && enabled !== undefined) save.mutate({feature, enabled: !enabled}); },
   };
 }
 
