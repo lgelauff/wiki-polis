@@ -784,10 +784,12 @@ test.each([
     reads += 1;
     return HttpResponse.json({data: {proposeTip: {default: true, choice: null}}});
   }));
-  serve({...workspace, ...gate}, {...explore, currentStatement: null,
+  serve({...workspace, ...gate}, {...explore, statementChecks: ['question'], currentStatement: null,
     progress: {completed: 12, total: 12, remaining: 0, allDone: true}});
   renderWorkspace('qqx');
   expect(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: '(conv-triad-newstmt-title)'}));
+  expect(await screen.findByRole('textbox', {name: '(conv-triad-newstmt-title)'})).toBeVisible();
   expect(screen.queryByRole('switch')).toBeNull();
   expect(reads).toBe(0);
 });

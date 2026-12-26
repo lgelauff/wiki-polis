@@ -23,7 +23,7 @@ import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
-import {FeatureToggle, useFeaturePreference} from './feature-toggle';
+import {FeatureToggle} from './feature-toggle';
 import {HelpAvailable, HelpCard, nextExploreTip, useHelpPreference, type ExploreTip} from './help-card';
 import {WritingTipsButton, WritingTipsNudge, useWritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
@@ -274,7 +274,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   // Two-step submit (#559 part a): Submit runs the checks first. Nothing noticed: the
   // statement goes straight in. Something noticed: the step shows, with its own Submit.
   const offersChecks = data.statementChecks.length > 0;
-  const checkPreference = useFeaturePreference(offersChecks ? 'statementChecks' : undefined, csrfToken);
+  const checkPreference = useHelpPreference(offersChecks ? 'statementChecks' : undefined, csrfToken);
   const checks = useStatementChecks(slug, csrfToken, data.statementChecks,
     mode === 'suggest' ? data.currentStatement?.id ?? null : null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
