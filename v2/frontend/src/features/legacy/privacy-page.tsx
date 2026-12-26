@@ -32,7 +32,7 @@ export function PrivacyPage() {
             <li>The opinions you submit — your votes, and any statements or arguments. We call these collectively your <em>opinions</em> below.</li>
             <li>If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.</li>
             <li>When you tick the consent box: when you ticked it, and which wording you agreed to.</li>
-            <li>When you turn an optional feature such as writing tips on or off, we save that setting with your account. It follows your Wikimedia account across consultations and devices. An access code keeps its own settings for its consultation. Practice settings belong to the practice guest.</li>
+            <li>When you turn an optional feature such as writing tips on or off, we save that setting with your account. It follows your Wikimedia account across consultations and devices. An access code keeps its own settings for its consultation. Practice settings belong to the practice guest. To study how statement order affects responses, we also record when you change the order of rewordings and which setting you select.</li>
             <li>A notification preference, if you set one (see <em>Email and notifications</em>). The two options are wiki-mail and a message on your Wikimedia talk page.</li>
           </ul>
           <p>We never see or store your email address.</p>

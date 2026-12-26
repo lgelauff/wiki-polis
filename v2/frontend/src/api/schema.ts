@@ -1848,7 +1848,7 @@ export interface components {
         };
         FeaturePreferenceRequest: {
             /** @enum {string} */
-            feature: "writingTips";
+            feature: "writingTips" | "groupRewordings";
             enabled: boolean;
         };
         FeaturePreference: {
@@ -1859,6 +1859,7 @@ export interface components {
         FeaturePreferencesResponse: {
             data: {
                 writingTips: components["schemas"]["FeaturePreference"];
+                groupRewordings: components["schemas"]["FeaturePreference"];
             };
         };
         ReminderSettingsResponse: {
@@ -3504,6 +3505,8 @@ export interface components {
         ExploreStatement: {
             id: number;
             text: string;
+            /** @description Only for a rewording in grouped order. Text of the original, or null if unavailable in the visible deck. */
+            originalStatement?: string | null;
             isMeta: boolean;
             isSeed: boolean;
         };

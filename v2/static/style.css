@@ -1349,6 +1349,22 @@ h3.conv-card-title-wrap {
   text-align: end;
 }
 
+.statement-family-order {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 14px;
+}
+.statement-original {
+  margin-block-end: 1rem;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.statement-original summary { cursor: pointer; }
+.statement-original blockquote { margin: 0.5rem 1rem; }
+
 /* Optional features (#677). Keep the tap target larger than the quiet symbol. */
 .feature-toggle {
   position: relative;

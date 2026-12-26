@@ -4,9 +4,15 @@ Wikimedia accounts carry their choices between consultations. An access-code acc
 belongs to one consultation and a practice guest keeps its own choices for that session.
 """
 
-from db import FeaturePreference, Participant, db
+from db import AuditEvent, FeaturePreference, Participant, db
 
-DEFAULTS = {'writingTips': True}
+GROUP_REWORDINGS = 'groupRewordings'
+DEFAULTS = {'writingTips': True, GROUP_REWORDINGS: False}
+
+
+def is_enabled(account: Participant, feature: str) -> bool:
+    row = db.session.get(FeaturePreference, (account.id, feature))
+    return row.enabled if row else DEFAULTS[feature]
 
 
 def read(account: Participant) -> dict:
@@ -25,6 +31,14 @@ def set_preference(account: Participant, feature: str, enabled: bool) -> dict:
     row = FeaturePreference.query.filter_by(
         participant_id=account.id, feature=feature,
     ).with_for_update().one_or_none()
+    previous = row.enabled if row else DEFAULTS[feature]
+    if feature == GROUP_REWORDINGS and previous != enabled:
+        # Keep the transition atomic with the setting. No consultation, statement,
+        # pseudonym or answer belongs in the participant's order history (#506).
+        db.session.add(AuditEvent(
+            actor_participant_id=account.id, operation='explore.family_order',
+            detail={'mode': 'family' if enabled else 'mixed'},
+        ))
     if row is None:
         row = FeaturePreference(participant_id=account.id, feature=feature)
         db.session.add(row)

@@ -514,6 +514,29 @@ def space_by_family(statements: list[dict], families: dict | None,
     return order
 
 
+def _next_grouped_statement(deck, families, completed_ids):
+    """Anchor a family at its first pinned member, even after that member is answered.
+
+    Provenance arrives in creation order. Look for an original only in this visible
+    non-meta deck, even if a rewording survives its parent's moderation.
+    """
+    rank = {tid: index for index, tid in enumerate(families)}
+    groups = {}
+    for card in deck:
+        tid = card['id']
+        groups.setdefault(families.get(tid, tid), {})[tid] = card
+    for root, members in groups.items():
+        remaining = [tid for tid in members if tid not in completed_ids]
+        if not remaining:
+            continue
+        tid = min(remaining, key=lambda tid: (tid != root, rank.get(tid, 0)))
+        if tid == root:
+            return members[tid]
+        original = members.get(root)
+        return {**members[tid], 'originalStatement': original['text'] if original else None}
+    return None
+
+
 def build_explore_state(
     *,
     statements_payload: dict,
@@ -523,6 +546,7 @@ def build_explore_state(
     new_statement_max: int,
     new_statements_used: int,
     families: dict | None = None,
+    group_rewordings: bool = False,
     recent_answers: list[int] | None = None,
     new_statements_closed: bool = False,
 ) -> dict:
@@ -533,7 +557,8 @@ def build_explore_state(
     Rewordings are not affected.
 
     `families` maps statement id to family root (#504). Without it every statement is its
-    own family and the order is exactly the pin's.
+    own family and the order is exactly the pin's. With `group_rewordings` (#506) its
+    keys must be in creation order. Grouping replaces spacing for the unanswered cards.
 
     `recent_answers` are the statements this participant answered last, oldest first, as the
     app recorded them (p526-1). Only the unanswered statements are spaced, and the window
@@ -544,11 +569,10 @@ def build_explore_state(
     a deck that did not change. For a deck that did not change, the served sequence is the
     same either way.
 
-    Research note (p526-2): the served order is no longer a function of the sha256 pin
-    alone. It is the pin, then family spacing over the provenance (`derived_from_tid`) as it
-    stood at each read, then the participant's own last answers. Rebuilding the exposure
-    order of a participant therefore needs the provenance table as of each read, not only
-    as of the export; nothing extra is logged for that.
+    Research note (p526-2): reconstructing the served order requires the pin, the
+    provenance as it stood at each read, the participant's answers and the order mode
+    at that read. `explore.family_order` logs changes to the mode. Switching applies
+    to the next card, so a change can precede the answer to an already visible card.
     """
     statements = normalise_statements(statements_payload)
     voted = {int(value) for value in participant_payload.get('votes', [])}
@@ -567,21 +591,22 @@ def build_explore_state(
     meta = [statement for statement in statements if statement['isMeta']]
     deck = [statement for statement in statements if not statement['isMeta']]
     lookup = families or {}
-    recent = [statement_id for statement_id in (recent_answers or [])
-              if statement_id in completed_ids]
-    if not recent:
-        recent = [statement['id'] for statement in space_by_family(deck, families)
-                  if statement['id'] in completed_ids]
-    last_roots = [lookup.get(statement_id, statement_id)
-                  for statement_id in recent[-FAMILY_MIN_DISTANCE:]]
-    unanswered = space_by_family(
-        [statement for statement in deck if statement['id'] not in completed_ids],
-        families, last_roots=last_roots,
-    )
-    current = next(
-        (statement for statement in meta if statement['id'] not in completed_ids),
-        unanswered[0] if unanswered else None,
-    )
+    current = next((card for card in meta if card['id'] not in completed_ids), None)
+    if current is None and group_rewordings:
+        current = _next_grouped_statement(deck, lookup, completed_ids)
+    elif current is None:
+        recent = [statement_id for statement_id in (recent_answers or [])
+                  if statement_id in completed_ids]
+        if not recent:
+            recent = [statement['id'] for statement in space_by_family(deck, families)
+                      if statement['id'] in completed_ids]
+        last_roots = [lookup.get(statement_id, statement_id)
+                      for statement_id in recent[-FAMILY_MIN_DISTANCE:]]
+        unanswered = space_by_family(
+            [statement for statement in deck if statement['id'] not in completed_ids],
+            families, last_roots=last_roots,
+        )
+        current = unanswered[0] if unanswered else None
     total = len(statements)
     completed = sum(statement['id'] in completed_ids for statement in statements)
     effective_unlock = min(new_statement_unlock_at, total or new_statement_unlock_at)

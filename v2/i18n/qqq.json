@@ -431,6 +431,8 @@
 	"conv-feature-off": "Shown when hovering over or focusing the switch for an optional feature that is off. $1 is the feature name, such as {{msg-proto|conv-writing-tips}}.",
 	"conv-feature-retry": "Button to try again when a setting could not be loaded. $1 is the feature name, such as {{msg-proto|conv-writing-tips}}.",
 	"conv-feature-save-failed": "Error when a participant turns an optional feature on or off and saving the setting fails.",
+	"conv-group-rewordings": "Label for the switch on Explore that groups a statement and all its rewordings together for voting, starting with the next card.",
+	"conv-vote-rewording": "Note on a voting card in grouped order. When the original is available, this also labels the expandable section containing its text.",
 	"conv-writing-tips": "Button in the statement box that opens a small pop-up with four writing tips (#711); also the title of that pop-up, and the same button after a finding of the statement check and in the line {{msg-proto|conv-tips-nudge}}.",
 	"conv-tips-one-claim": "One of four writing tips shown in the statement box. A statement is a short claim that others answer with Agree, Disagree or Pass.",
 	"conv-tips-neutral": "One of four writing tips shown in the statement box.\n\nSee also:\n* {{msg-proto|conv-tips-one-claim}}",

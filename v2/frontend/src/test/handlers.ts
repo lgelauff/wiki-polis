@@ -405,7 +405,7 @@ export const handlers = [
   ),
   http.get(
     new URL('/api/v1/feature-preferences', globalThis.location.origin).toString(),
-    () => HttpResponse.json({data: {writingTips: {default: true, choice: null}}}),
+    () => HttpResponse.json({data: {groupRewordings: {default: false, choice: null}, writingTips: {default: true, choice: null}}}),
   ),
   http.get(
     new URL('/api/v1/session', globalThis.location.origin).toString(),

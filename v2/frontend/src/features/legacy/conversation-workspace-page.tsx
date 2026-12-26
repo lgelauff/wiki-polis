@@ -397,7 +397,7 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
   /** False for a meta statement: it is the organizer's wording and cannot be reworded (#415). */
   canSuggest: boolean;
   onSuggest: () => void;
-  onNext: () => void;
+  onNext: (() => void) | undefined;
   onNew: () => void;
 }) {
   const msg = useMessage();
@@ -417,7 +417,7 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>
           <span>{msg('conv-triad-suggest-title')}</span>
         </button>}
-        {!allDone && <button type="button" className="v2-next-btn v2-next-btn--primary" id="triad-next" onClick={onNext}>
+        {!allDone && <button type="button" className="v2-next-btn v2-next-btn--primary" id="triad-next" aria-disabled={!onNext} onClick={onNext}>
           <span>{msg('conv-triad-next-title')}</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
         </button>}
@@ -438,6 +438,8 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
 function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: string; accessLost: boolean}) {
   const msg = useMessage();
   const {data, refetch} = useSuspenseQuery(exploreStateQuery(slug));
+  const order = useFeaturePreference('groupRewordings', csrfToken);
+  const original = data.currentStatement?.originalStatement;
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
@@ -549,7 +551,10 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     <div className="voting-col">
       <div id="particiapi-client" aria-busy={loadingNext}>
         <Progress progress={progress} />
-        <p className="sr-only" id="statement-live" role="status" aria-live="polite">{data.currentStatement?.text}</p>
+        <p className="sr-only" id="statement-live" role="status" aria-live="polite">
+          {original !== undefined && <>{msg('conv-vote-rewording')}. </>}
+          {data.currentStatement?.text}
+        </p>
         {!allDone && data.currentStatement && (
           <div className="statement-card" id="statement-card">
             <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
@@ -562,6 +567,13 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
             {/* The response takes the vote buttons' place (#503), which keep their height
                 under it, unseen and unreachable: the row below never lands where a vote
                 button was, so a double click cannot go on by accident (#505). */}
+            {original === null && <p className="muted">{msg('conv-vote-rewording')}</p>}
+            {original && (
+              <details key={data.currentStatement.id} className="statement-original">
+                <summary>{msg('conv-vote-rewording')}</summary>
+                <blockquote dir="auto">{original}</blockquote>
+              </details>
+            )}
             <div className={`vote-band${receipt ? ' vote-band--voted' : ''}`}>
               {receipt
                 ? <div className="vote-band-buttons" aria-hidden="true" inert><VoteChoices disabled focus={false} onVote={() => undefined} /></div>
@@ -576,7 +588,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
           </div>
         )}
 
-        {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}
+        {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={order.saving ? undefined : () => void next()} onNew={() => setComposer('new')} />}
         {rowShown && receipt && !accessLost && (
           <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
             csrfToken={csrfToken} disabled={loadingNext} />
@@ -585,7 +597,14 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">
             <span className="check-pill">✓</span><span className="propose-submitted-label">{msg('conv-proposed')}</span>
-            <button type="button" className="propose-next-btn" onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
+            <button type="button" className="propose-next-btn" disabled={order.saving} onClick={next}>{msg('conv-propose-next')} <span className="dir-glyph" aria-hidden="true">→</span></button>
+          </div>
+        )}
+        {!allDone && !accessLost && (
+          <div className="statement-family-order" aria-busy={order.saving}>
+            <span>{msg('conv-group-rewordings')}</span>
+            <FeatureToggle name={msg('conv-group-rewordings')} preference={order} disabled={loadingNext} />
+            {order.saveFailed && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
           </div>
         )}
         {allDone && (

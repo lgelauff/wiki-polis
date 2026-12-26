@@ -720,12 +720,44 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
 
 const PREFERENCES_URL = new URL('/api/v1/feature-preferences', globalThis.location.origin).toString();
 
+test('grouping rewordings takes effect on Next and lets readers disclose the original', async () => {
+  serve(workspace);
+  const writes: unknown[] = [];
+  server.use(http.put(PREFERENCES_URL, async ({request}) => {
+    writes.push(await request.json());
+    return HttpResponse.json({data: {
+      writingTips: {default: true, choice: null},
+      groupRewordings: {default: false, choice: true},
+    }});
+  }));
+  renderWorkspace();
+  const toggle = await screen.findByRole('switch', {name: 'Show rewordings together', checked: false},
+    {timeout: FIRST_RENDER_WAIT});
+  const original = explore.currentStatement!.text;
+  const next = {id: 14, text: 'Invest in shared tooling.', originalStatement: original, isMeta: false, isSeed: false};
+  server.use(http.get(EXPLORE_URL, () => HttpResponse.json({data: {...explore, currentStatement: next}})));
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle).toBeChecked());
+  expect(writes).toEqual([{feature: 'groupRewordings', enabled: true}]);
+  expect(screen.getByText(original, {selector: '#statement-text'})).toBeVisible();
+  expect(screen.queryByText(next.text)).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', {name: 'Agree'}));
+  fireEvent.click(await screen.findByRole('button', {name: /Next statement/}));
+  await waitFor(() => expect(document.getElementById('statement-text')).toHaveTextContent(next.text));
+  const note = 'Rewording of an earlier statement';
+  expect(document.getElementById('statement-live')).toHaveTextContent(note);
+  expect(screen.getByText(original)).not.toBeVisible();
+  fireEvent.click(screen.getByText(note, {selector: 'summary'}));
+  expect(screen.getByText(original)).toBeVisible();
+});
+
 test('the writing tips switch keeps the draft and checks intact and sends only the chosen setting', async () => {
   const calls: unknown[] = [];
   server.use(http.put(PREFERENCES_URL, async ({request}) => {
     const body = await request.json() as {enabled: boolean};
     calls.push({body, token: request.headers.get('X-CSRFToken')});
-    return HttpResponse.json({data: {writingTips: {default: true, choice: body.enabled}}});
+    return HttpResponse.json({data: {groupRewordings: {default: false, choice: null}, writingTips: {default: true, choice: body.enabled}}});
   }));
   const {field, heading, posted} = await openCheckStep({neutral: {noticed: true}});
   const toggle = await screen.findByRole('switch', {name: '(conv-writing-tips)', checked: true});
@@ -754,12 +786,12 @@ test('the writing tips switch keeps the draft and checks intact and sends only t
 test('the rewording box respects a stored opt-out and a failed save leaves the switch off', async () => {
   serve(workspace);
   server.use(
-    http.get(PREFERENCES_URL, () => HttpResponse.json({data: {writingTips: {default: true, choice: false}}})),
+    http.get(PREFERENCES_URL, () => HttpResponse.json({data: {groupRewordings: {default: false, choice: null}, writingTips: {default: true, choice: false}}})),
     http.put(PREFERENCES_URL, () => HttpResponse.json({error: {code: 'rate_limited', message: 'x'}}, {status: 429})),
   );
   renderWorkspace('qqx');
   fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: FIRST_RENDER_WAIT}));
-  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByRole('switch', {name: '(conv-writing-tips)'})).toBeNull();
   fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'}));
   const toggle = await screen.findByRole('switch', {name: '(conv-writing-tips)', checked: false});
   const field = screen.getByRole('textbox', {name: '(conv-triad-suggest-title)'});

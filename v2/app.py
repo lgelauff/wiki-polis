@@ -3335,6 +3335,7 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
                            participation: Participation, gateway: ExploreGateway) -> dict:
     statements, upstream_participant = gateway.read(conv.polis_id)
     config = conv.argument_vote_data or {}
+    grouped = feature_preferences.is_enabled(participant, feature_preferences.GROUP_REWORDINGS)
     projection = build_explore_state(
         statements_payload=statements,
         participant_payload=upstream_participant,
@@ -3342,7 +3343,8 @@ def _explore_state_payload(conv: Conversation, participant: Participant,
         new_statement_unlock_at=int(config.get('new_stmt_unlock_at', 10)),
         new_statement_max=int(config.get('new_stmt_max', 3)),
         new_statements_used=len(participation.new_stmt_ids or []),
-        families=_statement_family_roots(conv.id),
+        families=_statement_family_roots(conv.id, in_creation_order=grouped),
+        group_rewordings=grouped,
         recent_answers=_explore_recent_answers(conv),
         new_statements_closed=bool(conv.new_statements_closed),
     )
@@ -8117,13 +8119,14 @@ def _provenance_map(conv_id, tids):
     return {r.polis_statement_id: r for r in rows}
 
 
-def _parent_map(conv_id):
+def _parent_map(conv_id, *, in_creation_order=False):
     """{tid: derived_from_tid} for the whole conversation, in one two-column query."""
     rows = (db.session.query(StatementProvenance.polis_statement_id,
                              StatementProvenance.derived_from_tid)
-            .filter(StatementProvenance.conversation_id == conv_id)
-            .all())
-    return {tid: parent for tid, parent in rows}
+            .filter(StatementProvenance.conversation_id == conv_id))
+    if in_creation_order:
+        rows = rows.order_by(StatementProvenance.created_at, StatementProvenance.id)
+    return dict(rows.all())
 
 
 def _family_roots(by_tid):
@@ -8178,14 +8181,17 @@ def _lineage_group(conv_id, tid):
     return chain
 
 
-def _statement_family_roots(conv_id):
+def _statement_family_roots(conv_id, *, in_creation_order=False):
     """{statement_id: family_root} for one conversation, from one provenance query (#504).
 
     Every statement that has a provenance row; the walk is the same cycle-safe one as
     :func:`_lineage_group`, over the map it reads for the conversation. Statements with no
     row are their own root and simply stay out of the map.
     """
-    return _family_roots(_parent_map(conv_id))
+    parents = _parent_map(conv_id, in_creation_order=in_creation_order)
+    roots = _family_roots(parents)
+    # The walk can visit a parent before its own turn. Restore creation order for #506.
+    return {tid: roots[tid] for tid in parents} if in_creation_order else roots
 
 
 def _register_branded_error_pages(app) -> None:

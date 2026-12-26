@@ -432,6 +432,8 @@
     "conv-feature-off": "$1 (off)",
     "conv-feature-retry": "Reload setting for $1",
     "conv-feature-save-failed": "Your setting could not be saved. Try again.",
+    "conv-group-rewordings": "Show rewordings together",
+    "conv-vote-rewording": "Rewording of an earlier statement",
     "conv-writing-tips": "Writing tips",
     "conv-tips-one-claim": "Make one claim. If you want to say two things, write two statements.",
     "conv-tips-neutral": "Use neutral wording: describe the claim without arguing for or against it.",

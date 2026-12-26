@@ -19,7 +19,10 @@ def _assert_tips(response, choice):
     assert response.status_code == 200
     assert response.headers['Cache-Control'] == 'no-store'
     assert 'Cookie' in response.vary
-    assert response.get_json() == {'data': {'writingTips': {'default': True, 'choice': choice}}}
+    assert response.get_json() == {'data': {
+        'writingTips': {'default': True, 'choice': choice},
+        'groupRewordings': {'default': False, 'choice': None},
+    }}
 
 
 def test_choices_follow_the_account_across_sessions(app, auth_client, participant, admin_participant):
@@ -104,3 +107,24 @@ def test_migration_adds_only_account_preferences_and_cascades_on_deletion():
             migration.downgrade()
             assert sa.inspect(connection).get_table_names() == ['participants']
             assert connection.exec_driver_sql('SELECT id FROM participants').scalar_one() == 2
+
+
+def test_order_audit_records_only_changes_and_follows_account(app, auth_client, participant):
+    _assert_tips(auth_client.put(URL, json=OFF), False)
+    for enabled in (False, True, True):
+        response = auth_client.put(URL, json={'feature': 'groupRewordings', 'enabled': enabled})
+        assert response.get_json()['data']['groupRewordings']['choice'] is enabled
+    other = app.test_client()
+    g.pop('participant', None)
+    login(other, participant.mw_username)
+    assert other.get(URL).get_json()['data'] == {
+        'writingTips': {'default': True, 'choice': False},
+        'groupRewordings': {'default': False, 'choice': True},
+    }
+    assert other.put(URL, json={'feature': 'groupRewordings', 'enabled': False}).status_code == 200
+    history = AuditEvent.query.order_by(AuditEvent.id).all()
+    assert [row.detail for row in history] == [{'mode': 'family'}, {'mode': 'mixed'}]
+    for row in history:
+        assert row.operation == 'explore.family_order'
+        assert row.actor_participant_id == participant.id and row.ts
+        assert row.conversation_id is None and row.target_id is None
