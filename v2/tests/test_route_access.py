@@ -1,7 +1,10 @@
 """Who may call which route: one table, checked against the app's url_map (#551).
 
 `ROUTE_ACCESS` gives every ``(method, rule)`` the app registers one access rule, taken
-from `docs/route_authorization_matrix.md` and checked against the code. Four tests use it:
+from `docs/route_authorization_matrix.md` and checked against the code. The tests check the following:
+
+* `test_matrix_matches_access_rules` checks the documented method, path and class of
+  every route, including the conditionally registered routes.
 
 * `test_every_route_has_an_access_rule` fails when the app registers a route the table
   does not place, or the table names a route the app no longer has, so a new route
@@ -59,6 +62,7 @@ a role on it, like anyone else (Q83, Q110).
 """
 
 import re
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -103,7 +107,7 @@ ROUTE_ACCESS = {
     ('GET', '/app'): PUBLIC,
     ('GET', '/app/<path:spa_path>'): PUBLIC,
     ('GET', '/static/<path:filename>'): PUBLIC,
-    ('POST', '/logout'): LOGIN_REQUIRED,
+    ('POST', '/logout'): PUBLIC,  # CSRF-protected even for a signed-out caller (#511).
 
     # Site-wide admin acts.
     ('GET', _ADMIN): SITE_ADMIN,
@@ -393,6 +397,24 @@ def _restricted(rule):
 
 
 RESTRICTED = sorted(key for key, rule in ROUTE_ACCESS.items() if _restricted(rule))
+
+
+def test_matrix_matches_access_rules():
+    """Each route must have one row, with the same access class as the executable table."""
+    matrix = Path(__file__).resolve().parents[1] / 'docs' / 'route_authorization_matrix.md'
+    documented = {}
+    for number, line in enumerate(matrix.read_text(encoding='utf-8').splitlines(), start=1):
+        if not line.lstrip().startswith('|'):
+            continue
+        _, path, *columns = (cell.strip() for cell in line.split('|'))
+        if not path.strip('`').startswith('/'):
+            continue
+        method, access, *_ = columns
+        key = (method, path.strip('`'))
+        assert key not in documented, f'{matrix.name}:{number}: duplicate row for {key}'
+        documented[key] = access
+
+    assert documented == {**ROUTE_ACCESS, **CONDITIONAL_ROUTES}
 
 
 def test_every_route_has_an_access_rule(app):

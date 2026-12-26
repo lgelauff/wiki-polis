@@ -1,14 +1,10 @@
 # Route authorization matrix
 
-> **Class: tracks-code reference.** Verified against `69f582e` (2026-12-20): every row was
-> compared with `ROUTE_ACCESS` in `tests/test_route_access.py`, and the rows added then were
-> read against the app-layer function each endpoint delegates to. References cite the
-> function or symbol in `app.py` by name, not by line, since line numbers drift with every
-> edit.
->
-> **Checked in CI:** `tests/test_route_access.py` (#551) holds the same rules as a table
-> and fails on a route in `app.url_map` it cannot place, so drift in the routes is a red
-> build. This file is still hand-maintained: keep its rows in step with that table.
+> **Class: tracks-code reference.** Cite helpers by name so references survive edits.
+> The Class column gives the access rule from `tests/test_route_access.py` (#551).
+> CI compares each method, Flask rule and class with the tables in that test, including
+> conditional routes. The remaining columns describe exceptions and finer checks that
+> need human review.
 
 This is the security reference for reviewing route additions and authorization
 changes. Which admin page lives at which address, and what each role sees
@@ -29,7 +25,7 @@ three kinds of thing, and only two of them carry an authorization decision:
    and the `spa_shell` view. The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
    `request.host` on purpose, so `TRUSTED_HOSTS` validation still applies.
-2. **The JSON API.** All 90 `/api/v1/*` routes. This is where authorization actually
+2. **The JSON API.** All `/api/v1/*` routes. This is where authorization actually
    happens. `v2/api/v1.py` and `v2/api/admin_routes.py` are **thin adapters**: they
    validate the request body and translate exceptions into the error envelope, and they
    contain no authorization logic at all. Every decision is made by the app-layer
@@ -95,41 +91,41 @@ on those routes — send a schema-valid body when sweeping.
 
 ## Participant API — `/api/v1/conversations/*`
 
-24 routes. All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
+All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
 (`csrf` in `app.py`), and the SPA passes the token it reads from `GET /api/v1/session`.
 
-| Route | Method | Authorization | Enforced by |
-|---|---|---|---|
-| `/api/v1/conversations` | GET | public; personalised when logged in | `_conversation_lane_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/about` | GET | conversation access policy before close, except that the consultation's own moderators and organizers (a role on this consultation) open it even when the policy would not admit them (a site admin without one does not); figures require participation; the moderation-log count requires participation or a moderator or organizer role on this consultation (a site admin without one does not get it). After close everyone can read the round participation totals | `_conversation_about_api_payload` |
-| `/api/v1/conversations/<slug>/workspace` | GET | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/moderation-log` | GET | before close: staff of the consultation (its moderators and organizers; a site admin only with a role on it) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay). Statement rows never name the author; their text is shown to staff for every statement and to everyone else only while the statement is approved | `_moderation_log_api_payload` |
-| `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/participation-entry` | GET | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/participation` | POST | conversation access policy; runs the join-eligibility check, which on a wiki-based consultation reuses the access check's verdict and on any other checks no policy (#406 part b). Rate-limited 10/min | `_join_conversation_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/practice-consent` | POST | logged-in caller + conversation access policy, and 409 until the caller has a participation (opened a practice consultation, or joined). Records the consent tick once on a participation without a consent record (#518, Q73). Rate-limited 10/min | `_practice_consent_api_payload` |
-| `/api/v1/conversations/<slug>/results` | GET | conversation access policy and participation before close; 409 until informed voting ends. Public report after close, with full view for participants, organizers and site admins. The reader's own answers are marked only for someone who joined (the participation of the session's account), never for a role alone, and for nobody while the report excludes any participant. The table of two statements (`answerPairs`) is in the full view only, and only when at least 25 people took part in the informed opinion round. The flows of who changed their response (`answerChanges`) are in every final report after close, for every reader, signed in or not: aggregate counts, each statement withheld below 10 people in both rounds, otherwise exact (the page shows a move of 1 to 4 people as "fewer than 5", a display choice); never in the preliminary results or the preview. The reader's own two answers (`personalDelta`) only in a joined reader's own response. After close the payload carries the meta statements per opinion group for organizers and site admins only (`_can_organize`); every other response leaves that key out. After close it is served from the copy stored at publication (#759), the same rules applied per request: organizers' copy for organizers and site admins, the same without the per-group table for participants, the public copy for everyone else; own answers, pseudonym and reveal state added per request, never stored | `_results_report_api_payload`, `_stored_report_payload` |
-| `/api/v1/conversations/<slug>/results/regeneration` | POST | **global admin only** (#759; 401 signed out, 403 otherwise, organizers too), checked before the 404; 409 while the report is not published. Rebuilds the stored published report from today's moderation and data, replaces the copy, one audit row `report.regenerate` (ids only), listed in the public moderation log. Adds a new version; the earlier ones stay as an archive (site admins only). Rate-limited 10/min | `_regenerate_results_report_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/results/versions/<int:version_id>` | GET | **global admin only** (#759; 401 signed out, 403 otherwise), checked before the 404. One stored version of the published report, the organizers' copy, read as a site admin who did not join; earlier (archived) versions are served to nobody else. Rate-limited 60/min | `_results_report_version_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/intermediate-results` | GET | conversation access policy and participation after Explore ends and before close | `_intermediate_results_api_payload` |
-| `/api/v1/conversations/<slug>/flags` | POST | logged-in participant + access policy + joined, flags open, not banned. Category must be in the allowlist; the note is HTML-stripped and cut to 1000 characters | `_submit_content_flag_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/identity-reveal` | GET | conversation access policy + logged-in participant who joined; 409 until the conversation is closed | `_identity_reveal_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/identity-reveal` | POST | as the GET, plus: body must be exactly `{"confirm": true}`, accepted only while the reveal window is open, rate-limited 5/min | `_reveal_identity_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/explore` | GET | participation + explore phase open | `_explore_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | PUT | participation + explore phase open | `_explore_vote_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/statement-checks/<criterion>` | POST | participation + explore phase open, as for a statement; 1–280 characters; a criterion that does not run for the consultation's language is 404, and `similar` is 404 while both similarity thresholds are 0; `similar` returns the text of an approved or waiting statement (owner B9-7), without saying which, never a rejected one; nothing is stored or logged | `_statement_check_api_payload` |
-| `/api/v1/conversations/<slug>/statements` | POST | participation + explore phase open; 1–280 characters; per-participant quota (`new_stmt_max`, default 3) | `_statement_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/arguments` | GET | participation + argument phase open | `_argument_mapping_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | POST | participation + argument phase open | `_submit_argument_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/contributions/<side>/skip` | PUT | participation + argument phase open | `_skip_argument_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | PUT | participation + argument phase open; the argument must not be hidden, and the per-side contribution gate and priority budget apply | `_set_argument_priority_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/informed-voting` | GET | participation + informed-voting phase open | `_informed_voting_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py) |
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/conversations` | GET | public | public; personalised when logged in | `_conversation_lane_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/about` | GET | reader | conversation access policy before close, except that the consultation's own moderators and organizers (a role on this consultation) open it even when the policy would not admit them (a site admin without one does not); figures require participation; the moderation-log count requires participation or a moderator or organizer role on this consultation (a site admin without one does not get it). After close everyone can read the round participation totals | `_conversation_about_api_payload` |
+| `/api/v1/conversations/<slug>/workspace` | GET | participant | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/moderation-log` | GET | participant | before close: staff of the consultation (its moderators and organizers; a site admin only with a role on it) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay). Statement rows never name the author; their text is shown to staff for every statement and to everyone else only while the statement is approved | `_moderation_log_api_payload` |
+| `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | participant | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/participation-entry` | GET | signed in | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | signed in | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/participation` | POST | participant | conversation access policy; runs the join-eligibility check, which on a wiki-based consultation reuses the access check's verdict and on any other checks no policy (#406 part b). Rate-limited 10/min | `_join_conversation_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/practice-consent` | POST | participant | logged-in caller + conversation access policy, and 409 until the caller has a participation (opened a practice consultation, or joined). Records the consent tick once on a participation without a consent record (#518, Q73). Rate-limited 10/min | `_practice_consent_api_payload` |
+| `/api/v1/conversations/<slug>/results` | GET | participant | conversation access policy and participation before close; 409 until informed voting ends. Public report after close, with full view for participants, organizers and site admins. The reader's own answers are marked only for someone who joined (the participation of the session's account), never for a role alone, and for nobody while the report excludes any participant. The table of two statements (`answerPairs`) is in the full view only, and only when at least 25 people took part in the informed opinion round. The flows of who changed their response (`answerChanges`) are in every final report after close, for every reader, signed in or not: aggregate counts, each statement withheld below 10 people in both rounds, otherwise exact (the page shows a move of 1 to 4 people as "fewer than 5", a display choice); never in the preliminary results or the preview. The reader's own two answers (`personalDelta`) only in a joined reader's own response. After close the payload carries the meta statements per opinion group for organizers and site admins only (`_can_organize`); every other response leaves that key out. After close it is served from the copy stored at publication (#759), the same rules applied per request: organizers' copy for organizers and site admins, the same without the per-group table for participants, the public copy for everyone else; own answers, pseudonym and reveal state added per request, never stored | `_results_report_api_payload`, `_stored_report_payload` |
+| `/api/v1/conversations/<slug>/results/regeneration` | POST | site admin | **global admin only** (#759; 401 signed out, 403 otherwise, organizers too), checked before the 404; 409 while the report is not published. Rebuilds the stored published report from today's moderation and data, replaces the copy, one audit row `report.regenerate` (ids only), listed in the public moderation log. Adds a new version; the earlier ones stay as an archive (site admins only). Rate-limited 10/min | `_regenerate_results_report_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/results/versions/<int:version_id>` | GET | site admin | **global admin only** (#759; 401 signed out, 403 otherwise), checked before the 404. One stored version of the published report, the organizers' copy, read as a site admin who did not join; earlier (archived) versions are served to nobody else. Rate-limited 60/min | `_results_report_version_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/intermediate-results` | GET | participant | conversation access policy and participation after Explore ends and before close | `_intermediate_results_api_payload` |
+| `/api/v1/conversations/<slug>/flags` | POST | participant | logged-in participant + access policy + joined, flags open, not banned. Category must be in the allowlist; the note is HTML-stripped and cut to 1000 characters | `_submit_content_flag_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/identity-reveal` | GET | participant | conversation access policy + logged-in participant who joined; 409 until the conversation is closed | `_identity_reveal_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/identity-reveal` | POST | participant | as the GET, plus: body must be exactly `{"confirm": true}`, accepted only while the reveal window is open, rate-limited 5/min | `_reveal_identity_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/explore` | GET | participant | participation + explore phase open | `_explore_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/statements/<int:statement_id>/vote` | PUT | participant | participation + explore phase open | `_explore_vote_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/statement-checks/<criterion>` | POST | participant | participation + explore phase open, as for a statement; 1–280 characters; a criterion that does not run for the consultation's language is 404, and `similar` is 404 while both similarity thresholds are 0; `similar` returns the text of an approved or waiting statement (owner B9-7), without saying which, never a rejected one; nothing is stored or logged | `_statement_check_api_payload` |
+| `/api/v1/conversations/<slug>/statements` | POST | participant | participation + explore phase open; 1–280 characters; per-participant quota (`new_stmt_max`, default 3) | `_statement_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/arguments` | GET | participant | participation + argument phase open | `_argument_mapping_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/arguments` | POST | participant | participation + argument phase open | `_submit_argument_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/contributions/<side>/skip` | PUT | participant | participation + argument phase open | `_skip_argument_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/arguments/<int:argument_id>/priority` | PUT | participant | participation + argument phase open; the argument must not be hidden, and the per-side contribution gate and priority budget apply | `_set_argument_priority_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/informed-voting` | GET | participant | participation + informed-voting phase open | `_informed_voting_api_payload` (app.py) |
+| `/api/v1/conversations/<slug>/featured-statements/<int:featured_statement_id>/informed-vote` | PUT | participant | participation + informed-voting phase open | `_informed_vote_api_payload` (app.py) |
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
 `/api/v1/openapi.json` — are listed under "Public routes" below, with the two access-code
-routes. 24 + 3 + 2 (public) + 3 (own account) + 58 (admin) = the 90 `/api/v1/*` routes.
+routes.
 
 ---
 
@@ -141,32 +137,32 @@ write. No route takes a participant or participation id: the consultation is nam
 slug and the participation is looked up for the signed-in caller only, so another person's
 choices can be neither read nor changed. Nothing is recorded about who changed what (no
 audit row). Nobody but the person sees their choices, with one exception: the super-admin
-staff dry run (`/api/v1/admin/conversations/<id>/reminder-dry-run` and `-dry-runs`) shows
+staff dry run (`/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-run` and `-dry-runs`) shows
 staff members' own choices for the message type it is run for, as it did before per channel;
 its counts cover only the message types that are due. Organizers and moderators see none.
 Whether a person's wiki-mail is paused (#579) is shown to that person only, in the GET
 below; no staff route or view reads it.
 
 A second exception, for site admins only (#323): the download of who agreed to updates for
-one consultation (`/api/v1/admin/conversations/<id>/updates-download` and `-downloads`, in
+one consultation (`/api/v1/admin/conversations/<int:conversation_id>/updates-download` and `-downloads`, in
 the admin table below) lists, by username, the accounts that have every message type ticked
 on a channel for that consultation. It never shows which types a person ticked, and never a
 pseudonym.
 
-| Route | Method | Authorization | Enforced by |
-|---|---|---|---|
-| `/api/v1/reminder-settings` | GET | signed in with a Wikimedia account (401 signed out; 403 `forbidden` for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
-| `/api/v1/reminder-settings/<slug>` | PUT | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |
-| `/api/v1/reminder-mail-check` | POST | as the GET. "Check again" for the caller's own paused wiki-mail (#580): the route takes no id, no name and no body, so the account asked about is always the caller's own. A wiki is asked only while the caller is paused. The pause ends only when a wiki answers that the account can receive wiki-mail; any other answer, an error, or no bot login configured leaves it. The answer is one word (`not_paused`, `resumed`, `still_paused`, `check_failed`). Nothing is posted, mailed or recorded, and no state row is created. Refused under maintenance mode like every write. Rate-limited 3/min | `_reminder_mail_check_api_payload` → `reminder_mail_check.check_again` |
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/reminder-settings` | GET | own account | signed in with a Wikimedia account (401 signed out; 403 for an access-code or practice account, which gets no reminders). Lists only the consultations the caller joined, without practice consultations; no pseudonym, no username. `mailPaused` says whether the caller's own wiki-mail is paused (#580). Rate-limited 120/min | `_reminder_settings_api_payload` |
+| `/api/v1/reminder-settings/<slug>` | PUT | own account | as the GET. The body gives true or false for every channel and message type. 404 when the caller has no participation in a consultation with that slug: "no such consultation" and "not joined" answer alike. No consultation access check: a person who lost access can still stop their reminders. Refused under maintenance mode like every write. Rate-limited 30/min | `_set_reminder_settings_api_payload` → `reminder_settings.own_participation` |
+| `/api/v1/reminder-mail-check` | POST | own account | as the GET. "Check again" for the caller's own paused wiki-mail (#580): the route takes no id, no name and no body, so the account asked about is always the caller's own. A wiki is asked only while the caller is paused. The pause ends only when a wiki answers that the account can receive wiki-mail; any other answer, an error, or no bot login configured leaves it. The answer is one word (`not_paused`, `resumed`, `still_paused`, `check_failed`). Nothing is posted, mailed or recorded, and no state row is created. Refused under maintenance mode like every write. Rate-limited 3/min | `_reminder_mail_check_api_payload` → `reminder_mail_check.check_again` |
 
 ---
 
 ## Admin API — `/api/v1/admin/*`
 
-58 routes. Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
+Note the tiering: this is **not** a flat "admin" surface. Site-wide acts are
 global-admin-only, except two reads: the admin home (any role in at least one consultation)
 and the eligibility policies (organizer of at least one). Conversation-scoped acts are
-moderator-or-better, and 17 routes are organizer-or-better: moving the phase on and
+moderator-or-better, and some routes are organizer-or-better: moving the phase on and
 scheduling that move, recommendation tier, reminder channels, closing new statements,
 settings, statement-moderation policy, Phase 6 initialization, adding or removing
 invitations, the five access-code writes, publishing the final report (early or at the end)
@@ -187,92 +183,91 @@ Nothing prevents the last app-granted site admin from being removed (two app-gra
 admins can remove each other). The way back in is the `admin-users` secret (`ADMIN_USERS`):
 a username named there is a site admin regardless of the database, and the app cannot remove it.
 
-| Route | Method | Authorization | Enforced by |
-|---|---|---|---|
-| `/api/v1/admin` | GET | **global admin only** | `_admin_catalog_api_payload` (app.py) |
-| `/api/v1/admin/home` | GET | a role in at least one consultation, or global admin (401 signed out or a practice session, 403 signed in without either). Lists only the caller's own consultations, with role, status and open flags; a site admin without a role gets an empty list | `_admin_home_api_payload` (app.py) |
-| `/api/v1/admin/conversations` | POST | **global admin only**; `eligibilityEventId` and `eligibilityLabel` are ignored (a new consultation is never wiki-based, #406 part b) | `_create_admin_conversation_api_payload` (app.py) |
-| `/api/v1/admin/global-admin-grants` | POST | **global admin only**; a username set in the server configuration (`ADMIN_USERS`, the `admin-users` secret) is refused with 409 `already_configured_site_admin`, nothing granted, no audit row | `_grant_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
-| `/api/v1/admin/global-admins/<int:participant_id>` | PUT | **global admin only**; refused with 409, nothing changed, no audit row: removing a site admin set in the server configuration (`configured_site_admin_protected`, checked first), removing the caller's own access (`own_site_admin_protected`), or granting a configured username (`already_configured_site_admin`) | `_set_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
-| `/api/v1/admin/reminder-test` | GET | **global admin only** (#577). The wikis, the configured test accounts and whether each channel's bot login is set; never a credential | `_reminder_test_api_payload` (app.py) |
-| `/api/v1/admin/reminder-test-sends` | POST | **global admin only**, as the GET. Sends one test message from the bot, only to a configured test account, on a wiki and channel the bot knows (400 otherwise). Rate-limited 6/min. One audit row per request, never the recipient's name | `_send_reminder_test_api_payload`, `_run_reminder_test` (app.py) |
-| `/api/v1/admin/conversations/<id>` | DELETE | **global admin only**; deletes only when Polis reports zero valid votes (`delete_empty_conversation`), otherwise refuses | `_delete_admin_conversation_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/termination` | GET | **global admin only** | `_admin_termination_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/pause` | PUT | **global admin only** | `_set_admin_pause_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/archive` | PUT | **global admin only** | `_set_admin_archive_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/schedule` | PUT | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/phases` | PUT | **global admin only** | `_set_admin_phases_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/publication` | POST | conversation **organizer** or global admin, early (`phaseRoute`) or at the end (owner, 2026-12-20) | `_publish_admin_report_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/report-preview` | GET | conversation **organizer** or global admin (owner, 2026-12-20); refused before the 404, so an unknown id is 404 for a global admin only. The conversation access check is skipped on purpose (it has no site-admin exception); the organizer check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/phase` | PUT | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py) |
-| `/api/v1/admin/eligibility-policies` | GET | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/recommendation-tier` | PUT | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/reminder-channels` | PUT | conversation **organizer** or global admin | `_update_admin_reminder_channels_api_payload` |
-| `/api/v1/admin/conversations/<id>/new-statements` | PUT | conversation **organizer** or global admin | `_update_admin_new_statements_closed_api_payload` |
-| `/api/v1/admin/conversations/<id>/settings` | PUT | conversation **organizer** or global admin; moving a consultation into or out of the Practice Environment (`demo`) is global-admin only ; `eligibilityEventId` must be on canivote's policy list or be the stored id unchanged (#530), and is cleared unless the gating type is `wiki_based` (or a legacy gated row has none yet) (#406 part b) | `_update_admin_settings_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/settings` | GET | moderator or global admin | `_admin_settings_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>` | GET | moderator or global admin | `_admin_lifecycle_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/roles` | GET | moderator or global admin; role grant/revoke is global-admin only | `_admin_role_roster_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/roles/<int:participant_id>` | PUT | **global admin only** (checked after the moderator check, so a site admin without a role passes) | `_replace_admin_roles_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/participants` | GET | moderator or global admin | `_admin_participant_roster_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/participants/<int:participant_id>/access` | PUT | moderator or global admin | `_set_admin_participant_access_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/invitations` | GET | moderator or global admin; a moderator reads the roster with `capabilities.manageInvitations=false` (adding and removing invitations is organizer-only) | `_admin_invitation_roster_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/invitations` | PUT | conversation **organizer** or global admin | `_add_admin_invitations_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/invitations/<int:invite_id>` | DELETE | conversation **organizer** or global admin | `_remove_admin_invitation_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/access-code-batches` | GET | moderator or global admin; counts per batch, never a code. A moderator reads them with `capabilities.manage=false` (making, importing and withdrawing codes is organizer-only) | `_admin_access_code_batches_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/access-code-batches` | POST | conversation **organizer** or global admin; the answer holds the new codes, and no later answer does | `_generate_admin_access_codes_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/access-code-imports` | POST | conversation **organizer** or global admin; the body holds the codes, the answer lists only lines that were not saved | `_import_admin_access_codes_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/access-code-batches/<int:batch_id>/withdrawal` | POST | conversation **organizer** or global admin; the batch must belong to this consultation (404 otherwise); only codes nobody joined with | `_withdraw_admin_access_code_batch_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/access-code-withdrawals` | POST | conversation **organizer** or global admin; one answer for an unknown, a withdrawn and a valid code, plus whether an account was logged out, never which | `_withdraw_admin_access_code_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/participants/<int:participant_id>/access-withdrawal` | POST | conversation **organizer** or global admin; for an account that joined this consultation with a code (404 not joined here, 409 not a code account); the answer holds nothing about the code | `_withdraw_admin_participant_access_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/statements` | GET | moderator or global admin | `_admin_statements_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/statements` | POST | moderator or global admin | `_add_admin_seed_statement_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/moderation` | PUT | moderator or global admin | `_moderate_admin_statement_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/statements/<int:statement_id>/meta` | PUT | moderator or global admin, like adding seed statements (#322). Seed statements only (409 `meta_not_seed`); audit row `statement.meta` | `_set_admin_statement_meta_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/statement-moderation-policy` | PUT | conversation **organizer** or global admin | `_set_admin_statement_policy_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/statement-imports` | POST | moderator or global admin | `_import_admin_seed_statements_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/featured-statements` | GET | moderator or global admin | `_admin_featured_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/featured-statements/<int:statement_id>` | PUT | moderator or global admin | `_select_admin_featured_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>` | DELETE | moderator or global admin | `_remove_admin_featured_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/featured-selections/<int:featured_id>/text` | PUT | organizer of this consultation or global admin (not a moderator), and only between the voting rounds before the informed vote exists (409 otherwise) | `_correct_admin_featured_text_api_payload` |
-| `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | PUT | moderator or global admin | `_set_admin_featured_argument_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/featured-arguments/<int:argument_id>` | DELETE | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/flags` | GET | moderator or global admin | `_admin_flag_queue_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/flags/<int:flag_id>/resolution` | PUT | moderator or global admin | `_resolve_admin_flag_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/updates-download` | GET | **site admin** (`_is_global_admin()`: the database flag `Participant.is_global_admin` or a username in `ADMIN_USERS`), signed in with a participant row so the audit row has an actor; a practice session is refused even when its participant holds the flag or a configured username. Two counts (wiki-mail, talk page), no names, no audit row | `_updates_download_state_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/updates-downloads` | POST | as the GET, and checked before the consultation is looked up and before the body is read (so a caller who is not a site admin gets 401/403 whatever it sends). A POST so that the CSRF check applies. Returns one file, built in memory and never stored: a CSV (username, agreed to wiki-mail, agreed to talk page, consultation, time made) or a plain `User talk:Name` list of talk-page opt-ins. One consultation per file; access-code, practice and banned accounts are never in it; usernames only, no pseudonym and no id. `Cache-Control: no-store`, `Content-Disposition: attachment`. An `updates.download` audit row (who, consultation, file, counts; no usernames) is written before the file is handed out; if it cannot be written, there is no file. Rate-limited 6/min | `_updates_download_file` (app.py), `services/updates_download.py` |
-| `/api/v1/admin/conversations/<id>/phase6-initialization` | POST | conversation **organizer** or global admin | `_initialize_admin_phase6_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/reminder-dry-run` | GET | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). What a staff reminder for this consultation would reach, and whether a real send is available | `_staff_reminder_state_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/reminder-dry-runs` | POST | **global admin only**, as the GET. Dry run of one message type to this consultation's staff only (#576); nothing is sent. Rate-limited 6/min. Audit row `reminder.staff_dry_run` with counts per channel and outcome | `_run_staff_reminder_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/reminder-staff-sends` | POST | **global admin only**, as the GET. Sends one message type for real to this consultation's staff only (#576 part a); the body names the type and the counts the admin confirmed, the recipients are decided by the service. Rate-limited 6/min. Audit row `reminder.staff_send` with counts, never a recipient | `_send_staff_reminder_api_payload` (app.py) |
-| `/api/v1/admin/conversations/<id>/participant-reminders` | GET | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). Returns counts only: how many participants asked for each due message per channel, and the consultation's queued reminders with counts per outcome. Never a username or pseudonym | `_participant_reminders_api_payload` (app.py), `state` (services/reminder_participant_run.py) |
-| `/api/v1/admin/conversations/<id>/participant-reminders` | POST | **global admin only**, as the GET. Queues one reminder (message type and UTC day); records nobody and hands out nothing. Audit row `reminder.participant_queue`: who queued, consultation, type, day, counts per channel; never a recipient | `_queue_participant_reminder_api_payload` (app.py), `queue` (services/reminder_participant_run.py) |
-| `/api/v1/admin/conversations/<id>/participant-reminders/<int:reminder_id>/runs` | POST | **global admin only**, as the GET. Hands out one of this consultation's reminders now, always with the dry-run sender (the service takes no sender; `run_batch` refuses the real sender without an audience). 404 for a reminder of another consultation. Returns and audits (`reminder.participant_run`) counts per channel and outcome only | `_run_participant_reminder_api_payload` (app.py), `run_by_hand` (services/reminder_participant_run.py) |
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/admin` | GET | site admin | **global admin only** | `_admin_catalog_api_payload` (app.py) |
+| `/api/v1/admin/home` | GET | any role | a role in at least one consultation, or global admin (401 signed out or a practice session, 403 signed in without either). Lists only the caller's own consultations, with role, status and open flags; a site admin without a role gets an empty list | `_admin_home_api_payload` (app.py) |
+| `/api/v1/admin/conversations` | POST | site admin | **global admin only**; `eligibilityEventId` and `eligibilityLabel` are ignored (a new consultation is never wiki-based, #406 part b) | `_create_admin_conversation_api_payload` (app.py) |
+| `/api/v1/admin/global-admin-grants` | POST | site admin | **global admin only**; a username set in the server configuration (`ADMIN_USERS`, the `admin-users` secret) is refused with 409 `already_configured_site_admin`, nothing granted, no audit row | `_grant_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
+| `/api/v1/admin/global-admins/<int:participant_id>` | PUT | site admin | **global admin only**; refused with 409, nothing changed, no audit row: removing a site admin set in the server configuration (`configured_site_admin_protected`, checked first), removing the caller's own access (`own_site_admin_protected`), or granting a configured username (`already_configured_site_admin`) | `_set_global_admin_api_payload` (app.py), `set_global_admin` (services/admin_catalog.py) |
+| `/api/v1/admin/reminder-test` | GET | site admin | **global admin only** (#577). The wikis, the configured test accounts and whether each channel's bot login is set; never a credential | `_reminder_test_api_payload` (app.py) |
+| `/api/v1/admin/reminder-test-sends` | POST | site admin | **global admin only**, as the GET. Sends one test message from the bot, only to a configured test account, on a wiki and channel the bot knows (400 otherwise). Rate-limited 6/min. One audit row per request, never the recipient's name | `_send_reminder_test_api_payload`, `_run_reminder_test` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>` | DELETE | site admin | **global admin only**; deletes only when Polis reports zero valid votes (`delete_empty_conversation`), otherwise refuses | `_delete_admin_conversation_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/termination` | GET | site admin | **global admin only** | `_admin_termination_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/pause` | PUT | site admin | **global admin only** | `_set_admin_pause_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/archive` | PUT | site admin | **global admin only** | `_set_admin_archive_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/schedule` | PUT | organizer | conversation **organizer** or global admin | `_set_admin_schedule_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/phases` | PUT | site admin | **global admin only** | `_set_admin_phases_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/publication` | POST | organizer | conversation **organizer** or global admin, early (`phaseRoute`) or at the end (owner, 2026-12-20) | `_publish_admin_report_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/report-preview` | GET | organizer | conversation **organizer** or global admin (owner, 2026-12-20); refused before the 404, so an unknown id is 404 for a global admin only. The conversation access check is skipped on purpose (it has no site-admin exception); the organizer check replaces it. Read-only apart from its audit row; built as a non-participant sees the report, plus the meta statements per opinion group. 409 once the report is published. Rate-limited 60/min | `_admin_report_preview_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/phase` | PUT | organizer | conversation **organizer** or global admin | `_advance_admin_phase_api_payload` (app.py) |
+| `/api/v1/admin/eligibility-policies` | GET | any organizer | global admin, or **organizer** of at least one conversation (401 signed out, 403 otherwise); a moderator reads the chosen policy from the settings GET instead | `_admin_eligibility_policies_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/recommendation-tier` | PUT | organizer | conversation **organizer** or global admin | `_update_admin_recommendation_tier_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/reminder-channels` | PUT | organizer | conversation **organizer** or global admin | `_update_admin_reminder_channels_api_payload` |
+| `/api/v1/admin/conversations/<int:conversation_id>/new-statements` | PUT | organizer | conversation **organizer** or global admin | `_update_admin_new_statements_closed_api_payload` |
+| `/api/v1/admin/conversations/<int:conversation_id>/settings` | PUT | organizer | conversation **organizer** or global admin; moving a consultation into or out of the Practice Environment (`demo`) is global-admin only ; `eligibilityEventId` must be on canivote's policy list or be the stored id unchanged (#530), and is cleared unless the gating type is `wiki_based` (or a legacy gated row has none yet) (#406 part b) | `_update_admin_settings_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/settings` | GET | moderator | moderator or global admin | `_admin_settings_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>` | GET | moderator | moderator or global admin | `_admin_lifecycle_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/roles` | GET | moderator | moderator or global admin; role grant/revoke is global-admin only | `_admin_role_roster_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/roles/<int:participant_id>` | PUT | site admin | **global admin only** (checked after the moderator check, so a site admin without a role passes) | `_replace_admin_roles_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/participants` | GET | moderator | moderator or global admin | `_admin_participant_roster_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access` | PUT | moderator | moderator or global admin | `_set_admin_participant_access_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/invitations` | GET | moderator | moderator or global admin; a moderator reads the roster with `capabilities.manageInvitations=false` (adding and removing invitations is organizer-only) | `_admin_invitation_roster_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/invitations` | PUT | organizer | conversation **organizer** or global admin | `_add_admin_invitations_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/invitations/<int:invite_id>` | DELETE | organizer | conversation **organizer** or global admin | `_remove_admin_invitation_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | GET | moderator | moderator or global admin; counts per batch, never a code. A moderator reads them with `capabilities.manage=false` (making, importing and withdrawing codes is organizer-only) | `_admin_access_code_batches_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches` | POST | organizer | conversation **organizer** or global admin; the answer holds the new codes, and no later answer does | `_generate_admin_access_codes_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/access-code-imports` | POST | organizer | conversation **organizer** or global admin; the body holds the codes, the answer lists only lines that were not saved | `_import_admin_access_codes_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/access-code-batches/<int:batch_id>/withdrawal` | POST | organizer | conversation **organizer** or global admin; the batch must belong to this consultation (404 otherwise); only codes nobody joined with | `_withdraw_admin_access_code_batch_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/access-code-withdrawals` | POST | organizer | conversation **organizer** or global admin; one answer for an unknown, a withdrawn and a valid code, plus whether an account was logged out, never which | `_withdraw_admin_access_code_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/participants/<int:participant_id>/access-withdrawal` | POST | organizer | conversation **organizer** or global admin; for an account that joined this consultation with a code (404 not joined here, 409 not a code account); the answer holds nothing about the code | `_withdraw_admin_participant_access_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/statements` | GET | moderator | moderator or global admin | `_admin_statements_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/statements` | POST | moderator | moderator or global admin | `_add_admin_seed_statement_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/moderation` | PUT | moderator | moderator or global admin | `_moderate_admin_statement_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/statements/<int:statement_id>/meta` | PUT | moderator | moderator or global admin, like adding seed statements (#322). Seed statements only (409 `meta_not_seed`); audit row `statement.meta` | `_set_admin_statement_meta_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/statement-moderation-policy` | PUT | organizer | conversation **organizer** or global admin | `_set_admin_statement_policy_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/statement-imports` | POST | moderator | moderator or global admin | `_import_admin_seed_statements_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-statements` | GET | moderator | moderator or global admin | `_admin_featured_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-statements/<int:statement_id>` | PUT | moderator | moderator or global admin | `_select_admin_featured_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>` | DELETE | moderator | moderator or global admin | `_remove_admin_featured_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-selections/<int:featured_id>/text` | PUT | organizer | organizer of this consultation or global admin (not a moderator), and only between the voting rounds before the informed vote exists (409 otherwise) | `_correct_admin_featured_text_api_payload` |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | PUT | moderator | moderator or global admin | `_set_admin_featured_argument_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/featured-arguments/<int:argument_id>` | DELETE | moderator | moderator or global admin | `_delete_admin_featured_argument_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/flags` | GET | moderator | moderator or global admin | `_admin_flag_queue_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/flags/<int:flag_id>/resolution` | PUT | moderator | moderator or global admin | `_resolve_admin_flag_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/updates-download` | GET | site admin | **site admin** (`_is_global_admin()`: the database flag `Participant.is_global_admin` or a username in `ADMIN_USERS`), signed in with a participant row so the audit row has an actor; a practice session is refused even when its participant holds the flag or a configured username. Two counts (wiki-mail, talk page), no names, no audit row | `_updates_download_state_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/updates-downloads` | POST | site admin | as the GET, and checked before the consultation is looked up and before the body is read (so a caller who is not a site admin gets 401/403 whatever it sends). A POST so that the CSRF check applies. Returns one file, built in memory and never stored: a CSV (username, agreed to wiki-mail, agreed to talk page, consultation, time made) or a plain `User talk:Name` list of talk-page opt-ins. One consultation per file; access-code, practice and banned accounts are never in it; usernames only, no pseudonym and no id. `Cache-Control: no-store`, `Content-Disposition: attachment`. An `updates.download` audit row (who, consultation, file, counts; no usernames) is written before the file is handed out; if it cannot be written, there is no file. Rate-limited 6/min | `_updates_download_file` (app.py), `services/updates_download.py` |
+| `/api/v1/admin/conversations/<int:conversation_id>/phase6-initialization` | POST | organizer | conversation **organizer** or global admin | `_initialize_admin_phase6_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-run` | GET | site admin | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). What a staff reminder for this consultation would reach, and whether a real send is available | `_staff_reminder_state_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/reminder-dry-runs` | POST | site admin | **global admin only**, as the GET. Dry run of one message type to this consultation's staff only (#576); nothing is sent. Rate-limited 6/min. Audit row `reminder.staff_dry_run` with counts per channel and outcome | `_run_staff_reminder_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/reminder-staff-sends` | POST | site admin | **global admin only**, as the GET. Sends one message type for real to this consultation's staff only (#576 part a); the body names the type and the counts the admin confirmed, the recipients are decided by the service. Rate-limited 6/min. Audit row `reminder.staff_send` with counts, never a recipient | `_send_staff_reminder_api_payload` (app.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | GET | site admin | **global admin only** (the hardcoded reminder check, `can_send_reminders`; an organizer or moderator gets 403). Returns counts only: how many participants asked for each due message per channel, and the consultation's queued reminders with counts per outcome. Never a username or pseudonym | `_participant_reminders_api_payload` (app.py), `state` (services/reminder_participant_run.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders` | POST | site admin | **global admin only**, as the GET. Queues one reminder (message type and UTC day); records nobody and hands out nothing. Audit row `reminder.participant_queue`: who queued, consultation, type, day, counts per channel; never a recipient | `_queue_participant_reminder_api_payload` (app.py), `queue` (services/reminder_participant_run.py) |
+| `/api/v1/admin/conversations/<int:conversation_id>/participant-reminders/<int:reminder_id>/runs` | POST | site admin | **global admin only**, as the GET. Hands out one of this consultation's reminders now, always with the dry-run sender (the service takes no sender; `run_batch` refuses the real sender without an audience). 404 for a reminder of another consultation. Returns and audits (`reminder.participant_run`) counts per channel and outcome only | `_run_participant_reminder_api_payload` (app.py), `run_by_hand` (services/reminder_participant_run.py) |
 
 `/phase6-initialization` is the highest-consequence organizer route: it creates a second
 Polis conversation and seeds the confirmed featured statements into it. It has dedicated
 integration coverage in `tests/test_admin_lifecycle_api.py` (three tests, including the
 unknown-outcome path); a change here should keep it.
 
-Route parameters are abbreviated in the table above (`<int:conversation_id>` → `<id>`,
-`<int:participant_id>` → `<pid>`) purely to fit the page.
-
 ---
 
 ## Public routes
 
-| Route | Method | Authorization | Notes |
-|---|---|---|---|
-| `/api/v1/session` | GET | **public** | Login state, the CSRF token, enabled locales, `capabilities.administerSite`, the `developerLogins` list and the build's `gitVersion`. Served `no-store`. |
-| `/api/v1/i18n/<locale>` | GET | **public** | Message catalogue. Rate-limited 120/min. Any locale may be requested, not only enabled ones — `?uselang=` is the deliberate translator/QA door. Cacheable for a week when the caller pins `?v=<gitVersion>`, `no-store` otherwise. |
-| `/api/v1/openapi.json` | GET | **public** | The contract at `v2/openapi.json`, `servers[0].url = /api/v1`. 19 `test_openapi*` tests assert parts of it; none of them is an exhaustive route-vs-spec diff, so a new route with no spec entry would not fail the suite. |
-| `/health` | GET | **public**, limiter-exempt | Reports only `SELECT 1` and a Particiapi reachability probe. No version, no config, no secrets. |
-| `/login` | GET | **public**, rate-limited 20/min + per-site unauthenticated limit | Starts PKCE (S256) OAuth. The `state` and `code_verifier` are written to the Flask session here. |
-| `/oauth-callback` | GET | **public**, rate-limited 30/min | Compares `?state=` against the session value, then exchanges the code with the session's verifier. |
-| `/logout` | POST | `@login_required` | Clears the session. |
-| `/api/v1/conversations/<slug>/access-code` | GET | **public** | What the code page (`/c/<slug>/v`) shows before a code is entered: the consultation's title. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited 120/min. |
-| `/api/v1/conversations/<slug>/access-code` | POST | **public** | Access-code entry (`_enter_access_code_api_payload`): redeems a code or signs its holder back in. The code is in the JSON body, never in the address, and no answer repeats it. 404s as the GET does. CSRF-protected; rate-limited on a per-session failed-attempt budget and the site-wide unauthenticated ceiling. One answer (`access_code_invalid`) covers every code that cannot be used. |
-| `/static/*` | GET | **public** | `Cache-Control: public, max-age=604800` on 200s. The SPA bundle's own URLs carry Vite's content hash, so a new build changes them; the git SHA is shown in the SPA footer and served by `/api/v1/session`. |
+| Route | Method | Class | Authorization | Notes |
+|---|---|---|---|---|
+| `/api/v1/session` | GET | public | **public** | Login state, the CSRF token, enabled locales, `capabilities.administerSite`, the `developerLogins` list and the build's `gitVersion`. Served `no-store`. |
+| `/api/v1/i18n/<locale>` | GET | public | **public** | Message catalogue. Rate-limited 120/min. Any locale may be requested, not only enabled ones — `?uselang=` is the deliberate translator/QA door. Cacheable for a week when the caller pins `?v=<gitVersion>`, `no-store` otherwise. |
+| `/api/v1/openapi.json` | GET | public | **public** | The contract at `v2/openapi.json`, `servers[0].url = /api/v1`. 19 `test_openapi*` tests assert parts of it; none of them is an exhaustive route-vs-spec diff, so a new route with no spec entry would not fail the suite. |
+| `/health` | GET | public | **public**, limiter-exempt | Reports only `SELECT 1` and a Particiapi reachability probe. No version, no config, no secrets. |
+| `/login` | GET | public | **public**, rate-limited 20/min + per-site unauthenticated limit | Starts PKCE (S256) OAuth. The `state` and `code_verifier` are written to the Flask session here. |
+| `/oauth-callback` | GET | public | **public**, rate-limited 30/min | Compares `?state=` against the session value, then exchanges the code with the session's verifier. |
+| `/logout` | POST | public | Requires a valid CSRF token. | Clears the session. A stale token redirects home without clearing it. |
+| `/api/v1/conversations/<slug>/access-code` | GET | public | **public** | What the code page (`/c/<slug>/v`) shows before a code is entered: the consultation's title. 404s unless the conversation exists, is gated, and is `gating_type='voucher'`. Rate-limited 120/min. |
+| `/api/v1/conversations/<slug>/access-code` | POST | public | **public** | Access-code entry (`_enter_access_code_api_payload`): redeems a code or signs its holder back in. The code is in the JSON body, never in the address, and no answer repeats it. 404s as the GET does. CSRF-protected; rate-limited on a per-session failed-attempt budget and the site-wide unauthenticated ceiling. One answer (`access_code_invalid`) covers every code that cannot be used. |
+| `/app` | GET | public | **public** | SPA shell only. |
+| `/app/<path:spa_path>` | GET | public | **public** | SPA mirror, see below. |
+| `/static/<path:filename>` | GET | public | **public** | `Cache-Control: public, max-age=604800` on 200s. The SPA bundle's own URLs carry Vite's content hash, so a new build changes them; the git SHA is shown in the SPA footer and served by `/api/v1/session`. |
 
 ---
 
@@ -287,7 +282,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /help  /help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
-/admin  /site-admin  /admin/conversations/<id>
+/admin  /site-admin  /admin/conversations/<int:conversation_id>
 .../settings  .../settings/basics  .../settings/access  .../settings/invitations
 .../settings/vouchers  .../settings/roles  .../termination  .../report-preview
 .../statements  .../featured  .../participants  .../content  .../content/statements
@@ -314,11 +309,11 @@ is served `no-store` with `X-Robots-Tag: noindex, nofollow`, and
 Neither route exists in a production deployment, and the conditions are `and`ed — not
 `or`ed — so setting the env var alone on Toolforge does not register them.
 
-| Route | Method | Registered when | Authorization |
-|---|---|---|---|
-| `/dev-login` | GET | Flask debug **and** `DEV_LOGIN_USER` set **and not** on Toolforge | debug-only; logs in as `DEV_LOGIN_USER`. 20/min |
-| `/dev/login/<username>` | GET | `(debug and DEV_FAKE_LOGIN=1 and not on Toolforge)` **or** (on the staging Toolforge app **and** a `staging-dev-token` secret of ≥32 chars) | local path: open. Staging path: requires a per-username HMAC `?token=`, else 403. Rate-limited 30/min. |
-| `/dev/error-page-check/<int:code>` | GET | same as `/dev/login/<username>` | `@login_required` **and** `@admin_required`; 403/404/500 only; 20/min |
+| Route | Method | Class | Registered when | Authorization |
+|---|---|---|---|---|
+| `/dev-login` | GET | public | Flask debug **and** `DEV_LOGIN_USER` set **and not** on Toolforge | debug-only; logs in as `DEV_LOGIN_USER`. 20/min |
+| `/dev/login/<username>` | GET | public | `(debug and DEV_FAKE_LOGIN=1 and not on Toolforge)` **or** (on the staging Toolforge app **and** a `staging-dev-token` secret of ≥32 chars) | local path: open. Staging path: requires a per-username HMAC `?token=`, else 403. Rate-limited 30/min. |
+| `/dev/error-page-check/<int:code>` | GET | site admin | same as `/dev/login/<username>` | `@login_required` **and** `@admin_required`; 403/404/500 only; 20/min |
 
 The staging path is why `guide_testing-tiers.md` can say dev-login is "disabled on
 staging" and still be accurate: it is disabled *for unauthenticated callers*, and the
@@ -379,7 +374,7 @@ against its answer as recorded today. Four answers are recorded as answered toda
 owner question still open (#551): the two signed-in routes refusing no signed-in caller, a
 practice session on a public consultation, a site admin refused on G's participant routes,
 and a signed-out visitor of G's workspace getting `access_required` rather than 401. An API
-route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the four listed in
+route may be placed as `PUBLIC` or `LOGIN_REQUIRED` only if it is one of the six listed in
 `OPEN_API_ROUTES`, and the `SIGNED_IN` set is fixed at the two routes it has today.
 
 **Not covered:**
