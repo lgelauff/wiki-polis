@@ -42,11 +42,11 @@ export async function putInformedVote(
   ).data;
 }
 
-export const resultsReportQuery = (slug: string) => queryOptions({
-  queryKey: ['results-report', slug],
+export const resultsReportQuery = (slug: string, anonymous = false) => queryOptions({
+  queryKey: anonymous ? ['results-report', slug, 'anonymous'] : ['results-report', slug],
   queryFn: async () => (
     await requireApiData(api.GET('/conversations/{slug}/results', {
-      params: {path: {slug}},
+      params: {path: {slug}, query: anonymous ? {anon: 1} : undefined},
     }))
   ).data,
   staleTime: 30_000,

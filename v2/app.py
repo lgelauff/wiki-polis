@@ -4347,9 +4347,16 @@ def _snapshot_meta_report(conv) -> None:
     }
 
 
-def _results_report_api_payload(slug: str) -> dict:
+def _results_report_api_payload(slug: str, anonymous: bool = False) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
-    participant = _current_participant()
+    if anonymous and not conv.closed_at:
+        abort(409, description='The anonymous report is available after publication.')
+    participant = None if anonymous else _current_participant()
+    # Staff checks fall back to the signed-in user for None. Resolve the audience
+    # once so the anonymous download cannot inherit staff links or extra counts.
+    can_organize = not anonymous and _can_organize(conv, participant)
+    site_admin = not anonymous and _is_global_admin()
+    self_link = url_for('api_v1.get_results_report', slug=slug, anon=1 if anonymous else None)
     if conv.closed_at:
         Phase6ResultsFilter.check_cohort(conv.report_filter_snapshot)
         participation = _results_participation(conv, participant)
@@ -4358,7 +4365,10 @@ def _results_report_api_payload(slug: str) -> dict:
         # computed live as before.
         stored = _current_published_report(conv)
         if stored is not None:
-            return _stored_report_payload(conv, stored, participant, participation)
+            return _stored_report_payload(
+                conv, stored, participant, participation,
+                can_organize=can_organize, site_admin=site_admin, self_link=self_link,
+            )
     phases = _report_phase_timeline(conv)
     if not conv.closed_at:
         _check_conversation_access(conv, participant, allow_access_lost_read=True)
@@ -4368,8 +4378,8 @@ def _results_report_api_payload(slug: str) -> dict:
     reveal = _viewer_reveal_context(conv, participation)
     payload = _build_results_report_payload(
         conv, participant=participant, participation=participation,
-        can_organize=_can_organize(conv, participant), phases=phases,
-        self_link=url_for('api_v1.get_results_report', slug=slug),
+        can_organize=can_organize, phases=phases,
+        self_link=self_link,
         conversation_link=_path_conversation(slug),
         identity_reveal_link=_path_conversation(slug, page='reveal') if reveal else None,
     )
@@ -4377,9 +4387,9 @@ def _results_report_api_payload(slug: str) -> dict:
         # Computed live: published before reports were stored, or the copy failed (#759).
         payload['frozen'] = False
         # Organizers and site admins are told so on the page (owner, #759).
-        if _can_organize(conv, participant):
+        if can_organize:
             payload['organizes'] = True
-        if _is_global_admin():
+        if site_admin:
             payload['links']['regenerate'] = url_for(
                 'api_v1.create_results_report_regeneration', slug=slug)
     return payload
@@ -4474,7 +4484,10 @@ def _stored_report_copy(stored: PublishedReport, *, full_view: bool) -> dict:
     return payload
 
 
-def _stored_report_payload(conv, stored: PublishedReport, participant, participation) -> dict:
+def _stored_report_payload(
+    conv, stored: PublishedReport, participant, participation, *,
+    can_organize: bool, site_admin: bool, self_link: str,
+) -> dict:
     """The stored final report (#759) for this reader.
 
     Organizers and site admins read the organizers' copy, participants the same copy
@@ -4484,7 +4497,6 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
     answer-pair tables' own-responses floor (B3-P30), pseudonym, reveal state and links.
     """
     slug = conv.slug
-    can_organize = _can_organize(conv, participant)
     full_view = participation is not None or can_organize
     payload = _stored_report_copy(stored, full_view=full_view)
     if not can_organize:
@@ -4508,13 +4520,13 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
         'revealState': reveal['state'] if reveal else None,
     }
     links = {
-        'self': url_for('api_v1.get_results_report', slug=slug),
+        'self': self_link,
         'conversation': _path_conversation(slug),
         'about': _path_conversation(slug, page='about'),
     }
     if reveal:
         links['identityReveal'] = _path_conversation(slug, page='reveal')
-    if _is_global_admin():
+    if site_admin:
         links['regenerate'] = url_for('api_v1.create_results_report_regeneration', slug=slug)
         # The archive (#759): site admins only, newest first, the published one left out.
         payload['earlierVersions'] = [

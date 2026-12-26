@@ -135,7 +135,7 @@ def create_api_v1_blueprint(
     resolve_informed_voting: Callable[[str], dict],
     submit_informed_vote: Callable[[str, int, str], dict],
     resolve_intermediate_results: Callable[[str], dict],
-    resolve_results_report: Callable[[str], dict],
+    resolve_results_report: Callable[[str, bool], dict],
     regenerate_results_report: Callable[[str], dict],
     resolve_results_report_version: Callable[[str, int], dict],
     resolve_admin_catalog: Callable[[], dict],
@@ -700,7 +700,7 @@ def create_api_v1_blueprint(
     @limiter.limit('120 per minute')
     def get_results_report(slug: str):
         return _no_store(jsonify({
-            'data': resolve_results_report(slug),
+            'data': resolve_results_report(slug, request.args.get('anon') == '1'),
         }))
 
     @bp.post('/conversations/<slug>/results/regeneration')

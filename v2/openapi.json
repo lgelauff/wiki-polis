@@ -777,7 +777,10 @@
         "operationId": "getResultsReport",
         "summary": "Return privacy-safe preliminary or final aggregate results",
         "description": "Joined participants can read preliminary results after informed voting ends. The final report is public after close, with exact opinion tallies and groups restricted to the full view. Uses the live moderation filter for preliminary results and the publication snapshot for a final report. A final report is served from the copy stored at publication (#759, frozen true), with only the reader's own answers, pseudonym, reveal state and links added per request; a report published before reports were stored is computed live (frozen false).",
-        "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}}],
+        "parameters": [
+          {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
+          {"name": "anon", "in": "query", "description": "Serve the published public copy without personal responses, pseudonym or staff data even when signed in. Before publication this returns 409.", "schema": {"type": "integer", "enum": [1]}}
+        ],
         "responses": {
           "503": {"$ref": "#/components/responses/ModerationUnavailable"},
           "200": {"description": "Aggregate results report", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResultsReportResponse"}}}},

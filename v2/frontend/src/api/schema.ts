@@ -7658,7 +7658,10 @@ export interface operations {
     };
     getResultsReport: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Serve the published public copy without personal responses, pseudonym or staff data even when signed in. Before publication this returns 409. */
+                anon?: 1;
+            };
             header?: never;
             path: {
                 slug: string;
