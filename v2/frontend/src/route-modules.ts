@@ -34,7 +34,7 @@ const chunkLoaders: Record<RouteChunk, () => Promise<unknown>> = {
 export function routeChunkForPath(clientPath: string): RouteChunk | null {
   const pathname = clientPath.split(/[?#]/, 1)[0] ?? '';
   if (pathname === '/admin' || pathname === '/site-admin' || pathname.startsWith('/admin/')) return 'admin';
-  if (pathname === '/help/statements' || pathname === '/help/arguments') return 'guidance';
+  if (pathname === '/help' || pathname.startsWith('/help/')) return 'guidance';
   if (pathname === '/privacy') return 'privacy';
   if (pathname === '/reminders') return 'reminder-settings';
   if (/^\/accept\/[^/]+$/.test(pathname)) return 'participation-entry';

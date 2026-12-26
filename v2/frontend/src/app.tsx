@@ -20,6 +20,7 @@ import {
 } from './route-modules';
 
 const AccessCodePage = lazy(() => loadAccessCodePage().then((module) => ({default: module.AccessCodePage})));
+const HelpPage = lazy(() => loadGuidancePages().then((module) => ({default: module.HelpPage})));
 const ArgumentGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.ArgumentGuidancePage})));
 const StatementGuidancePage = lazy(() => loadGuidancePages().then((module) => ({default: module.StatementGuidancePage})));
 const ParticipationEntryLegacyPage = lazy(() => loadParticipationEntryPage().then((module) => ({default: module.ParticipationEntryLegacyPage})));
@@ -86,6 +87,12 @@ function DeferredRoutes() {
       <Route path="/" element={<ForkPage />} />
       <Route path="/demo" element={<ConversationLanePage space="demo" />} />
       <Route path="/consultations" element={<ConversationLanePage space="real" />} />
+      <Route path="/help" element={<HelpPage />} />
+      <Route path="/help/participation" element={<HelpPage topic="participation" />} />
+      <Route path="/help/phases" element={<HelpPage topic="phases" />} />
+      <Route path="/help/reports" element={<HelpPage topic="reports" />} />
+      <Route path="/help/organizing" element={<HelpPage topic="organizing" />} />
+      <Route path="/help/moderating" element={<HelpPage topic="moderating" />} />
       <Route path="/help/statements" element={<StatementGuidancePage />} />
       <Route path="/help/arguments" element={<ArgumentGuidancePage />} />
       <Route path="/privacy" element={<PrivacyPage />} />

@@ -2659,6 +2659,8 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/',
     r'/demo',
     r'/consultations',
+    r'/help',
+    r'/help/(?:participation|phases|reports|organizing|moderating)',
     r'/help/statements',
     r'/help/arguments',
     r'/privacy',

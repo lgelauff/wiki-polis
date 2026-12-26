@@ -24,7 +24,7 @@ The thing to know before reading the tables: **there are no per-view authorizati
 decisions left in the route layer.** The React SPA owns every page, so Flask serves
 three kinds of thing, and only two of them carry an authorization decision:
 
-1. **The SPA shell.** 40 canonical paths (`_SPA_ROUTE_PATTERNS` in `app.py`) plus the
+1. **The SPA shell.** Canonical paths (`_SPA_ROUTE_PATTERNS` in `app.py`) plus the
    `/app/*` mirror are answered by the `_serve_canonical_spa_request` before-request hook
    and the `spa_shell` view. The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
@@ -283,7 +283,8 @@ Served by `_serve_canonical_spa_request` from `_SPA_ROUTE_PATTERNS`
 Anchored with `fullmatch`, so nothing else 404s into the shell.
 
 ```
-/  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
+/  /demo  /consultations  /help  /help/statements  /help/arguments  /privacy  /reminders
+/help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /site-admin  /admin/conversations/<id>

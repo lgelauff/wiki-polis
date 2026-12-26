@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -70,6 +70,24 @@ test('the entry page links to the statement-writing guide, in the same tab', asy
   const link = await screen.findByRole('link', {name: '(guidance-statement-heading)'});
   expect(link).toHaveAttribute('href', '/help/statements');
   expect(link).not.toHaveAttribute('target');
+});
+
+test('the help index links to both guides and the public example report', async () => {
+  renderRoute('/help');
+  await screen.findByRole('heading', {name: 'Help'});
+  for (const [label, slug] of [['Writing good statements', 'statements'], ['Writing good arguments', 'arguments']] as const) {
+    expect(screen.getByRole('link', {name: label})).toHaveAttribute('href', '/help/' + slug);
+  }
+  fireEvent.click(screen.getByRole('link', {name: 'Reading the report'}));
+  expect(await screen.findByRole('heading', {name: /fictional consultation/})).toBeVisible();
+  expect(screen.getByRole('link', {name: 'Help'})).toHaveAttribute('href', '/help');
+});
+
+test.each(['participation', 'phases', 'organizing', 'moderating'])('help topic %s is translatable', async topic => {
+  renderAsQqx();
+  renderRoute('/help/' + topic);
+  expect(await screen.findByRole('heading', {name: `(guidance-help-${topic})`})).toBeVisible();
+  expect(screen.getByText(`(guidance-help-${topic}-1)`)).toBeVisible();
 });
 
 test('renders the complete statement-writing guide', async () => {
