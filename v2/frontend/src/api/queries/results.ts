@@ -42,16 +42,27 @@ export async function putInformedVote(
   ).data;
 }
 
-export const resultsReportQuery = (slug: string, anonymous = false) => queryOptions({
-  queryKey: anonymous ? ['results-report', slug, 'anonymous'] : ['results-report', slug],
-  queryFn: async ({signal}) => (
-    await requireApiData(api.GET('/conversations/{slug}/results', {
-      params: {path: {slug}, query: anonymous ? {anon: 1} : {}}, signal, cache: 'no-store',
-    }))
-  ).data,
-  // A personal HTML report belongs only to its current reader.
-  gcTime: anonymous ? 30_000 : 0,
-  staleTime: anonymous ? 30_000 : 0,
+/** Dated and current reports share the same access checks on every visit.
+ *  Even a frozen report's audience, version status and PDF link may change. */
+export const resultsReportQuery = (
+  slug: string, anonymous = false, versionId: number | null = null,
+) => queryOptions({
+  queryKey: versionId !== null ? ['results-report-version', slug, versionId, anonymous]
+    : anonymous ? ['results-report', slug, 'anonymous'] : ['results-report', slug],
+  queryFn: async ({signal}) => {
+    const query = anonymous ? {anon: 1 as const} : {};
+    const request = versionId === null
+      ? api.GET('/conversations/{slug}/results', {
+          params: {path: {slug}, query}, signal, cache: 'no-store',
+        })
+      : api.GET('/conversations/{slug}/results/versions/{versionId}', {
+          params: {path: {slug, versionId}, query}, signal, cache: 'no-store',
+        });
+    return (await requireApiData(request)).data;
+  },
+  gcTime: 0,
+  staleTime: 0,
+  refetchOnWindowFocus: true,
 });
 
 /** Site admins only (#759): rebuild the stored published report from today's data. */
@@ -63,14 +74,3 @@ export async function regenerateResultsReport(slug: string, csrfToken: string) {
     }))
   ).data;
 }
-
-/** One dated version of a published report, without personal overlays (#766). */
-export const resultsReportVersionQuery = (slug: string, versionId: number, anonymous = false) => queryOptions({
-  queryKey: ['results-report-version', slug, versionId, anonymous],
-  queryFn: async () => (
-    await requireApiData(api.GET('/conversations/{slug}/results/versions/{versionId}', {
-      params: {path: {slug, versionId}, query: anonymous ? {anon: 1} : {}},
-    }))
-  ).data,
-  staleTime: 60_000,
-});

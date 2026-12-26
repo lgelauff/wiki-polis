@@ -89,6 +89,7 @@ export const recognitionQuery = (slug: string) => queryOptions({
   ).data.items,
   gcTime: 0,
   retry: false,
+  refetchOnWindowFocus: true,
   refetchOnMount: 'always',
 });
 
@@ -105,5 +106,6 @@ export const sharedRecognitionQuery = (token: string) => queryOptions({
   ).data,
   gcTime: 0,
   retry: false,
+  refetchOnWindowFocus: true,
   refetchOnMount: 'always',
 });

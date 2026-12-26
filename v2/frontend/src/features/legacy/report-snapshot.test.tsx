@@ -1,11 +1,12 @@
 import {Suspense} from 'react';
-import {QueryClientProvider} from '@tanstack/react-query';
+import {focusManager, QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {ResultsRoute} from '../results/results-page';
 import {afterEach, expect, test, vi} from 'vitest';
 
+import {resultsReportQuery} from '../../api/queries';
 import type {components} from '../../api/schema';
 import {FinalReportLegacyPage} from './final-report-page';
 import {statementCsv} from './report-statements';
@@ -180,9 +181,10 @@ test('opening the anonymous version fetches a separate public copy and hides the
   expect(action).toHaveAttribute('href', '/c/community-strategy/report?anon=1');
   fireEvent.click(action);
   await waitFor(() => expect(screen.queryByText('Example editor')).toBeNull());
+  expect(await screen.findByRole('button', {name: message('report-download-html')})).toBeVisible();
   expect(calls).toEqual([null, '1']);
+  expect(screen.queryByText('Example editor')).toBeNull();
   expect(screen.queryByRole('button', {name: message('report-regenerate')})).toBeNull();
-  expect(screen.getByRole('button', {name: message('report-download-html')})).toBeVisible();
 });
 
 test('the public PDF template keeps the HTML sections, all folds, and no reader actions', async () => {
@@ -247,4 +249,47 @@ test('the statement dataset labels meta rows and keeps private and suppressed va
   expect(statementCsv({...values, resultsAvailable: false})).toBeNull();
   renderReport(values);
   expect(await screen.findByRole('button', {name: message('report-download-statements')})).toBeVisible();
+});
+
+
+test('dated reports recheck the reader, archive status and PDF on a return visit', async () => {
+  const client = createQueryClient();
+  const key = resultsReportQuery(report.slug, false, 3).queryKey;
+  // Simulate revisiting an organizer's copy before the cache has been collected.
+  client.setQueryData(key, {...report, title: 'Private staff copy'});
+  let current = true;
+  const path = '/api/v1/conversations/community-strategy/results/versions/3';
+  const pdf = path + '/pdf';
+  const calls: string[] = [];
+  server.use(http.get(new URL(path, location.origin).toString(), ({request}) => {
+    calls.push(request.cache);
+    return HttpResponse.json({data: {
+      ...report, version: {current, builtAt: report.closedAt},
+      links: {...report.links, ...(!current && {pdf})},
+    }});
+  }));
+  const {unmount} = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/c/community-strategy/report?version=3']}>
+        <Suspense fallback={null}><MessageProvider locale="en">
+          <Routes><Route path="/c/:slug/report" element={<ResultsRoute />} /></Routes>
+        </MessageProvider></Suspense>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText('Private staff copy')).toBeNull();
+  expect(await screen.findByRole('heading', {name: report.title, level: 1})).toBeVisible();
+  expect(screen.queryByRole('note')).toBeNull();
+  expect(screen.queryByRole('link', {name: message('report-download-pdf')})).toBeNull();
+  try {
+    focusManager.setFocused(false);
+    current = false;
+    focusManager.setFocused(true);
+    expect(await screen.findByRole('note')).toBeVisible();
+    expect(screen.getByRole('link', {name: message('report-download-pdf')})).toHaveAttribute('href', pdf);
+    expect(calls).toEqual(['no-store', 'no-store']);
+  } finally {
+    focusManager.setFocused(undefined);
+    unmount();
+  }
 });

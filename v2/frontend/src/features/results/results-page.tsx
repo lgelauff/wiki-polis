@@ -1,22 +1,24 @@
-import {useSuspenseQuery} from '@tanstack/react-query';
+import {useQuery} from '@tanstack/react-query';
 import {useLocation, useParams} from 'react-router-dom';
 
-import {resultsReportQuery, resultsReportVersionQuery} from '../../api/queries';
+import {resultsReportQuery} from '../../api/queries';
+import {useMessage} from '../../i18n/messages';
 import {ConversationWorkspacePage} from '../legacy/conversation-workspace-page';
 import {FinalReportLegacyPage} from '../legacy/final-report-page';
 import {ResultsAccessBoundary} from './results-access-boundary';
 
-export function ResultsPage({slug, anonymous = false}: {slug: string; anonymous?: boolean}) {
-  const {data} = useSuspenseQuery(resultsReportQuery(slug, anonymous));
-  return data.publication === 'preliminary'
+function ResultsPage({slug, versionId, anonymous}: {
+  slug: string; versionId: number | null; anonymous: boolean;
+}) {
+  const msg = useMessage();
+  // Suspense retains a prior reader's copy for at least one second. Hide old
+  // results while rechecking access, including on a failed refresh.
+  const options = resultsReportQuery(slug, anonymous, versionId);
+  const view = useQuery({...options, throwOnError: true});
+  if (!view.data || view.fetchStatus !== 'idle') return <p role="status">{msg('common-loading')}</p>;
+  return view.data.publication === 'preliminary'
     ? <ConversationWorkspacePage initialTab="p6-results" />
-    : <FinalReportLegacyPage report={data} anonymous={anonymous} />;
-}
-
-/** One stored version of the published report (#766): `?version=<id>`. */
-function ResultsVersionPage({slug, versionId, anonymous}: {slug: string; versionId: number; anonymous: boolean}) {
-  const {data} = useSuspenseQuery(resultsReportVersionQuery(slug, versionId, anonymous));
-  return <FinalReportLegacyPage report={data} anonymous={anonymous} />;
+    : <FinalReportLegacyPage report={view.data} anonymous={anonymous} />;
 }
 
 export function ResultsRoute() {
@@ -26,8 +28,7 @@ export function ResultsRoute() {
   const version = Number(params.get('version'));
   const anonymous = params.get('anon') === '1';
   return <ResultsAccessBoundary slug={slug}>
-    {Number.isInteger(version) && version > 0
-      ? <ResultsVersionPage slug={slug} versionId={version} anonymous={anonymous} />
-      : <ResultsPage slug={slug} anonymous={anonymous} />}
+    <ResultsPage slug={slug} versionId={Number.isSafeInteger(version) && version > 0 ? version : null}
+      anonymous={anonymous} />
   </ResultsAccessBoundary>;
 }
