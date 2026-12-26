@@ -2184,6 +2184,15 @@ export interface components {
                 note: string;
                 agreementFloor: number;
                 agreementMarkShare: number;
+                /** @description Ranked candidate statement IDs by goal. Only visible splits meeting the response minimum, with ties in statement order. Every response counts, including no opinion. */
+                advice: {
+                    minimumResponses: number;
+                    clearMajorityPercent: number;
+                    marginPoints: number;
+                    clearMajority: number[];
+                    strongMajority: number[];
+                    divided: number[];
+                };
             };
             capabilities: {
                 manage: boolean;

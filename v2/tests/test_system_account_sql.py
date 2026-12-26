@@ -25,6 +25,7 @@ def _client():
 
 @pytest.mark.parametrize(('name', 'pids'), [
     ('_PHASE6_VOTE_COUNTS_SQL', ['v.pid']),
+    ('_FEATURED_CANDIDATES_SQL', ['v.pid']),
     ('_PHASE6_PARTICIPANT_COUNT_SQL', ['v.pid']),
     ('_POLIS_STATS_SQL', ['v.pid']),
     ('_MATCHED_ROUND_PARTICIPANT_COUNT_SQL', ['p2.pid', 'p6.pid']),
@@ -62,7 +63,7 @@ def test_the_moderation_filter_parameters_are_unchanged():
 
 @pytest.mark.parametrize('name', [
     # Work tools and a participant's own view, not reported figures.
-    '_VALID_VOTE_COUNT_SQL', '_FEATURED_CANDIDATES_SQL', '_STATEMENTS_SQL',
+    '_VALID_VOTE_COUNT_SQL', '_STATEMENTS_SQL',
     '_STATEMENT_FLAGS_SQL', '_PERSONAL_VOTES_SQL',
 ])
 def test_work_tool_queries_are_unchanged(name):

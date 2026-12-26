@@ -12,6 +12,7 @@ import {AdminModerationQueuePage} from './admin-moderation-queue-page';
 import {AdminFeaturedPage} from './admin-featured-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
+import {emptyFeaturedAdvice} from '../../test/handlers';
 import {server} from '../../test/server';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 
@@ -583,7 +584,7 @@ test('Featured without the statistics database leaves out its suggestions, and e
       conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy'},
       selected: [], candidates: [],
       dataAvailability: {candidates: false}, phase: {argumentMappingActive: false, informedVotingLive: false},
-      guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
+      guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7, advice: emptyFeaturedAdvice}, capabilities: {manage: true, correctText: false},
       links: {self: '/api/v1/admin/conversations/7/featured-statements', lifecycle: '/admin/conversations/7'},
     }}),
   ));

@@ -12,7 +12,7 @@ import {AdminModerationQueuePage} from './admin-moderation-queue-page';
 import {AdminFeaturedPage} from './admin-featured-page';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
-import {testMessages} from '../../test/handlers';
+import {emptyFeaturedAdvice, testMessages} from '../../test/handlers';
 import {server} from '../../test/server';
 
 /** Moderation rows (pr-check #523 items): the statement number on the Queue, a result
@@ -288,7 +288,7 @@ test('Featured\'s row buttons are named for their row', async () => {
       {statementId: 15, text: 'Second candidate.', seed: false, votes: {agree: 1, pass: 0, disagree: 0, total: 1, agreementPercent: null, agreementMarked: false}, provenance: null},
     ],
     dataAvailability: {candidates: true}, phase: {argumentMappingActive: false, informedVotingLive: false},
-    guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7}, capabilities: {manage: true, correctText: false},
+    guidance: {recommendedCount: 15, note: '', agreementFloor: 10, agreementMarkShare: 0.7, advice: emptyFeaturedAdvice}, capabilities: {manage: true, correctText: false},
     links: {self: url('/api/v1/admin/conversations/7/featured-statements'), lifecycle: '/admin/conversations/7'},
   }})));
   renderPage(<AdminFeaturedPage conversationId={7} csrfToken="t" />, '/admin/conversations/7/moderation/featured');
