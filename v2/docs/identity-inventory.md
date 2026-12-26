@@ -51,3 +51,32 @@ only. It cannot verify identity continuity in Particiapi.
 
 This command cannot rotate keys, register aliases, erase records, or schedule a
 job. Those operations and the final privacy wording remain subject to owner review.
+
+## Verify existing bindings without signing anyone in (#96)
+
+Run `flask --app app identity-continuity` with the deployed subject and
+account secrets and read-only access to both databases. It does not call
+the sign-in endpoint, enqueue work, change the local key version or create
+a Particiapi mapping. Avoid driver SQL tracing and parameter logging.
+
+This checks the issuer-scoped mappings used by wiki-polis today. The current
+subject and the proposed one must each have one binding to the same UID,
+with one PID for that UID in the requested round. A UID shared by a third
+subject, a missing participant (including someone who never reached that
+round), or a round mapped to multiple consultations needs investigation.
+If a future alias service stores mappings in a separate table, first make
+them visible through that service's supported read interface. Do not copy
+them into the canonical table to make this check pass.
+
+The output has counts only. `memberships` covers eligible legacy accounts
+checked locally. `rounds` counts both configured rounds separately. For
+example, one membership with a verified Explore identity and an absent
+informed-round PID gives `rounds=2`, `verified=1`, `missing_participant=1`.
+`blockers` adds unverified rounds to account problems (missing wiki ID,
+unknown key version, collision or no usable real membership). This is a
+count of problems, not unique people. Any blocker gives a nonzero exit.
+A database error stops the run without printing partial counts.
+
+Even zero blockers only verifies the current read paths. The owner must
+still validate repeat sign-ins, vote history, the external alias resolver,
+rollback and removal of expired aliases before any migration.
