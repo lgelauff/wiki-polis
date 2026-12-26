@@ -331,6 +331,17 @@ export async function postUpdatesDownload(
   return {blob, filename: named?.[1] ?? (file === 'csv' ? 'updates-agreed.csv' : 'updates-talk-pages.txt')};
 }
 
+export const adminActivityQuery = (conversationId: number) => queryOptions({
+  queryKey: ['admin-lifecycle', conversationId, 'activity'],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/activity', {
+      params: {path: {conversationId}},
+    }))
+  ).data,
+  staleTime: 5_000,
+  retry: false,
+});
+
 export const adminLifecycleQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-lifecycle', conversationId],
   queryFn: async () => (

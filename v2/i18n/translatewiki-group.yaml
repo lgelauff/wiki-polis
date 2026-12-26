@@ -367,6 +367,34 @@ TAGS:
     - admin-th-status
     - admin-th-title
     - admin-th-username
+    - adminconv-activity-admin
+    - adminconv-activity-advance
+    - adminconv-activity-archive
+    - adminconv-activity-automatic
+    - adminconv-activity-blocked
+    - adminconv-activity-cancel
+    - adminconv-activity-caption
+    - adminconv-activity-close
+    - adminconv-activity-day
+    - adminconv-activity-events
+    - adminconv-activity-freeze
+    - adminconv-activity-joined
+    - adminconv-activity-no-votes
+    - adminconv-activity-open
+    - adminconv-activity-pause
+    - adminconv-activity-phases
+    - adminconv-activity-reminder
+    - adminconv-activity-reopen
+    - adminconv-activity-responded
+    - adminconv-activity-resume
+    - adminconv-activity-round
+    - adminconv-activity-schedule
+    - adminconv-activity-system
+    - adminconv-activity-table
+    - adminconv-activity-title
+    - adminconv-activity-unavailable
+    - adminconv-activity-unknown
+    - adminconv-activity-votes
     - adminconv-add-role
     - adminconv-admin-can-adjust
     - adminconv-advanced-note

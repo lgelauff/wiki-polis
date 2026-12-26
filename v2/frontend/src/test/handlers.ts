@@ -202,6 +202,10 @@ export const handlers = [
       tiers: [{key: 'simple', label: 'Simple topic', quantities: {seed_statements: 5}}, {key: 'medium', label: 'Medium topic', quantities: {seed_statements: 8}}, {key: 'complex', label: 'Complex topic', quantities: {seed_statements: 12}}],
     }}});
   }),
+  http.get(new URL('/api/v1/admin/conversations/7/activity', globalThis.location.origin).toString(), () => HttpResponse.json({data: {
+    points: [{day: '2026-08-01', joined: 12, explore: {responded: 7, responses: 45}, informed: null}],
+    informedVisible: false, events: [],
+  }})),
   http.get(new URL('/api/v1/admin/conversations/7', globalThis.location.origin).toString(), () => HttpResponse.json({data: lifecycleFixture()})),
   http.put(new URL('/api/v1/admin/conversations/7/schedule', globalThis.location.origin).toString(), async ({request}) => {
     const body = await request.json() as {scheduledAt: string | null; frozen: boolean};

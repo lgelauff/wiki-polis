@@ -345,6 +345,7 @@ test('a moderator sees the phase control and statistics read-only, with nothing 
   expect(screen.getByText('You are in phase 2 of 3')).toBeVisible();
   expect(screen.getByText('Regional communities should share infrastructure funding.', {exact: false})).toBeVisible();
   expect(screen.getByText('Only an organizer or site admin can change phases.')).toBeVisible();
+  expect(screen.queryByRole('heading', {name: 'Participation over time'})).not.toBeInTheDocument();
 
   for (const name of [/Move on/, /^Pause$/, /^Resume$/, /^Save phases$/, /^Initialise Phase 6$/, /^Set$/, /^Edit$/, /^Freeze$/, /^Advanced$/]) {
     expect(screen.queryByRole('button', {name})).toBeNull();

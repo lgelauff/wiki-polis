@@ -1105,6 +1105,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/conversations/{conversationId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        /** Cumulative daily totals and management events for the organizer Overview */
+        get: operations["getAdminActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/conversations/{conversationId}/roles": {
         parameters: {
             query?: never;
@@ -2458,6 +2477,31 @@ export interface components {
                 };
             }[];
         };
+        AdminActivity: {
+            informedVisible: boolean;
+            points: {
+                /** Format: date */
+                day: string;
+                joined: number;
+                explore: components["schemas"]["AdminActivityRound"];
+                informed: components["schemas"]["AdminActivityRound"];
+            }[];
+            events: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {string} */
+                kind: "advance" | "phases" | "schedule" | "cancel" | "automatic" | "blocked" | "archive" | "reopen" | "close" | "pause" | "resume" | "freeze" | "reminder";
+                actor: string | null;
+                /** @enum {string} */
+                actorKind: "account" | "system" | "site_admin" | "unknown";
+                phases: string[];
+            }[];
+        };
+        /** @description Cumulative respondents including pass and non-pass votes cast, matching Overview. Null if unavailable or not visible. */
+        AdminActivityRound: {
+            responded: number;
+            responses: number;
+        } | null;
         AdminLifecycleResponse: {
             data: components["schemas"]["AdminLifecycle"];
         };
@@ -7959,6 +8003,66 @@ export interface operations {
             };
             /** @description The batch could not be saved; nothing was imported */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activity by UTC date */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminActivity"];
+                    };
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Organizer permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Consultation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

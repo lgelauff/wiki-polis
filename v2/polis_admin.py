@@ -602,6 +602,28 @@ _POLIS_STATS_SQL = f"""
     FROM vs, ss
 """
 
+# Cumulative Overview series (#768). Match _POLIS_STATS_SQL above: a person's
+# first response includes pass, votes cast count non-pass actions in the history.
+# Polis stores created in milliseconds since the epoch. Only UTC days leave SQL.
+_DAILY_ACTIVITY_SQL = f"""
+    WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s),
+    by_person AS (
+        SELECT v.pid,
+               (to_timestamp(v.created / 1000.0) AT TIME ZONE 'UTC')::date AS day,
+               COUNT(*) FILTER (WHERE v.vote != 0) AS responses
+        FROM votes v JOIN z ON z.zid = v.zid
+        WHERE {_not_system_account('v.pid', 'v.zid')}
+        GROUP BY v.pid, day
+    ),
+    activity AS (
+        SELECT day, responses, ROW_NUMBER() OVER (PARTITION BY pid ORDER BY day) AS visit
+        FROM by_person
+    )
+    SELECT day, COUNT(*) FILTER (WHERE visit = 1), COALESCE(SUM(responses), 0)::bigint
+    FROM z LEFT JOIN activity ON TRUE
+    GROUP BY day ORDER BY day
+"""
+
 _VALID_VOTE_COUNT_SQL = """
     WITH z AS (SELECT zid FROM zinvites WHERE zinvite = %s)
     SELECT COUNT(*)::int
@@ -1273,6 +1295,20 @@ class PolisServerClient:
             }
         except (ValueError, IndexError):
             return None
+
+    def get_daily_activity(self, zinvite: str) -> dict[str, tuple[int, int]] | None:
+        """Daily new respondents and votes cast. A missing round is not an empty one."""
+        if not self._db_url or not _SAFE_ZINVITE.fullmatch(zinvite or ''):
+            return None
+        rows = self._pg_query(_DAILY_ACTIVITY_SQL, (zinvite,), 'get_daily_activity',
+                              timeout_ms=2000, log_error_text=False)
+        if not rows:
+            return None
+        if rows == [(None, 0, 0)]:
+            return {}
+        if any(day is None for day, _, _ in rows):
+            return None
+        return {day.isoformat(): (people, votes) for day, people, votes in rows}
 
     def get_valid_vote_count(self, zinvite: str) -> int | None:
         """Return latest valid Polis vote rows for one conversation.

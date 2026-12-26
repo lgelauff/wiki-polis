@@ -161,6 +161,7 @@ from services.admin_catalog import (
     create_conversation as create_admin_conversation, set_global_admin,
     DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_statements,
 )
+from services.admin_activity import build_activity
 from services.admin_lifecycle import (
     ScheduleInPast,
     advance_conversation_phase, build_admin_lifecycle, initialize_phase6,
@@ -6030,6 +6031,22 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     )
 
 
+def _admin_activity_api_payload(conv_id: int) -> dict:
+    """Load history only on the Overview, never on every admin page (#768)."""
+    conv = _require_organizer_for_conv(conv_id)
+    client = _polis_server_client()
+    informed_visible = bool(conv.phase6_polis_conversation_id) and (
+        conv.phase_informed_voting or _round_finished(
+            conv, _report_phase_timeline(conv), 'informed_voting')
+    )
+    return build_activity(
+        conv, phase_keys=_PHASE_BY_KEY, explore=client.get_daily_activity(conv.polis_id),
+        informed=(client.get_daily_activity(conv.phase6_polis_conversation_id)
+                  if informed_visible else None),
+        informed_visible=informed_visible,
+    )
+
+
 def _eligibility_configured() -> bool:
     """Whether this server has a canivote address to read the policy list from."""
     return bool((current_app.config.get('ACCOUNT_ELIGIBILITY_URL') or '').strip())
@@ -9202,6 +9219,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_roles=_admin_role_roster_api_payload,
         replace_admin_roles=_replace_admin_roles_api_payload,
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,
+        resolve_admin_activity=_admin_activity_api_payload,
         resolve_admin_settings=_admin_settings_api_payload,
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,

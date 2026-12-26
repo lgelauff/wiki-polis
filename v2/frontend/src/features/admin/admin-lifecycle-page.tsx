@@ -4,6 +4,7 @@ import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-que
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
+  adminActivityQuery,
   adminCatalogQuery,
   adminLifecycleQuery,
   adminRoleRosterQuery,
@@ -21,6 +22,7 @@ import {
   putAdminSchedule,
   staffReminderQuery,
 } from '../../api/queries';
+import {AdminActivity} from './admin-activity';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
@@ -339,7 +341,10 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
   const announcer = useAnnouncer();
   function notify(category: LegacyToastMessage['category'], text: string) {setToast({id: Date.now(), category, message: text});}
   function fail(error: Error) {notify('error', message(msg, error));}
-  function setLifecycle(lifecycle: Lifecycle) {queryClient.setQueryData(lifecycleOptions.queryKey, lifecycle);}
+  function setLifecycle(lifecycle: Lifecycle) {
+    queryClient.setQueryData(lifecycleOptions.queryKey, lifecycle);
+    void queryClient.invalidateQueries({queryKey: adminActivityQuery(conversationId).queryKey});
+  }
   function refreshSupporting() {void queryClient.invalidateQueries({queryKey: settingsOptions.queryKey}); void queryClient.invalidateQueries({queryKey: rolesOptions.queryKey}); void queryClient.invalidateQueries({queryKey: lifecycleOptions.queryKey}); void queryClient.invalidateQueries({queryKey: staffReminderQuery(conversationId).queryKey});}
 
   // The page sends the phase it shows (#346): when the consultation has moved since (a
@@ -429,6 +434,7 @@ export function AdminLifecyclePage({conversationId, csrfToken}: {conversationId:
       {isAdmin && <div className="mode-advanced-part"><div className="box-adv-note"><span aria-hidden="true">⚠️</span><span dangerouslySetInnerHTML={richHtml(msg('adminconv-advanced-note'))} /></div><form className="phases-form" style={{flexWrap: 'wrap', gap: '.75rem', marginTop: '.75rem'}} onSubmit={(event) => {event.preventDefault(); phasesMutation.mutate();}}><input type="hidden" name="csrf_token" value={csrfToken} />{data.phase.advancedControls.map((row) => <label key={row.key}><input type="checkbox" checked={advancedKeys.includes(row.key)} onChange={() => setAdvancedKeys((items) => items.includes(row.key) ? items.filter((item) => item !== row.key) : [...items, row.key])} /> {advancedPhaseLabel(msg, row.key, row.label)}</label>)}<button type="submit" className="btn-small phases-save">{msg('adminconv-save-phases')}</button></form>{data.phase.activeKeys.includes('informed_voting') && <div style={{marginTop: '1rem'}}><div className="console-section-label">{msg('adminconv-p6-setup-label')}</div>{data.phase.phase6Setup?.polisConversationId ? <p style={{fontSize: 13}}>{msg('adminconv-p6-conv')} <code>{data.phase.phase6Setup.polisConversationId}</code> · {msg('adminconv-p6-seeded', data.phase.phase6Setup.seededStatementCount, data.phase.phase6Setup.confirmedStatementCount)}</p> : <><p style={{fontSize: 13, marginBottom: '.5rem'}}>{msg('adminconv-p6-not-init')}</p><form onSubmit={(event) => {event.preventDefault(); initialization.mutate();}}><button type="submit" className="btn-small">{msg('adminconv-p6-init-btn')}</button></form></>}</div>}</div>}
       </div>
 
+      {canOrganize && <AdminActivity conversationId={conversationId} />}
       <RoleSection conversationId={conversationId} csrfToken={csrfToken} roster={roles} refresh={refreshSupporting} fail={fail} />
       {canOrganize && <ConfigurationSection settings={settings} />}
       {isAdmin && <AdminStaffReminder conversationId={conversationId} csrfToken={csrfToken} />}

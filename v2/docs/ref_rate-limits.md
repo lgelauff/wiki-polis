@@ -133,6 +133,7 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | GET | `/api/v1/admin/home` | no limit, because staff only (any role), and it runs once per console visit | local; Polis Postgres count of pending statements |
 | GET | `/api/v1/admin/eligibility-policies` | no limit, because staff only (organizer), and canivote's list is cached per process | canivote on a cache miss |
 | POST | `/api/v1/admin/conversations` | no limit, because staff only (site admin), and each call is a deliberate create | creates a Polis conversation |
+| GET | `/api/v1/admin/conversations/<int:conversation_id>/activity` | limit: 60 per minute | Organizer Overview history. Local daily join totals and management events, plus a two-second PostgreSQL aggregate query per visible voting round. |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>` | no limit, because staff only (moderator) | Polis stats and Particiapi results |
 | DELETE | `/api/v1/admin/conversations/<int:conversation_id>` | no limit, because staff only (site admin), and it deletes only an empty consultation | Polis vote count; closes and hides the Polis conversation |
 | GET | `/api/v1/admin/conversations/<int:conversation_id>/termination` | no limit, because staff only (site admin) | Polis Postgres vote count |

@@ -135,6 +135,7 @@ def register_admin_routes(
     resolve_admin_roles: Callable[[int], dict],
     replace_admin_roles: Callable[[int, int, dict], dict],
     resolve_admin_lifecycle: Callable[[int], dict],
+    resolve_admin_activity: Callable[[int], dict],
     resolve_admin_settings: Callable[[int], dict],
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
@@ -648,6 +649,11 @@ def register_admin_routes(
         return _no_store(jsonify({
             'data': resolve_admin_roles(conversation_id),
         }))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/activity')
+    @limiter.limit('60 per minute')
+    def get_admin_activity(conversation_id: int):
+        return _no_store(jsonify({'data': resolve_admin_activity(conversation_id)}))
 
     @bp.get('/admin/conversations/<int:conversation_id>')
     def get_admin_conversation_lifecycle(conversation_id: int):

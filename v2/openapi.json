@@ -1244,6 +1244,19 @@
         }
       }
     },
+    "/admin/conversations/{conversationId}/activity": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "get": {
+        "operationId": "getAdminActivity", "summary": "Cumulative daily totals and management events for the organizer Overview",
+        "responses": {
+          "200": {"description": "Activity by UTC date", "content": {"application/json": {"schema": {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/AdminActivity"}}}}}},
+          "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "403": {"description": "Organizer permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "404": {"description": "Consultation not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    },
     "/admin/conversations/{conversationId}/roles": {
       "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
       "get": {
@@ -1713,6 +1726,36 @@
         "links": {"type": "object", "required": ["self", "lifecycle"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "lifecycle": {"type": "string"}}}
       }},
       "AdminRecommendations": {"type": "object", "required": ["tier", "tiers"], "additionalProperties": false, "properties": {"tier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "tiers": {"type": "array", "items": {"type": "object", "required": ["key", "label", "quantities"], "additionalProperties": false, "properties": {"key": {"type": "string", "enum": ["simple", "medium", "complex"]}, "label": {"type": "string"}, "quantities": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}}}}}},
+      "AdminActivity": {
+        "type": "object", "additionalProperties": false, "required": ["points", "informedVisible", "events"],
+        "properties": {
+          "informedVisible": {"type": "boolean"},
+          "points": {"type": "array", "minItems": 1, "items": {
+            "type": "object", "additionalProperties": false, "required": ["day", "joined", "explore", "informed"],
+            "properties": {
+              "day": {"type": "string", "format": "date"},
+              "joined": {"type": "integer", "minimum": 0},
+              "explore": {"$ref": "#/components/schemas/AdminActivityRound"},
+              "informed": {"$ref": "#/components/schemas/AdminActivityRound"}
+            }
+          }},
+          "events": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["at", "kind", "actor", "actorKind", "phases"],
+            "properties": {
+              "at": {"type": "string", "format": "date-time"},
+              "kind": {"type": "string", "enum": ["advance", "phases", "schedule", "cancel", "automatic", "blocked", "archive", "reopen", "close", "pause", "resume", "freeze", "reminder"]},
+              "actor": {"type": ["string", "null"]},
+              "actorKind": {"type": "string", "enum": ["account", "system", "site_admin", "unknown"]},
+              "phases": {"type": "array", "items": {"type": "string"}}
+            }
+          }}
+        }
+      },
+      "AdminActivityRound": {
+        "description": "Cumulative respondents including pass and non-pass votes cast, matching Overview. Null if unavailable or not visible.",
+        "type": ["object", "null"], "additionalProperties": false, "required": ["responded", "responses"],
+        "properties": {"responded": {"type": "integer", "minimum": 0}, "responses": {"type": "integer", "minimum": 0}}
+      },
       "AdminLifecycleResponse": {
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": {"data": {"$ref": "#/components/schemas/AdminLifecycle"}}
