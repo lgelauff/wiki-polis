@@ -55,7 +55,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
 from services import explore_packs, similar_statements, statement_checks
-from services import admin_labels, consultation_counts, moderation_log
+from services import admin_dashboard, admin_labels, consultation_counts, moderation_log
 from services.featured_visibility import visible_featured
 from services.featured_correction import (
     CorrectionDuplicate, CorrectionNoOriginal, approved_texts, correct_statement, corrections,
@@ -646,8 +646,17 @@ def _access_code_page_api_payload(slug: str) -> dict:
 
 def _enter_access_code_api_payload(slug: str, body: dict) -> dict:
     conv = _voucher_conversation(slug)
-    return _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
-                           linked=body.get('linked') is True)
+    try:
+        result = _voucher_submit(conv, body['code'], confirmed=body.get('confirm') is True,
+                                 linked=body.get('linked') is True)
+    except AccessCodeRefused as exc:
+        # Valid codes awaiting a switch confirmation can spend the rate limit
+        # without being wrong codes. Count only the generic invalid answer.
+        if exc.reason == 'invalid':
+            admin_dashboard.record_code_entry(conv.id, accepted=False)
+        raise
+    admin_dashboard.record_code_entry(conv.id, accepted=True)
+    return result
 
 
 def _voucher_submit(conv, code: str, *, confirmed: bool, linked: bool = False) -> dict:
@@ -5531,20 +5540,33 @@ def _admin_catalog_api_payload() -> dict:
     if not _is_global_admin():
         _refuse_admin()
     conversations = Conversation.query.order_by(Conversation.created_at.desc()).all()
+    actor_id = getattr(_current_participant(), 'id', None)
+    snapshots = admin_labels.snapshots_by_id([conv.id for conv in conversations])
     return build_admin_catalog(
         conversations=conversations,
+        details=admin_dashboard.dashboard_details(
+            conversations, actor_id=actor_id, phases=_active_phases, snapshots=snapshots),
         labels=admin_labels.all_labels(),
-        labels_by_id=admin_labels.visible_labels(conversations, site_admin=True, phases=_active_phases),
+        labels_by_id=admin_labels.visible_labels(
+            conversations, site_admin=True, phases=_active_phases, snapshots=snapshots),
         global_admins=Participant.query.filter_by(is_global_admin=True).order_by(
             Participant.mw_username,
         ).all(),
         configured_admins=ADMIN_USERS,
-        actor_id=getattr(_current_participant(), 'id', None),
+        actor_id=actor_id,
         phase_routes=PHASE_ROUTES,
         managed_creation=_managed_polis_creation(),
         self_link=url_for('api_v1.get_admin_catalog'),
         conversation_link=_admin_client_link,
     )
+
+
+def _set_dashboard_listing(conv_id: int, listing: str) -> dict:
+    participant = _current_participant()
+    if participant is None or participant.is_demo or not _is_global_admin(participant):
+        _refuse_admin()
+    admin_dashboard.set_listing(participant.id, conv_id, listing)
+    return _admin_catalog_api_payload()
 
 
 def _admin_home_api_payload() -> dict:
@@ -9672,6 +9694,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_results_report_version=_results_report_version_api_payload,
         resolve_admin_catalog=_admin_catalog_api_payload,
         require_admin_labels=_require_admin_labels,
+        set_dashboard_listing=_set_dashboard_listing,
         resolve_admin_home=_admin_home_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,
         grant_global_admin=_grant_global_admin_api_payload,

@@ -25,7 +25,7 @@ def conversation_status(conversation) -> str:
 def build_admin_catalog(
     *, conversations, global_admins, phase_routes: dict,
     managed_creation: bool, self_link: str, conversation_link, configured_admins=(),
-    actor_id: int | None = None, labels: list, labels_by_id: dict,
+    actor_id: int | None = None, labels: list, labels_by_id: dict, details: dict,
 ) -> dict:
     """The site admin dashboard's data.
 
@@ -51,6 +51,7 @@ def build_admin_catalog(
         'labels': labels,
         'conversations': [{
             **labels_by_id[row.id],
+            'dashboard': details[row.id],
             'id': row.id,
             'slug': row.slug,
             'title': row.title,

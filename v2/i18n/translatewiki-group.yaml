@@ -152,6 +152,20 @@ TAGS:
     - admin-content-tabs-aria
     - admin-convs-heading
     - admin-crumb-aria
+    - admin-dashboard-counted
+    - admin-dashboard-entries
+    - admin-dashboard-follow
+    - admin-dashboard-hidden
+    - admin-dashboard-hide
+    - admin-dashboard-joined
+    - admin-dashboard-last
+    - admin-dashboard-list-hint
+    - admin-dashboard-no-organizer
+    - admin-dashboard-organizers
+    - admin-dashboard-responses
+    - admin-dashboard-restore
+    - admin-dashboard-unfollow
+    - admin-dashboard-used
     - admin-duplicate-as-real
     - admin-duplicate-of
     - admin-duplicate-practice-locked

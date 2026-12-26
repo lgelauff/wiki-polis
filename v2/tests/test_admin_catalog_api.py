@@ -231,7 +231,7 @@ def test_build_admin_catalog_lists_a_username_once_and_keeps_order():
     granted = [SimpleNamespace(id=3, mw_username='Both'), SimpleNamespace(id=4, mw_username='Granted')]
 
     data = build_admin_catalog(
-        conversations=[], labels=[], labels_by_id={}, global_admins=granted, phase_routes={},
+        conversations=[], labels=[], labels_by_id={}, details={}, global_admins=granted, phase_routes={},
         managed_creation=False,
         self_link='/api/v1/admin', conversation_link=str,
         configured_admins=['Zed', 'Both', '', 'Zed'],
@@ -374,7 +374,7 @@ def test_build_admin_catalog_marks_self_only_for_the_actor():
     granted = [SimpleNamespace(id=3, mw_username='Me'), SimpleNamespace(id=4, mw_username='Other')]
 
     data = build_admin_catalog(
-        conversations=[], labels=[], labels_by_id={}, global_admins=granted, phase_routes={},
+        conversations=[], labels=[], labels_by_id={}, details={}, global_admins=granted, phase_routes={},
         managed_creation=False,
         self_link='/api/v1/admin', conversation_link=str, actor_id=3,
     )
