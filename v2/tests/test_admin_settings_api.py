@@ -589,3 +589,28 @@ def test_setup_preserves_omitted_fields_and_allows_clearing_goal(admin_client, c
     assert admin_client.get(url).get_json()['data']['conversation']['homeWikiLocked']
     assert admin_client.put(url, json=dict(body, homeWiki='metawiki')).status_code == 409
     assert conversation.reminder_wiki == 'nlwiki'
+
+
+def test_delayed_mail_and_unconfirmed_talk_claims_cannot_change_wiki(admin_client, conversation):
+    from datetime import timedelta
+
+    from db import Reminder, ReminderDelivery
+    from services.reminder_batch import home_wiki_locked
+
+    now = datetime.now(timezone.utc)
+    reminder = Reminder(conversation_id=conversation.id, reminder_type='phase_opened',
+                        send_day=now.date(), recorded_at=now)
+    delivery = ReminderDelivery(channel='email', status='delayed_not_emailable')
+    reminder.deliveries.append(delivery)
+    db.session.add(reminder)
+    db.session.commit()
+    url = f'/api/v1/admin/conversations/{conversation.id}/settings'
+    assert admin_client.get(url).get_json()['data']['conversation']['homeWikiLocked']
+    assert admin_client.put(url, json=_settings_body(conversation, homeWiki='nlwiki')).status_code == 409
+    delivery.channel = 'talk'
+    delivery.status = 'failed'
+    delivery.reason = 'outcome_unknown'
+    delivery.claimed_at = now
+    db.session.commit()
+    assert home_wiki_locked(conversation.id, now)
+    assert not home_wiki_locked(conversation.id, now + timedelta(days=1))

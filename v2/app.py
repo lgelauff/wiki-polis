@@ -190,7 +190,7 @@ from services.reminder_test import (CHANNELS as REMINDER_CHANNELS, LOGIN_PREFIX,
                                     ReminderTestRefused, default_client_factory,
                                     login_settings, missing_login_parts, send_test_message)
 from services.reminder_batch import (BatchBusy, ReminderNotFound, StaffRunReminder,
-                                     UnknownReminderWiki, email_cap_from)
+                                     UnknownReminderWiki, email_cap_from, home_wiki_locked)
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
 from services import feature_preferences
@@ -6505,20 +6505,11 @@ def _admin_eligibility_policies_api_payload() -> dict:
             'policies': policies or []}
 
 
-def _home_wiki_locked(conv_id: int) -> bool:
-    # A queued message must never be redirected by a later settings change.
-    return db.session.query(Reminder.query.filter(
-        Reminder.conversation_id == conv_id,
-        db.or_(Reminder.recorded_at.is_(None),
-               Reminder.deliveries.any(ReminderDelivery.status == 'pending')),
-    ).exists()).scalar()
-
-
 def _admin_settings_api_payload(conv_id: int) -> dict:
     conv = _require_mod_for_conv(conv_id)
     can_edit = _can_organize(conv)
     return build_admin_settings(
-        home_wiki_locked=_home_wiki_locked(conv_id),
+        home_wiki_locked=home_wiki_locked(conv_id, datetime.now(timezone.utc)),
         conversation=conv,
         recommendation_tiers=_RECOMMENDATION_TIERS,
         recommendation_profile=_recommendation_profile(conv),
@@ -7158,7 +7149,8 @@ def _delete_admin_conversation_api_payload(conv_id: int) -> dict:
 
 def _update_admin_settings_api_payload(conv_id: int, body: dict) -> dict:
     conv = _require_organizer_for_conv(conv_id)
-    if body.get('homeWiki', conv.reminder_wiki) != conv.reminder_wiki and _home_wiki_locked(conv_id):
+    if (body.get('homeWiki', conv.reminder_wiki) != conv.reminder_wiki
+            and home_wiki_locked(conv_id, datetime.now(timezone.utc))):
         abort(409, description='The home wiki cannot change while reminders are queued.')
     access_policy = body['accessPolicy']
     if access_policy is None:

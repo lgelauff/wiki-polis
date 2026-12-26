@@ -714,6 +714,21 @@ def _counts_today(day_start: datetime):
     return sa.and_(delivered, _when() >= day_start, _when() < day_start + timedelta(days=1))
 
 
+def home_wiki_locked(conversation_id: int, now: datetime) -> bool:
+    """Queued and delayed messages still resolve their wiki from the consultation.
+    Preserve it for any unsettled talk claim still counting against today's cap too.
+    """
+    pending_or_uncertain = sa.or_(
+        ReminderDelivery.status.in_(('pending', _DELAYED)),
+        sa.and_(ReminderDelivery.channel == 'talk', ReminderDelivery.sent_via.is_(None),
+                _counts_today(_day_start(now))),
+    )
+    return db.session.query(Reminder.query.filter(
+        Reminder.conversation_id == conversation_id,
+        sa.or_(Reminder.recorded_at.is_(None), Reminder.deliveries.any(pending_or_uncertain)),
+    ).exists()).scalar()
+
+
 def mail_room_today(now: datetime, email_cap: int) -> int:
     """Remaining slots under the daily cap. A combined mail counts once per person."""
     used = (
