@@ -409,6 +409,7 @@ def _reset_session() -> None:
     copy of the session carries it. The session is never empty after this, so at logout
     Flask-Session keeps the stored session and its cookie instead of deleting them."""
     session.clear()
+    g.pop('participant', None)  # discard any identity resolved before logout or a switch
     g.pop(current_app.config['WTF_CSRF_FIELD_NAME'], None)  # this request's signed token
     generate_csrf()
 
@@ -419,7 +420,6 @@ def _start_voucher_session(participant) -> None:
     _reset_session()
     session['xid'] = participant.xid
     session['emailable'] = False
-    g.pop('participant', None)  # resolved earlier in this request, before the switch
 
 
 def _signed_in_voucher_account():
@@ -7952,7 +7952,6 @@ def _conversation_access_decision(conversation, participant):
         current = _signed_in_voucher_account()
         if current is not None and participant is not None and current.id == participant.id:
             _reset_session()
-            g.pop('participant', None)
             _leave_logout_notice('revoked')
     return decision
 
