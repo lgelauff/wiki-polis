@@ -136,6 +136,11 @@ export function PrivacyPage() {
             &quot;a participant&quot; in place of each pseudonym; the moderator&apos;s username stays. The
             consultation&apos;s moderators and organizers still see the full log.
           </p>
+          <p>
+            The log also lists decisions on statements and arguments. It identifies the moderator and the item, never the author.
+            Readers can see approved statements and visible arguments on approved featured statements.
+            The consultation’s moderators and organizers can also see hidden and waiting statements.
+          </p>
         </div>
 
         <div className="landing-section">

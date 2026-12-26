@@ -2803,6 +2803,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/c/[^/]+/about',
     r'/c/[^/]+/v',
     r'/c/[^/]+/moderation-log',
+    r'/c/[^/]+/log',
     r'/c/[^/]+/outputs/[^/]+',
     r'/c/[^/]+/report',
     r'/c/[^/]+/reveal',
@@ -3060,6 +3061,7 @@ def _moderation_log_api_payload(slug: str) -> dict:
                 'statementId': row['statement_id'],
                 'statementText': row['statement_text'],
                 'statementCount': row['statement_count'],
+                **row.get('argument', {}),
                 'scope': row['scope'],
                 'actor': row['actor'],
                 'actorKind': row['actor_kind'],
@@ -8119,12 +8121,20 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             Participant.id.in_(actor_ids or [-1]),
         ).all()
     }
-    texts = (_moderation_log_statement_texts(conv, staff=staff)
-             if any(event.operation in (moderation_log.STATEMENT_DECISION,
-                                        moderation_log.CORRECTION) for event in events)
-             else {})
+    operations = {event.operation for event in events}
+    statements = operations & {moderation_log.STATEMENT_DECISION, moderation_log.CORRECTION}
+    arguments = moderation_log.ARGUMENT_DECISION in operations
+    texts = _moderation_log_statement_texts(conv, staff=staff) if statements else {}
     if texts:
         texts = with_latest(texts, corrections(db.session, conv.id))
+
+    argument_texts = {}
+    if arguments:
+        approved = (texts if statements and not staff
+                    else _moderation_log_statement_texts(conv, staff=False))
+        informed = (_read_hidden_statements_filter(conv, conv.phase6_polis_conversation_id)
+                    if conv.phase6_polis_conversation_id else Phase6ResultsFilter.empty())
+        argument_texts = moderation_log.argument_texts(conv.id, approved, informed)
 
     rows = []
     for event in events:
@@ -8147,27 +8157,22 @@ def _moderation_log_rows(conv: Conversation, *, staff: bool) -> list[dict]:
             target_id = int(event.target_id)
         except (TypeError, ValueError):
             target_id = None
-        if event.operation == moderation_log.STATEMENT_DECISION:
-            row['action'] = moderation_log.STATEMENT_ACTIONS[event.detail['decision']]
+        row['action'] = moderation_log.action(event)
+        if event.operation in (moderation_log.STATEMENT_DECISION, moderation_log.CORRECTION):
+            if event.operation == moderation_log.CORRECTION:
+                target_id = moderation_log.corrected_statement(event)
             row['statement_id'] = target_id
             row['statement_text'] = texts.get(target_id)
-        elif event.operation == moderation_log.CORRECTION:
-            # Who corrected which statement, and when (owner B10-6). The text is shown by
-            # the same rule as a decision row's; the old and new wording are in the report.
-            row['action'] = moderation_log.CORRECTION_ACTION
-            row['statement_id'] = moderation_log.corrected_statement(event)
-            # The corrected wording, where this reader may see the statement at all.
-            row['statement_text'] = texts.get(row['statement_id'])
         elif event.operation == moderation_log.POLICY_CHANGE:
-            row['action'] = moderation_log.POLICY_ACTION
             row['statement_count'] = moderation_log.approved_by_setting(event)
-        elif event.operation == moderation_log.REPORT_REGENERATION:
-            # Who regenerated the published report, and when (#759): no participant, no
-            # statement.
-            row['action'] = moderation_log.REPORT_REGENERATION_ACTION
-        else:
-            row['action'] = 'Unbanned' if event.operation == 'participant.unban' else 'Banned'
+        elif event.operation in moderation_log.BAN_OPERATIONS:
             row['pseudonym'] = pseudonyms.get(target_id) or None
+        elif event.operation in (moderation_log.ARGUMENT_DECISION, moderation_log.ARGUMENT_DELETE):
+            row['argument'] = {
+                'argumentId': target_id,
+                'argumentText': (argument_texts.get(target_id)
+                                 if event.operation == moderation_log.ARGUMENT_DECISION else None),
+            }
         rows.append(row)
     return rows
 

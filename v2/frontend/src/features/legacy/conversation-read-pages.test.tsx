@@ -383,3 +383,23 @@ test('after close a statement row still shows no participant', async () => {
   const cells = [...document.querySelectorAll('tbody tr')].map((row) => row.children[1]?.textContent);
   expect(cells).toEqual(['', '', '']);
 });
+
+test('the short log address shows arguments without identifying their authors', async () => {
+  const event = {occurredAt: null, pseudonym: null, statementId: null, statementText: null,
+    statementCount: null, scope: 'conversation', actor: 'mod-kestrel', actorKind: null};
+  server.use(http.get(url('/api/v1/conversations/community-strategy/moderation-log'), () => HttpResponse.json({data: {
+    slug: 'community-strategy', title: 'Community strategy', anonymized: true,
+    events: [
+      {...event, action: 'ArgumentHidden', argumentId: 7, argumentText: null},
+      {...event, action: 'ArgumentRestored', argumentId: 6, argumentText: 'Saves time.'},
+    ],
+    links: {self: '/api/v1/conversations/community-strategy/moderation-log', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+  }})));
+  renderRoute('/c/community-strategy/log');
+  await screen.findByText('Argument restored');
+  const rows = [...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ['Argument hidden', '', '7', 'text not shown', 'consultation', 'mod-kestrel'],
+    ['Argument restored', '', '6', 'Saves time.', 'consultation', 'mod-kestrel'],
+  ]);
+});

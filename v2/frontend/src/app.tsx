@@ -102,6 +102,7 @@ function DeferredRoutes() {
       <Route path="/accept/:slug" element={<ParticipationEntryLegacyPage />} />
       <Route path="/c/:slug" element={<ConversationWorkspacePage />} />
       <Route path="/c/:slug/about" element={<ConversationAboutLegacyPage />} />
+      <Route path="/c/:slug/log" element={<ModerationLogPage />} />
       <Route path="/c/:slug/moderation-log" element={<ModerationLogPage />} />
       <Route path="/c/:slug/outputs/:outputKey" element={<ConversationOutputPage />} />
       <Route path="/c/:slug/report" element={<ResultsRoute />} />

@@ -262,3 +262,53 @@ def test_the_count_on_about_is_the_number_of_listed_rows(
 
     assert len(events) == 3
     assert about['moderation']['eventCount'] == 3
+
+
+def test_argument_decisions_show_only_current_visible_text(client, conversation, moderator):
+    from db import Argument, FeaturedStatement
+
+    def add_argument(tid, hidden=False):
+        selection = FeaturedStatement(
+            conversation_id=conversation.id, polis_statement_id=tid, confirmed_by_admin=True,
+        )
+        argument = Argument(featured_statement=selection, hidden=hidden, side='pro',
+                            body=f'Argument body {tid}', proposer_pseudonym='private-author')
+        db.session.add(argument)
+        db.session.flush()
+        db.session.add(AuditEvent(
+            operation='argument.moderate', conversation_id=conversation.id,
+            actor_participant_id=moderator.id, target_type='argument', target_id=str(argument.id),
+            detail={'hidden': hidden, 'summary': 'private note'},
+        ))
+        return argument
+
+    shown = add_argument(1)
+    add_argument(2)  # Its parent was rejected.
+    add_argument(3, hidden=True)
+    db.session.add(AuditEvent(
+        operation='argument.delete', conversation_id=conversation.id,
+        actor_participant_id=moderator.id, target_type='argument', target_id='999',
+    ))
+    conversation.active = False
+    conversation.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+    events, _ = _read(client)
+    assert [(row['action'], row['argumentText']) for row in events] == [
+        ('ArgumentDeleted', None), ('ArgumentHidden', None),
+        ('ArgumentRestored', None), ('ArgumentRestored', 'Argument body 1'),
+    ]
+    assert events[-1]['argumentId'] == shown.id
+    assert all(row['actor'] == 'ModeratorMia' and row['occurredAt'] is None for row in events)
+    assert 'private' not in str(events)
+
+    # A later hide also suppresses the wording in every earlier row.
+    shown.hidden = True
+    db.session.commit()
+    assert all(row['argumentText'] is None for row in _read(client)[0])
+    shown.hidden = False
+    conversation.phase6_polis_conversation_id = 'second'
+    shown.featured_statement.phase6_polis_statement_id = 2
+    db.session.commit()
+    assert all(row['argumentText'] is None for row in _read(client)[0])
+    assert all(row['argumentText'] is None for row in _read(client, buckets=None)[0])
