@@ -1,7 +1,9 @@
 import {useMessage} from '../../i18n/messages';
+import {ArgumentCard, ArgumentColumn, ArgumentPanel, StatementCard} from './consultation-cards';
 import {LegacyShell} from './legacy-shell';
 
 export function StatementGuidancePage() {
+  const msg = useMessage();
   return (
     <LegacyShell crumb="statement guide" title="Writing good statements - Proto">
       <div className="container" style={{maxWidth: 760}}>
@@ -20,6 +22,8 @@ export function StatementGuidancePage() {
         </div>
         <div className="landing-section">
           <h2>Examples</h2>
+          <StatementCard text={msg('guidance-example-statement')} />
+          <p className="muted">{msg('guidance-example-one-claim')}</p>
           <p><strong>Split compound claims:</strong></p>
           <p className="muted">Instead of &quot;Wikipedia should require reliable sources and editors should disclose conflicts of interest&quot;, submit one statement about sources and one about conflicts of interest.</p>
           <p><strong>Turn questions into claims:</strong></p>
@@ -65,6 +69,16 @@ export function ArgumentGuidancePage() {
         </div>
         <div className="landing-section">
           <h2>Examples</h2>
+          <ArgumentPanel
+            text={msg('guidance-example-statement')}
+            pro={<ArgumentColumn side="pro" count={2}>
+              <ArgumentCard side="pro" body={msg('guidance-example-walks')} />
+              <ArgumentCard side="pro" body={msg('guidance-example-litter')} />
+            </ArgumentColumn>}
+            con={<ArgumentColumn side="con" count={1}>
+              <ArgumentCard side="con" body={msg('guidance-example-exercise')} />
+            </ArgumentColumn>}
+          />
           <p><strong>Weak:</strong></p>
           <p className="muted">&quot;I disagree because this would be bad for the project.&quot;</p>
           <p><strong>Stronger:</strong></p>

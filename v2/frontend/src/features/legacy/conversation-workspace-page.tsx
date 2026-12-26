@@ -16,6 +16,7 @@ import {LegacyArgumentMappingPanel} from './argument-mapping-panel';
 import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
+import {StatementCard} from './consultation-cards';
 import {LegacyShell} from './legacy-shell';
 import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
@@ -544,14 +545,8 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         <Progress progress={progress} />
         <p className="sr-only" id="statement-live" role="status" aria-live="polite">{data.currentStatement?.text}</p>
         {!allDone && data.currentStatement && (
-          <div className="statement-card" id="statement-card">
-            <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
-            <div className="statement-card-header">
-              <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{data.currentStatement.isMeta ? msg('meta-statement-label') : msg('conv-vote-statement-label')}</span></span>
-              <span className="stmt-meta-right" id="stmt-right-label">{msg('conv-vote-private')}</span>
-            </div>
-            {data.currentStatement.isMeta && <p id="statement-meta-prompt" className="statement-meta-prompt">{msg('conv-vote-meta-prompt')}</p>}
-            <p id="statement-text" className="statement-text">{data.currentStatement.text}</p>
+          <StatementCard text={data.currentStatement.text} isMeta={data.currentStatement.isMeta}
+            flag={<LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />}>
             {/* The response takes the vote buttons' place (#503), which keep their height
                 under it, unseen and unreachable: the row below never lands where a vote
                 button was, so a double click cannot go on by accident (#505). */}
@@ -566,7 +561,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
                 </p>
               )}
             </div>
-          </div>
+          </StatementCard>
         )}
 
         {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}

@@ -137,3 +137,19 @@ test('the language switcher offers the enabled languages by their own names', as
   expect(options[0]!.selected).toBe(true);
   expect(options[1]!.selected).toBe(false);
 });
+
+test.each([
+  ['/help/statements', '.statement-card', '.statement-text'],
+  ['/help/arguments', '.at-panel', '.at-stmt'],
+])('the example on %s shows a real card with no interactive controls', async (route, selector, text) => {
+  renderRoute(route);
+  const statement = await screen.findByText('Cats make better apartment pets than dogs.', {selector: text});
+  const card = statement.closest(selector)!;
+  expect(card).toBeVisible();
+  expect(card.querySelector('button, a, form, input, textarea, summary, [tabindex], [role="button"], [data-can-vote]')).toBeNull();
+  if (route === '/help/arguments') {
+    expect(card.querySelectorAll('.at-col--for .argument-card[data-side="pro"]')).toHaveLength(2);
+    expect(card.querySelectorAll('.at-col--against .argument-card[data-side="con"]')).toHaveLength(1);
+    expect(card.querySelector('.at-col--against .argument-text')).toHaveTextContent('Walking a dog');
+  }
+});
