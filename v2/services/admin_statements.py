@@ -412,7 +412,7 @@ def moderate_statement(
     is_featured: bool, featured_count: int, moderate_upstream,
     audit, upstream_errors: tuple[type[Exception], ...],
 ) -> ModerationResult:
-    if (status in {'hidden', 'pending'} and is_featured
+    if (status == 'pending' and is_featured
             and conversation.phase_argument_mapping and featured_count <= 1):
         raise LastFeaturedStatementProtected()
     try:

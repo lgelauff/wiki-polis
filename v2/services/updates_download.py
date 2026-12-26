@@ -90,6 +90,7 @@ def statements_left(
     subject: Callable[[Participant, object], str | None],
     progress: Callable[[str, list], dict | None],
     voted: Callable[[str, list], dict | None],
+    hidden: Callable[[list[str]], dict | None],
 ) -> dict[int, int] | None:
     """Participant id -> statements left to answer in the phase that is open now (#689).
     None when no phase with statements to answer is open: there is nothing to count.
@@ -99,10 +100,10 @@ def statements_left(
     person answered in that phase's own Polis conversation, and what is left is counted
     over the featured statements as the person's screen does. Otherwise, while
     statements can be answered, ``progress(polis_id, subjects)`` is Polis's count
-    (``PolisServerClient.get_statement_progress_for_participants``). One lookup for
-    everyone. A person whose number cannot be had (the lookup failed, or the person has
-    no subject) is left out, never given a guess. Someone Polis has no votes of is not
-    such a person: the lookups answer for them with nothing answered.
+    (``PolisServerClient.get_statement_progress_for_participants``). Both the vote lookup
+    and the informed deck's moderation lookup cover everyone. Leave out a person
+    when a lookup fails or they have no subject. If Polis records no votes for a
+    known subject, count every visible statement as remaining.
     """
     informed = bool(conversation.phase_informed_voting
                     and conversation.phase6_polis_conversation_id)
@@ -116,7 +117,11 @@ def statements_left(
         answered = voted(conversation.phase6_polis_conversation_id, known)
         if answered is None:
             return {}
-        votable = votable_statement_ids(conversation.id)
+        exclusions = hidden([conversation.polis_id])
+        if exclusions is None:
+            return {}
+        votable = votable_statement_ids(
+            conversation.id, hidden_tids=exclusions.get(conversation.polis_id, set()))
         return {person_id: len(votable - answered[name])
                 for person_id, name in subjects.items() if name in answered}
     counts = progress(conversation.polis_id, known)

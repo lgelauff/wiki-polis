@@ -287,7 +287,7 @@ def test_moderation_rejects_unknown_statement_and_upstream_failure(
     assert unavailable.get_json()['error']['code'] == 'upstream_unavailable'
 
 
-def test_last_featured_statement_is_protected_during_argument_mapping(
+def test_last_featured_statement_can_be_hidden_during_argument_mapping(
     admin_client, conversation,
 ):
     conversation.phase_argument_mapping = True
@@ -308,9 +308,9 @@ def test_last_featured_statement_is_protected_during_argument_mapping(
             json={'status': 'hidden'},
         )
 
-    assert response.status_code == 409
-    assert response.get_json()['error']['code'] == 'last_featured_statement_protected'
-    server.moderate.assert_not_called()
+    assert response.status_code == 200
+    server.moderate.assert_called_once_with(conversation.polis_id, 11, -1)
+    assert FeaturedStatement.query.one().confirmed_by_admin
 
 
 def test_seed_import_sanitizes_deduplicates_and_reports_counts(

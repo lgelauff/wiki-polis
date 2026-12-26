@@ -326,3 +326,21 @@ def test_two_open_action_phases_are_caught_up_only_when_both_are_done(
         _argument(featured, 'pro', f'Synthetic reason {n}', pseudonym=f'writer-{n}')
     with _answered({11}):
         assert _state(auth_client) == 'needsAttention'  # informed done, prioritising open
+
+
+def test_hidden_featured_card_needs_no_argument_or_vote_for_caught_up(
+    app, auth_client, joined_conversation, participant,
+):
+    app.config['PARTICIAPI_SUB_SECRET'] = 'lane-subject-secret'
+    joined_conversation.phase_argument_mapping = True
+    _informed(joined_conversation)
+    visible = _featured(joined_conversation, 1, phase6_tid=11)
+    _featured(joined_conversation, 2, phase6_tid=12)
+    for side in ('pro', 'con'):
+        _skip(participant, visible, side)
+    with _answered({11}), patch('app.PolisServerClient.get_hidden_statement_ids') as hidden:
+        hidden.return_value = {joined_conversation.polis_id: {2}}
+        assert _state(auth_client) == 'caughtUp'
+        hidden.assert_called_once_with([joined_conversation.polis_id])
+        hidden.return_value = {}
+        assert _state(auth_client) == 'needsAttention'

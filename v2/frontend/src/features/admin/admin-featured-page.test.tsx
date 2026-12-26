@@ -106,7 +106,7 @@ test('a share the server withheld says so, with the floor it sent', async () => 
 
 /** Correcting a typo in a selected statement (#600). */
 const selectedRow = {
-  featuredId: 5, statementId: 11, text: 'We shoud meet less.', systemSuggested: false,
+  featuredId: 5, statementId: 11, text: 'We shoud meet less.', hidden: false, systemSuggested: false,
   provenance: null, arguments: [],
 };
 const TEXT_URL = new URL(

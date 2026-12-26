@@ -180,6 +180,13 @@ def _pg_connection(db_url: str):
         if fallback_held:
             _pg_fallback_sem.release()
 
+_HIDDEN_STATEMENTS_SQL = """
+    SELECT z.zinvite, c.tid
+    FROM zinvites z
+    JOIN comments c ON c.zid = z.zid
+    WHERE z.zinvite = ANY(%s) AND c.mod = -1
+"""
+
 # Returns all active statements with vote counts, seeds first then by agree rate.
 # The agree-rate ordering is a heuristic proxy for group-representativeness when
 # cluster data (math_main) is not yet available or computed.
@@ -1496,6 +1503,30 @@ class PolisServerClient:
             }
             for r in rows
         }
+
+    def get_hidden_statement_ids(self, zinvites: list[str]) -> dict[str, set[int]] | None:
+        """Live Explore exclusions for featured cards, in one bounded read (#786).
+
+        The decks need only ids. Avoid reading every text and counting every vote on
+        every interaction. Standalone setups without the stats DB cannot moderate
+        statements (_require_flags) and keep their local deck. A configured DB that
+        stops answering is different: do not show or accept votes on unverified cards.
+        """
+        if not self._db_url:
+            return {}
+        if any(not _SAFE_ZINVITE.fullmatch(z or '') for z in zinvites):
+            return None
+        safe = sorted(set(zinvites))
+        if not safe:
+            return {}
+        rows = self._pg_query(_HIDDEN_STATEMENTS_SQL, (safe,), 'get_hidden_statement_ids',
+                              timeout_ms=_OWN_VOTES_TIMEOUT_MS)
+        if rows is None:
+            return None
+        hidden = {}
+        for zinvite, tid in rows:
+            hidden.setdefault(zinvite, set()).add(int(tid))
+        return hidden
 
     def get_pending_statement_counts(self, zinvites: list[str]) -> dict[str, int] | None:
         """Return {zinvite: statements awaiting moderation} for many conversations at once.

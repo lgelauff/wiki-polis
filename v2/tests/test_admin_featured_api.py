@@ -41,6 +41,7 @@ def test_featured_workspace_reports_transparent_candidate_metrics(
     conversation.phase6_polis_conversation_id = 'live-featured-round'
     db.session.commit()
     server = MagicMock()
+    server.get_hidden_statement_ids.return_value = {conversation.polis_id: {11}}
     server.get_featured_candidates.return_value = [_candidate()]
     with patch('app._polis_server_client', return_value=server):
         response = admin_client.get(
@@ -63,6 +64,7 @@ def test_featured_workspace_reports_transparent_candidate_metrics(
         'agree': None, 'pass': None, 'disagree': None, 'total': 6,
         'agreementPercent': None, 'agreementMarked': False,
     }
+    assert data['selected'][0]['hidden'] is True
     assert data['selected'][0]['arguments'][0]['proposerPseudonym'] == 'quiet-otter'
     assert 'participant_id' not in response.text
     assert 'divisiv' not in response.text.lower()

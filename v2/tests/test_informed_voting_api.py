@@ -375,3 +375,31 @@ def test_informed_vote_api_binds_the_same_identity_explore_uses(app, auth_client
     expected = hmac.new(secret.encode(), f'{xid}:{conv_id}'.encode(), hashlib.sha256).hexdigest()
     assert headers['X-Particiapi-Sub'] == expected
     assert headers['X-Particiapi-Sub'] != xid
+
+
+def test_hidden_featured_card_is_ignored_and_cannot_be_voted_until_approved(
+    auth_client, participant,
+):
+    conversation, _, first, second = _fixture(participant)
+    base = '/api/v1/conversations/informed-api'
+    vote = f'{base}/featured-statements/{first.id}/informed-vote'
+    with (
+        patch('app.polis_http.post', return_value=_response(
+            {'csrf_token': 'phase6-csrf'}, cookies={'session': 'phase6-cookie'})),
+        patch('app.polis_http.get', return_value=_response({'votes': [51, 52]})),
+        patch('app.polis_http.put') as put,
+        patch('app.PolisServerClient.get_hidden_statement_ids',
+              return_value={conversation.polis_id: {11}}) as hidden,
+    ):
+        data = auth_client.get(f'{base}/informed-voting').get_json()['data']
+        assert [card['featuredStatementId'] for card in data['cards']] == [second.id]
+        assert data['progress'] == {'total': 1, 'completed': 1, 'remaining': 0, 'allDone': True}
+        assert auth_client.put(vote, json={'choice': 'agree'}).status_code == 404
+        hidden.return_value = None
+        assert auth_client.put(vote, json={'choice': 'agree'}).status_code == 503
+        put.assert_not_called()
+        hidden.return_value = {}
+        data = auth_client.get(f'{base}/informed-voting').get_json()['data']
+        assert data['progress']['completed'] == 2
+        restored = next(card for card in data['cards'] if card['featuredStatementId'] == first.id)
+        assert restored['voted'] and restored['arguments']['for'][0]['body'] == 'Useful context'

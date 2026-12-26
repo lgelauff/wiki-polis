@@ -2200,6 +2200,8 @@ export interface components {
             statementId: number;
             text: string | null;
             systemSuggested: boolean;
+            /** @description Hidden in Explore. Retained for moderation only. */
+            hidden: boolean;
             provenance: null | components["schemas"]["AdminStatementProvenance"];
             arguments: {
                 id: number;
@@ -4326,7 +4328,17 @@ export interface components {
             };
         };
     };
-    responses: never;
+    responses: {
+        /** @description Statement moderation data is temporarily unavailable */
+        ModerationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -6143,6 +6155,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getInformedVoting: {
@@ -6201,6 +6214,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getResultsReport: {
@@ -6250,6 +6264,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     createResultsReportRegeneration: {
@@ -6479,6 +6494,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     createArgument: {
@@ -6560,6 +6576,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     putArgumentContributionSkip: {
@@ -6629,6 +6646,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     putArgumentPriority: {
@@ -6701,6 +6719,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     createPracticeConsent: {
@@ -8284,6 +8303,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     getAdminEligibilityPolicies: {
@@ -8918,7 +8938,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Last featured statement is protected during argument mapping */
+            /** @description Cannot move the last featured statement to pending during argument mapping */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9047,6 +9067,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["ModerationUnavailable"];
         };
     };
     putAdminFeaturedStatement: {
@@ -9757,7 +9778,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Explore moderation data unavailable for an Explore-only report; publication can be retried */
+            /** @description Moderation data unavailable for one of the reported rounds. Publication can be retried. */
             503: {
                 headers: {
                     [name: string]: unknown;

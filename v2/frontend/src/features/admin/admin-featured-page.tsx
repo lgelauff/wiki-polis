@@ -160,6 +160,7 @@ function SelectedRow({
       <div className="admin-row__text">
         <span className="admin-row__id">#{displayStatementNumber(selection.statementId)}</span>{' '}
         {selection.text ?? '—'}
+        {selection.hidden && <span className="admin-row__suffix"> · {msg('featured-statement-hidden')}</span>}
         {selection.provenance && <StatementProvenance provenance={selection.provenance} />}
       </div>
       {correcting && (
