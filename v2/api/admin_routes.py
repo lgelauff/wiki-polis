@@ -113,6 +113,7 @@ def register_admin_routes(
     require_admin_labels: Callable,
     set_dashboard_listing: Callable[[int, str], dict],
     resolve_admin_home: Callable[[], dict],
+    resolve_site_tasks: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
     grant_global_admin: Callable[[dict], dict],
     set_global_admin: Callable[[int, dict], dict],
@@ -248,6 +249,11 @@ def register_admin_routes(
                 or body['listing'] not in LISTINGS):
             return error_response('validation_failed', 'Choose how to list this consultation.', 400)
         return _no_store(jsonify({'data': set_dashboard_listing(conversation_id, body['listing'])}))
+
+    @bp.get('/admin/tasks')
+    @limiter.limit('30 per minute')
+    def get_site_tasks():
+        return _no_store(jsonify({'data': resolve_site_tasks()}))
 
     @bp.get('/admin/home')
     def get_admin_home():

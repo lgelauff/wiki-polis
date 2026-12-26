@@ -16,6 +16,7 @@ import {ConsultationLabels, useLabelFilter} from './consultation-labels';
 import {DashboardCodeUse, DashboardDetails, DashboardListing} from './admin-dashboard-details';
 import {OrganizerRequests} from './organizer-requests';
 import {AdminReminderTest} from './admin-reminder-test';
+import {SiteTasks} from './admin-tasks';
 import {AdminShell} from './admin-shell';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
@@ -348,6 +349,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     >
       <div className="admin-page">
         <h1>{msg('admin-site-dashboard')}</h1>
+        <SiteTasks catalog={data} />
 
         <h2 id="admin-convs-heading">{msg('admin-convs-heading')}</h2>
         {data.conversations.some((row) => row.dashboard.listing !== null) &&

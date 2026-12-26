@@ -190,6 +190,12 @@ export async function putAdminRoles(
   }))).data;
 }
 
+export const siteTasksQuery = () => queryOptions({
+  queryKey: ['site-tasks'],
+  queryFn: async () => (await requireApiData(api.GET('/admin/tasks'))).data,
+  staleTime: 0,
+});
+
 /** Admin home (#538): the consultations the viewer holds a role in. Always refetched on
  *  arrival (`staleTime: 0`): a role, status, delete or moderation elsewhere in the console
  *  changes what it shows, and nothing invalidates it from there. */

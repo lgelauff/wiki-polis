@@ -134,6 +134,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current moderation and phase tasks for the site admin dashboard */
+        get: operations["getSiteTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/home": {
         parameters: {
             query?: never;
@@ -2005,6 +2022,24 @@ export interface components {
                 self: string;
             };
         };
+        SiteTasksResponse: {
+            data: {
+                [key: string]: components["schemas"]["AdminTasks"];
+            };
+        };
+        /**
+         * @description A workflow step to review. Only featured selection is shown to moderator-only readers.
+         * @enum {string}
+         */
+        AdminNextAction: "featured" | "readiness" | "report";
+        AdminTasks: {
+            openFlags: number;
+            /** @description Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked). */
+            pendingStatements: number | null;
+            nextAction?: components["schemas"]["AdminNextAction"];
+            /** Format: date-time */
+            scheduledAt?: string;
+        };
         AdminHomeResponse: {
             data: components["schemas"]["AdminHome"];
         };
@@ -2019,6 +2054,9 @@ export interface components {
                 openFlags: number;
                 /** @description Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked). */
                 pendingStatements: number | null;
+                nextAction?: components["schemas"]["AdminNextAction"];
+                /** Format: date-time */
+                scheduledAt?: string;
                 links: {
                     overview: string;
                 };
@@ -5339,6 +5377,53 @@ export interface operations {
             };
             /** @description Consultation missing */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSiteTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Work by consultation ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteTasksResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

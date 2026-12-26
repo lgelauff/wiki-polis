@@ -1851,3 +1851,35 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+/* Dashboard tasks stay grouped by consultation, including in narrow views. */
+.admin-shell .admin-tasks {
+  margin-block-end: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .admin-tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-shell .admin-tasks__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: .25rem 1rem;
+  border-block-end: 1px solid var(--shell-line);
+  padding-block: .5rem;
+}
+
+.admin-shell .admin-tasks li > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+
+@media (max-width: 719px) {
+  .admin-shell .admin-tasks__group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

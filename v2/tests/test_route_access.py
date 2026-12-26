@@ -115,6 +115,7 @@ ROUTE_ACCESS = {
 
     # Site-wide admin acts.
     ('GET', _ADMIN): SITE_ADMIN,
+    ('GET', f'{_ADMIN}/tasks'): SITE_ADMIN,
     ('GET', f'{_ADMIN}/home'): ANY_ROLE,
     ('GET', f'{_ADMIN}/eligibility-policies'): ANY_ORGANIZER,
     ('POST', f'{_ADMIN}/conversations'): SITE_ADMIN,

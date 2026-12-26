@@ -94,6 +94,14 @@
         "404": {"description": "Consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/tasks": {
+      "get": {"operationId": "getSiteTasks", "summary": "Current moderation and phase tasks for the site admin dashboard", "responses": {
+        "200": {"description": "Work by consultation ID", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SiteTasksResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "429": {"description": "Too many requests", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site administrator required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/admin/home": {
       "get": {"operationId": "getAdminHome", "summary": "Return the consultations the caller holds a role in, for the Admin home", "responses": {
         "200": {"description": "Admin home", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminHomeResponse"}}}},
@@ -1788,9 +1796,18 @@
         "creation": {"type": "object", "required": ["mode", "defaultModerationPolicy"], "additionalProperties": false, "properties": {"mode": {"type": "string", "enum": ["managed", "manual_polis_id"]}, "defaultModerationPolicy": {"type": "string", "const": "moderate"}}},
         "links": {"type": "object", "required": ["self"], "additionalProperties": false, "properties": {"self": {"type": "string"}}}
       }},
+      "SiteTasksResponse": {
+        "type": "object", "required": ["data"], "additionalProperties": false,
+        "properties": {"data": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/AdminTasks"}}}
+      },
+      "AdminNextAction": {"type": "string", "enum": ["featured", "readiness", "report"], "description": "A workflow step to review. Only featured selection is shown to moderator-only readers."},
+      "AdminTasks": {
+        "type": "object", "required": ["openFlags", "pendingStatements"], "additionalProperties": false,
+        "properties": {"openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "nextAction": {"$ref": "#/components/schemas/AdminNextAction"}, "scheduledAt": {"type": "string", "format": "date-time"}}
+      },
       "AdminHomeResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminHome"}}},
       "AdminHome": {"type": "object", "required": ["conversations", "links"], "additionalProperties": false, "properties": {
-        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "title", "role", "status", "openFlags", "pendingStatements", "links", "labels", "automaticLabels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "role": {"type": "string", "enum": ["Organizer", "Moderator"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "links": {"type": "object", "required": ["overview"], "additionalProperties": false, "properties": {"overview": {"type": "string"}}}, "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}, "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"}}}},
+        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "title", "role", "status", "openFlags", "pendingStatements", "links", "labels", "automaticLabels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "role": {"type": "string", "enum": ["Organizer", "Moderator"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "nextAction": {"$ref": "#/components/schemas/AdminNextAction"}, "scheduledAt": {"type": "string", "format": "date-time"}, "links": {"type": "object", "required": ["overview"], "additionalProperties": false, "properties": {"overview": {"type": "string"}}}, "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}, "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"}}}},
         "links": {"type": "object", "required": ["self", "siteAdminDashboard"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "siteAdminDashboard": {"type": ["string", "null"]}}}
       }},
       "RoundTemplate": {"type": "object", "required": ["version", "shortTitle", "recommendationTier", "seedStatements"], "additionalProperties": false, "properties": {"version": {"type": "integer", "enum": [1]}, "shortTitle": {"type": "string", "maxLength": 40}, "recommendationTier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "seedStatements": {"type": "array", "maxItems": 200, "items": {"type": "object", "required": ["text", "meta"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "meta": {"type": "boolean"}}}}}},
