@@ -1102,7 +1102,8 @@
   list-style: none;
 }
 
-.admin-shell .admin-row__sub > li {
+.admin-shell .admin-row__sub > li,
+.admin-shell div.admin-row__sub {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

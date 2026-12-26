@@ -216,7 +216,8 @@ _STATEMENTS_SQL = """
       EXISTS (
         SELECT 1 FROM votes_latest_unique o
         WHERE o.zid = c.zid AND o.tid = c.tid AND o.pid <> c.pid
-      ) AS has_responses
+      ) AS has_responses,
+      c.created
     FROM comments c
     JOIN z ON c.zid = z.zid
     LEFT JOIN vote_stats vs ON c.tid = vs.tid
@@ -1402,6 +1403,7 @@ class PolisServerClient:
                 'is_meta':        bool(r[7]),
                 # Someone other than the author has responded (seeds carry the author's pass).
                 'has_responses':  bool(r[8]),
+                'created':        r[9],  # Polis epoch milliseconds
             }
             if r[2] == 1:
                 approved.append(s)

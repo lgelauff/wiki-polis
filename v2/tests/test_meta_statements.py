@@ -90,11 +90,12 @@ def test_set_meta_keeps_moderation_and_active():
 
 def test_statement_rows_carry_meta_and_responses_by_others():
     client = _db_client()
-    row = (7, 'I would stand as a candidate', 1, True, 3, 1, 2, True, True)
+    row = (7, 'I would stand as a candidate', 1, True, 3, 1, 2, True, True, 1785312000000)
     with patch.object(client, '_pg_query', return_value=[row]):
         _pending, approved, _hidden = client.get_statements('abc123')
     assert approved[0]['is_meta'] is True
     assert approved[0]['has_responses'] is True
+    assert approved[0]['created'] == 1785312000000
 
 
 def test_meta_statements_are_never_featured_candidates():

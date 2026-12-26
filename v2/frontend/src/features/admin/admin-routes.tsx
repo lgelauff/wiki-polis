@@ -20,6 +20,7 @@ import {AdminReportPreviewPage} from './admin-report-preview-page';
 import {AdminRolesPage} from './admin-roles-page';
 import {AdminSettingsPage} from './admin-settings-page';
 import {AdminAccessCodesPage} from './admin-access-codes-page';
+import {AdminArgumentsPage} from './admin-arguments-page';
 import {AdminStatementsPage} from './admin-statements-page';
 import {AdminTerminationPage} from './admin-termination-page';
 import {useLoginHref} from '../../login-href';
@@ -89,6 +90,7 @@ type AdminRouteKind =
   | 'settings-invitations'
   | 'settings-roles'
   | 'settings-vouchers'
+  | 'arguments'
   | 'statements'
   | 'termination';
 
@@ -112,6 +114,8 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
       return <AdminReportPreviewPage conversationId={conversationId} siteAdmin={session.capabilities.administerSite} />;
     case 'termination':
       return <><AdminHeader /><AdminTerminationPage conversationId={conversationId} csrfToken={session.csrfToken} /></>;
+    case 'arguments':
+      return <AdminArgumentsPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'statements':
       return <AdminStatementsPage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'participants':
@@ -180,6 +184,7 @@ export function AdminSectionIndexRoute({firstTab}: {firstTab: string}) {
 export const AdminTerminationRoute = () => <AdminRoute kind="termination" />;
 /** `…/report-preview`: the organizers' and site admins' preview of the results report, never published. */
 export const AdminReportPreviewRoute = () => <AdminRoute kind="report-preview" />;
+export const AdminArgumentsRoute = () => <AdminRoute kind="arguments" />;
 export const AdminStatementsRoute = () => <AdminRoute kind="statements" />;
 export const AdminParticipantsRoute = () => <AdminRoute kind="participants" />;
 export const AdminModerationQueueRoute = () => <AdminRoute kind="moderation-queue" />;

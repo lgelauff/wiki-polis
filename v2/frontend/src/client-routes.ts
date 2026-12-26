@@ -59,7 +59,7 @@ export function isCanonicalClientPath(pathname: string): boolean {
   if (/^\/accept\/[^/]+$/.test(pathname)) return true;
   if (['/help', '/help/participation', '/help/phases', '/help/reports', '/help/organizing', '/help/moderating'].includes(pathname)) return true;
   if (/^\/c\/[^/]+(?:\/(?:about|moderation-log|log|report|reveal|v|outputs\/[^/]+))?$/.test(pathname)) return true;
-  return /^\/admin\/conversations\/\d+(?:\/(?:log|participants|flags|invites|statements|featured|settings(?:\/(?:basics|access|invitations|vouchers|roles))?|moderation(?:\/(?:queue|flags|featured|people))?|content(?:\/(?:statements|participants))?|termination|report-preview|roles))?$/.test(pathname);
+  return /^\/admin\/conversations\/\d+(?:\/(?:log|participants|flags|invites|statements|featured|settings(?:\/(?:basics|access|invitations|vouchers|roles))?|moderation(?:\/(?:queue|flags|featured|people))?|content(?:\/(?:statements|arguments|participants))?|termination|report-preview|roles))?$/.test(pathname);
 }
 
 export function canonicalClientPath(href: string): string | null {

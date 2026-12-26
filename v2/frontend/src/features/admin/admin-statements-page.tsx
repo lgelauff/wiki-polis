@@ -18,12 +18,11 @@ import {
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
-import {AdminComing} from './admin-coming';
 import {AdminShell} from './admin-shell';
 import {useAnnouncer} from './admin-announcer';
 import {useRowFocus} from './admin-row-focus';
 import {useStatementCorrection} from './statement-correction';
-import {StatementActions} from './admin-statement-actions';
+import {moveInWorkspace, StatementActions} from './admin-statement-actions';
 import {FamilyContext, StatementProvenance, familyIndent} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
@@ -346,16 +345,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   });
 
   function moveStatement(statement: Statement, status: Status) {
-    queryClient.setQueryData<Workspace>(options.queryKey, (workspace) => {
-      if (!workspace) return workspace;
-      const statements = {
-        pending: workspace.statements.pending.filter((row) => row.id !== statement.id),
-        approved: workspace.statements.approved.filter((row) => row.id !== statement.id),
-        hidden: workspace.statements.hidden.filter((row) => row.id !== statement.id),
-      };
-      statements[status] = [...statements[status], {...statement, moderation: status}];
-      return {...workspace, statements};
-    });
+    queryClient.setQueryData<Workspace>(options.queryKey, moveInWorkspace(statement, status));
     setToast(null);
     // Clear the previous selection and results before returning to these screens.
     const {slug} = data.conversation;
@@ -597,10 +587,6 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
             </div>
           </>
         )}
-
-        {/* Arguments are a page in the spec and not one here: there is no admin list endpoint
-            for them yet (#473). */}
-        <AdminComing what="the arguments of this consultation as a list of their own" issue={664} />
 
         {/* The Approval control (strict moderation) lives on Settings › Basics (#478): it is a
             setting of the consultation, not of the statement list. */}

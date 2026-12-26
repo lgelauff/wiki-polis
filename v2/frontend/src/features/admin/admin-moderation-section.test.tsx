@@ -312,19 +312,16 @@ test('a queue whose statements could not be loaded says so, not that it is empty
   expect(page().queryByRole('list')).toBeNull();
 });
 
-test('the queue names the one thing it cannot show yet', async () => {
-  serveWorkspace({});
+test('a returned statement waits from its return and sorts after older arrivals', async () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+  serveWorkspace({pending: [statement(2, {waitingSince: ago(5)}), statement(12, {waitingSince: ago(190)})]});
   renderModeration(<AdminModerationQueuePage conversationId={7} csrfToken={csrf} />,
     '/admin/conversations/7/moderation/queue');
 
-  await screen.findByRole('heading', {name: 'Moderation', level: 1}, {timeout: 10_000});
-  const lines = page().getAllByText(/^Also coming:/);
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toHaveTextContent(
-    'Also coming: how long each statement has been waiting — not available yet (#664)',
-  );
-  expect(lines[0]).toHaveAttribute('lang', 'en');
-  expect(lines[0]?.closest('a, button')).toBeNull();
+  await screen.findByText(/Waiting 3 hours/);
+  const rows = page().getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('number 12.');
+  expect(rows[1]).toHaveTextContent('Waiting 5 minutes');
 });
 
 test('flags are one row each, with the reason as a suffix and one way to close one', async () => {
@@ -526,6 +523,7 @@ test('a person shows since when and why only while blocked, and an unchanged unb
       participants: [
         {
           participantId: 31, username: 'First editor', pseudonym: 'blue-heron',
+          joinedOn: '2026-07-14', roles: ['organizer'],
           statementProgress: null, arguments: {submitted: 0, prioritized: 0},
           lastEngagementAt: null, canWithdrawAccess: false,
           access: {banned: true, changedAt: '2026-08-10T08:00:00Z', summary: 'Repeated spam.'},
@@ -555,6 +553,7 @@ test('a person shows since when and why only while blocked, and an unchanged unb
 
   await screen.findByRole('heading', {name: 'Moderation', level: 1}, {timeout: 10_000});
   const [blocked, allowed] = page().getAllByRole('listitem');
+  expect(blocked).toHaveTextContent('Organizer · Joined 14 Jul 2026');
   expect(blocked).toHaveTextContent('Blocked since 10 Aug 2026 · Repeated spam.');
   expect(allowed).toHaveTextContent('Active');
   expect(allowed).not.toHaveTextContent('since');

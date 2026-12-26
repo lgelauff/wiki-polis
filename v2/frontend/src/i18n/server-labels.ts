@@ -224,6 +224,8 @@ export const accessKindLabel = (msg: Message, accessPolicy: string | null | unde
  *  two ends keep disagreeing on purpose and the mapping lives here. */
 const ROLE_MESSAGES: Record<string, string> = {
   'Global admin': 'admin-shell-role-site-admin',
+  organizer: 'admin-shell-role-organizer',
+  moderator: 'admin-shell-role-moderator',
   Organizer: 'admin-shell-role-organizer',
   Moderator: 'admin-shell-role-moderator',
 };

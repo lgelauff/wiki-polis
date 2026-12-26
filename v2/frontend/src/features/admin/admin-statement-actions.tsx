@@ -9,6 +9,26 @@ import {displayStatementNumber} from '../../statement-number';
 type Statement = components['schemas']['AdminStatement'];
 type Status = Statement['moderation'];
 
+type Workspace = components['schemas']['AdminStatementWorkspace'];
+
+/** Both moderation screens share this cache. Returning an item to waiting
+ *  starts a new wait immediately, until the next authoritative read. */
+export function moveInWorkspace(statement: Statement, status: Status) {
+  return (workspace: Workspace | undefined) => {
+    if (!workspace) return workspace;
+    const statements = {
+      pending: workspace.statements.pending.filter((row) => row.id !== statement.id),
+      approved: workspace.statements.approved.filter((row) => row.id !== statement.id),
+      hidden: workspace.statements.hidden.filter((row) => row.id !== statement.id),
+    };
+    const moved = {...statement, moderation: status};
+    if (status === 'pending') moved.waitingSince = new Date().toISOString();
+    else delete moved.waitingSince;
+    statements[status].push(moved);
+    return {...workspace, statements};
+  };
+}
+
 /** The moderation buttons of one statement row, the same on Moderation › Queue and on
  *  Content › Statements: a check to approve and a cross to hide, each icon-only and named
  *  by its words (the accessible name and the tooltip), each disabled while the statement
