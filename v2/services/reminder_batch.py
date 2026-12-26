@@ -778,7 +778,6 @@ def _already_messaged_today(person, channel, wiki, day_start, *, exclude,
         ReminderDelivery.query
         .join(Participation, ReminderDelivery.participation_id == Participation.id)
         .join(Reminder, Reminder.id == ReminderDelivery.reminder_id)
-        .join(Conversation, Conversation.id == Reminder.conversation_id)
         .filter(Participation.participant_id == person,
                 ReminderDelivery.channel == channel,
                 _counts_today(day_start),
@@ -787,10 +786,15 @@ def _already_messaged_today(person, channel, wiki, day_start, *, exclude,
     if not count_unanswered:
         query = query.filter(Reminder.reminder_type != UNANSWERED)
     if channel == 'talk':
-        query = query.filter(Conversation.reminder_wiki == wiki)
         # The #579 note is a talk-page message too.
         if reminder_mail_state.note_counts_on(person, wiki, day_start):
             return True
+        # A consultation can change its home wiki after the post (#725). Keep
+        # counting the actual destination. Older rows and unsettled claims may
+        # lack it. If even the fallback is unknown, avoid a second post anywhere.
+        destination = sa.func.coalesce(ReminderDelivery.sent_via, Conversation.reminder_wiki)
+        query = query.join(Conversation, Conversation.id == Reminder.conversation_id).filter(
+            sa.or_(destination == wiki, destination.in_(reminder_wikis.known_wikis()).is_not(True)))
     return db.session.query(query.exists()).scalar()
 
 
