@@ -285,8 +285,8 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 ```
 /  /demo  /consultations  /help/statements  /help/arguments  /privacy  /reminders
 /accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
-/c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /help  /help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
+/c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /site-admin  /admin/conversations/<id>
 .../settings  .../settings/basics  .../settings/access  .../settings/invitations
 .../settings/vouchers  .../settings/roles  .../termination  .../report-preview
