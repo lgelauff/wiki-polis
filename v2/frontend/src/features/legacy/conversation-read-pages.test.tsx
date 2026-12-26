@@ -121,7 +121,9 @@ test('the About page maps the scheduled phase and output names from their identi
   expect(document.body.textContent).not.toContain('SERVER');
   const next = document.querySelector('time[datetime="2026-10-01T12:00:00Z"]')!.closest('p')!;
   expect(next).toHaveTextContent('Next: Informed opinion on 1 Oct 2026, 12:00 UTC.');
-  expect(screen.getByText(/^Current phase:/).closest('p')).toHaveTextContent('Current phase: Explore');
+  const current = screen.getByText(/^Current phase:/).closest('p')!;
+  expect(current).toHaveTextContent('Current phase: Explore');
+  expect(current.querySelector('.phase-symbol--explore')).toHaveAttribute('aria-hidden', 'true');
   const outputs = [...document.querySelectorAll('.landing-section li')].map((node) => node.textContent);
   expect(outputs.at(-1)).toBe('Report — pending');
   // An unknown statistic shows a dash, announced as "unknown", with its unit in the plural.

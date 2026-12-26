@@ -1,3 +1,4 @@
+import {PhaseSymbol} from './phase-symbol';
 import {Fragment, useEffect, useRef, useState} from 'react';
 import {useSuspenseQuery} from '@tanstack/react-query';
 
@@ -38,18 +39,18 @@ function InputTimeline({phases}: {phases: string[]}) {
   );
   return (
     <div className="conv-input-timeline" aria-label={msg('home-timeline-aria')}>
-      <span className={badgeClass(1)}>{done(1)}{msg('home-phase-explore')}</span>
+      <span className={badgeClass(1)}>{done(1)}<PhaseSymbol phase="submission" /></span>
       {position >= 2 && <>
         <span className="conv-input-rail" aria-hidden="true" />
         <span className="conv-input-clock" aria-hidden="true" />
         <span className="conv-input-rail" aria-hidden="true" />
-        <span className={badgeClass(2)}>{done(2)}{msg('home-phase-arguments')}</span>
+        <span className={badgeClass(2)}>{done(2)}<PhaseSymbol phase="argument_mapping" /></span>
       </>}
       {position >= 3 && <>
         <span className="conv-input-rail" aria-hidden="true" />
         <span className="conv-input-clock" aria-hidden="true" />
         <span className="conv-input-rail" aria-hidden="true" />
-        <span className={badgeClass(3)}>{done(3)}{msg('home-phase-informed-vote')}</span>
+        <span className={badgeClass(3)}>{done(3)}<PhaseSymbol phase="informed_voting" /></span>
       </>}
       {phases.includes('closed') && <>
         <span className="conv-input-rail" aria-hidden="true" />
@@ -180,10 +181,10 @@ function JoinedSection({
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
             <div className="conv-card conv-card--phase conv-card--outputs">
-              <InternalLink href={conversation.links.self} className="conv-card-main" aria-label={joinedAriaLabel(msg, conversation, state)}>
+              <div className="conv-card-main">
                 <div className="conv-card-left conv-card-left--col">
                   <div className="conv-card-title-row">
-                    <h3 className="conv-card-title">{conversation.title}</h3>
+                    <h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={joinedAriaLabel(msg, conversation, state)}>{conversation.title}</InternalLink></h3>
                     {conversation.pseudonym && <span className="conv-card-badge" aria-hidden="true">{conversation.pseudonym}</span>}
                     {state === 'caught_up' && <span className="conv-card-badge conv-card-badge--muted">{msg('home-card-badge-caught-up')}</span>}
                     {state === 'inactive' && <span className="conv-card-badge conv-card-badge--muted">{conversation.status === 'paused' ? msg('home-card-badge-paused') : msg('home-card-badge-waiting')}</span>}
@@ -196,7 +197,7 @@ function JoinedSection({
                   className={`conv-card-action${state !== 'needs_attention' ? ' conv-card-action--muted' : ''}`}
                   aria-hidden="true"
                 >{state === 'needs_attention' ? msg('home-action-continue') : msg('home-action-view')}</span>
-              </InternalLink>
+              </div>
               <span className="conv-card-output-divider" aria-hidden="true" />
               <OutputSymbols outputs={conversation.outputs} onPending={onPending} />
             </div>
@@ -249,13 +250,13 @@ function AvailableSection({
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
             <div className="conv-card conv-card--phase conv-card--outputs">
-              <InternalLink href={conversation.links.self} className="conv-card-main" aria-label={msg('home-card-join-aria', conversation.title)}>
+              <div className="conv-card-main">
                 <div className="conv-card-left conv-card-left--col">
-                  <div className="conv-card-title-row"><h3 className="conv-card-title">{conversation.title}</h3></div>
+                  <div className="conv-card-title-row"><h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={msg('home-card-join-aria', conversation.title)}>{conversation.title}</InternalLink></h3></div>
                   <InputTimeline phases={conversation.phases} />
                 </div>
                 <span className="conv-card-action" aria-hidden="true">{msg('home-action-join')}</span>
-              </InternalLink>
+              </div>
               <span className="conv-card-output-divider" aria-hidden="true" />
               <OutputSymbols outputs={conversation.outputs} onPending={onPending} />
             </div>

@@ -1,3 +1,4 @@
+import {PhaseSymbol} from './phase-symbol';
 import {useParticipantCountFormat} from '../../i18n/numbers';
 import {useSuspenseQuery} from '@tanstack/react-query';
 import {useParams} from 'react-router-dom';
@@ -39,12 +40,17 @@ function truncated(value: string, length: number) {
 
 /** A short list in the reader's language, e.g. "Explore, Arguments". The `unit` type joins
  *  without a trailing "and", which suits a list of concurrent phases. */
-export function listOf(locale: string, items: string[]): string {
+function listFormatter(locale: string) {
+  const options = {type: 'unit', style: 'short'} as const;
   try {
-    return new Intl.ListFormat(intlLocale(locale), {type: 'unit', style: 'short'}).format(items);
+    return new Intl.ListFormat(intlLocale(locale), options);
   } catch {
-    return items.join(', ');
+    return new Intl.ListFormat('en-GB', options);
   }
+}
+
+export function listOf(locale: string, items: string[]): string {
+  return listFormatter(locale).format(items);
 }
 
 /** Chooses the plural form of a statistic's unit when its value is unknown. 100 takes the
@@ -83,7 +89,12 @@ export function ConversationAboutLegacyPage() {
         <div className="landing-section" style={{marginTop: '1.5rem'}}>
           <h2 className="section-heading">{msg('about-status-heading')}</h2>
           <p><strong>{msg('about-status-label')}</strong> {data.status === 'archived' ? msg('about-status-closed') : data.status === 'paused' ? msg('about-status-paused') : msg('about-status-open')}</p>
-          <p><strong>{msg('about-phase-label', data.phases.length)}</strong> {listOf(locale, data.phases.map((phase) => phaseLabel(msg, phase.key, phase.label)))}</p>
+          <p><strong>{msg('about-phase-label', data.phases.length)}</strong> {listFormatter(locale)
+            .formatToParts(data.phases.map(phase => phase.key)).map((part, index) => {
+              if (part.type === 'literal') return part.value;
+              const phase = data.phases.find(item => item.key === part.value)!;
+              return <span key={index}><PhaseSymbol phase={phase.key} decorative />{phaseLabel(msg, phase.key, phase.label)}</span>;
+            })}</p>
           {transition && (
             <p dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition',
               escapeHtml(phaseLabel(msg, transition.target, transition.targetLabel)),
