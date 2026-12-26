@@ -6208,6 +6208,7 @@ def _reminder_message_settings() -> 'MessageSettings | None':
         return None
     return MessageSettings(
         base_url=origin,
+        operator_username=current_app.config['REMINDERS_OPERATOR_USERNAME'],
         unanswered_threshold=current_app.config['REMINDERS_UNANSWERED_THRESHOLD'])
 
 
@@ -9043,6 +9044,7 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
     # The daily batch (#577): an emergency stop read at every run, and the wiki-mail
     # cap per day. Wikimedia allows an unflagged bot 20 a day, 5 until autoconfirmed.
     app.config['REMINDERS_PAUSED'] = _truthy(os.environ.get('REMINDERS_PAUSED', ''))
+    app.config['REMINDERS_OPERATOR_USERNAME'] = os.environ.get('REMINDERS_OPERATOR_USERNAME', '')
     app.config['REMINDERS_EMAIL_DAILY_CAP'] = email_cap_from(
         os.environ.get('REMINDERS_EMAIL_DAILY_CAP', ''))
     # "Unanswered items" (#602): the reminder goes to people with more than this many

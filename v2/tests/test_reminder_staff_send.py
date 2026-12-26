@@ -609,17 +609,24 @@ def test_wiki_approval_requires_review_and_a_site_admin_and_can_be_revoked(
 
 
 def test_mail_reservation_outlives_the_utc_day_without_a_recipient_link(
-        admin_client, conv, people, wiki):
+        admin_client, conv, people, wiki, monkeypatch):
     from datetime import timedelta
     from db import ReminderMailSlot
 
+    elapsed = 0
+    monkeypatch.setattr(reminder_batch, 'monotonic', lambda: elapsed)
+    initial = []
+
     def check_reservation():
-        assert ReminderMailSlot.query.count() == 1
+        nonlocal elapsed
+        initial.append(ReminderMailSlot.query.one().expires_at)
+        elapsed += 90
 
     wiki.before_mail = check_reservation
     assert _send(admin_client, conv).status_code == 200
     assert wiki.mailed
     slot = ReminderMailSlot.query.one()
+    assert slot.expires_at == initial[0] + timedelta(seconds=90)
     assert set(ReminderMailSlot.__table__.columns.keys()) == {'id', 'expires_at'}
     ReminderDelivery.query.delete()
     db.session.commit()

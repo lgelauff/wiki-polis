@@ -5,7 +5,7 @@ in. Whoever triggers a send cannot add free text. Every message ends with the
 same footer: why the person gets it, that Proto sends it through Protowikibot,
 and how to stop it: a link to the person's reminder settings page in Proto
 (#576 part b). That link is the same for everyone: it carries no token and names
-no consultation, and the page asks for a login. No operator is named.
+no consultation, and the page asks for a login. An operator is named only when configured by the deployment.
 
 A talk page is public. A consultation is named on a talk page only when its
 ``reminder_talk_names_consultation`` setting is on; otherwise the note says "a
@@ -56,6 +56,19 @@ class MessageSettings:
     # batch selects by (the app's REMINDERS_UNANSWERED_THRESHOLD), so the text and
     # the selection cannot differ unnoticed.
     unanswered_threshold: int
+    operator_username: str = ''
+
+
+def _with_operator(footer: str, settings: MessageSettings) -> str:
+    """Only deployment configuration can supply an operator. Never accept a URL."""
+    name = settings.operator_username.strip()
+    if not name:
+        return footer
+    if (not name.isprintable() or len(name.encode()) > 255
+            or any(c in name for c in '#:/<>[]|{}~')):
+        raise ValueError('Invalid bot operator username')
+    page = 'https://meta.wikimedia.org/wiki/User:' + quote(name.replace(' ', '_'), safe='')
+    return i18n.resolve('reminder-bot-operator', params=(page,)) + ' ' + footer
 
 
 # The last round participants take part in; its reminders say so (#681). Reminders
@@ -133,7 +146,7 @@ def build_email(reminders, settings: MessageSettings) -> ReminderMessage:
     footer = i18n.resolve('reminder-mail-footer', params=(
         _consultations(reminders), CONTACT_URL, settings_link(settings),
     ))
-    body = '\n\n'.join(items + ['--', footer])
+    body = '\n\n'.join(items + ['--', _with_operator(footer, settings)])
     return ReminderMessage(subject=subject, body=body, summary='')
 
 
@@ -154,6 +167,7 @@ def build_talk(reminders, settings: MessageSettings) -> ReminderMessage:
     footer = i18n.resolve('reminder-talk-footer-unnamed' if unnamed else
                           'reminder-talk-footer-named',
                           params=(_consultations(reminders), settings_link(settings)))
+    footer = _with_operator(footer, settings)
     title = i18n.resolve('reminder-talk-title', params=(len(reminders),))
     body = '\n\n'.join([f'* {item}' for item in items] + [f"''{footer}''"])
     summary = i18n.resolve('reminder-talk-summary')
@@ -169,6 +183,7 @@ def build_not_emailable_note(settings: MessageSettings) -> ReminderMessage:
     """
     return ReminderMessage(
         subject=i18n.resolve('reminder-note-not-emailable-title'),
-        body=i18n.resolve('reminder-note-not-emailable-body', params=(settings_link(settings),)),
+        body=_with_operator(i18n.resolve(
+            'reminder-note-not-emailable-body', params=(settings_link(settings),)), settings),
         summary=i18n.resolve('reminder-note-not-emailable-summary'),
     )
