@@ -1629,7 +1629,7 @@
       "FeaturePreferenceRequest": {
         "type": "object", "required": ["feature", "enabled"], "additionalProperties": false,
         "properties": {
-          "feature": {"type": "string", "enum": ["writingTips", "nextStatementTip", "rewordTip", "proposeTip", "argumentsTip", "reportTip"]},
+          "feature": {"type": "string", "enum": ["writingTips", "statementChecks", "nextStatementTip", "rewordTip", "proposeTip", "argumentsTip", "reportTip"]},
           "enabled": {"type": "boolean"}
         }
       },
@@ -1644,9 +1644,10 @@
         "type": "object", "required": ["data"], "additionalProperties": false,
         "properties": {
           "data": {
-            "type": "object", "required": ["writingTips", "nextStatementTip", "rewordTip", "proposeTip", "argumentsTip", "reportTip"], "additionalProperties": false,
+            "type": "object", "required": ["writingTips", "statementChecks", "nextStatementTip", "rewordTip", "proposeTip", "argumentsTip", "reportTip"], "additionalProperties": false,
             "properties": {
               "writingTips": {"$ref": "#/components/schemas/FeaturePreference"},
+              "statementChecks": {"$ref": "#/components/schemas/FeaturePreference"},
               "nextStatementTip": {"$ref": "#/components/schemas/FeaturePreference"},
               "rewordTip": {"$ref": "#/components/schemas/FeaturePreference"},
               "proposeTip": {"$ref": "#/components/schemas/FeaturePreference"},

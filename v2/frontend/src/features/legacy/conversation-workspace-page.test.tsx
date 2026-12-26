@@ -641,6 +641,7 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
   fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
   const field = document.querySelector<HTMLTextAreaElement>('.v2-composer-textarea')!;
   fireEvent.change(field, {target: {value: text}});
+  await screen.findByRole('switch', {name: '(conv-check-preference)', checked: true});
   fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
   // The findings: one line each above the buttons, no heading (#711).
   const heading = await waitFor(() => {
@@ -668,6 +669,47 @@ test('Check lists what was noticed as text, moves focus to the step and sends no
   expect(posted).toEqual([]);
   expect(screen.getByRole('button', {name: '(conv-check-edit)'})).toBeEnabled();
   expect(screen.getByRole('button', {name: '(conv-composer-submit)'})).toBeEnabled();
+});
+
+test.each(['saved', 'switch', 'unavailable'])('skips all optional requests with checks off or unknown (%s)', async (mode) => {
+  const requests: string[] = [];
+  serve(workspace, {
+    ...explore,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true},
+    newStatement: {unlocked: true, closed: false, unlockAfter: 4, quota: 3, used: 0, remaining: 3},
+    statementChecks: ['question', 'similar'],
+  });
+  const preferences = (choice: boolean) => HttpResponse.json({data: {
+    writingTips: {default: true, choice: null}, statementChecks: {default: true, choice},
+  }});
+  server.use(
+    http.get(PREFERENCES_URL, () => mode === 'unavailable'
+      ? new HttpResponse(null, {status: 503}) : preferences(mode === 'switch')),
+    http.put(PREFERENCES_URL, async ({request}) => {
+      expect(await request.json()).toEqual({feature: 'statementChecks', enabled: false});
+      return preferences(false);
+    }),
+    http.post(CHECK_URL, () => {
+      requests.push('checked');
+      return new HttpResponse(null, {status: 500});
+    }),
+    http.post(STATEMENTS_URL, async ({request}) => {
+      requests.push(((await request.json()) as {text: string}).text);
+      return HttpResponse.json({error: {code: 'upstream_unavailable', message: 'x'}}, {status: 502});
+    }),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT}));
+  const field = screen.getByRole('textbox', {name: '(conv-triad-newstmt-title)'});
+  fireEvent.change(field, {target: {value: 'Keep my work'}});
+  if (mode !== 'unavailable') {
+    const toggle = await screen.findByRole('switch', {name: '(conv-check-preference)'});
+    if (mode === 'switch') fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(screen.getByRole('switch', {name: '(conv-writing-tips)'})).toBeChecked();
+  }
+  fireEvent.click(screen.getByRole('button', {name: '(conv-composer-submit-first)'}));
+  await waitFor(() => expect(requests).toEqual(['Keep my work']));
 });
 
 test('with nothing noticed, Submit sends the text as typed, without a step', async () => {

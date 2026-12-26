@@ -8,6 +8,7 @@ from db import FeaturePreference, Participant, db
 
 DEFAULTS = {
     'writingTips': True,
+    'statementChecks': True,
     'nextStatementTip': True,
     'rewordTip': True,
     'proposeTip': True,

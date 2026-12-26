@@ -25,17 +25,17 @@ def _assert_tips(response, choice):
     }}
 
 
-def test_help_cards_are_independent_and_only_explicit_choices_are_stored(auth_client):
+def test_features_are_independent_and_only_explicit_choices_are_stored(auth_client):
     preferences = auth_client.get(URL).get_json()['data']
-    cards = {'nextStatementTip', 'rewordTip', 'proposeTip', 'argumentsTip', 'reportTip'}
-    assert all(preferences[key] == {'default': True, 'choice': None} for key in cards)
+    features = {'statementChecks', 'nextStatementTip', 'rewordTip', 'proposeTip', 'argumentsTip', 'reportTip'}
+    assert all(preferences[key] == {'default': True, 'choice': None} for key in features)
     assert FeaturePreference.query.count() == 0
-    for feature in cards:
+    for feature in features:
         response = auth_client.put(URL, json={'feature': feature, 'enabled': False})
         assert response.status_code == 200
         preferences[feature]['choice'] = False
         assert response.get_json()['data'] == preferences
-    assert FeaturePreference.query.count() == len(cards)
+    assert FeaturePreference.query.count() == len(features)
     auth_client.put(URL, json={'feature': 'rewordTip', 'enabled': True})
     preferences['rewordTip']['choice'] = True
     assert auth_client.get(URL).get_json()['data'] == preferences

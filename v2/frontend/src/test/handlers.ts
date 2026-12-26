@@ -407,6 +407,7 @@ export const handlers = [
     new URL('/api/v1/feature-preferences', globalThis.location.origin).toString(),
     () => HttpResponse.json({data: {
       writingTips: {default: true, choice: null},
+      statementChecks: {default: true, choice: null},
       nextStatementTip: {default: true, choice: null},
       rewordTip: {default: true, choice: null},
       proposeTip: {default: true, choice: null},
