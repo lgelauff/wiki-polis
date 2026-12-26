@@ -15,6 +15,13 @@ to find the positions people across different viewpoints can agree on [1].
 Your votes are private while the conversation is running — no one sees who voted what.
 See the [privacy notice](../v2/pub_privacy.md).
 
+## If a statement is hard to understand
+
+Use the flag on the statement and choose **Unclear wording**. You can add a note
+explaining what needs clarification. After responding, you can also choose **Tell a
+moderator this statement is unclear**. A moderator sees the statement and any note.
+The flag leaves your vote unchanged.
+
 ## How to vote
 
 - **Agree** — you think the statement is true or right.

@@ -193,3 +193,23 @@ def test_openapi_documents_admin_moderation_contract(client):
     flag = spec['components']['schemas']['AdminContentFlag']['properties']
     assert 'reporter' not in flag
     assert 'participantId' not in flag
+
+
+def test_unclear_wording_reaches_moderators_without_reporter_or_vote(
+    admin_client, conversation, participant,
+):
+    _participation(conversation, participant)
+    db.session.add(ContentFlag(
+        conversation_id=conversation.id, participant_id=participant.id,
+        content_type='statement', statement_tid=0, category='unclear', status='open',
+    ))
+    db.session.commit()
+    with patch('app._statement_text_map', return_value={0: 'Please clarify this.'}):
+        response = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/flags')
+    assert response.status_code == 200
+    row, = response.get_json()['data']['open']
+    assert row['category'] == 'unclear'
+    assert row['categoryLabel'] == 'Unclear wording'
+    assert row['target']['id'] == 0
+    for private in ('private-reporter', participant.xid, 'participantId', 'passReason', 'choice'):
+        assert private not in response.text

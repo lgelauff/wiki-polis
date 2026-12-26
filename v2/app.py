@@ -7518,6 +7518,7 @@ _FLAG_CATEGORY_LABELS = {
     'personal_attack': 'Personal attack',
     'privacy': 'Privacy violation',
     'off_topic': 'Off-topic',
+    'unclear': 'Unclear wording',
     'other': 'Other',
 }
 

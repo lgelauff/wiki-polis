@@ -926,11 +926,7 @@ export const handlers = [
   http.post(
     new URL('/api/v1/conversations/community-strategy/flags', globalThis.location.origin).toString(),
     async ({request}) => {
-      const body = await request.json() as {
-        contentType: 'statement' | 'argument';
-        targetId: number;
-        category: 'personal_attack' | 'privacy' | 'off_topic' | 'other';
-      };
+      const body = await request.json() as components['schemas']['CreateContentFlagRequest'];
       return HttpResponse.json({
         data: {
           ...body,

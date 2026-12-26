@@ -2936,8 +2936,7 @@ export interface components {
             id: number;
             /** @enum {string} */
             status: "open" | "resolved";
-            /** @enum {string} */
-            category: "personal_attack" | "privacy" | "off_topic" | "other";
+            category: components["schemas"]["ContentFlagCategory"];
             categoryLabel: string;
             detail: string | null;
             /** Format: date-time */
@@ -4093,12 +4092,16 @@ export interface components {
             selectionBudget: number;
             links: components["schemas"]["ArgumentCommandLinks"];
         };
+        /**
+         * @description Unclear wording is a statement-only moderation flag, independent of any vote.
+         * @enum {string}
+         */
+        ContentFlagCategory: "personal_attack" | "privacy" | "off_topic" | "other" | "unclear";
         CreateContentFlagRequest: {
             /** @enum {string} */
             contentType: "statement" | "argument";
             targetId: number;
-            /** @enum {string} */
-            category: "personal_attack" | "privacy" | "off_topic" | "other";
+            category: components["schemas"]["ContentFlagCategory"];
             detail?: string | null;
         };
         PracticeConsentRequest: {
@@ -4179,8 +4182,7 @@ export interface components {
             /** @enum {string} */
             contentType: "statement" | "argument";
             targetId: number;
-            /** @enum {string} */
-            category: "personal_attack" | "privacy" | "off_topic" | "other";
+            category: components["schemas"]["ContentFlagCategory"];
             /** @constant */
             status: "open";
             created: boolean;

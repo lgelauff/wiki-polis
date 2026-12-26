@@ -340,3 +340,14 @@ export function refusedFields(msg: Message, error: unknown): Record<string, stri
   }
   return fields;
 }
+
+/** One set of category labels in the participant picker and the moderation queue. */
+export function flagCategoryLabels(msg: Message): Record<components['schemas']['ContentFlagCategory'], string> {
+  return {
+    personal_attack: msg('conv-flag-cat-personal'),
+    privacy: msg('conv-flag-cat-privacy'),
+    off_topic: msg('conv-flag-cat-offtopic'),
+    unclear: msg('conv-flag-cat-unclear'),
+    other: msg('conv-flag-cat-other'),
+  };
+}

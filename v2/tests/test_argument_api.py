@@ -435,3 +435,37 @@ def test_content_flag_api_validates_statement_target(
 
     assert response.status_code == 201
     assert ContentFlag.query.one().statement_tid == 73
+
+
+def test_unclear_statement_flag_does_not_depend_on_or_change_a_vote(auth_client, participant):
+    from db import StatementPassSignal
+
+    _argument_fixture(participant)
+    path = '/api/v1/conversations/argument-api/flags'
+    body = {'contentType': 'statement', 'targetId': 73, 'category': 'unclear'}
+    with (
+        patch('app._statement_text_map', return_value={73: 'Known statement'}),
+        patch('app.ExploreGateway.vote') as vote,
+    ):
+        first = auth_client.post(path, json=body)
+        again = auth_client.post(path, json=body)
+    assert first.status_code == 201
+    assert first.get_json()['data']['category'] == 'unclear'
+    assert again.status_code == 200
+    assert again.get_json()['data']['created'] is False
+    flag = ContentFlag.query.one()
+    assert flag.category == 'unclear' and flag.statement_tid == 73
+    assert flag.detail is None
+    vote.assert_not_called()
+    assert StatementPassSignal.query.count() == 0
+    assert AuditEvent.query.filter_by(operation='content_flag.create').count() == 1
+
+
+def test_unclear_statement_reason_cannot_flag_an_argument(auth_client, participant):
+    _, _, _, arguments = _argument_fixture(participant)
+    response = auth_client.post(
+        '/api/v1/conversations/argument-api/flags',
+        json={'contentType': 'argument', 'targetId': arguments[1].id, 'category': 'unclear'},
+    )
+    assert response.status_code == 400
+    assert ContentFlag.query.count() == 0

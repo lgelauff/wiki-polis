@@ -28,6 +28,7 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {useDateFormat} from '../../i18n/dates';
+import {UnclearStatementFlag} from './unclear-statement-flag';
 import {LoginPrompt} from './login-prompt';
 import {isMaintenance, maintenanceCopy} from '../../maintenance';
 import {countCharacters, fitsLimit} from '../../text-rules';
@@ -545,7 +546,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         <p className="sr-only" id="statement-live" role="status" aria-live="polite">{data.currentStatement?.text}</p>
         {!allDone && data.currentStatement && (
           <div className="statement-card" id="statement-card">
-            <LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
+            <LegacyContentFlag key={data.currentStatement.id} slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />
             <div className="statement-card-header">
               <span className="stmt-meta-left"><span className="stmt-dot" /><span className="stmt-meta-label">{data.currentStatement.isMeta ? msg('meta-statement-label') : msg('conv-vote-statement-label')}</span></span>
               <span className="stmt-meta-right" id="stmt-right-label">{msg('conv-vote-private')}</span>
@@ -570,6 +571,10 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         )}
 
         {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}
+        {rowShown && receipt && !accessLost && (
+          <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
+            csrfToken={csrfToken} disabled={loadingNext} />
+        )}
         {composer && <Composer mode={composer} data={data} newStatementUnlocked={!data.newStatement.closed && (thresholdUnlocked || data.newStatement.unlocked)} slug={slug} csrfToken={csrfToken} onCancel={() => setComposer(null)} onSubmitted={() => { setComposer(null); setSubmitted(true); }} />}
         {submitted && (
           <div id="propose-submitted" className="propose-submitted" role="status">

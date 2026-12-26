@@ -950,6 +950,14 @@ h3.conv-card-title-wrap {
 
 .change-vote-btn:hover { opacity: 1; }
 
+.unclear-statement {
+  margin-block-start: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.unclear-statement .change-vote-btn { font-size: inherit; opacity: 1; }
+
 /* ── Vote choice buttons ── */
 
 .vote-choice-row {

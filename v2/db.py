@@ -15,7 +15,7 @@ ADMIN_ROLES     = ('moderator', 'organizer')   # conversation-scoped; site-wide 
 SHORT_TITLE_MAX = 40   # characters in a consultation's short title (#688)
 ARGUMENT_SIDES  = ('pro', 'con')
 FLAG_CONTENT_TYPES = ('statement', 'argument')
-FLAG_CATEGORIES = ('personal_attack', 'privacy', 'off_topic', 'other')
+FLAG_CATEGORIES = ('personal_attack', 'privacy', 'off_topic', 'other', 'unclear')
 FLAG_STATUSES = ('open', 'resolved')
 STATEMENT_MODERATION_POLICIES = ('moderate', 'auto_approve')
 

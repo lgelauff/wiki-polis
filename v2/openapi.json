@@ -2070,7 +2070,7 @@
         "properties": {
           "id": {"type": "integer", "minimum": 1},
           "status": {"type": "string", "enum": ["open", "resolved"]},
-          "category": {"type": "string", "enum": ["personal_attack", "privacy", "off_topic", "other"]},
+          "category": {"$ref": "#/components/schemas/ContentFlagCategory"},
           "categoryLabel": {"type": "string"},
           "detail": {"type": ["string", "null"]},
           "flaggedAt": {"type": ["string", "null"], "format": "date-time"},
@@ -3864,6 +3864,11 @@
           "links": {"$ref": "#/components/schemas/ArgumentCommandLinks"}
         }
       },
+      "ContentFlagCategory": {
+        "type": "string",
+        "enum": ["personal_attack", "privacy", "off_topic", "other", "unclear"],
+        "description": "Unclear wording is a statement-only moderation flag, independent of any vote."
+      },
       "CreateContentFlagRequest": {
         "type": "object",
         "required": ["contentType", "targetId", "category"],
@@ -3871,7 +3876,7 @@
         "properties": {
           "contentType": {"type": "string", "enum": ["statement", "argument"]},
           "targetId": {"type": "integer", "minimum": 0},
-          "category": {"type": "string", "enum": ["personal_attack", "privacy", "off_topic", "other"]},
+          "category": {"$ref": "#/components/schemas/ContentFlagCategory"},
           "detail": {"type": ["string", "null"], "maxLength": 1000}
         }
       },
@@ -4007,7 +4012,7 @@
         "properties": {
           "contentType": {"type": "string", "enum": ["statement", "argument"]},
           "targetId": {"type": "integer", "minimum": 0},
-          "category": {"type": "string", "enum": ["personal_attack", "privacy", "off_topic", "other"]},
+          "category": {"$ref": "#/components/schemas/ContentFlagCategory"},
           "status": {"type": "string", "const": "open"},
           "created": {"type": "boolean"},
           "links": {
