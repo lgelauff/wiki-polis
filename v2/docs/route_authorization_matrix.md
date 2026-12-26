@@ -219,6 +219,7 @@ a username named there is a site admin regardless of the database, and the app c
 | Route | Method | Class | Authorization | Enforced by |
 |---|---|---|---|---|
 | `/api/v1/admin` | GET | site admin | **global admin only** | `_admin_catalog_api_payload` (app.py) |
+| `/api/v1/admin/tasks` | GET | site admin | Site-wide moderation counts and phase actions, without participant data | `_site_tasks_api_payload` (app.py) |
 | `/api/v1/admin/home` | GET | any role | a role in at least one consultation, or global admin (401 signed out or a practice session, 403 signed in without either). Lists only the caller's own consultations, with role, status and open flags; a site admin without a role gets an empty list | `_admin_home_api_payload` (app.py) |
 | `/api/v1/admin/conversations` | POST | site admin | **global admin only**; `eligibilityEventId` and `eligibilityLabel` are ignored (a new consultation is never wiki-based, #406 part b) | `_create_admin_conversation_api_payload` (app.py) |
 | `/api/v1/admin/labels` | GET | site admin | Both shared and private labels | `_require_admin_labels` |

@@ -164,12 +164,13 @@ from services.admin_featured import (
     set_featured_argument_visibility,
 )
 from services.admin_catalog import (
-    build_admin_catalog, build_admin_home, home_conversations_to_count,
+    build_admin_catalog, build_admin_home,
     create_conversation as create_admin_conversation, set_global_admin,
     DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_statements,
 )
 from services.admin_activity import build_activity
 from services.admin_audit import build_audit
+from services.admin_tasks import build_tasks
 from services.admin_lifecycle import (
     ScheduleInPast,
     advance_conversation_phase, build_admin_lifecycle, initialize_phase6,
@@ -5619,6 +5620,22 @@ def _set_dashboard_listing(conv_id: int, listing: str) -> dict:
     return _admin_catalog_api_payload()
 
 
+def _admin_tasks(conversations, organizer_ids):
+    return build_tasks(
+        conversations, organizer_ids=organizer_ids,
+        stage=lambda conv: _current_stage_key(conv) if _is_linear_phase_state(conv) else None,
+        pending_counts=lambda ids: _polis_server_client().get_pending_statement_counts(ids),
+    )
+
+
+def _site_tasks_api_payload() -> dict:
+    """Fetch live work separately so the catalog, switcher and writes stay local."""
+    if not _is_global_admin():
+        _refuse_admin()
+    conversations = Conversation.query.all()
+    return _admin_tasks(conversations, {conv.id for conv in conversations})
+
+
 def _admin_home_api_payload() -> dict:
     """Admin home (#538): the caller's own consultations, their role, status and open flags.
 
@@ -5642,30 +5659,15 @@ def _admin_home_api_payload() -> dict:
              .filter_by(participant_id=participant.id).all()) if participant else []
     if not roles and not site_admin:
         abort(403)
-    conversation_ids = {role.conversation_id for role in roles}
-    open_flags = dict(
-        db.session.query(ContentFlag.conversation_id, db.func.count(ContentFlag.id))
-        .filter(ContentFlag.conversation_id.in_(conversation_ids), ContentFlag.status == 'open')
-        .group_by(ContentFlag.conversation_id).all()
-    ) if conversation_ids else {}
-    # Pending statements live in Polis: one bulk query for every live consultation, none
-    # at all when there is none. Unavailable (no Polis DB, or the query failed) is no
-    # count, never an error on the page.
-    live = home_conversations_to_count(roles)
-    pending_statements = {}
-    if live:
-        counts = _polis_server_client().get_pending_statement_counts(
-            [conv.polis_id for conv in live])
-        if counts is not None:
-            pending_statements = {
-                conv.id: counts[conv.polis_id] for conv in live if conv.polis_id in counts
-            }
+    tasks = _admin_tasks(
+        (role.conversation for role in roles),
+        {role.conversation_id for role in roles if role.role == 'organizer' or site_admin},
+    )
     return build_admin_home(
         roles=roles,
         labels_by_id=admin_labels.visible_labels(
             (role.conversation for role in roles), site_admin=site_admin, phases=_active_phases),
-        open_flags=open_flags,
-        pending_statements=pending_statements,
+        tasks=tasks,
         site_admin=site_admin,
         self_link=url_for('api_v1.get_admin_home'),
         conversation_link=_admin_client_link,
@@ -9754,6 +9756,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         require_admin_labels=_require_admin_labels,
         set_dashboard_listing=_set_dashboard_listing,
         resolve_admin_home=_admin_home_api_payload,
+        resolve_site_tasks=_site_tasks_api_payload,
         create_admin_conversation=_create_admin_conversation_api_payload,
         grant_global_admin=_grant_global_admin_api_payload,
         set_global_admin=_set_global_admin_api_payload,

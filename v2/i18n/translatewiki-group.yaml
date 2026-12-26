@@ -182,6 +182,17 @@ TAGS:
     - admin-globals-empty
     - admin-globals-heading
     - admin-home-empty
+    - admin-tasks-failed
+    - admin-tasks-featured
+    - admin-tasks-flags
+    - admin-tasks-heading
+    - admin-tasks-hidden
+    - admin-tasks-incomplete
+    - admin-tasks-readiness
+    - admin-tasks-report
+    - admin-tasks-requests
+    - admin-tasks-scheduled
+    - admin-tasks-statements
     - admin-home-heading
     - admin-home-language
     - admin-home-language-help

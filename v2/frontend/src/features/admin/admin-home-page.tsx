@@ -6,6 +6,7 @@ import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {roleLabel} from '../../i18n/server-labels';
 import {ConsultationLabels, useLabelFilter} from './consultation-labels';
+import {AdminTasks} from './admin-tasks';
 import {AdminShell} from './admin-shell';
 
 type Row = components['schemas']['AdminHome']['conversations'][number];
@@ -43,6 +44,7 @@ export function AdminHomePage() {
     <AdminShell site={heading} home title={`${heading} — Proto`}>
       <div className="admin-page">
         <h1>{heading}</h1>
+        <AdminTasks rows={data.conversations} />
         {bar}
         {data.conversations.length ? (
           <ul className="admin-rows">

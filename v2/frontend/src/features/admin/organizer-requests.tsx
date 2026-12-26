@@ -50,6 +50,6 @@ export function OrganizerRequests({rows, ...actions}: {rows: Row[]} & Actions) {
   if (!rows.length) return null;
   return <details className="admin-form admin-fold">
     <summary><h2>{msg('admin-proposals', rows.filter((row) => row.status === 'pending').length)}</h2></summary>
-    <ul className="admin-rows">{rows.map((row) => <RequestRow key={row.id} row={row} {...actions} />)}</ul>
+    <ul id="organizer-requests" tabIndex={-1} className="admin-rows">{rows.map((row) => <RequestRow key={row.id} row={row} {...actions} />)}</ul>
   </details>;
 }
