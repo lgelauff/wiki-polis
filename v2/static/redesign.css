@@ -70,11 +70,11 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
-.role-chip--organizer    { border-color: rgba(61,109,186,0.4);  background: rgba(61,109,186,0.07); color: var(--pass); }
+.role-chip--organizer    { border-color: color-mix(in srgb, var(--blue) 40%, transparent);  background: color-mix(in srgb, var(--blue) 7%, transparent); color: var(--pass); }
 .role-chip--organizer    .role-chip-dot { background: var(--pass); }
 .role-chip--moderator    { border-color: var(--hairline); }
 .role-chip--moderator    .role-chip-dot { background: var(--muted); }
-.role-chip--admin        { border-color: rgba(52,73,94,0.4);   background: rgba(52,73,94,0.07);  color: var(--spot); }
+.role-chip--admin        { border-color: color-mix(in srgb, var(--spot) 40%, transparent);   background: color-mix(in srgb, var(--spot) 7%, transparent);  color: var(--spot); }
 .role-chip--admin        .role-chip-dot { background: var(--spot); }
 
 .role-bar-context {
@@ -118,7 +118,7 @@
   align-items: center;
   gap: 6px;
 }
-.mode-switch button[aria-pressed="true"] { color: #fff; background: var(--ink); }
+.mode-switch button[aria-pressed="true"] { color: var(--on-solid); background: var(--ink); }
 .mode-switch button.mode-adv[aria-pressed="true"] { background: var(--spot); }
 .mode-switch button:focus-visible { outline: 2px solid var(--pass); outline-offset: -2px; }
 
@@ -156,8 +156,8 @@
   margin: 0 0 12px;
   padding: 9px 13px;
   border-radius: 8px;
-  background: rgba(52,73,94,0.06);
-  border: 1px solid rgba(52,73,94,0.3);
+  background: color-mix(in srgb, var(--spot) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--spot) 30%, transparent);
   font-size: 12.5px;
   color: var(--spot);
 }
@@ -165,7 +165,7 @@
 
 /* advanced box gets a subtle spot-colour inset rail so it reads as "off the rails"
    without colouring the whole page */
-[data-mode="advanced"] .phase-hero { box-shadow: inset 4px 0 0 rgba(52,73,94,0.35), 0 1px 2px rgba(0,0,0,0.02); }
+[data-mode="advanced"] .phase-hero { box-shadow: inset 4px 0 0 color-mix(in srgb, var(--spot) 35%, transparent), 0 1px 2px color-mix(in srgb, var(--shadow) 2%, transparent); }
 
 /* ── 2. Console layout + section rhythm ─────────────────────────────────────*/
 
@@ -225,13 +225,13 @@
 }
 .status-pill-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 
-.status-pill--active    { background: rgba(31,138,91,0.12);  color: var(--success); }
+.status-pill--active    { background: color-mix(in srgb, var(--green) 12%, transparent);  color: var(--success); }
 .status-pill--active    .status-pill-dot { background: var(--success); }
-.status-pill--paused    { background: rgba(52,73,94,0.12);   color: var(--spot); }
+.status-pill--paused    { background: color-mix(in srgb, var(--spot) 12%, transparent);   color: var(--spot); }
 .status-pill--paused    .status-pill-dot { background: var(--spot); }
 .status-pill--closed    { background: var(--surface2);       color: var(--muted); }
 .status-pill--closed    .status-pill-dot { background: var(--muted); }
-.status-pill--scheduled { background: rgba(61,109,186,0.12); color: var(--pass); }
+.status-pill--scheduled { background: color-mix(in srgb, var(--blue) 12%, transparent); color: var(--pass); }
 .status-pill--scheduled .status-pill-dot { background: var(--pass); animation: pulse-dot 2s infinite; }
 
 @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
@@ -248,7 +248,7 @@
   border: 1px solid var(--hairline);
   border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.02), 0 14px 36px -22px rgba(0,0,0,0.10);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow) 2%, transparent), 0 14px 36px -22px color-mix(in srgb, var(--shadow) 10%, transparent);
 }
 
 .phase-hero-body { padding: 22px 24px; }
@@ -344,8 +344,8 @@
   margin-top: 18px;
   padding: 11px 14px;
   border-radius: 8px;
-  background: rgba(52,73,94,0.10);
-  border: 1px solid rgba(52,73,94,0.45);
+  background: color-mix(in srgb, var(--spot) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--spot) 45%, transparent);
   font-size: 13px;
   /* --spot is 7:1 or better on this tinted panel (#165 a11y). */
   color: var(--spot);
@@ -374,8 +374,8 @@
   display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.phase-foot-ready--go   .phase-foot-ready-icon { background: var(--success); color: #fff; }
-.phase-foot-ready--wait .phase-foot-ready-icon { background: var(--spot);  color: #fff; }
+.phase-foot-ready--go   .phase-foot-ready-icon { background: var(--success); color: var(--on-solid); }
+.phase-foot-ready--wait .phase-foot-ready-icon { background: var(--spot);  color: var(--on-solid); }
 
 /* the primary "Move on" button — emphasis depends on rhythm direction.
    winding DOWN an active phase (low-risk): quiet primary.
@@ -385,7 +385,7 @@
   align-items: center;
   gap: 8px;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-solid);
   border: none;
   border-radius: 8px;
   padding: 10px 18px;
@@ -397,7 +397,7 @@
 }
 .rd-btn-primary:hover { background: var(--accent); }
 .rd-btn-primary--deliberate { background: var(--spot); }
-.rd-btn-primary--deliberate:hover { background: #95450a; }
+.rd-btn-primary--deliberate:hover { background: var(--warning-action); }
 .rd-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ── 5. Phase journey rail ──────────────────────────────────────────────────
@@ -445,8 +445,8 @@
   font-family: var(--mono); font-size: 11px; font-weight: 700;
   background: var(--surface); border: 1.5px solid var(--hairline); color: var(--muted);
 }
-.journey-step--done    .journey-dot { background: var(--ink); border-color: var(--ink); color: #fff; }
-.journey-step--current .journey-dot { background: var(--ink); border-color: var(--ink); color: #fff; box-shadow: 0 0 0 4px rgba(12,12,14,0.12); }
+.journey-step--done    .journey-dot { background: var(--ink); border-color: var(--ink); color: var(--on-solid); }
+.journey-step--current .journey-dot { background: var(--ink); border-color: var(--ink); color: var(--on-solid); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 12%, transparent); }
 .journey-step--locked  .journey-dot { border-style: dashed; background: var(--surface2); }
 
 .journey-label {
@@ -516,9 +516,9 @@
   min-width: 58px;
   text-align: center;
 }
-.consequence-tag--opens   { background: rgba(31,138,91,0.12);  color: var(--success); }
+.consequence-tag--opens   { background: color-mix(in srgb, var(--green) 12%, transparent);  color: var(--success); }
 .consequence-tag--closes  { background: var(--surface2);       color: var(--muted); }
-.consequence-tag--final   { background: rgba(196,74,74,0.12);  color: var(--danger); }
+.consequence-tag--final   { background: color-mix(in srgb, var(--red) 12%, transparent);  color: var(--danger); }
 
 /* readiness checklist (machine-checked + manual) */
 .readiness {
@@ -545,8 +545,8 @@
   display: inline-flex; align-items: center; justify-content: center;
   margin-top: 1px;
 }
-.readiness-state--met    { background: var(--success); color: #fff; }
-.readiness-state--unmet  { background: rgba(196,74,74,0.12); color: var(--danger); border: 1px solid rgba(196,74,74,0.4); }
+.readiness-state--met    { background: var(--success); color: var(--on-solid); }
+.readiness-state--unmet  { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--danger); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); }
 .readiness-label { flex: 1; color: var(--body); }
 .readiness-note { color: var(--muted); font-size: 12px; }
 
@@ -577,8 +577,8 @@
 /* ── 7. Scheduling (FA3) ────────────────────────────────────────────────────*/
 
 .schedule-card {
-  border: 1px solid rgba(61,109,186,0.35);
-  background: rgba(61,109,186,0.05);
+  border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
   border-radius: 12px;
   padding: 16px 20px;
   display: flex;
@@ -589,7 +589,7 @@
 .schedule-icon {
   width: 38px; height: 38px;
   border-radius: 9px;
-  background: rgba(61,109,186,0.12);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
   color: var(--pass);
   display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
@@ -609,7 +609,7 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--pass);
-  background: rgba(61,109,186,0.12);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
   border-radius: 4px;
   padding: 1px 5px;
   margin-left: 6px;
@@ -654,7 +654,7 @@
 /* ── 9. Danger / disposable ─────────────────────────────────────────────────*/
 
 .danger-zone {
-  border: 1px solid rgba(196,74,74,0.3);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   border-radius: 12px;
   padding: 4px 20px;
 }
@@ -691,7 +691,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.btn-danger-solid:hover { background: var(--danger); color: #fff; }
+.btn-danger-solid:hover { background: var(--danger); color: var(--on-solid); }
 .btn-danger-solid:disabled {
   opacity: 0.5; cursor: not-allowed; border-color: var(--hairline); color: var(--muted);
 }
@@ -744,8 +744,8 @@
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  background: rgba(61,109,186,0.05);
-  border: 1px solid rgba(61,109,186,0.22);
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
   border-radius: 10px;
   padding: 12px 16px;
   margin-bottom: 18px;
@@ -753,7 +753,7 @@
 .help-note-icon {
   flex-shrink: 0;
   width: 22px; height: 22px; border-radius: 50%;
-  background: rgba(61,109,186,0.14); color: var(--pass);
+  background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--pass);
   display: inline-flex; align-items: center; justify-content: center;
   font-family: var(--mono); font-size: 13px; font-weight: 700;
 }
@@ -850,8 +850,8 @@
 /* solid = active participant phase; dashed = moderator-only / passive */
 .ptl-step--active  .ptl-dot { border: 2px solid var(--ink);   color: var(--ink); }
 .ptl-step--passive .ptl-dot { border: 2px dashed var(--hairline); color: var(--muted); }
-.ptl-step--done    .ptl-dot { background: var(--ink); border: 2px solid var(--ink); color: #fff; }
-.ptl-step--current .ptl-dot { background: var(--ink); border: 2px solid var(--ink); color: #fff; box-shadow: 0 0 0 4px rgba(12,12,14,0.12); }
+.ptl-step--done    .ptl-dot { background: var(--ink); border: 2px solid var(--ink); color: var(--on-solid); }
+.ptl-step--current .ptl-dot { background: var(--ink); border: 2px solid var(--ink); color: var(--on-solid); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 12%, transparent); }
 .ptl-step--report  .ptl-dot { border: 2px solid var(--pass); color: var(--pass); }
 
 .ptl-label {
@@ -909,6 +909,6 @@
 }
 .phases-save--dirty {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-solid);
   border-color: var(--ink);
 }

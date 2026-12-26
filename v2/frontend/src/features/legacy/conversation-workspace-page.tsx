@@ -154,7 +154,7 @@ function InviteOnlyPage({details}: {details: InviteOnlyDetails}) {
           dangerouslySetInnerHTML={richHtml(msg('forbidden-invite-body', escapeHtml(details.title)))}
         />
         {details.canModerate && details.links?.invitations && (
-          <div style={{background: '#f0f4ff', border: '1px solid #c7d3f5', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
+          <div style={{background: 'var(--info-fill)', border: '1px solid var(--info-edge)', borderRadius: 8, padding: '1rem 1.25rem', fontSize: 14, color: 'var(--ink)', lineHeight: 1.6, marginBottom: '1.5rem'}}>
             <strong>{msg('forbidden-invite-mod-lead')}</strong>{' '}
             {msg('forbidden-invite-mod-body')}{' '}
             <InternalLink href={details.links.invitations} style={{color: 'var(--accent)'}}>{msg('forbidden-invite-mod-link')}</InternalLink>

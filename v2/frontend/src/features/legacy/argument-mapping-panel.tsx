@@ -135,7 +135,7 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
         </div>
       </form>
       <div className={`at-contribute at-contribute--done contribute-submitted contribute-submitted--${side}`}>
-        <span className="at-contribute-glyph"><svg width="11" height="9" viewBox="0 0 13 10" fill="none" aria-hidden="true"><path d="M1 5L4.5 8.5L12 1" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+        <span className="at-contribute-glyph"><svg width="11" height="9" viewBox="0 0 13 10" fill="none" aria-hidden="true"><path d="M1 5L4.5 8.5L12 1" stroke="var(--on-solid)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
         {text.added}
       </div>
       <div className="at-contribute at-contribute--skipped contribute-skipped">
@@ -149,7 +149,7 @@ function Contribution({slug, csrfToken, featuredId, side, value}: {
 }
 
 function PickMark() {
-  return <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true"><path d="M1 4L3.5 6.5L9 1" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+  return <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true"><path d="M1 4L3.5 6.5L9 1" stroke="var(--on-solid)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 function ArgumentCard({mapping, slug, csrfToken, side, item, prioritization}: {
@@ -261,7 +261,7 @@ function Circle({state, number, current, onClick}: {state: 'none' | 'half' | 'co
       <svg viewBox="0 0 36 36" aria-hidden="true" focusable="false">
         <circle cx="18" cy="18" r="15" fill={state === 'complete' ? 'var(--spot)' : 'var(--surface)'} stroke={current ? 'var(--ink)' : state === 'none' ? 'var(--muted)' : 'var(--pass)'} strokeWidth={current ? 3 : 2} />
         {state === 'half' && <path d="M18 3 A15 15 0 0 0 18 33 Z" fill="var(--spot)" />}
-        {/* White on the spot fill; on the half fill the number straddles the spot colour and white, so it is dark with a white halo. */}
+        {/* The half-filled circle needs a halo behind the number in both themes. */}
         <text x="18" y="22" textAnchor="middle" className="at-circle-label" fill={state === 'complete' ? 'var(--surface)' : state === 'half' ? 'var(--ink)' : 'var(--pass)'} stroke={state === 'half' ? 'var(--surface)' : undefined} strokeWidth={state === 'half' ? 3 : undefined} paintOrder="stroke">{number}</text>
       </svg>
     </button>

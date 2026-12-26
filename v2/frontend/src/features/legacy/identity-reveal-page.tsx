@@ -117,8 +117,8 @@ function AuthenticatedIdentityReveal({slug, csrfToken}: {slug: string; csrfToken
             </p>
             {timeline}
             <div className="close-warning" style={{margin: '1.25rem 0'}}>
-              <p style={{fontWeight: 600, marginBottom: '.5rem', color: '#9a3412'}}>{msg('reveal-irreversible-label')}</p>
-              <ul style={{fontSize: 13, margin: '.25rem 0 0 1.25rem', lineHeight: 1.7, color: '#7c2d12'}}>
+              <p style={{fontWeight: 600, marginBottom: '.5rem', color: 'var(--warning-text)'}}>{msg('reveal-irreversible-label')}</p>
+              <ul style={{fontSize: 13, margin: '.25rem 0 0 1.25rem', lineHeight: 1.7, color: 'var(--warning-text)'}}>
                 <li>{withNodes(msg('reveal-irreversible-li1', nodeSlot(0), nodeSlot(1)), <strong>{data.wikimediaUsername}</strong>, <strong>{data.pseudonym}</strong>)}</li>
                 <li>{msg('reveal-irreversible-li2')}</li>
                 <li>{msg('reveal-irreversible-li3')}</li>
