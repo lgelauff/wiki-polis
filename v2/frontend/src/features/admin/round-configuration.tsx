@@ -5,7 +5,7 @@ import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {exportConfiguration} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
-import {saveFile} from './save-file';
+import {saveFile} from '../../save-file';
 
 type Config = components['schemas']['RoundConfiguration'];
 type Catalog = components['schemas']['AdminCatalog'];

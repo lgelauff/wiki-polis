@@ -7,7 +7,7 @@ import {type Message, useMessage} from '../../i18n/messages';
 import {moderationAction, phaseLabel, routeLabel} from '../../i18n/server-labels';
 import {displayStatementNumber} from '../../statement-number';
 import {actorLabel} from './admin-actor';
-import {csv, downloadCsv} from './admin-csv';
+import {csv, downloadCsv} from '../../csv';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
 
