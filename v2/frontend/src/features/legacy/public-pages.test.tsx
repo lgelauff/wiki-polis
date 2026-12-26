@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
@@ -75,8 +75,9 @@ test('the entry page links to the statement-writing guide, in the same tab', asy
 test('the help index links to both guides and the public example report', async () => {
   renderRoute('/help');
   await screen.findByRole('heading', {name: 'Help'});
+  const index = within(screen.getByRole('main'));
   for (const [label, slug] of [['Writing good statements', 'statements'], ['Writing good arguments', 'arguments']] as const) {
-    expect(screen.getByRole('link', {name: label})).toHaveAttribute('href', '/help/' + slug);
+    expect(index.getByRole('link', {name: label})).toHaveAttribute('href', '/help/' + slug);
   }
   fireEvent.click(screen.getByRole('link', {name: 'Reading the report'}));
   expect(await screen.findByRole('heading', {name: /fictional consultation/})).toBeVisible();
