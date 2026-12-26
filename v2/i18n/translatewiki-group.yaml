@@ -198,6 +198,7 @@ TAGS:
     - admin-log-action-conversation-close
     - admin-log-action-conversation-create
     - admin-log-action-conversation-duplicate
+    - admin-log-action-conversation-import
     - admin-log-action-conversation-new-statements-closed-set
     - admin-log-action-conversation-pause
     - admin-log-action-conversation-reminder-channels-set
