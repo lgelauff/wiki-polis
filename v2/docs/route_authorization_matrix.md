@@ -106,7 +106,7 @@ All are same-origin JSON, CSRF-protected by the global `CSRFProtect`
 | `/api/v1/conversations` | GET | public | public; personalised when logged in | `_conversation_lane_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/about` | GET | reader | conversation access policy before close, except that the consultation's own moderators and organizers (a role on this consultation) open it even when the policy would not admit them (a site admin without one does not); figures require participation; the moderation-log count requires participation or a moderator or organizer role on this consultation (a site admin without one does not get it). After close everyone can read the round participation totals | `_conversation_about_api_payload` |
 | `/api/v1/conversations/<slug>/workspace` | GET | participant | conversation access policy + logged-in participant | `_conversation_workspace_api_payload` (app.py) |
-| `/api/v1/conversations/<slug>/moderation-log` | GET | participant | before close: staff of the consultation (its moderators and organizers; a site admin only with a role on it) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay). Statement rows never name the author; their text is shown to staff for every statement and to everyone else only while the statement is approved | `_moderation_log_api_payload` |
+| `/api/v1/conversations/<slug>/moderation-log` | GET | participant | before close: staff of the consultation (its moderators and organizers; a site admin only with a role on it) without joining, everyone else by the conversation access policy and participation. After close: staff keep the full log; everyone else reads it publicly, with participant pseudonyms and event times removed (the moderator and the event order stay). Statement rows never name the author; their text is shown to staff for every statement and to everyone else only while the statement is approved. Argument rows never name the author and show text only for visible arguments on approved featured statements | `_moderation_log_api_payload` |
 | `/api/v1/conversations/<slug>/outputs/<output_key>` | GET | participant | conversation access policy + logged-in participant | `_conversation_output_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/participation-entry` | GET | signed in | any signed-in caller, also on a gated consultation (recorded as answered today; open question, #551) | `_participation_entry_api_payload` (app.py) |
 | `/api/v1/conversations/<slug>/pseudonym-suggestions` | GET | signed in | any signed-in caller, also on a gated consultation; 409 unless the caller can join (recorded as answered today; open question, #551) | `_pseudonym_suggestions_api_payload` (app.py) |
@@ -310,7 +310,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 
 ```
 /  /demo  /consultations  /switch-account  /help/statements  /help/arguments  /privacy  /reminders
-/accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log
+/accept/<slug>  /c/<slug>  /c/<slug>/about  /c/<slug>/moderation-log  /c/<slug>/log
 /help  /help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /site-admin  /admin/conversations/<int:conversation_id>

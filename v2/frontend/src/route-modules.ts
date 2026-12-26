@@ -41,7 +41,7 @@ export function routeChunkForPath(clientPath: string): RouteChunk | null {
   if (/^\/c\/[^/]+\/report$/.test(pathname)) return 'results';
   if (/^\/c\/[^/]+\/reveal$/.test(pathname)) return 'identity-reveal';
   if (/^\/c\/[^/]+\/v$/.test(pathname)) return 'access-code';
-  if (/^\/c\/[^/]+\/(?:about|moderation-log|outputs\/[^/]+)$/.test(pathname)) {
+  if (/^\/c\/[^/]+\/(?:about|moderation-log|log|outputs\/[^/]+)$/.test(pathname)) {
     return 'conversation-read';
   }
   return null;

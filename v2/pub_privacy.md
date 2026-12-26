@@ -74,6 +74,8 @@ Organizers and moderators also see each argument next to the pseudonym of the pe
 
 If a moderator bans or unbans someone in a conversation, the conversation's moderation log records the date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until the consultation closes, only the people who joined it, and its moderators and organizers, can read this log. After it closes, anyone can read it, without the dates and with "a participant" in place of each pseudonym; the moderator's username stays. The consultation's moderators and organizers still see the full log.
 
+The log also lists decisions on statements and arguments. It identifies the moderator and the item, never the author. Readers can see approved statements and visible arguments on approved featured statements. The consultation’s moderators and organizers can also see hidden and waiting statements.
+
 ## Email and notifications
 
 If you opt in to email updates we do **not** receive your email address. We only learn from Wikimedia whether your account can be emailed, and any updates would be sent through Wikimedia's own email system (wiki-mail), from the account Protowikibot, which never reveals your address to us. A message on your talk page is public: anyone can read it. By default it does not name the consultation. Notifications are opt-in and best-effort; today we record your preference but do not yet send any.
