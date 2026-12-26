@@ -25,7 +25,7 @@
 	"forbidden-unchecked-link": "Preveri, ali lahko sodelujem",
 	"forbidden-elig-see-why": "Poglejte, zakaj ne morete sodelovati",
 	"forbidden-elig-rules-not-met": "<strong>$1</strong> je odprto samo za račune, ki izpolnjujejo njegove pogoje. Vaš račun ne izponljuje {{PLURAL:$2|naslednjega|naslednjih}}:",
-	"forbidden-elig-no-account": "<strong>$1</strong je odprto samo za račune, ki izpolnjujejo njegove pogoje, in preverjanje ni odkrilo nobenega Wikimedia računa z vašim uporabniškim imenom.",
+	"forbidden-elig-no-account": "<strong>$1</strong> je odprto samo za račune, ki izpolnjujejo njegove pogoje, in preverjanje ni odkrilo nobenega Wikimedia računa z vašim uporabniškim imenom.",
 	"forbidden-elig-rules-unmeasured": "<strong>$1</strong> preveri, kdo lahko sodeluje, in to preverjanje ne more izmeriti {{PLURAL:$2|tega pogoja|teh pogojev}} za vaš račun:",
 	"forbidden-elig-no-answer": "<strong>$1</strong> preveri, kdo lahko sodeluje, in to preverjanje ni takoj odgovorilo.",
 	"forbidden-elig-no-check": "<strong>$1</strong> preveri, kdo lahko sodeluje, in tega preverjanja zdaj ni mogoče opraviti.",
