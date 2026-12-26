@@ -347,6 +347,9 @@ all-empty participant; each re-bind logs its reason, phase and conversation id o
 queries in `v2/polis_admin.py` map the conversation-scoped subject through `particiapi_users`
 (issuer `wiki-polis`) instead of `xids`, which nothing writes under trusted-sub.
 
+For the exposure of stored credentials alongside account identity, see the
+[session risk assessment and proposed isolation](docs/prop_session-isolation.md).
+
 ## A stored session belongs to one participant (#354)
 
 The cached Particiapi sessions (Explore and Informed voting) are keyed by conversation in the
