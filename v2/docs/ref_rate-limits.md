@@ -175,6 +175,11 @@ stats and Particiapi results; "plus a lifecycle read" marks those.
 | Method | Route | Limit | What a call costs |
 |---|---|---|---|
 | GET | `/api/v1/admin` | no limit, because staff only (site admin), and it is a local read | local |
+| GET | `/api/v1/admin/labels` | no limit, because staff only (site admin) | local label settings |
+| POST | `/api/v1/admin/labels` | no limit, because staff only (site admin) | local label settings |
+| PUT | `/api/v1/admin/labels/<int:label_id>` | no limit, because staff only (site admin) | local label settings |
+| DELETE | `/api/v1/admin/labels/<int:label_id>` | no limit, because staff only (site admin) | local label settings |
+| PUT | `/api/v1/admin/conversations/<int:conversation_id>/labels` | no limit, because staff only (site admin) | local label settings |
 | GET | `/api/v1/admin/home` | no limit, because staff only (any role), and it runs once per console visit | local; Polis Postgres count of pending statements |
 | GET | `/api/v1/admin/eligibility-policies` | no limit, because staff only (organizer), and canivote's list is cached per process | canivote on a cache miss |
 | POST | `/api/v1/admin/conversations` | no limit, because staff only (site admin), and each call is a deliberate create | creates a Polis conversation |
