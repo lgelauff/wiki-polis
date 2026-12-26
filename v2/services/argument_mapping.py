@@ -126,16 +126,12 @@ def build_argument_mapping_state(
     }
 
 
-def arguments_all_done(conversation: Conversation, participation: Participation, *,
-                       hidden_tids) -> bool:
-    """Whether the argument tab would tell this participant ``allDone`` (#519, BB-6):
-    every confirmed featured statement has a contribution or skip on both sides, and the
-    prioritising that this opens is finished. For the home page's "caught up" pile.
+def argument_tasks(conversation: Conversation, participation: Participation, *,
+                   hidden_tids) -> dict[str, int] | None:
+    """Count featured statements where the next step is adding/skipping, or rating.
 
-    Read-only and without Particiapi, unlike the tab itself: it creates no side state and
-    fetches no statement text, neither of which the answer depends on. It counts the
-    arguments a participant sees (hidden ones left out), as the tab does for them. A new
-    featured statement, or new arguments that open prioritising, make it False again.
+    Reuse the tab's completion rule without fetching text or creating side state.
+    No visible cards is not proof of completion (#519).
     """
     featured = (
         visible_featured(conversation.id, hidden_tids)
@@ -143,7 +139,7 @@ def arguments_all_done(conversation: Conversation, participation: Participation,
         .all()
     )
     if not featured:
-        return False
+        return None
     featured_ids = [item.id for item in featured]
     participant_id = participation.participant_id
     done_sides = {
@@ -166,9 +162,11 @@ def arguments_all_done(conversation: Conversation, participation: Participation,
         for vote in ArgumentVote.query.filter_by(participant_id=participant_id)
     }
     budget = int((conversation.argument_vote_data or {}).get('K', 2))
+    remaining = {'contribute': 0, 'rate': 0}
     for item in featured:
         if not all((item.id, side) in done_sides for side in ARGUMENT_SIDES):
-            return False
+            remaining['contribute'] += 1
+            continue
         for side in ARGUMENT_SIDES:
             visible = [argument for argument in item.arguments
                        if argument.side == side and not argument.hidden]
@@ -177,5 +175,6 @@ def arguments_all_done(conversation: Conversation, participation: Participation,
                 selected_count=sum(argument.id in selected_ids for argument in visible),
                 budget=budget,
             ):
-                return False
-    return True
+                remaining['rate'] += 1
+                break  # Both sides belong to the same statement.
+    return remaining

@@ -2752,7 +2752,7 @@
         "type": "object",
         "required": ["slug", "title", "relationship", "participantState", "pseudonym", "status", "closedAt", "phases", "statementsRemaining", "scheduledTransition", "reveal", "outputs", "capabilities", "links"],
         "additionalProperties": false,
-        "properties": {
+        "properties": {"tasks": {"type": "object", "additionalProperties": false, "properties": {"explore": {"type": "integer", "minimum": 1}, "contribute": {"type": "integer", "minimum": 1}, "rate": {"type": "integer", "minimum": 1}, "informed": {"type": "integer", "minimum": 1}}},
           "slug": {"type": "string", "minLength": 1},
           "title": {"type": "string", "minLength": 1},
           "relationship": {"type": "string", "enum": ["joined", "available", "moderating"]},
