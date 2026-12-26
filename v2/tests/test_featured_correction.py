@@ -424,3 +424,24 @@ def test_admin_reads_hide_corrections_when_approval_is_unverified(admin_client, 
             patch('app.PolisParticipantClient.get_settings', return_value={}):
         workspace = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/statements')
     assert workspace.get_json()['data']['capabilities']['correctText'] is False
+
+
+def test_ambiguous_informed_seed_keeps_existing_mapping_without_writes(
+    admin_client, conversation, selection,
+):
+    from app import _sync_phase6_featured
+
+    conversation.phase6_polis_conversation_id = 'round6'
+    selection.phase6_polis_statement_id = 71
+    db.session.commit()
+    assert _correct(admin_client, conversation, selection).status_code == 200
+    server = MagicMock()
+    server.get_statements.return_value = ([], [
+        {'tid': 71, 'txt': ROUND_1[11]},
+        {'tid': 72, 'txt': ROUND_1[11].upper()},
+    ], [])
+    with patch('app._polis_server_client', return_value=server):
+        assert not _sync_phase6_featured(conversation)[0]
+    assert selection.phase6_polis_statement_id == 71
+    server.moderate.assert_not_called()
+    server.add_seed_return_id.assert_not_called()

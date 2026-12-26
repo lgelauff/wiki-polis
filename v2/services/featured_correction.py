@@ -5,7 +5,7 @@ The informed vote keeps its own statement ids even if its seed text is now older
 """
 import html
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -134,7 +134,7 @@ def informed_seed_keys(session, conversation_id: int, featured, rows) -> dict[st
     match is ambiguous. Never silently move responses between statements.
     """
     seed_keys = {row['tid']: match_key(row['txt']) for bucket in rows for row in bucket}
-    available = set(seed_keys.values())
+    seed_counts = Counter(seed_keys.values())
     history = _wording_history(
         session.query(StatementRevision).filter_by(conversation_id=conversation_id),
     )
@@ -150,12 +150,14 @@ def informed_seed_keys(session, conversation_id: int, featured, rows) -> dict[st
         if item.phase6_polis_statement_id in seed_keys:
             key = seed_keys[item.phase6_polis_statement_id]
         elif item.polis_statement_id in history:
-            candidates = history[item.polis_statement_id] & available
+            candidates = history[item.polis_statement_id] & seed_counts.keys()
             if len(candidates) > 1:
                 raise CorrectionDuplicate()
             if candidates:
                 key = candidates.pop()
-        if key in reserved and reserved[key] != {item.polis_statement_id}:
+        # A text-keyed lookup would otherwise assign the last seed's id to the
+        # corrected row, even when a different seed carries the existing votes.
+        if key in reserved and (reserved[key] != {item.polis_statement_id} or seed_counts[key] > 1):
             raise CorrectionDuplicate()
         if key in matched:
             if item.polis_statement_id in history or matched[key].polis_statement_id in history:
