@@ -188,7 +188,16 @@ test('the public PDF template keeps the HTML sections, all folds, and no reader 
   const {renderPublication} = await import('./report-publication');
   const online = 'https://example.invalid/c/community-strategy/report?version=3&anon=1';
   const markup = renderPublication({
-    report: {...report, resultsAvailable: true, title: '<img src="https://example.invalid/pixel">'},
+    report: {
+      ...report, resultsAvailable: true, title: '<img src="https://example.invalid/pixel">',
+      dataAvailability: {...report.dataAvailability, detailedCounts: true},
+      statements: [{
+        statementId: 1, featuredStatementId: 1, statement: 'More trees', originalStatement: null,
+        initial: null, informed: {counts: null, percentages: {agree: 52, pass: 10, disagree: 38}, belowFloor: false},
+        number: 1, agreementShift: null, clearMajority: null, viewerChoice: null,
+        viewerGroupChoice: null, viewerMatchesGroup: null, personalDelta: null,
+      }],
+    },
     online, locale: 'en', catalogue: testMessages, builtAt: report.closedAt!,
   }, '');
   const doc = new DOMParser().parseFromString(markup, 'text/html');
@@ -197,6 +206,19 @@ test('the public PDF template keeps the HTML sections, all folds, and no reader 
   expect(doc.querySelector('time')!.dateTime).toBe(report.closedAt);
   expect(doc.querySelector('nav a[href="#report-responses"]')).not.toBeNull();
   expect(doc.querySelector('#report-responses')).not.toBeNull();
-  expect(doc.querySelector('details[open]')).not.toBeNull();
+  expect(doc.querySelector('details[open] .lens-table')!.textContent).toContain('More trees');
   expect(doc.querySelector('details:not([open]),button,form,img,script')).toBeNull();
+});
+
+test('only an available stored PDF gets a download link, including on earlier versions', async () => {
+  const name = message('report-download-pdf');
+  const {unmount} = renderReport();
+  await screen.findByRole('button', {name: message('report-print-pdf')});
+  expect(screen.queryByRole('link', {name})).toBeNull();
+  unmount();
+  const pdf = '/api/v1/conversations/community-strategy/results/versions/4/pdf';
+  renderReport({...report, links: {...report.links, pdf}, version: {current: false, builtAt: report.closedAt!}});
+  const download = await screen.findByRole('link', {name});
+  expect(download).toHaveAttribute('href', pdf);
+  expect(download).toHaveAttribute('download');
 });

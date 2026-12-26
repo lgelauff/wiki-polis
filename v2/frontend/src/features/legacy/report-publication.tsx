@@ -26,7 +26,7 @@ export function renderPublication({report, locale, catalogue, builtAt, online}: 
       <p className="source"><a href={online}>{msg('report-pdf-online')}</a>
         {' · '}<time dateTime={builtAt}>{formatDateTime(locale, builtAt)}</time></p>
       <MessageCatalogue msg={msg} locale={locale}>
-        <ReportDocument report={report} />
+        <ReportDocument report={report} printOnly />
       </MessageCatalogue>
     </main></body>
   </html>);

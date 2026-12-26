@@ -77,12 +77,62 @@ timeout alone leaves the result unknown. Do not start or restart a webservice.
   reports for page breaks, print parity, font coverage, latency and memory limits.
   Keep the browser print option available during evaluation.
 
-## Boundaries for future storage
+## Stored publication PDFs (not live yet)
 
-Build once at publication or regeneration from the immutable **public** version
-with a trusted template. Exclude reader answers, pseudonyms, reveal state,
-private counts, organizer-only tables, session links, tokens and page chrome.
-Keep URL loading disabled and escape report text. Store the completed PDF
-privately against the consultation and version together. Check publication and
-access on each download. Preserve earlier files and dates, and keep failed
-renders unavailable until retried. This probe changes no serving or storage code.
+The publication renderer uses the same React report sections as the HTML file.
+It takes the public snapshot only, opens all disclosures and uses the table in
+place of the interactive support plot. The heading links to that exact anonymous
+version. It uses the consultation language with English fallback. The PDF
+contains neither participant answers nor organizer-only counts. HTML downloads
+and browser printing stay available with or without a stored PDF.
+
+### Verify the complete path
+
+After the installation check above, use a checkout with the usual test dependencies
+and a private renderer venv containing the same two pinned packages. The worker
+also needs Node 22 or later. Run from `v2` with the test database configuration
+from [the local guide](../guide_local-dev.md). This uses synthetic reports only.
+
+```bash
+(cd frontend && npm run build:report-pdf)
+REPORT_PDF_TEST_PYTHON="$HOME/pdf-venv/bin/python" \
+  .venv/bin/python -m pytest -q tests/test_report_pdf.py
+```
+
+Check that the real renderer test runs without a skip. The optional bundle is
+under `frontend/dist/report/`, outside the public web root. Build it from the
+same revision as the app after every frontend change. It uses the frontend's
+installed runtime packages. Keep those, the bundle and both executables readable
+to the rendering process. Verify the configured HTTPS `OAUTH_REDIRECT_URI`
+origin, available fonts, database packet size, and resource limits before enabling
+the feature. Rendering has a 60-second timeout and a 12 MiB output limit.
+
+### Operating modes and recovery
+
+Apply migration `b84afc5812ad` before enabling. Use `REPORT_PDF_PYTHON` for the
+absolute path to the isolated Python executable and `REPORT_PDF_NODE` for the
+Node executable if it is outside PATH. No change to the app venv is needed.
+
+| `REPORT_PDF_MODE` | Behaviour |
+| --- | --- |
+| `off` (default) | No generation or links. Stored files stay in the database. |
+| `inline` | After committing each version, generate the public file once. Allow for the extra request time. |
+| `job` | Publish immediately. Run the command below periodically in the approved worker image. |
+
+Either enabled mode serves completed files. A rendering failure leaves the
+report published and the PDF link absent. The log identifies the version and
+error class. Check the bundle, executables and installation probe before retrying.
+From `v2` in the configured application environment, fill missing files in batches
+or select one version by its numeric ID.
+
+```bash
+flask --app app render-report-pdfs --limit 10
+flask --app app render-report-pdfs --version 42
+```
+
+The command exits nonzero and lists failed IDs if a render fails. It never
+rebuilds the report, changes its date or overwrites a file. Batches take the
+oldest missing versions first. Resolve persistent failures or target a newer
+version explicitly. Each download checks publication, consultation, version
+and moderation compatibility. Changing the mode to `off` withdraws links and
+downloads without deleting files. Downgrading the migration drops the files.
