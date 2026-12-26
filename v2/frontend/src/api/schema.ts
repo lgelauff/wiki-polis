@@ -1848,7 +1848,7 @@ export interface components {
         };
         FeaturePreferenceRequest: {
             /** @enum {string} */
-            feature: "writingTips";
+            feature: "writingTips" | "nextStatementTip" | "rewordTip" | "proposeTip" | "argumentsTip" | "reportTip";
             enabled: boolean;
         };
         FeaturePreference: {
@@ -1859,6 +1859,11 @@ export interface components {
         FeaturePreferencesResponse: {
             data: {
                 writingTips: components["schemas"]["FeaturePreference"];
+                nextStatementTip: components["schemas"]["FeaturePreference"];
+                rewordTip: components["schemas"]["FeaturePreference"];
+                proposeTip: components["schemas"]["FeaturePreference"];
+                argumentsTip: components["schemas"]["FeaturePreference"];
+                reportTip: components["schemas"]["FeaturePreference"];
             };
         };
         ReminderSettingsResponse: {

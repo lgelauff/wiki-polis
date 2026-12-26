@@ -405,7 +405,14 @@ export const handlers = [
   ),
   http.get(
     new URL('/api/v1/feature-preferences', globalThis.location.origin).toString(),
-    () => HttpResponse.json({data: {writingTips: {default: true, choice: null}}}),
+    () => HttpResponse.json({data: {
+      writingTips: {default: true, choice: null},
+      nextStatementTip: {default: true, choice: null},
+      rewordTip: {default: true, choice: null},
+      proposeTip: {default: true, choice: null},
+      argumentsTip: {default: true, choice: null},
+      reportTip: {default: true, choice: null},
+    }}),
   ),
   http.get(
     new URL('/api/v1/session', globalThis.location.origin).toString(),

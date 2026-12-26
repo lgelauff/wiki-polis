@@ -563,6 +563,46 @@ The preference is stored at join time. The actual sending of notifications is a 
 
 ---
 
+## Help in the app (#750)
+
+The app owns the instructions needed to use its controls. Public help at `/help` answers
+questions independently of any one consultation. A wiki can link to these pages and add
+local policy, organizer checklists, timelines and examples specific to that community.
+
+| Audience and moment | Question | Public page |
+|---|---|---|
+| Prospective participant, before joining or practising | How do I take part and respond? | `/help/participation` |
+| Participant returning after a phase change | What happens when? | `/help/phases` |
+| Participant rewording or proposing an idea | What makes a statement easy to answer? | `/help/statements` |
+| Participant weighing reasons for and against a statement | How do I contribute and prioritize arguments? | `/help/arguments` |
+| Reader looking at results | What does the report tell me? | `/help/reports` |
+| Organizer planning a consultation | How do I prepare and run the consultation? | `/help/organizing` |
+| Moderator reviewing submissions | What should I consider when reviewing a contribution? | `/help/moderating` |
+
+Short cards point to these pages from the participant workspace. Each card has its own
+account switch (#677), on by default. Switching off a tip leaves the action available.
+The same switch restores it when the card is relevant. The public pages and reports
+do not need the account settings.
+
+| Card | When and what | Guide |
+|---|---|---|
+| `nextStatementTip` | After the first response in Explore, continue without adding anything. | Taking part |
+| `rewordTip` | On a later response with rewording available, keep the same idea. | Statements |
+| `proposeTip` | Once Propose is usable, add a missing idea. | Statements |
+| `writingTips` | In either composer, open the writing tips without leaving the draft. | Statements |
+| `argumentsTip` | On the Arguments tab with selected statements, contribute or skip either side. | Arguments |
+| `reportTip` | On the closed workspace with a final report link, interpret the counts. | Reports |
+
+Explore shows a single tip on each response. Next statement comes first. If Propose
+unlocks on the same response as a later tip, the unlock takes priority. A retry or a
+changed vote stays on the same step. An explicit dismissal (switch or Escape on an
+Explore action) saves the preference. Simply voting or moving on saves no preference.
+Only the open Explore panel remembers its position in the walkthrough. No record of
+which tips someone has seen, or in which consultation, is stored. The old browser setting
+for the Arguments banner is ignored because a browser may serve several accounts.
+
+---
+
 ## Feature categorisation
 
 ### Natively supported

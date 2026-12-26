@@ -720,6 +720,36 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
 
 const PREFERENCES_URL = new URL('/api/v1/feature-preferences', globalThis.location.origin).toString();
 
+test('published report help leaves the final report accessible even with the card turned off', async () => {
+  serve({...closedWorkspace, links: {...closedWorkspace.links, results: '/report'}});
+  server.use(http.put(PREFERENCES_URL, () => HttpResponse.json({data: {reportTip: {default: true, choice: false}}})));
+  renderWorkspace('qqx');
+  const toggle = await screen.findByRole('switch', {name: '(conv-tip-name: (conv-read-report))'}, {timeout: FIRST_RENDER_WAIT});
+  expect(screen.getByText('(conv-tip-report)')).toBeVisible();
+  expect(screen.getByRole('link', {name: /conv-tip-guide/})).toHaveAttribute('href', '/help/reports');
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(screen.queryByText('(conv-tip-report)')).toBeNull();
+  expect(screen.getByRole('link', {name: '(conv-read-report)'})).toHaveAttribute('href', '/c/community-strategy/report');
+});
+
+test.each([
+  {practiceConsent: {messageKey: 'accept-consent'}},
+  {accessLost: {gatingType: 'invite_only', reason: 'access-invite-required', requestText: null}},
+] as const)('help never reads or offers settings while consent or access is missing (%o)', async (gate) => {
+  let reads = 0;
+  server.use(http.get(PREFERENCES_URL, () => {
+    reads += 1;
+    return HttpResponse.json({data: {proposeTip: {default: true, choice: null}}});
+  }));
+  serve({...workspace, ...gate}, {...explore, currentStatement: null,
+    progress: {completed: 12, total: 12, remaining: 0, allDone: true}});
+  renderWorkspace('qqx');
+  expect(await screen.findByRole('button', {name: '(conv-triad-newstmt-title)'}, {timeout: FIRST_RENDER_WAIT})).toBeVisible();
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(reads).toBe(0);
+});
+
 test('the writing tips switch keeps the draft and checks intact and sends only the chosen setting', async () => {
   const calls: unknown[] = [];
   server.use(http.put(PREFERENCES_URL, async ({request}) => {

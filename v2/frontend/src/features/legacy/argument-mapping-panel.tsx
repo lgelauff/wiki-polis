@@ -14,7 +14,7 @@ import {consentRefusalCopy, useClearedByConsent} from './practice-consent';
 import {accessLostRefusalCopy} from './access-lost';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
-import {richHtml} from '../../i18n/rich-html';
+import {HelpCard} from './help-card';
 import {maintenanceCopy} from '../../maintenance';
 import {countCharacters, fitsLimit} from '../../text-rules';
 
@@ -333,7 +333,6 @@ function FeaturedPanel({mapping, slug, csrfToken, card, index, currentIndex, set
 export function LegacyArgumentMappingPanel({slug, csrfToken}: {slug: string; csrfToken: string}) {
   const msg = useMessage();
   const {data} = useSuspenseQuery(argumentMappingQuery(slug));
-  const [collapsed, setCollapsed] = useState(false);
   const [index, setIndex] = useState(() => {
     const match = globalThis.location.hash.match(/^#fs-(\d+)$/);
     if (!match) return 0;
@@ -341,29 +340,11 @@ export function LegacyArgumentMappingPanel({slug, csrfToken}: {slug: string; csr
     const found = data.featuredStatements.findIndex((item) => item.id === target);
     return Math.max(0, found);
   });
-  useEffect(() => {
-    try {
-      setCollapsed(globalThis.localStorage.getItem(`at-orient-${slug}`) === 'collapsed');
-    } catch { /* storage can be unavailable without changing the default */ }
-  }, [slug]);
-  function toggleOrientation() {
-    const next = !collapsed;
-    setCollapsed(next);
-    try { globalThis.localStorage.setItem(`at-orient-${slug}`, next ? 'collapsed' : 'open'); } catch { /* presentation still updates */ }
-  }
   if (data.featuredStatements.length === 0) return <div className="landing-section"><p className="muted">{msg('conv-arg-none')}</p></div>;
   return (
     <>
       <p className="sr-only" id="arg-alert" role="alert" />
-      <div className={`at-orient${collapsed ? ' at-collapsed' : ''}`} id={`at-orient-${slug}`}>
-        <span className="at-orient-icon" aria-hidden="true">?</span>
-        <div className="at-orient-body" id={`at-orient-body-${slug}`}>
-          <div className="at-orient-full" dangerouslySetInnerHTML={richHtml(msg('conv-orient-full'))} />
-          <div className="at-orient-full" dangerouslySetInnerHTML={richHtml(msg('conv-orient-then'))} />
-          <div className="at-orient-mini" dangerouslySetInnerHTML={richHtml(msg('conv-orient-mini'))} />
-        </div>
-        <button className="at-orient-toggle" type="button" aria-expanded={!collapsed} aria-controls={`at-orient-body-${slug}`} onClick={toggleOrientation}>{collapsed ? <>{msg('conv-orient-whatis')} <span aria-hidden="true">▼</span></> : <>{msg('conv-orient-collapse')} <span aria-hidden="true">▲</span></>}</button>
-      </div>
+      <HelpCard feature="argumentsTip" csrfToken={csrfToken} />
       <div className="at-complete" id="at-complete" hidden={!data.progress.allDone}><div className="interlude"><span className="interlude-glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><h2 className="interlude-title">{msg('conv-arg-complete-title')}</h2><p className="interlude-sub">{msg('conv-arg-complete-sub')}</p></div></div>
       <div className="arg-panels">{data.featuredStatements.map((card, cardIndex) => <FeaturedPanel key={card.id} mapping={data} slug={slug} csrfToken={csrfToken} card={card} index={cardIndex} currentIndex={index} setIndex={setIndex} />)}</div>
     </>

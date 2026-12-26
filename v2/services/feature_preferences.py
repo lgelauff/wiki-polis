@@ -6,7 +6,14 @@ belongs to one consultation and a practice guest keeps its own choices for that 
 
 from db import FeaturePreference, Participant, db
 
-DEFAULTS = {'writingTips': True}
+DEFAULTS = {
+    'writingTips': True,
+    'nextStatementTip': True,
+    'rewordTip': True,
+    'proposeTip': True,
+    'argumentsTip': True,
+    'reportTip': True,
+}
 
 
 def read(account: Participant) -> dict:

@@ -23,7 +23,8 @@ import {LegacyContentFlag} from './legacy-content-flag';
 import {consentRefusalCopy, PracticeConsent, useClearedByConsent} from './practice-consent';
 import {AccessLostNotice, accessLostRefusalCopy} from './access-lost';
 import {RevealTimeline} from './reveal-timeline';
-import {FeatureToggle, useFeaturePreference} from './feature-toggle';
+import {FeatureToggle} from './feature-toggle';
+import {HelpAvailable, HelpCard, nextExploreTip, useHelpPreference, type ExploreTip} from './help-card';
 import {WritingTipsButton, WritingTipsNudge, useWritingTips} from './writing-tips';
 import {useMessage, type Message} from '../../i18n/messages';
 import {phaseLabel, statementErrorCopy, tabLabel, workspaceErrorCopy} from '../../i18n/server-labels';
@@ -313,7 +314,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
     if (findings !== null && findings.length === 0) mutation.mutate('as-typed');
   }
   const msg = useMessage();
-  const preference = useFeaturePreference('writingTips', csrfToken);
+  const preference = useHelpPreference('writingTips', csrfToken);
   const tips = useWritingTips(preference.enabled === true);
   const suggest = mode === 'suggest';
   const title = suggest ? msg('conv-triad-suggest-title') : msg('conv-triad-newstmt-title');
@@ -387,12 +388,12 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
  *  middle one filled and focused. Before the first vote there is no row. When every
  *  statement is answered, only Propose is left. The side buttons carry their full names
  *  and wrap inside the button on a narrow phone. */
-function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
+function NextStepRow({allDone, thresholdUnlocked, closed, canPropose, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   allDone: boolean;
   thresholdUnlocked: boolean;
   /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
   closed: boolean;
-  quotaRemaining: number;
+  canPropose: boolean;
   votesUntilUnlock: number;
   /** False for a meta statement: it is the organizer's wording and cannot be reworded (#415). */
   canSuggest: boolean;
@@ -401,7 +402,6 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
   onNew: () => void;
 }) {
   const msg = useMessage();
-  const newStatementUnlocked = !closed && thresholdUnlocked && quotaRemaining > 0;
   // Until Propose can be used, its place says why, as text (BB-2): no button that does nothing.
   const availability = closed
     ? msg('conv-newstmt-closed')
@@ -421,7 +421,7 @@ function NextStepRow({allDone, thresholdUnlocked, closed, quotaRemaining, votesU
           <span>{msg('conv-triad-next-title')}</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
         </button>}
-        {newStatementUnlocked
+        {canPropose
           ? <button type="button" className="v2-next-btn" id="triad-newstmt" onClick={onNew}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
             <span>{msg('conv-triad-newstmt-title')}</span>
@@ -442,6 +442,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [offeredTips, setOfferedTips] = useState<ExploreTip[]>([]);
   const [loadingNext, setLoadingNext] = useState(false);
   // The error behind a failed reload of the next card, or null; false while none failed.
   const [nextFailed, setNextFailed] = useState<unknown>(false);
@@ -509,6 +510,8 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
       setNextFailed(result.error ?? true);
       return;
     }
+    // A changed vote, a cancelled draft or a failed Next still belongs to this response.
+    if (tip) setOfferedTips([...offeredTips, tip]);
     movedOn.current = true;
     setReceipt(null);
     setComposer(null);
@@ -532,6 +535,11 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     0, data.newStatement.unlockAfter - completed,
   );
   const canSuggest = data.capabilities.suggestWording;
+  const canPropose = !data.newStatement.closed && thresholdUnlocked && data.newStatement.remaining > 0;
+  const tip = nextExploreTip(offeredTips, {
+    next: !allDone, reword: !allDone && canSuggest, propose: canPropose,
+    justUnlocked: completed === data.newStatement.unlockAfter || progress.allDone,
+  });
   // Next statement takes the focus after a response, so Enter goes on (#503). Once no card is
   // left, the focus goes to what is left in the row: Propose, or the text that says why it is
   // locked, rather than falling to the page when Next statement goes away.
@@ -576,7 +584,12 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
           </div>
         )}
 
-        {rowShown && <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed} quotaRemaining={data.newStatement.remaining} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest} onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />}
+        {rowShown && <HelpCard feature={tip} csrfToken={csrfToken}
+          pointer={allDone ? 'middle' : tip === 'proposeTip' ? 'end' : tip === 'rewordTip' ? 'start' : 'middle'}>
+          <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed}
+            canPropose={canPropose} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest}
+            onSuggest={() => setComposer('suggest')} onNext={() => void next()} onNew={() => setComposer('new')} />
+        </HelpCard>}
         {rowShown && receipt && !accessLost && (
           <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
             csrfToken={csrfToken} disabled={loadingNext} />
@@ -665,6 +678,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
       {data.descriptionHtml && <div className="intro-text" dangerouslySetInnerHTML={{__html: data.descriptionHtml}} />}
       {data.scheduledTransition && <div className="landing-section output-context"><p className="muted" style={{margin: 0}} dangerouslySetInnerHTML={richHtml(msg('conv-scheduled-transition', escapeHtml(phaseLabel(msg, data.scheduledTransition.target, data.scheduledTransition.targetLabel)), scheduledTime(msg, dates.dateTime, data.scheduledTransition.at)))} /></div>}
       {data.status === 'closed' && <ClosedWorkspace data={data} />}
+      {data.status === 'closed' && data.links.results && <HelpCard feature="reportTip" csrfToken={csrfToken} />}
       {data.status === 'paused' && <div className="landing-section"><p className="muted">{msg('conv-paused')}</p></div>}
       {data.status === 'open' && data.tabs.length === 0 && <div className="landing-section"><p className="muted">{data.cleanup ? msg('conv-cleanup') : msg('conv-nothing-available')}</p></div>}
       {data.tabs.length > 0 && (
@@ -711,7 +725,9 @@ export function ConversationWorkspacePage({initialTab}: {initialTab?: WorkspaceT
   if (data.viewer.state === 'join_required') return <NavigationRedirect href={data.links.join} />;
   return (
     <LegacyShell headerMode={data.space === 'demo' ? 'conversation-demo' : 'conversation-real'} headerCrumb={<ConversationCrumb data={data} />} title={msg('conv-doc-title', data.title)}>
-      <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} />
+      <HelpAvailable.Provider value={!data.accessLost && !data.practiceConsent}>
+        <WorkspaceBody data={data} csrfToken={session.csrfToken} routeTab={routeTab} />
+      </HelpAvailable.Provider>
     </LegacyShell>
   );
 }

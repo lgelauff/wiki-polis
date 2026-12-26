@@ -19,7 +19,27 @@ def _assert_tips(response, choice):
     assert response.status_code == 200
     assert response.headers['Cache-Control'] == 'no-store'
     assert 'Cookie' in response.vary
-    assert response.get_json() == {'data': {'writingTips': {'default': True, 'choice': choice}}}
+    assert response.get_json() == {'data': {
+        key: {'default': default, 'choice': choice if key == 'writingTips' else None}
+        for key, default in DEFAULTS.items()
+    }}
+
+
+def test_help_cards_are_independent_and_only_explicit_choices_are_stored(auth_client):
+    preferences = auth_client.get(URL).get_json()['data']
+    cards = {'nextStatementTip', 'rewordTip', 'proposeTip', 'argumentsTip', 'reportTip'}
+    assert all(preferences[key] == {'default': True, 'choice': None} for key in cards)
+    assert FeaturePreference.query.count() == 0
+    for feature in cards:
+        response = auth_client.put(URL, json={'feature': feature, 'enabled': False})
+        assert response.status_code == 200
+        preferences[feature]['choice'] = False
+        assert response.get_json()['data'] == preferences
+    assert FeaturePreference.query.count() == len(cards)
+    auth_client.put(URL, json={'feature': 'rewordTip', 'enabled': True})
+    preferences['rewordTip']['choice'] = True
+    assert auth_client.get(URL).get_json()['data'] == preferences
+    assert AuditEvent.query.count() == 0
 
 
 def test_choices_follow_the_account_across_sessions(app, auth_client, participant, admin_participant):

@@ -119,8 +119,10 @@ test('under qqx, the arguments tab carries no English but participant content', 
   // states CSS switches between, the hidden-argument badge and moderator buttons, the
   // against side's threshold note, the circles, and every aria-label.
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
-  // The orientation toggle's second label.
-  fireEvent.click(within(panel()!).getByRole('button', {name: /\(conv-orient-collapse\)/}));
+  // The same switch and guide link as the other participant cards.
+  const tip = await within(panel()!).findByRole('switch', {name: '(conv-tip-name: (conv-tab-arguments))', checked: true});
+  expect(tip.closest('.help-card')).toHaveTextContent('(conv-tip-arguments)');
+  expect(within(panel()!).getByRole('link', {name: /conv-tip-guide/})).toHaveAttribute('href', '/help/arguments');
   expect(untranslatedCopy([panel()], CONTENT)).toEqual([]);
 
   // The flag form's placeholder for the "other" reason, and its thanks once sent.

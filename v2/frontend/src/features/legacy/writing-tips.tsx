@@ -1,6 +1,7 @@
 import {useEffect, useId, useRef, useState} from 'react';
 
 import {useMessage} from '../../i18n/messages';
+import {HelpLink} from './help-card';
 
 /** A pause this long while writing brings one quiet "Need some tips?" (owner B9-1). */
 export const NUDGE_AFTER_MS = 30_000;
@@ -75,6 +76,7 @@ export function WritingTipsButton({tips}: {tips: WritingTipsState}) {
           <ul className="writing-tips-list">
             {TIPS.map((key) => <li key={key}>{msg(key)}</li>)}
           </ul>
+          <HelpLink topic="statements" />{' '}
           <button type="button" className="writing-tips-close" onClick={hide}>{msg('base-dismiss')}</button>
         </div>
       )}

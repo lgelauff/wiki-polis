@@ -1220,6 +1220,29 @@ h3.conv-card-title-wrap {
 }
 .propose-next-btn:hover { background: var(--accent); }
 
+/* Short contextual help (#750). The action row stays put when a card opens or closes.
+   Measure pointers from the inline start so they follow the actions in RTL, too. */
+.help-card {
+  position: relative;
+  display: flex;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.help-card p { margin-block: 10px; }
+.help-card .feature-toggle { flex-shrink: 0; }
+.help-card[data-pointer="start"] { --tip-at: 12.5%; }
+.help-card[data-pointer="middle"] { --tip-at: 50%; }
+.help-card[data-pointer="end"] { --tip-at: 87.5%; }
+.help-card[data-pointer].at-orient::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  inset-inline-start: calc(var(--tip-at) - 7px);
+  border: 7px solid transparent;
+  border-bottom-color: var(--muted);
+}
+
 /* ── V2 Option Triad ── */
 
 .v2-triad {
@@ -2503,7 +2526,7 @@ a { color: var(--pass); }
 }
 
 /* Orientation banner spans full width so arg-panels gets the whole row below it */
-.at-orient { flex: 1 0 100%; }
+.arguments-tab > .help-frame { flex: 1 0 100%; min-width: 0; }
 
 /* All-done interlude claims its own full-width row too. Without this it defaults to
    flex:0 1 auto and shares the row with the still-visible statement panel, squeezing
@@ -3888,13 +3911,13 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
   background: rgba(61,109,186,.05);
   border: 1px solid rgba(61,109,186,.22);
   border-radius: 10px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
+  padding-inline-start: 12px;
   display: flex;
   gap: 12px;
   align-items: flex-start;
 }
 .at-orient-icon {
+  margin-top: 10px;
   flex-shrink: 0;
   width: 24px;
   height: 24px;
@@ -3909,24 +3932,11 @@ details.report-step-more[open] > summary { margin-right: .3rem; }
 }
 .at-orient-body {
   flex: 1;
+  min-width: 0;
   font-size: 13.5px;
   color: var(--body);
   line-height: 1.55;
 }
-.at-orient-body strong { color: var(--ink); }
-.at-orient-toggle {
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: .04em;
-  padding: 2px 4px;
-}
-.at-orient.at-collapsed .at-orient-full { display: none; }
-.at-orient:not(.at-collapsed) .at-orient-mini { display: none; }
 
 /* Panel */
 .at-panel {
