@@ -137,7 +137,7 @@ def create_api_v1_blueprint(
     resolve_intermediate_results: Callable[[str], dict],
     resolve_results_report: Callable[[str, bool], dict],
     regenerate_results_report: Callable[[str], dict],
-    resolve_results_report_version: Callable[[str, int], dict],
+    resolve_results_report_version: Callable[[str, int, bool], dict],
     resolve_admin_catalog: Callable[[], dict],
     require_admin_labels: Callable,
     set_dashboard_listing: Callable[[int, str], dict],
@@ -716,7 +716,7 @@ def create_api_v1_blueprint(
     def get_results_report_version(slug: str, version_id: int):
         # One dated version of a published report, without personal overlays (#766).
         return _no_store(jsonify({
-            'data': resolve_results_report_version(slug, version_id),
+            'data': resolve_results_report_version(slug, version_id, request.args.get('anon') == '1'),
         }))
 
     @bp.get('/conversations/<slug>/intermediate-results')

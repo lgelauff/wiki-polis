@@ -63,11 +63,11 @@ export async function regenerateResultsReport(slug: string, csrfToken: string) {
 }
 
 /** One dated version of a published report, without personal overlays (#766). */
-export const resultsReportVersionQuery = (slug: string, versionId: number) => queryOptions({
-  queryKey: ['results-report-version', slug, versionId],
+export const resultsReportVersionQuery = (slug: string, versionId: number, anonymous = false) => queryOptions({
+  queryKey: ['results-report-version', slug, versionId, anonymous],
   queryFn: async () => (
     await requireApiData(api.GET('/conversations/{slug}/results/versions/{versionId}', {
-      params: {path: {slug, versionId}},
+      params: {path: {slug, versionId}, query: anonymous ? {anon: 1} : undefined},
     }))
   ).data,
   staleTime: 60_000,

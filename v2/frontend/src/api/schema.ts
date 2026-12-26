@@ -7778,7 +7778,10 @@ export interface operations {
     };
     getResultsReportVersion: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use the public version even for staff. */
+                anon?: 1;
+            };
             header?: never;
             path: {
                 slug: string;

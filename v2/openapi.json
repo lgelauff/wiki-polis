@@ -813,7 +813,8 @@
         "description": "Public after close (#766). Organizers of this consultation and site admins get the organizers' copy. Everyone else, including participants and moderators, gets the public snapshot. Neither includes personal answers, a pseudonym or identity-reveal state. version.current identifies the latest version.",
         "parameters": [
           {"name": "slug", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}},
-          {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+          {"name": "versionId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+          {"name": "anon", "in": "query", "description": "Use the public version even for staff.", "schema": {"type": "integer", "enum": [1]}}
         ],
         "responses": {
           "503": {"$ref": "#/components/responses/ModerationUnavailable"},
