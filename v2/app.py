@@ -4991,7 +4991,11 @@ def _statement_check_api_payload(slug: str, criterion: str, text: str,
             'suggestion': None,
             'existing': None if match is None else {'text': match.text},
         }
-    finding = statement_checks.run(criterion, text_value, conv.language)
+    try:
+        finding = statement_checks.run(criterion, text_value, conv.language)
+    except Exception as exc:  # noqa: BLE001 - optional advice, never log exception text
+        current_app.logger.warning('statement check unavailable: %s', type(exc).__name__)
+        finding = statement_checks.Finding(False)
     if finding is None:
         abort(404)
     return {
@@ -5243,8 +5247,8 @@ def _log_paused_statement_checks(conv: 'Conversation', statement_id: int, text: 
     try:
         names = statement_checks.would_notice(text, conv.language)
     except Exception:  # noqa: BLE001 - advice only; the statement is already saved
-        current_app.logger.exception('paused statement checks failed: conversation_id=%s',
-                                     conv.id)
+        # Exception messages can contain the text a rule was inspecting.
+        current_app.logger.warning('paused statement checks failed: conversation_id=%s', conv.id)
         return
     current_app.logger.info(
         'paused statement checks: conversation_id=%s statement_id=%s would_notice=%s',

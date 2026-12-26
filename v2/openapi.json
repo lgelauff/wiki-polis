@@ -1047,11 +1047,11 @@
       }
     },
     "/conversations/{slug}/statement-checks/{criterion}": {
-      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "framing", "contact", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
+      "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "criterion", "in": "path", "required": true, "schema": {"type": "string", "enum": ["question", "framing", "contact", "topic", "label", "one-claim", "neutral", "specific", "title", "similar"]}}],
       "post": {
         "operationId": "checkStatementDraft",
         "summary": "One check on a draft statement at the Check step (#559 part a)",
-        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.",
+        "description": "Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. The framing and topic checks support English, Dutch and French. The contact check removes recognized names together with contact details where supported. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckRequest"}}}},
         "responses": {
           "200": {"description": "What the check noticed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StatementCheckResponse"}}}},
@@ -3355,7 +3355,7 @@
         "required": ["slug", "title", "pseudonym", "currentStatement", "progress", "newStatement", "statementChecks", "capabilities", "links"],
         "additionalProperties": false,
         "properties": {
-          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "framing", "contact", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
+          "statementChecks": {"type": "array", "items": {"type": "string", "enum": ["question", "framing", "contact", "topic", "label", "one-claim", "neutral", "specific", "title", "similar"]}, "description": "The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it."},
           "slug": {"type": "string"},
           "title": {"type": "string"},
           "pseudonym": {"type": "string"},

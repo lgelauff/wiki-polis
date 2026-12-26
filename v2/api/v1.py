@@ -884,7 +884,7 @@ def create_api_v1_blueprint(
     @bp.post('/conversations/<slug>/statement-checks/<criterion>')
     # One limit for every criterion together (one endpoint), per client identity: a Check runs
     # all of them at once, so a single Check cannot throttle itself (#559 part a).
-    # One expensive comparison per full four-criterion Check (#694).
+    # Only the optional similarity comparison spends the second budget (#694).
     @limiter.limit('120 per minute')
     @limiter.limit('30 per minute', exempt_when=_skip_similarity_limit)
     def check_statement_draft(slug: str, criterion: str):

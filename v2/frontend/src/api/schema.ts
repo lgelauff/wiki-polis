@@ -1015,7 +1015,7 @@ export interface paths {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "framing" | "contact" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+                criterion: "question" | "framing" | "contact" | "topic" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };
@@ -1023,7 +1023,7 @@ export interface paths {
         put?: never;
         /**
          * One check on a draft statement at the Check step (#559 part a)
-         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.
+         * @description Advice only: nothing is stored, and the draft is neither logged nor sent to a third party. A criterion that does not run for the consultation's language answers 404, like an unknown one. The framing and topic checks support English, Dutch and French. The contact check removes recognized names together with contact details where supported. All criteria share a 120/minute limit per participant. The optional similar check also has a 30/minute limit. A timeout omits that finding without preventing submission.
          */
         post: operations["checkStatementDraft"];
         delete?: never;
@@ -4079,7 +4079,7 @@ export interface components {
         };
         ExploreState: {
             /** @description The checks the Check step runs for this consultation's language (#559 part a); a check that cannot run is not listed, and the page does not mention it. */
-            statementChecks: ("question" | "framing" | "contact" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
+            statementChecks: ("question" | "framing" | "contact" | "topic" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar")[];
             slug: string;
             title: string;
             pseudonym: string;
@@ -8511,7 +8511,7 @@ export interface operations {
             header?: never;
             path: {
                 slug: string;
-                criterion: "question" | "framing" | "contact" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
+                criterion: "question" | "framing" | "contact" | "topic" | "label" | "one-claim" | "neutral" | "specific" | "title" | "similar";
             };
             cookie?: never;
         };

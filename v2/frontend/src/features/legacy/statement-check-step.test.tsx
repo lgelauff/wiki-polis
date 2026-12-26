@@ -24,18 +24,18 @@ test.each([true, false])('one shared deadline keeps completed tips (noticed: %s)
     },
   );
   const {result} = renderHook(() => useStatementChecks(
-    'test', 'token', ['question', 'framing', 'contact', 'similar'], null,
+    'test', 'token', ['question', 'framing', 'contact', 'topic', 'similar'], null,
   ));
 
   await act(async () => {
     const run = result.current.run('Should schools reopen?');
-    expect(check).toHaveBeenCalledTimes(4);
+    expect(check).toHaveBeenCalledTimes(5);
     await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1);
     expect(aborted).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(await run).toEqual(noticed ? [{criterion: 'question', suggestion: null, existing: null}] : []);
   });
-  expect(aborted).toEqual(['framing', 'contact', 'similar']);
+  expect(aborted).toEqual(['framing', 'contact', 'topic', 'similar']);
   expect(result.current.running).toBe(false);
   expect(result.current.step === null).toBe(!noticed);
 });

@@ -698,3 +698,26 @@ def test_seed_advice_is_best_effort_and_language_scoped(admin_client, conversati
         assert body['text'] not in caplog.text
         assert admin_client.post(path, json={**body, 'review': 1}).status_code == 400
         assert server.add_seed.call_count == 2
+
+
+def test_bulk_calibration_preserves_the_three_exceptions_and_points_to_actual_problems(
+    admin_client, conversation,
+):
+    """Authored analogues of the five first-pass flags in #314."""
+    server, participant = _upstream()
+    path = f'/api/v1/admin/conversations/{conversation.id}/statement-imports'
+    statements = [
+        'Any library the city builds should offer study rooms.',
+        'The council should apply the same fees to every borrower.',
+        'Students benefit even if they never visit the building.',
+        'The city takes donations without returning any.',
+        'Libraries should publish what visitors request and where coverage is thin.',
+    ]
+    with (patch('app._polis_server_client', return_value=server),
+          patch('app.PolisParticipantClient', return_value=participant)):
+        response = admin_client.post(path, json={'statements': statements, 'review': True})
+    assert response.status_code == 200 and response.cache_control.no_store
+    assert response.json['data']['advice'] == [
+        {'row': 4, 'checks': ['scope']}, {'row': 5, 'checks': ['atomicity']},
+    ]
+    server.bulk_add_seeds.assert_not_called()

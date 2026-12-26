@@ -19,13 +19,13 @@ def test_a_question_is_noticed_in_any_language(text):
     assert statement_checks.run('question', text, 'nl').noticed
 
 
-@pytest.mark.parametrize(('text', 'without'), [
-    ('Suggested rewording: meetings should be shorter.', 'meetings should be shorter.'),
-    ('Meetings should be shorter (I think)', 'Meetings should be shorter'),
-    ('Mijn mening: ijs moet goedkoper.', 'ijs moet goedkoper.'),
+@pytest.mark.parametrize(('language', 'text', 'without'), [
+    ('en', 'Suggested rewording: meetings should be shorter.', 'meetings should be shorter.'),
+    ('en', 'Meetings should be shorter (I think)', 'Meetings should be shorter'),
+    ('nl', 'Mijn mening: ijs moet goedkoper.', 'ijs moet goedkoper.'),
 ])
-def test_a_label_or_remark_is_noticed_with_the_text_without_it(text, without):
-    finding = statement_checks.CRITERIA['label'].run(text)
+def test_a_label_or_remark_is_noticed_with_the_text_without_it(language, text, without):
+    finding = statement_checks.CRITERIA['label'].run(text, language)
     assert finding.noticed and finding.suggestion == without
 
 
@@ -52,7 +52,7 @@ def test_each_english_check_flags_its_case_and_passes_a_plain_claim(criterion, f
 
 def test_english_checks_are_not_offered_for_another_language():
     # Catches a Dutch four-word statement being called a title (facts: false alarm).
-    assert statement_checks.available('nl') == ['question', 'framing', 'contact']
+    assert statement_checks.available('nl') == ['question', 'framing', 'contact', 'topic']
     assert statement_checks.run('title', 'Meer bronnen voor artikelen', 'nl') is None
     offered = [name for name in statement_checks.CRITERIA if name not in statement_checks.PAUSED]
     assert statement_checks.available('en-GB') == offered
@@ -60,7 +60,7 @@ def test_english_checks_are_not_offered_for_another_language():
 
 
 def test_direct_hints_leave_the_paused_rules_off():
-    assert statement_checks.available('en') == ['question', 'framing', 'contact']
+    assert statement_checks.available('en') == ['question', 'framing', 'contact', 'topic']
     for name in statement_checks.PAUSED:
         assert statement_checks.run(name, 'Better meetings', 'en') is None
     # Still built, for when they come back.
@@ -112,7 +112,7 @@ def test_would_notice_names_the_paused_checks_for_the_language():
     assert statement_checks.would_notice('Wikipedia should be better.', 'en') == ['specific']
     assert statement_checks.would_notice('Admins should be re-elected every two years.',
                                          'en') == []
-    # The English-only rules do not run for Dutch; label runs for every language.
+    # Dutch has its own label cues.
     assert statement_checks.would_notice('Mijn mening: beter overleg', 'nl') == ['label']
 
 
@@ -382,3 +382,140 @@ def test_the_newest_exact_match_stops_the_search():
 
     match = similar_statements.closest('Draft', candidates(), 0.8)
     assert match == similar_statements.Match(2, 'DRAFT', 1)
+
+
+@pytest.mark.parametrize(('language', 'text'), [
+    ('en-GB', 'Dr Lane, please reconsider the fee.'),
+    ('en', 'Councillor de Vries, please reconsider the fee.'),
+    ('nl_BE', 'Wethouder Van der Laan, please reconsider the fee.'),
+    ('fr-CA', 'Mme Élodie Martin, please reconsider the fee.'),
+    ('fr', 'Je m’appelle Anne-Marie Martin. please reconsider the fee.'),
+])
+def test_explicit_name_cues_offer_a_copy_without_the_name(language, text):
+    assert statement_checks.run('topic', text, language) == statement_checks.Finding(
+        True, 'please reconsider the fee.')
+    assert not statement_checks.run('contact', text, language).noticed
+
+
+@pytest.mark.parametrize(('language', 'text'), [
+    ('en', 'She is dishonest.'),
+    ('en', 'They only want power.'),
+    ('nl', 'Hij wil alleen maar stemmen.'),
+    ('nl', 'Ze zijn lui.'),
+    ('fr', 'Elle est malhonnête.'),
+    ('fr-CA', 'Ils veulent seulement le pouvoir.'),
+])
+def test_comments_on_motives_or_character_are_advice_without_a_rewrite(language, text):
+    assert statement_checks.run('topic', text, language) == statement_checks.Finding(True)
+
+
+@pytest.mark.parametrize(('language', 'text'), [
+    ('en', 'Alex Morgan should join.'), ('en', 'The West Street Library needs repairs.'),
+    ('en', 'We should vote on this.'), ('en', 'The proposal is dishonest.'),
+    ('en', 'I think about the library daily.'), ('en', 'Ik vind van wel.'),
+    ('nl', 'I disagree with the recommendation.'), ('nl', 'Ik fiets naar het werk.'),
+    ('fr', 'Je pense à mes voisins.'), ('fr', 'Drie dagen per week.'),
+    ('fr', 'Il faut plus de votes.'), ('fr', 'She is dishonest.'),
+])
+def test_direct_hints_respect_context_and_the_consultation_language(language, text):
+    for name in ('topic', 'framing'):
+        assert statement_checks.run(name, text, language) == statement_checks.Finding(False)
+
+
+@pytest.mark.parametrize(('language', 'text'), [
+    ('en', 'Agreed, this could work.'), ('nl', 'Ik denk dat het al kan.'),
+    ('nl', 'Daar ben ik het niet mee eens, de fiets is nodig.'),
+    ('fr', "Je suis d'accord, ouvrons la porte."),
+])
+def test_reactions_in_the_supported_language(language, text):
+    assert statement_checks.run('framing', text, language).noticed
+
+
+def test_a_question_in_quotes_only_gets_the_question_hint():
+    text = 'I think we should ask “why?”'
+    assert statement_checks.run('question', text, 'en').noticed
+    assert not statement_checks.run('framing', text, 'en').noticed
+
+
+def test_multiple_details_yield_one_suggestion_without_reintroducing_a_name():
+    text = 'Dr Lane (@helper), open the library. editor@example.org +31 6 1234 5678'
+    assert statement_checks.run('topic', text, 'en') == statement_checks.Finding(True)
+    assert statement_checks.run('contact', text, 'en') == statement_checks.Finding(
+        True, 'open the library.')
+    assert statement_checks.run('topic', 'Ms Jones.', 'en') == statement_checks.Finding(True)
+    assert statement_checks.run('topic', text, 'de') is None
+    assert statement_checks.run('contact', text, 'de').suggestion.startswith('Dr Lane')
+
+
+def test_topic_review_is_private_and_scoped_to_the_consultation(
+    auth_client, participant, conversation, caplog,
+):
+    _join(participant, conversation)
+    conversation.language = 'fr-CA'
+    db.session.commit()
+    before = (AuditEvent.query.count(), CommandReceipt.query.count())
+    caplog.set_level(logging.DEBUG)
+    draft = {'text': 'Mme Tremblay, ouvrons la bibliothèque.', 'derivedFromStatementId': 7}
+    with patch('app._polis_server_client') as server, patch('app.polis_http.post') as post:
+        response = _check(auth_client, 'topic', draft)
+        assert response.status_code == 200 and response.cache_control.no_store
+        assert response.json['data'] == {
+            'criterion': 'topic', 'noticed': True, 'suggestion': 'ouvrons la bibliothèque.',
+            'existing': None,
+        }
+        conversation.language = 'de'
+        db.session.commit()
+        assert _check(auth_client, 'topic', draft).status_code == 404
+        post.assert_not_called()
+        server.assert_not_called()
+    assert (AuditEvent.query.count(), CommandReceipt.query.count()) == before
+    assert 'Tremblay' not in caplog.text
+
+
+def test_a_paused_rule_error_never_logs_the_text_in_the_exception(conversation, caplog):
+    from app import _log_paused_statement_checks
+
+    with patch.object(statement_checks, 'would_notice', side_effect=ValueError('Private submitted text')):
+        _log_paused_statement_checks(conversation, 5, 'Private submitted text')
+    assert 'paused statement checks failed' in caplog.text
+    assert 'Private submitted text' not in caplog.text
+
+
+@pytest.mark.parametrize(('rule', 'language', 'flagged', 'plain'), [
+    ('label', 'en', 'My view: meetings should be open.', 'Open meetings: publish the minutes.'),
+    ('label', 'en', 'Stay open (my opinion)', 'Stay open (on Sundays)'),
+    ('label', 'nl', 'Mijn mening: elke week vergaderen.', 'Elke week vergaderen (op maandag)'),
+    ('label', 'fr', 'Mon avis : ouvrir la salle.', 'Ouvrir la salle [le samedi]'),
+    ('neutral', 'en', 'These broken links are ridiculous.', 'Editors should repair broken links.'),
+    ('neutral', 'en', 'The process is toxic.', 'The city should collect toxic waste.'),
+    ('specific', 'en', 'We need more.', 'We need more admins.'),
+    ('one-claim', 'en', 'Fares should fall; routes must expand.', 'Buses and trams should run late.'),
+    ('title', 'en', 'The Future of Parks', 'I Think About Parks'),
+])
+def test_refined_rules_stay_paused(rule, language, flagged, plain):
+    assert statement_checks.run(rule, flagged, language) is None
+    assert rule in statement_checks.would_notice(flagged, language)
+    assert rule not in statement_checks.would_notice(plain, language)
+    assert rule not in statement_checks.would_notice(flagged, 'de')
+
+
+def test_a_failed_optional_rule_neither_exposes_the_draft_nor_reports_a_problem(
+    auth_client, participant, conversation, caplog,
+):
+    _join(participant, conversation)
+    draft = 'A private draft for testing'
+    with patch.object(statement_checks, 'run', side_effect=ValueError(draft)):
+        response = _check(auth_client, 'contact', {'text': draft})
+    assert response.status_code == 200 and response.cache_control.no_store
+    assert response.json['data'] == {
+        'criterion': 'contact', 'noticed': False, 'suggestion': None, 'existing': None,
+    }
+    assert draft not in caplog.text
+
+
+def test_the_advertised_check_names_match_the_route_and_explore_contract(client):
+    spec = client.get('/api/v1/openapi.json').get_json()
+    route = spec['paths']['/conversations/{slug}/statement-checks/{criterion}']
+    enum = next(p['schema']['enum'] for p in route['parameters'] if p['name'] == 'criterion')
+    explore = spec['components']['schemas']['ExploreState']['properties']['statementChecks']
+    assert enum == explore['items']['enum'] == [*statement_checks.CRITERIA, 'similar']
