@@ -80,3 +80,24 @@ A database error stops the run without printing partial counts.
 Even zero blockers only verifies the current read paths. The owner must
 still validate repeat sign-ins, vote history, the external alias resolver,
 rollback and removal of expired aliases before any migration.
+
+## Inspect retention conflicts (#570)
+
+In the current publish flow, permanent close records publication time in
+`closed_at`. An earlier consultation with a missing or inconsistent publication
+record needs separate review. For the proposed 37-day cutoff:
+
+* `links_before_reveal_expiry` counts affected memberships that are still
+  within the existing cooldown or choice period. A positive count means
+  that deleting the links would interfere with that flow.
+* `links_with_public_username` and `linked_recognition_grants` count public
+  name choices and unlisted sharing grants. A grant may be inactive.
+* `linked_pass_signals`, `linked_content_flags`, `linked_command_receipts`,
+  `linked_argument_choices` and `linked_argument_side_states` match both the
+  affected person and the consultation. The argument choices must survive
+  any future unlinking to preserve the published tallies.
+* `mail_states_on_affected_accounts` counts shared, account-level delivery
+  state. Removal of one membership does not establish that it can be removed.
+
+These counts do not inspect server session contents, logs, older exports,
+backups, invitations or the external service. No count authorizes deletion.

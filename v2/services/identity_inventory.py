@@ -4,8 +4,13 @@ from datetime import datetime, timedelta, timezone
 
 import sqlalchemy as sa
 
-from db import (ACCOUNT_KIND_WIKIMEDIA, Conversation, EligibilityVerdict, Participant,
-                Participation, ReminderDelivery, ReminderOptIn, db)
+from db import (
+    ACCOUNT_KIND_WIKIMEDIA, Argument, ArgumentSideState, ArgumentVote,
+    CommandReceipt, ContentFlag, Conversation, EligibilityVerdict,
+    FeaturedStatement, Participant, Participation, RecognitionLink,
+    ReminderDelivery, ReminderMailState, ReminderOptIn, StatementPassSignal, db,
+)
+from services.identity_reveal import REVEAL_COOLDOWN_DAYS, REVEAL_WINDOW_DAYS
 from services.identity import PRACTICE
 
 
@@ -32,6 +37,13 @@ def identity_inventory(*, days: int, now: datetime) -> dict[str, int]:
     other_accounts = (memberships.where(sa.or_(Conversation.closed_at.is_(None),
                                                 Conversation.closed_at > cutoff))
                       .with_only_columns(Participation.participant_id))
+    def linked(model, consultation=None):
+        # Match both keys. A person may have an open membership elsewhere.
+        cid = model.conversation_id if consultation is None else consultation
+        return sa.and_(model.participant_id == due.c.participant_id, cid == due.c.conversation_id)
+
+    reveal_cutoff = now.astimezone(timezone.utc).replace(tzinfo=None) - timedelta(
+        days=REVEAL_COOLDOWN_DAYS + REVEAL_WINDOW_DAYS)
     # Count shared records once per account or policy. They are never a deletion list.
     inventories = {
         'legacy_accounts': legacy,
@@ -44,6 +56,24 @@ def identity_inventory(*, days: int, now: datetime) -> dict[str, int]:
         'accounts_with_other_memberships': due_accounts.where(due.c.participant_id.in_(other_accounts)),
         'eligibility_records_on_affected_accounts': sa.select(EligibilityVerdict.id).where(
             EligibilityVerdict.participant_id.in_(due_accounts)),
+        'mail_states_on_affected_accounts': sa.select(ReminderMailState.id).where(
+            ReminderMailState.participant_id.in_(due_accounts)),
+        'links_before_reveal_expiry': memberships.where(
+            Conversation.closed_at <= cutoff, Conversation.closed_at > reveal_cutoff),
+        'links_with_public_username': memberships.where(
+            Conversation.closed_at <= cutoff, Participation.public_username.is_not(None)),
+        'linked_recognition_grants': sa.select(RecognitionLink.selection_id).where(
+            RecognitionLink.participation_id.in_(sa.select(due.c.id))),
+        'linked_command_receipts': sa.select(CommandReceipt.id).join(due, linked(CommandReceipt)),
+        'linked_content_flags': sa.select(ContentFlag.id).join(due, linked(ContentFlag)),
+        'linked_pass_signals': sa.select(StatementPassSignal.id).join(due, linked(StatementPassSignal)),
+        'linked_argument_choices': (sa.select(ArgumentVote.id)
+            .join(Argument, Argument.id == ArgumentVote.argument_id)
+            .join(FeaturedStatement, FeaturedStatement.id == Argument.featured_statement_id)
+            .join(due, linked(ArgumentVote, FeaturedStatement.conversation_id))),
+        'linked_argument_side_states': (sa.select(ArgumentSideState.id)
+            .join(FeaturedStatement, FeaturedStatement.id == ArgumentSideState.featured_statement_id)
+            .join(due, linked(ArgumentSideState, FeaturedStatement.conversation_id))),
         'linked_opt_ins': sa.select(ReminderOptIn.id).where(
             ReminderOptIn.participation_id.in_(sa.select(due.c.id))),
         'linked_deliveries': sa.select(ReminderDelivery.id).where(
