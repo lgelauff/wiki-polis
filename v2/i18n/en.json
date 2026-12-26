@@ -839,7 +839,7 @@
     "admin-wiki-unapproved": "Automated reminders are off until this wiki approves them.",
     "admin-argument-target": "Target number of arguments per featured statement",
     "admin-argument-target-help": "Optional. Leave blank to use the topic recommendation. This goal does not limit submissions.",
-    "admin-wiki-locked": "You can change the home wiki once queued reminders finish.",
+    "admin-wiki-locked": "You can change the home wiki once queued reminders finish and any uncertain delivery is past its daily limit.",
     "admin-config-polis-id": "Polis conversation ID",
     "admin-config-export": "Download saved configuration",
     "admin-config-help": "The file contains saved texts, the route, goals and original seed statements. It excludes participation, access rules and results.",
