@@ -1,8 +1,9 @@
+import {ConductLink} from './conduct-link';
 import {LegacyShell} from './legacy-shell';
 
 /** The privacy notice (#569). This page is the source of the text; v2/pub_privacy.md is
  *  kept in step with it by hand. The DRAFT banner stays until legal and comms have
- *  reviewed it. English only, like the other guidance pages. */
+ *  reviewed it. The notice is in English. The conduct link uses the interface language. */
 
 export function PrivacyPage() {
   return (
@@ -130,6 +131,7 @@ export function PrivacyPage() {
 
         <div className="landing-section">
           <h2>Moderation</h2>
+          <p><ConductLink /></p>
           <p>
             If a moderator bans or unbans someone in a conversation, the conversation&apos;s moderation log records the
             date, the action, the pseudonym of that person and the Wikimedia username of the moderator who acted. Until

@@ -1,5 +1,6 @@
 import {useMessage, type Message} from '../../i18n/messages';
 import {InternalLink} from '../../internal-link';
+import {ConductLink} from './conduct-link';
 import {LegacyShell} from './legacy-shell';
 
 function topics(msg: Message) {
@@ -67,6 +68,7 @@ export function HelpPage({topic}: {topic?: Topic}) {
           <p>{msg('guidance-help-example-body')}</p>
         </section>}
         {topic === 'participation' && <InternalLink href="/demo">{msg('fork-demo-title')}</InternalLink>}
+        {topic === 'moderating' && <ConductLink />}
         {topic === 'organizing' && <InternalLink href="/help/statements">{msg('guidance-statement-heading')}</InternalLink>}
       </> : <>
         <section className="landing-section">

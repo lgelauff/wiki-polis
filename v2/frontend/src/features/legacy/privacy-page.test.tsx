@@ -23,10 +23,19 @@ function renderAt(path: string) {
 
 const LINK = testMessages['base-privacy-link']!;
 
+function expectConductLink(section: HTMLElement) {
+  const link = within(section).getByRole('link', {name: /^Universal Code of Conduct/});
+  expect(link).toHaveAttribute('href', 'https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Universal_Code_of_Conduct');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(link).toHaveAccessibleName(`Universal Code of Conduct ${testMessages['common-opens-in-new-tab']}`);
+}
+
 test('the privacy page renders with its DRAFT banner and a footer link to itself', async () => {
   renderAt('/privacy');
   expect(await screen.findByRole('heading', {level: 1, name: /Privacy & data handling/})).toBeVisible();
   expect(screen.getByRole('note')).toHaveTextContent(/DRAFT/);
+  expectConductLink(screen.getByRole('heading', {name: 'Moderation'}).parentElement!);
   expect(screen.getByText(/optional feature such as writing tips/)).toHaveTextContent(/An access code keeps its own settings/);
   expect(screen.getByRole('contentinfo')).toContainElement(screen.getByRole('link', {name: LINK}));
 });
@@ -52,7 +61,18 @@ test('the join screen links its privacy summary to the privacy page, in a new ta
   renderAt('/accept/community-strategy');
   await screen.findByText(testMessages['accept-privacy-heading']!);
   const section = document.getElementById('accept-privacy-note')!;
+  expectConductLink(section);
+  expect(section.nextElementSibling).toBe(document.getElementById('consent-label'));
+  expect(document.getElementById('consent-check')).not.toBeChecked();
   const link = within(section).getByRole('link', {name: new RegExp(`^${LINK}`)});
   expect(link).toHaveAttribute('href', '/privacy');
   expect(link).toHaveAttribute('target', '_blank');
+});
+
+test.each([
+  ['/help/arguments', 'How moderators review arguments'],
+  ['/help/moderating', 'Moderating contributions'],
+])('the moderation guidance on %s links to the conduct policy', async (route, heading) => {
+  renderAt(route);
+  expectConductLink((await screen.findByRole('heading', {name: heading})).parentElement!);
 });
