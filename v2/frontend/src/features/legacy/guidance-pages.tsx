@@ -1,5 +1,6 @@
 import {useMessage} from '../../i18n/messages';
 import {LegacyShell} from './legacy-shell';
+export {HelpPage} from './help-page';
 
 export function StatementGuidancePage() {
   return (

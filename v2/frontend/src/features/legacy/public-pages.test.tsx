@@ -87,6 +87,25 @@ test('the entry page links to the statement-writing guide, in the same tab', asy
   expect(link).not.toHaveAttribute('target');
 });
 
+test('the help index links to both guides and the public example report', async () => {
+  renderRoute('/help');
+  await screen.findByRole('heading', {name: 'Help'});
+  const index = within(screen.getByRole('main'));
+  for (const [label, slug] of [['Writing good statements', 'statements'], ['Writing good arguments', 'arguments']] as const) {
+    expect(index.getByRole('link', {name: label})).toHaveAttribute('href', '/help/' + slug);
+  }
+  fireEvent.click(screen.getByRole('link', {name: 'Reading the report'}));
+  expect(await screen.findByRole('heading', {name: /fictional consultation/})).toBeVisible();
+  expect(screen.getByRole('link', {name: 'Help'})).toHaveAttribute('href', '/help');
+});
+
+test.each(['participation', 'phases', 'organizing', 'moderating'])('help topic %s is translatable', async topic => {
+  renderAsQqx();
+  renderRoute('/help/' + topic);
+  expect(await screen.findByRole('heading', {name: `(guidance-help-${topic})`})).toBeVisible();
+  expect(screen.getByText(`(guidance-help-${topic}-1)`)).toBeVisible();
+});
+
 test('renders the complete statement-writing guide', async () => {
   renderRoute('/app/parity/help/statements');
 
