@@ -63,7 +63,8 @@ export function isCanonicalClientPath(pathname: string): boolean {
 }
 
 export function canonicalClientPath(href: string): string | null {
-  if (!href || href.startsWith('#')) return null;
+  // The static report renderer provides an API origin, but has no client router.
+  if (!href || href.startsWith('#') || typeof window === 'undefined') return null;
   const url = new URL(href, globalThis.location.href);
   if (!['http:', 'https:'].includes(url.protocol)) return null;
   if (url.origin !== globalThis.location.origin || isServerSupportPath(url.pathname)) return null;
