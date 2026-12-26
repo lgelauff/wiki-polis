@@ -961,6 +961,7 @@
 	"recognition-unavailable": "A withdrawn or unavailable recognition link.",
 	"recognition-error": "Failure to read or save a sharing preference.",
 	"report-download-statements": "Download just the published statements, including meta statements, with the percentages from the report. CSV is a spreadsheet file format.",
+	"reminder-bot-operator": "Only when configured. $1 is the full Meta-Wiki user page URL of the public bot operator, never a recipient.",
 	"admin-label-slug": "Form label for the conversation slug.",
 	"admin-slug-title": "Tooltip/validation hint for the slug field.",
 	"admin-label-title": "Form label for the conversation title.\n{{Identical|Title}}",

@@ -55,6 +55,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from time import monotonic
 from typing import Callable
 
 import sqlalchemy as sa
@@ -506,6 +507,13 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
                              triggered=triggered, dry_run=isinstance(sender, DryRunSender))
     if not groups:
         return
+    started = monotonic()
+
+    def slot_expiry():
+        # Include time spent waiting for other recipients and slow wiki calls.
+        # Keep the run’s injected UTC clock as the reference for deterministic runs.
+        return now + timedelta(hours=24, seconds=monotonic() - started)
+
     # Read once per run: the lock keeps a second run from counting at the same time.
     room = mail_room_today(now, email_cap)
     for group in _delivery_order(groups):
@@ -520,7 +528,7 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
         # process dies before recording the outcome, the slot stays occupied.
         slot = None
         if channel == 'email' and room > 0 and isinstance(sender, LiveSender):
-            slot = ReminderMailSlot(expires_at=now + timedelta(hours=24))
+            slot = ReminderMailSlot(expires_at=slot_expiry())
             db.session.add(slot)
         rows = _claim(group.rows, now)
         if not rows:
@@ -559,8 +567,11 @@ def _hand_out(due, *, now, sender, email_cap, result, active_phases, is_paused,
             if channel == 'email' and _may_have_gone_out(outcome):
                 room -= 1
             _settle(live, outcome, now, result)
-        if slot is not None and not _may_have_gone_out(outcome):
-            db.session.delete(slot)
+        if slot is not None:
+            if _may_have_gone_out(outcome):
+                slot.expires_at = slot_expiry()
+            else:
+                db.session.delete(slot)
         db.session.commit()
 
 

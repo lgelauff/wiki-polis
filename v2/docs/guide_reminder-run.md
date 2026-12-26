@@ -80,7 +80,11 @@ The next active run clears expired reservations. This is a conservative local ce
 independent of how Wikimedia counts its own limit.
 
 The footer identifies Proto and Protowikibot, links to reminder settings and gives
-a public contact page for mail. No individual operator is identified.
+a public contact page for mail. If the owner designates a public bot operator,
+set `REMINDERS_OPERATOR_USERNAME` to that Wikimedia username in the deployment.
+The footer will link to that person's Meta-Wiki user page, including in unnamed
+talk notes. Use only a name approved for this public purpose. Leave it empty
+until then. An organizer cannot supply a name or replace the link destination.
 
 ## The job line
 
