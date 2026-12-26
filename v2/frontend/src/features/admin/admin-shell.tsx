@@ -10,7 +10,7 @@ import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {roleLabel} from '../../i18n/server-labels';
 import {MaintenanceBanner} from '../../maintenance';
 import {AnnounceProvider, AnnouncerRegions, useAnnouncer, type Announcer} from './admin-announcer';
-import {AdminComing} from './admin-coming';
+import {ConsultationSwitcher} from './consultation-switcher';
 import './console.css';
 
 type Lifecycle = components['schemas']['AdminLifecycle'];
@@ -308,7 +308,8 @@ export function AdminShell({announcer, children, data, gatingType, home, section
               </li>
             </ul>
           )}
-          <AdminComing what="switching between consultations" issue={664} />
+          {data && <ConsultationSwitcher key={data.conversation.id} current={data.conversation.id}
+            siteAdmin={session.capabilities.administerSite} />}
           {narrow && sections.length > 0 && (
             <button
               type="button"

@@ -399,27 +399,25 @@ test('at desktop width there is no disclosure and every section is reachable', a
   expect(screen.queryByRole('button', {name: 'Sections'})).toBeNull();
 });
 
-test('the one "also coming" line is muted text, not a control', async () => {
-  serveSession();
-  const {container} = renderShell();
-
-  // A control whose value nothing reads is not a control: the line says so, in English,
-  // and takes no focus, so nobody tabs into a dead end.
-  const lines = await screen.findAllByText(/^Also coming:/);
-  // Admin home was the other one; it is built now (#538).
-  expect(lines).toHaveLength(1);
-  for (const line of lines) {
-    expect(line.closest('a, button, [tabindex]')).toBeNull();
-    expect(line).toHaveClass('admin-shell__coming');
-    // Untranslated on purpose, so it says which language it is in (WCAG 3.1.2).
-    expect(line).toHaveAttribute('lang', 'en');
+test.each([true, false])('the switcher requests the permitted list only on demand (site admin %s)', async (siteAdmin) => {
+  serveSession({capabilities: {administerSite: siteAdmin}});
+  const requests: string[] = [];
+  function list(path: string) {
+    return http.get(new URL(path, globalThis.location.origin).toString(), () => {
+      requests.push(path);
+      return HttpResponse.json({data: {conversations: [7, 9].map((id) => ({
+        id, title: 'Consultation ' + id, links: {[siteAdmin ? 'manage' : 'overview']: '/admin/conversations/' + id},
+      }))}});
+    });
   }
-  expect(lines[0]).toHaveTextContent('Also coming: switching between consultations — not available yet (#664)');
-  // Under the mark; the top bar has none any more.
-  const topbar = container.querySelector('.admin-shell__topbar')!;
-  expect(topbar.textContent).not.toContain('Also coming');
-  const sidebar = container.querySelector('.admin-shell__side')!;
-  expect(sidebar.textContent).toContain('switching between consultations');
+  server.use(list('/api/v1/admin'), list('/api/v1/admin/home'));
+  renderShell();
+  const toggle = await screen.findByText('Switch consultation');
+  expect(requests).toEqual([]);
+  fireEvent.click(toggle);
+  expect(await screen.findByRole('link', {name: 'Consultation 9'})).toHaveAttribute('href', '/admin/conversations/9');
+  expect(screen.queryByText('Consultation 7')).toBeNull();
+  expect(requests).toEqual([siteAdmin ? '/api/v1/admin' : '/api/v1/admin/home']);
 });
 
 test('the frame has one main, one polite live region and no other landmark', async () => {
@@ -449,11 +447,9 @@ test('under qqx the frame is all keys but the "also coming" line', async () => {
   const {container} = renderShell();
 
   await screen.findByRole('navigation', {name: '(admin-shell-nav-aria)'});
-  // The "also coming" line is the exception the issue allows, and the locale
-  // autonyms in the switcher are never translated, so both count as content here.
+  // Locale autonyms in the switcher are never translated.
   expect(untranslatedCopy([container.querySelector('.admin-shell')], [
     'Community strategy', 'Example editor', 'English', 'Nederlands',
-    'Also coming: switching between consultations — not available yet (#664)',
   ])).toEqual([]);
 });
 
