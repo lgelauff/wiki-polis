@@ -50,6 +50,8 @@ def test_a_moderator_only_viewer_gets_pseudonyms_and_no_username(client, convers
 
     assert [row['username'] for row in rows] == [None, None, None]
     assert [row['pseudonym'] for row in rows] == ['amber-fox', 'quiet-otter', 'zz-viewer']
+    assert all('roles' not in row for row in rows)
+    assert all(len(row['joinedOn']) == 10 for row in rows)
     serialized = json.dumps(rows)
     for username in ('Aaron Example', 'Zelda Example', 'Viewer account'):
         assert username not in serialized
@@ -63,6 +65,7 @@ def test_an_organizer_keeps_the_usernames(client, conversation):
     assert [row['username'] for row in rows] == [
         'Aaron Example', 'Viewer account', 'Zelda Example',
     ]
+    assert [row.get('roles') for row in rows] == [None, ['organizer'], None]
 
 
 def test_a_site_admin_keeps_the_usernames(admin_client, conversation):

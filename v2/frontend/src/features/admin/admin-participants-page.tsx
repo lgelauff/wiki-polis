@@ -12,7 +12,7 @@ import {useMessage, type Message} from '../../i18n/messages';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
 import {PersonAccessControl, PersonWithdrawAccess} from './admin-person-access';
-import {AdminComing} from './admin-coming';
+import {Membership} from './admin-membership';
 import {AdminTabStrip} from './admin-tab-strip';
 import {contentTabs} from './admin-content-tabs';
 import {ruleCode, ruleText} from './eligibility-policy-field';
@@ -89,6 +89,7 @@ export function AdminParticipantsPage({
                 <li className="admin-row" key={participant.participantId}>
                   <div className="admin-row__text">
                     {personName(participant)}
+                    <Membership participant={participant} />
                     {/* Statuses as plain text beside the name, like "Blocked". */}
                     {eligibility?.labels.map((label) => (
                       <span className="admin-row__suffix" key={label} data-eligibility-label={label}>
@@ -192,10 +193,6 @@ export function AdminParticipantsPage({
         ) : (
           <p className="admin-empty">{msg('participants-empty')}</p>
         )}
-
-        {/* The spec splits this page into a moderator's columns and an organizer's and adds
-            the batch label and the joined day. The roster carries none of those fields yet. */}
-        <AdminComing what="the moderator and organizer roles per person, their batch, and the day they joined" issue={664} />
       </div>
     </AdminShell>
   );

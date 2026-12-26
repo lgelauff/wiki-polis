@@ -619,3 +619,25 @@ def test_seed_import_rejects_invalid_batch_before_upstream_write(
     assert response.status_code == 400
     assert '280 characters' in response.get_json()['error']['message']
     server.bulk_add_seeds.assert_not_called()
+
+
+def test_wait_starts_at_submission_or_latest_return_to_queue(admin_client, conversation):
+    from datetime import datetime
+
+    rows = _statement_rows()
+    rows[0][0]['created'] = 1785312000000
+    rows[0].append({'tid': 9, 'created': 1785312000000, 'txt': 'Returned'})
+    rows[1][0]['created'] = 1785312000000
+    for hour, decision in ((13, 0), (14, -1), (15, 0)):
+        db.session.add(AuditEvent(
+            conversation_id=conversation.id, operation='statement.moderate',
+            target_id='9', target_type='statement', detail={'decision': decision},
+            ts=datetime(2026, 8, 11, hour, 10, 59),
+        ))
+    db.session.commit()
+    with patch('app._load_admin_statement_sources', return_value=(rows, True)):
+        response = admin_client.get(f'/api/v1/admin/conversations/{conversation.id}/statements')
+    statements = response.get_json()['data']['statements']
+    assert statements['pending'][0]['waitingSince'] == '2026-07-29T08:00:00Z'
+    assert statements['pending'][1]['waitingSince'] == '2026-08-11T15:10:00Z'
+    assert 'waitingSince' not in statements['approved'][0]

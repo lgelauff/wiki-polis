@@ -281,6 +281,17 @@ TAGS:
     - admin-log-target-voucher-batch
     - admin-log-title
     - admin-log-transparency
+    - admin-participants-joined
+    - admin-waiting-days
+    - admin-waiting-hours
+    - admin-waiting-minutes
+    - admin-waiting-new
+    - admin-arguments-all
+    - admin-arguments-empty
+    - admin-arguments-filter
+    - admin-arguments-hidden
+    - admin-arguments-parent-hidden
+    - admin-arguments-visible
     - admin-moderation-approve-statement
     - admin-moderation-flag-already-handled
     - admin-moderation-flag-handle

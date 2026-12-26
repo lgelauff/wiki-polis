@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import joinedload
 
-from db import (ACCOUNT_KIND_VOUCHER, Argument, ArgumentVote, Conversation, ConversationBan,
+from db import (ACCOUNT_KIND_VOUCHER, AdminRole, Argument, ArgumentVote, Conversation, ConversationBan,
                 ConversationInvite, EligibilityVerdict, FeaturedStatement, Participant,
                 Participation, db)
 from services.access import conversation_gating_type, is_gated_conversation
@@ -155,11 +155,18 @@ class AdminParticipantRow:
     # Progress on the featured statements in the informed opinion phase (#690), counted as
     # the person's own screen counts it; None before that phase or when it cannot be read.
     informed_progress: dict | None = None
+    roles: tuple[str, ...] = ()
 
     def to_api(self, *, include_username: bool = True,
                can_withdraw_access: bool = False) -> dict:
         data = self._base_api(include_username=include_username,
                               can_withdraw_access=can_withdraw_access)
+        # A code batch and a redemption day can single out a pseudonym (#544).
+        if self.participant.account_kind != ACCOUNT_KIND_VOUCHER:
+            data['joinedOn'] = _utc_day(self.participation.accepted_at)
+        # Even the role name can identify the only organizer on a consultation.
+        if include_username and self.roles:
+            data['roles'] = sorted(self.roles)
         # Labels go to organizers and site admins only (owner, 2026-12-09, B5-10): the same
         # viewers who get the username. A moderator's row has no such key at all, so a
         # pseudonym is never tied to an eligibility fact.
@@ -320,6 +327,11 @@ def build_admin_participant_roster(
     informed_progress_unavailable = (
         informed_started and polis_pg_configured and answered_by_subject is None
     )
+    roles = {}
+    for account, role in db.session.query(AdminRole.participant_id, AdminRole.role).filter_by(
+        conversation_id=conversation.id,
+    ):
+        roles.setdefault(account, []).append(role)
     active_bans = {
         ban.participant_id: ban
         for ban in ConversationBan.query.filter_by(
@@ -377,6 +389,7 @@ def build_admin_participant_roster(
             eligibility=eligibility,
             rules_not_met=rules_not_met,
             informed_progress=informed,
+            roles=tuple(roles.get(participation.participant_id, ())),
         ))
     return AdminParticipantRoster(
         conversation=conversation,

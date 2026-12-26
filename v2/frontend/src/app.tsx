@@ -47,6 +47,7 @@ const AdminSettingsRolesRoute = lazy(() => loadAdminRoutes().then((module) => ({
 const AdminRedirectRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminRedirectRoute})));
 const AdminTerminationRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminTerminationRoute})));
 const AdminReportPreviewRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminReportPreviewRoute})));
+const AdminArgumentsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminArgumentsRoute})));
 const AdminStatementsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminStatementsRoute})));
 const AdminParticipantsRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminParticipantsRoute})));
 const AdminModerationQueueRoute = lazy(() => loadAdminRoutes().then((module) => ({default: module.AdminModerationQueueRoute})));
@@ -122,6 +123,7 @@ function DeferredRoutes() {
       <Route path="/admin/conversations/:conversationId/termination" element={<AdminTerminationRoute />} />
       <Route path="/admin/conversations/:conversationId/report-preview" element={<AdminReportPreviewRoute />} />
       <Route path="/admin/conversations/:conversationId/content" element={<AdminSectionIndexRoute firstTab="statements" />} />
+      <Route path="/admin/conversations/:conversationId/content/arguments" element={<AdminArgumentsRoute />} />
       <Route path="/admin/conversations/:conversationId/content/statements" element={<AdminStatementsRoute />} />
       <Route path="/admin/conversations/:conversationId/content/participants" element={<AdminParticipantsRoute />} />
       <Route path="/admin/conversations/:conversationId/statements" element={<AdminRedirectRoute to={contentStatementsPath} />} />
@@ -162,6 +164,7 @@ function DeferredRoutes() {
       <Route path="/app/admin/conversations/:conversationId/termination" element={<AdminTerminationRoute />} />
       <Route path="/app/admin/conversations/:conversationId/report-preview" element={<AdminReportPreviewRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content" element={<AdminSectionIndexRoute firstTab="statements" />} />
+      <Route path="/app/admin/conversations/:conversationId/content/arguments" element={<AdminArgumentsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content/statements" element={<AdminStatementsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/content/participants" element={<AdminParticipantsRoute />} />
       <Route path="/app/admin/conversations/:conversationId/statements" element={<AdminRedirectRoute to={contentStatementsPath} />} />

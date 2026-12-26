@@ -5,20 +5,16 @@ import type {components} from '../../api/schema';
 import {
   adminLifecycleQuery,
   adminRoleRosterQuery,
+  adminParticipantRosterQuery,
   adminSettingsQuery,
   putAdminRoles,
 } from '../../api/queries';
 import {AdminSettingsFrame} from './admin-settings-page';
-import {useMessage, type Message} from '../../i18n/messages';
+import {useMessage} from '../../i18n/messages';
+import {roleLabel} from '../../i18n/server-labels';
 
 type Role = 'moderator' | 'organizer';
 
-/** A role in the console's words, the ones the top bar uses for the operator's own role. */
-function roleName(msg: Message, role: string): string {
-  if (role === 'moderator') return msg('admin-shell-role-moderator');
-  if (role === 'organizer') return msg('admin-shell-role-organizer');
-  return role;
-}
 type Roster = components['schemas']['AdminRoleRoster'];
 
 export function AdminRolesPage({conversationId, csrfToken}: {
@@ -40,6 +36,7 @@ export function AdminRolesPage({conversationId, csrfToken}: {
       // lets them edit follows from it: both are read again.
       void queryClient.invalidateQueries({queryKey: adminLifecycleQuery(conversationId).queryKey});
       void queryClient.invalidateQueries({queryKey: adminSettingsQuery(conversationId).queryKey});
+      queryClient.removeQueries({queryKey: adminParticipantRosterQuery(conversationId).queryKey});
       queryClient.setQueryData<Roster>(adminRoleRosterQuery(conversationId).queryKey, (roster) => {
         if (!roster) return roster;
         const rest = roster.assignments.filter((row) => row.participantId !== receipt.participantId);
@@ -90,7 +87,7 @@ export function AdminRolesPage({conversationId, csrfToken}: {
           <li className="admin-row" key={row.participantId}>
             <div className="admin-row__text">
               {row.username}
-              <span className="admin-row__suffix">{' · '}{row.roles.map((role) => roleName(msg, role)).join(', ')}</span>
+              <span className="admin-row__suffix">{' · '}{row.roles.map((role) => roleLabel(msg, role)).join(', ')}</span>
             </div>
           </li>
         ))}</ul> : <p className="admin-empty">{msg('admin-roles-empty')}</p>}
@@ -108,7 +105,7 @@ export function AdminRolesPage({conversationId, csrfToken}: {
             <fieldset className="admin-choices" disabled={participantId === null || mutation.isPending}>
               <legend>{msg('admin-settings-tab-roles')}</legend>
               {data.availableRoles.map((role) => <label key={role}>
-                <input type="checkbox" checked={chosen.includes(role)} onChange={() => toggle(role)} /> {roleName(msg, role)}
+                <input type="checkbox" checked={chosen.includes(role)} onChange={() => toggle(role)} /> {roleLabel(msg, role)}
               </label>)}
             </fieldset>
             <div className="admin-form__actions">

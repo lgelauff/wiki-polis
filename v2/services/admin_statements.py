@@ -2,13 +2,43 @@
 
 import html
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from db import AuditEvent, db
 from services.text_rules import clean_text, fits
 
 
 _MOD_BY_STATUS = {'hidden': -1, 'pending': 0, 'approved': 1}
+
+
+def _waiting_since(conversation_id, pending):
+    """The most recent return to waiting, or the statement's arrival.
+
+    Only pending rows carry a time, rounded to the minute. Never use Polis
+    modified, which does not reliably track moderation decisions.
+    """
+    if not pending:
+        return {}
+    returns = dict(db.session.query(AuditEvent.target_id, db.func.max(AuditEvent.ts))
+                   .filter(AuditEvent.conversation_id == conversation_id,
+                           AuditEvent.operation == 'statement.moderate',
+                           AuditEvent.outcome == 'ok',
+                           AuditEvent.detail['decision'].as_integer() == 0,
+                           AuditEvent.target_id.in_([str(row['tid']) for row in pending]))
+                   .group_by(AuditEvent.target_id).all())
+    times = {}
+    for row in pending:
+        tid = int(row['tid'])
+        start = returns.get(str(tid))
+        if start is None:
+            try:
+                start = datetime.fromtimestamp(row['created'] / 1000, tz=timezone.utc)
+            except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                continue
+        times[tid] = start.strftime('%Y-%m-%dT%H:%M:00Z')
+    return times
 
 
 def build_statement_workspace(
@@ -18,6 +48,8 @@ def build_statement_workspace(
     max_import_rows: int, max_statement_characters: int,
     self_link: str, lifecycle_link: str, corrected: dict, can_correct: bool,
 ) -> dict:
+    waiting = _waiting_since(conversation.id, buckets['pending'])
+
     def project(row: dict, status: str) -> dict:
         tid = int(row['tid'])
         provenance = provenance_by_tid.get(tid)
@@ -25,6 +57,7 @@ def build_statement_workspace(
             'id': tid,
             'text': corrected[tid].latest if tid in corrected else str(row.get('txt') or ''),
             'moderation': status,
+            **({'waitingSince': waiting[tid]} if status == 'pending' and tid in waiting else {}),
             'seed': bool(row.get('is_seed')),
             'meta': bool(row.get('is_meta')),
             # Someone other than its author has responded: a meta change then warns first.

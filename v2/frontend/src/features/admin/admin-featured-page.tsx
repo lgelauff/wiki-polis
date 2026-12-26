@@ -7,16 +7,14 @@ import {
   adminFeaturedWorkspaceQuery,
   adminLifecycleQuery,
   adminSettingsQuery,
-  deleteAdminFeaturedArgument,
   deleteAdminFeaturedSelection,
-  putAdminFeaturedArgument,
   putAdminFeaturedStatement,
 } from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useStatementCorrection} from './statement-correction';
 import {usePercentFormat} from '../../i18n/numbers';
 import {AdminShell} from './admin-shell';
-import {AdminTime} from './admin-time';
+import {ArgumentLine, rowName} from './admin-argument-line';
 import {StatementProvenance} from './admin-provenance';
 import {AdminTabStrip} from './admin-tab-strip';
 import {moderationTabs} from './admin-moderation-tabs';
@@ -32,21 +30,6 @@ type Candidate = components['schemas']['AdminFeaturedCandidate'];
 function errorMessage(msg: Message, error: Error): string {
   return error instanceof ApiContractError && error.code === 'last_featured_statement_protected'
     ? msg('flash-last-featured-remove') : msg('adminconv-command-failed');
-}
-
-/** The start of a text, to tell one row's buttons from the next one's: every row has the
- *  same Remove, Hide and Delete, so their accessible names carry this after the visible
- *  word (which stays first, as the name a voice-control user says). */
-function excerpt(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > 60 ? `${flat.slice(0, 59)}…` : flat;
-}
-
-/** A row control's accessible name: its visible word, then what it acts on. An attribute,
- *  not hidden text: hidden text is still text, so a row read without the stylesheet (a
- *  reader view, a translation, a copy) showed each argument again after its own (#758). */
-function rowName(word: string, target: string): string {
-  return `${word} — ${target}`;
 }
 
 function SelectedRow({
@@ -80,20 +63,6 @@ function SelectedRow({
     onSuccess: refresh,
     onError: (error: Error) => showError(errorMessage(msg, error)),
   });
-  const visibility = useMutation({
-    mutationFn: ({id, hidden}: {id: number; hidden: boolean}) => (
-      putAdminFeaturedArgument(conversationId, id, {hidden}, csrfToken)
-    ),
-    onSuccess: refresh,
-    onError: (error: Error) => showError(errorMessage(msg, error)),
-  });
-  const deletion = useMutation({
-    mutationFn: (id: number) => deleteAdminFeaturedArgument(
-      conversationId, id, csrfToken,
-    ),
-    onSuccess: refresh,
-    onError: (error: Error) => showError(errorMessage(msg, error)),
-  });
   return (
     <li className="admin-row">
       <div className="admin-row__text">
@@ -120,31 +89,8 @@ function SelectedRow({
         <ul className="admin-row__sub" aria-label={msg('featured-arguments-label')}>
           {selection.arguments.map((argument) => (
             <li key={argument.id}>
-              <span className="admin-row__suffix">
-                {argument.side === 'pro' ? msg('conv-arg-col-for') : msg('conv-arg-col-against')}
-              </span>
-              {' '}<span>{argument.body}</span>{' '}
-              <span className="admin-row__suffix">
-                {argument.proposerPseudonym ?? '—'}
-                {argument.createdAt && <>{' · '}<AdminTime value={argument.createdAt} /></>}
-                {argument.hidden && <>{' · '}{msg('featured-arg-hidden')}</>}
-              </span>
-              <span className="admin-row__actions">
-                <button type="button" className="admin-row__text-button" disabled={visibility.isPending}
-                  aria-label={rowName(argument.hidden ? msg('featured-arg-unhide') : msg('featured-arg-hide'), excerpt(argument.body))}
-                  onClick={() => visibility.mutate({id: argument.id, hidden: !argument.hidden})}>
-                  {argument.hidden ? msg('featured-arg-unhide') : msg('featured-arg-hide')}
-                </button>
-                {/* Red and confirmed: deleting an argument and its ratings cannot be undone. */}
-                <button type="button" className="admin-row__text-button admin-row__text-button--danger"
-                  disabled={deletion.isPending}
-                  aria-label={rowName(msg('featured-arg-delete'), excerpt(argument.body))}
-                  onClick={() => {
-                    if (globalThis.confirm(msg('featured-arg-delete-confirm'))) deletion.mutate(argument.id);
-                  }}>
-                  {msg('featured-arg-delete')}
-                </button>
-              </span>
+              <ArgumentLine argument={argument} conversationId={conversationId} csrfToken={csrfToken}
+                refresh={refresh} showError={showError} />
             </li>
           ))}
         </ul>
