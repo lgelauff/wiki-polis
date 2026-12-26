@@ -2857,6 +2857,12 @@
         "required": ["key", "label", "phase", "status", "ready", "method", "pending"],
         "additionalProperties": false,
         "properties": {
+          "argumentReport": {"type": "string"},
+          "argumentMap": {"type": "array", "items": {"type": "object", "required": ["statement", "for", "against"], "additionalProperties": false, "properties": {
+            "statement": {"type": "string"},
+            "for": {"type": "array", "items": {"type": "string"}},
+            "against": {"type": "array", "items": {"type": "string"}}
+          }}},
           "key": {"type": "string", "enum": ["initial-clustering", "argument-map", "preliminary-results", "report", "dataset"]},
           "label": {"type": "string", "minLength": 1},
           "phase": {"type": "string", "minLength": 1},

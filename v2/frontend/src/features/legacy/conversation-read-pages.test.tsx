@@ -403,3 +403,22 @@ test('the short log address shows arguments without identifying their authors', 
     ['Argument restored', '', '6', 'Saves time.', 'consultation', 'mod-kestrel'],
   ]);
 });
+
+test('the argument output shows ranked text and a download once the rating round ends', async () => {
+  server.use(http.get(new URL('/api/v1/conversations/community-strategy/outputs/argument-map', location.origin).toString(),
+    () => HttpResponse.json({data: {
+      slug: 'community-strategy', title: 'Community strategy',
+      output: {
+        key: 'argument-map', label: 'Argument map', phase: 'Arguments', status: 'provisional', ready: true,
+        method: 'Support', pending: 'Pending',
+        argumentMap: [{statement: 'An idea', for: ['Highest support', 'Other point'], against: ['Cost']}],
+      },
+      links: {self: '/output', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+    }})));
+  renderRoute('/app/parity/conversations/community-strategy/outputs/argument-map');
+  expect(await screen.findByRole('heading', {name: 'An idea'})).toBeVisible();
+  expect([...document.querySelectorAll('.report-section li')].map((row) => row.textContent))
+    .toEqual(['Highest support', 'Other point', 'Cost']);
+  expect(screen.getByRole('button', {name: 'Download argument map (JSON)'})).toBeVisible();
+  expect(screen.queryByRole('link', {name: /Open the Arguments tab/})).toBeNull();
+});

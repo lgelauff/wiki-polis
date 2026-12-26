@@ -3729,6 +3729,12 @@ export interface components {
             links: components["schemas"]["ParticipantPageLinks"];
         };
         ConversationOutputDetail: {
+            argumentReport?: string;
+            argumentMap?: {
+                statement: string;
+                for: string[];
+                against: string[];
+            }[];
             /** @enum {string} */
             key: "initial-clustering" | "argument-map" | "preliminary-results" | "report" | "dataset";
             label: string;
@@ -9769,6 +9775,13 @@ export interface operations {
             };
             /** @description Organizer permission required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Saved setup is outside the import limits */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
