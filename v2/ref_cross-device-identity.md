@@ -236,6 +236,10 @@ clean uniform cutover, but users would re-bind on their own next visit anyway. E
 a one-time blip where users are asked to log in again.
 
 ## The xid-version transition (#96) — read before enabling on real data
+
+Start with the [local counts-only inventory](docs/identity-inventory.md) to
+identify legacy account totals and dependencies shared across consultations.
+
 Because the xid is now the **Polis identity key**, **any change to the xid derivation makes
 every existing user a brand-new Polis participant** (their prior votes orphan under the old
 uid). The bare-`sha256` → HMAC change (#96) is exactly such a change. Two options:
