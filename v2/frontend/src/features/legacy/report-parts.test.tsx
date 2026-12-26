@@ -113,3 +113,21 @@ test('"In this report" links to each part on the page', async () => {
   expect(targets).toEqual(['#report-highlights', '#report-responses', '#report-how-to-read']);
   for (const target of targets) expect(document.querySelector(target!)).not.toBeNull();
 });
+
+test.each([true, false])('the final report states zero removals even without ranked results (available=%s)', async (resultsAvailable) => {
+  renderReport({...base, resultsAvailable,
+    participation: {...base.participation, matchedRounds: null},
+    moderation: {excludedStatements: null, excludedParticipants: 0}});
+  expect(await screen.findByText('(report-moderation-parts: 0)')).toBeVisible();
+  expect(screen.queryByText(/report-moderation-stmts/)).toBeNull();
+});
+
+test.each([
+  {...base, publication: 'preview' as const},
+  {...base, notPublished: true as const},
+  {...base, moderation: {excludedStatements: null, excludedParticipants: null}},
+])('unpublished or unavailable counts do not claim zero removals', async (report) => {
+  renderReport(report);
+  await screen.findByRole('heading', {name: '(report-howto-heading)'});
+  expect(screen.queryByText(/report-moderation-parts/)).toBeNull();
+});

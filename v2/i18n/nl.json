@@ -194,7 +194,7 @@
 	"report-participation-both": "In beide rondes",
 	"report-moderation-applied": "Moderatie toegepast:",
 	"report-moderation-stmts": "$1 {{PLURAL:$1|stelling|stellingen}} uitgesloten",
-	"report-moderation-parts": "· $1 {{PLURAL:$1|deelnemer|deelnemers}} uitgesloten",
+	"report-moderation-parts": "$1 {{PLURAL:$1|deelnemer|deelnemers}} uitgesloten",
 	"report-participation-unavailable": "Gedetailleerde antwoordaantallen zijn niet beschikbaar. De resultatendatabase is niet bereikbaar.",
 	"report-bar-title": "Eens $1 · Oneens $2 · Overgeslagen $3",
 	"report-most-divisive": "Meeste verdeeldheid",

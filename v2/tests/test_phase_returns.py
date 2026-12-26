@@ -66,13 +66,16 @@ def test_scoped_role_and_live_return_rates(app, auth_client, participant, conver
     ]
 
 
-def test_post_publication_exact_shares_use_the_whole_participant_cohort(app, admin_client, conversation):
+@pytest.mark.parametrize('excluded', [[], [7]], ids=['whole-cohort', 'unsupported-removal'])
+def test_post_publication_shares_require_consistent_participant_counts(
+    app, admin_client, conversation, excluded,
+):
     _setup(app, conversation)
     conversation.phase_informed_voting = False
     conversation.phase_public_results = True
     conversation.closed_at = OPENED + timedelta(days=7)
     conversation.active = False
-    conversation.report_filter_snapshot = {'excluded_pids': []}
+    conversation.report_filter_snapshot = {'excluded_pids': excluded}
     db.session.add(_audit(conversation, 'public_results', day=7, source='informed_voting'))
     db.session.commit()
     with (patch('app.PolisServerClient.get_polis_stats', return_value=STATS),
@@ -81,6 +84,13 @@ def test_post_publication_exact_shares_use_the_whole_participant_cohort(app, adm
               'explore': 40, 'informed_voting': (17, 100),
           }) as read):
         stats = _statistics(admin_client, conversation)
+    if excluded:
+        # A partial removal cannot be reconciled with the stored groups (#660).
+        # Leave the admin page available, without showing inconsistent counts.
+        read.assert_not_called()
+        assert stats['upstreamUnavailable']
+        assert 'returns' not in stats
+        return
     assert read.call_args.kwargs['explore_exclusions'] == []
     assert read.call_args.kwargs['informed_exclusions'] == []
     assert stats['returns'] == [

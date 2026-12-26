@@ -22,6 +22,21 @@ The public report includes eligible percentages and cross-round shifts. Statemen
 
 Results are aggregate. They contain no voter pseudonyms, individual votes or membership lists. A personal results view belongs only to the participant it describes.
 
+## Participant removals (#660)
+
+A ban prevents future participation. All existing responses still count in both rounds,
+including participation totals, response tables, shifts, opinion groups and meta statements.
+The final report shows the number of participants removed from the results to every reader,
+including when it is zero. The system account used to seed statements is never a participant
+and does not count as a removal. The minimum sizes for publishing figures still apply.
+
+Proto currently removes no participants from results. Polis participant numbers belong
+to a single round and the saved opinion groups cannot be recomputed for a different set
+of voters. A nonempty participant exclusion in either round therefore stops a report
+with HTTP 503 before figures can be combined. Stored versions are checked independently.
+An older public copy gets its removal count only from the same version's full copy.
+A missing or unsupported full count prevents serving that version.
+
 ## Hidden featured statements
 
 A rejection in Explore also excludes the corresponding informed-vote statement.
@@ -77,7 +92,7 @@ The server's shared reporting rules apply the floors, rounding, bands, ranges an
 ## Admin views
 
 - Opinion results in admin views come from finished rounds only, including the Largest shift figure, which waits for informed voting to end. Before close it names the statement without the size of its shift. Featured selection withholds the agree/pass/disagree split as well as the agreement share when the applicable base is too small. The moderation Statements page retains exact tallies for its moderation work.
-- The site-admin report preview shows the phases that have finished under the live moderation filter, including Phase 2 opinion groups. While the filter excludes any participant, the preview withholds the opinion groups for now (Q86: recompute pending). Each group with at least 10 members can show a rough size and its two or three most distinguishing statements, subject to the response floor. A smaller group appears only as “fewer than 10 people”. The preview has no full per-statement group table. It warns site admins to share groups only if the preview is intended as the final report. Its percentages are bands and it shows no shift, as above. Before close the preview sends site admins no agree, pass or disagree counts, and the number of responses per statement as a range of five such as “20–24” (owner decisions 2026-12-11 and 2026-12-12): bands beside an exact number of responses would give the exact counts back. After close the number is exact.
+- The site-admin report preview shows the phases that have finished under the live moderation filter, including Phase 2 opinion groups. The same participant policy applies to the preview and the final report. Each group with at least 10 members can show a rough size and its two or three most distinguishing statements, subject to the response floor. A smaller group appears only as “fewer than 10 people”. The preview has no full per-statement group table. It warns site admins to share groups only if the preview is intended as the final report. Its percentages are bands and it shows no shift, as above. Before close the preview sends site admins no agree, pass or disagree counts, and the number of responses per statement as a range of five such as “20–24” (owner decisions 2026-12-11 and 2026-12-12): bands beside an exact number of responses would give the exact counts back. After close the number is exact.
 - The preview is provisional. Opening it before publication is audited as `report.preview`. After publication, the link opens the published report.
 
 The standalone `polis_report` tool has its own [methodology](tools/polis_report/METHODOLOGY.md).

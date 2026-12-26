@@ -30,7 +30,7 @@ def _results(*, pg_available=True):
         'p6_participants': 22,
         'matched_participants': None,
         'filter': Phase6ResultsFilter(
-            excluded_tids=frozenset({42}), excluded_pids=frozenset({7, 9}),
+            excluded_tids=frozenset({42}), excluded_pids=frozenset(),
         ),
         'clusters': [{
             'n_members': 11,
@@ -55,7 +55,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     conversation.closed_at = datetime.now(timezone.utc)
     conversation.phase6_polis_conversation_id = 'private-phase6-id'
     conversation.report_filter_snapshot = {
-        'excluded_tids': [42], 'excluded_pids': [7, 9],
+        'excluded_tids': [42], 'excluded_pids': [],
     }
     db.session.commit()
     seen = {}
@@ -77,7 +77,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     assert data['resultsAvailable'] is True
     assert data['context']['status'] == 'final'
     assert data['moderation'] == {
-        'excludedStatements': None, 'excludedParticipants': None,
+        'excludedStatements': None, 'excludedParticipants': 0,
     }
     # A logged-out reader gets the public view (decision 4, D8): whole percentages and the
     # shift, but no exact counts and no opinion groups.
@@ -103,7 +103,7 @@ def test_final_results_api_uses_snapshot_and_preserves_pass_tallies(
     }
     assert seen['participation'] is None
     assert seen['filter'] == Phase6ResultsFilter(
-        excluded_tids=frozenset({42}), excluded_pids=frozenset({7, 9}),
+        excluded_tids=frozenset({42}), excluded_pids=frozenset(),
     )
     serialized = json.dumps(data)
     assert conversation.polis_id not in serialized

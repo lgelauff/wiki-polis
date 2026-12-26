@@ -910,6 +910,29 @@ def _delta(data, tid):
                 if row['featuredStatementId'] == _fs(tid))
 
 
+def test_a_ban_keeps_both_rounds_in_the_tallies_and_changes(
+    app, auth_client, conversation, participant, polis,
+):
+    from db import ConversationBan
+
+    _closed(conversation)
+    _join(participant, conversation)
+    banned, _ = _other_participant(app, conversation)
+    # Only this participant passed in both rounds. Removing them from either
+    # round would change the totals as well as that unique cell.
+    _both_rounds(polis, _subject(banned, conversation))
+    db.session.add(ConversationBan(conversation_id=conversation.id, participant_id=banned.id))
+    db.session.commit()
+
+    data = auth_client.get(URL).get_json()['data']
+    assert data['moderation']['excludedParticipants'] == 0
+    assert data['participation'] == {'initialRound': 25, 'informedRound': 25, 'matchedRounds': 25}
+    row = next(item for item in data['statements'] if item['featuredStatementId'] == _fs(T3))
+    assert row['initial']['counts']['pass'] == 1
+    assert row['informed']['counts']['pass'] == 2
+    assert _change(data, T3)['counts'][1][1] == 1
+
+
 def test_the_final_report_shows_who_kept_and_who_changed_with_the_own_cell(
     auth_client, conversation, participant, polis,
 ):
@@ -1280,14 +1303,9 @@ def test_while_the_report_leaves_a_participant_out_nobody_gets_own_marks(
     }
     db.session.commit()
 
-    data = auth_client.get(URL).get_json()['data']
-
-    assert data['moderation']['excludedParticipants'] == 1
-    assert 'answerPairs' in data
-    # No mark on the line, no own cell in either table, no own read at all.
-    assert _choices_of(data) == NO_CHOICES
-    assert all(row['personalDelta'] is None for row in data['statements'])
-    assert data['dataAvailability']['personalLens'] is False
+    response = auth_client.get(URL)
+    assert response.status_code == 503
+    assert 'data' not in response.get_json()
     assert '_OWN_VOTES_BY_SUBJECT_SQL' not in polis.names()
 
 
