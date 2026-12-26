@@ -1711,6 +1711,10 @@ export interface components {
             data: components["schemas"]["AdminCatalog"];
         };
         AdminCatalog: {
+            wikiOptions?: {
+                id: string;
+                approved: boolean;
+            }[];
             conversations: {
                 id: number;
                 slug: string;
@@ -1775,6 +1779,9 @@ export interface components {
             };
         };
         AdminConversationCreateRequest: {
+            homeLanguage?: string;
+            homeWiki?: string;
+            argumentTarget?: number | null;
             slug: string;
             title: string;
             /** @description Markdown (#631). */
@@ -2398,6 +2405,9 @@ export interface components {
             data: components["schemas"]["AdminSettings"];
         };
         AdminSettingsRequest: {
+            homeLanguage?: string;
+            homeWiki?: string;
+            argumentTarget?: number | null;
             title: string;
             /** @description Markdown (#631). */
             introMarkdown: string;
@@ -2491,6 +2501,14 @@ export interface components {
         };
         AdminSettings: {
             conversation: {
+                homeWikiLocked?: boolean;
+                homeLanguage?: string;
+                homeWiki?: string;
+                argumentTarget?: number | null;
+                wikiOptions?: {
+                    id: string;
+                    approved: boolean;
+                }[];
                 id: number;
                 /** @description The short title (#688), empty when none is given: reminders and the updates download then use the full title. */
                 shortTitle?: string;

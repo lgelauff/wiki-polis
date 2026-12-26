@@ -52,6 +52,7 @@ from services.admin_catalog import (
     GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
+from services.consultation_setup import SETUP_FIELDS, valid_setup
 from services.admin_settings import (
     AccessSettingsLocked, DemoSwitchForbidden, InvalidAccessSettings,
 )
@@ -209,7 +210,8 @@ def register_admin_routes(
             'phaseRoute', 'eligibilityEventId', 'eligibilityLabel', 'polisId',
         }
         # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
-        if (not isinstance(body, dict) or set(body) - {'duplicate'} != required
+        if (not isinstance(body, dict) or set(body) - SETUP_FIELDS - {'duplicate'} != required
+                or not valid_setup(body)
                 or ('duplicate' in body and not _valid_duplicate(body['duplicate']))
                 or not isinstance(body.get('slug'), str)
                 or not isinstance(body.get('title'), str)
@@ -698,7 +700,8 @@ def register_admin_routes(
         fields = {}
         # ``shortTitle`` (#688) is optional, so a client from before it is not refused.
         if (not isinstance(body, dict)
-                or set(body) - {'shortTitle'} not in (
+                or not valid_setup(body)
+                or set(body) - SETUP_FIELDS - {'shortTitle'} not in (
                     legacy_expected, access_expected, access_without_legacy_alias,
                 )):
             return error_response(

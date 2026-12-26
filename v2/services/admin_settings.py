@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from db import GATING_TYPES
 from services.access import conversation_gating_type, is_gated_conversation
+from services import consultation_setup
 from services.markdown_text import render_markdown
 from services.eligibility_policies import (
     EligibilityPolicyRefused, find_policy, resolve_policy_choice,
@@ -76,7 +77,7 @@ def build_admin_settings(
     *, conversation, recommendation_tiers: dict, recommendation_profile: dict,
     phase_route_label: str, can_edit: bool, self_link: str, lifecycle_link: str,
     can_switch_demo: bool = False, eligibility_policies: list[dict] | None = None,
-    people_affected: bool = False, can_duplicate: bool = False,
+    people_affected: bool = False, can_duplicate: bool = False, home_wiki_locked: bool = False,
 ) -> dict:
     event_id = conversation.eligibility_event_id or ''
     return {
@@ -86,6 +87,11 @@ def build_admin_settings(
             'title': conversation.title,
             # Optional (#688): mails and reminders use the full title when it is empty.
             'shortTitle': conversation.short_title or '',
+            'homeWiki': conversation.reminder_wiki,
+            'homeWikiLocked': home_wiki_locked,
+            'homeLanguage': conversation.language,
+            'argumentTarget': (conversation.recommended_quantities or {}).get('argument_target'),
+            'wikiOptions': consultation_setup.wiki_options(),
             'introHtml': render_markdown(conversation.intro_text),
             'outroHtml': render_markdown(conversation.outro_text),
             'introMarkdown': conversation.intro_text or '',
@@ -184,7 +190,7 @@ def update_new_statements_closed(*, conversation, closed: bool, session, audit) 
 def update_recommendation_tier(
     *, conversation, tier: str, session, audit,
 ) -> bool:
-    desired = {'tier': tier}
+    desired = consultation_setup.quantities(tier, conversation.recommended_quantities, {})
     changed = conversation.recommended_quantities != desired
     if changed:
         conversation.recommended_quantities = desired
@@ -206,6 +212,7 @@ def update_conversation_settings(
     eligibility_policies: Callable[[], list[dict] | None] = lambda: None,
     eligibility_configured: bool = True,
     short_title: str | None = None,
+    setup: dict | None = None,
 ) -> SettingsUpdateResult:
     # The legacy access-policy representation remains accepted for old clients,
     # but every new write is normalised to the explicit gated settings.
@@ -297,7 +304,10 @@ def update_conversation_settings(
         'access_request_text': (access_request_text or '').strip() or None,
         'eligibility_event_id': choice.event_id or None,
         'eligibility_label': choice.label or None,
-        'recommended_quantities': {'tier': tier},
+        'recommended_quantities': consultation_setup.quantities(
+            tier, conversation.recommended_quantities, setup or {},
+        ),
+        **consultation_setup.setup_changes(setup or {}),
     }
     changed_fields = sorted(
         field for field, value in desired.items()

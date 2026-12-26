@@ -16,7 +16,8 @@ import {AdminReminderTest} from './admin-reminder-test';
 import {AdminShell} from './admin-shell';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
-import {useMessage, type Message} from '../../i18n/messages';
+import {ConsultationSetup, setupFields} from './consultation-setup';
+import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {accessKindLabel, refusedFields} from '../../i18n/server-labels';
 import {MarkdownTextEditor} from './lazy-markdown-text-editor';
 
@@ -142,8 +143,13 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
   const options = adminCatalogQuery();
   const {data} = useSuspenseQuery(options);
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<CreateRequest>({
+  const locale = useLocale();
+  const defaults = {
     ...emptyConversation,
+    ...(data.wikiOptions && {homeWiki: 'metawiki', homeLanguage: locale === 'qqx' ? 'en' : locale}),
+  };
+  const [draft, setDraft] = useState<CreateRequest>({
+    ...defaults,
     phaseRoute: data.phaseRoutes[0]?.key ?? '',
   });
   const [username, setUsername] = useState('');
@@ -242,7 +248,8 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     const source = settings.conversation;
     const practice = source.accessPolicy === 'demo';
     setDraft({
-      ...emptyConversation,
+      ...defaults,
+      ...setupFields(source),
       title: msg('admin-duplicate-title', source.title), introMarkdown: source.introMarkdown, outroMarkdown: source.outroMarkdown,
       accessPolicy: real && practice ? 'public' : source.accessPolicy,
       phaseRoute: source.phaseRoute,
@@ -259,7 +266,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
 
   function resetNewForm() {
     setDuplicate(null);
-    setDraft({...emptyConversation, phaseRoute: data.phaseRoutes[0]?.key ?? ''});
+    setDraft({...defaults, phaseRoute: data.phaseRoutes[0]?.key ?? ''});
   }
 
   function cancelDuplicate() {
@@ -354,6 +361,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
               <button type="button" className="admin-row__text-button" onClick={cancelDuplicate}>{msg('common-cancel')}</button>
             </p>}
             <label className="admin-field admin-field--medium">{msg('admin-label-slug')}<input type="text" className="admin-mono" placeholder={msg('admin-slug-ph')} required pattern="[a-z0-9]+(-[a-z0-9]+)*" title={msg('admin-slug-title')} value={draft.slug} onChange={(event) => setDraft({...draft, slug: event.target.value})} /></label>
+            <ConsultationSetup options={data.wikiOptions} value={draft} onChange={(changes) => setDraft({...draft, ...changes})} />
             <label className="admin-field">{msg('admin-label-title')}<input type="text" required value={draft.title} onChange={(event) => setDraft({...draft, title: event.target.value})} /></label>
             <label className="admin-field admin-field--medium">{msg('admin-label-access')}<select value={draft.accessPolicy} onChange={(event) => setDraft({...draft, accessPolicy: event.target.value as CreateRequest['accessPolicy']})}><option value="public">{msg('admin-common-policy-open')}</option><option value="invite_only">{msg('admin-common-policy-invited')}</option><option value="demo">{msg('admin-common-policy-practice')}</option></select></label>
             <label className="admin-field admin-field--medium">{msg('admin-label-route')}<select value={draft.phaseRoute} onChange={(event) => setDraft({...draft, phaseRoute: event.target.value})}>{data.phaseRoutes.map((route) => <option key={route.key} value={route.key}>{route.label}</option>)}</select></label>

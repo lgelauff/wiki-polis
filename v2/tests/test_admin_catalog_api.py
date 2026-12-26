@@ -425,3 +425,19 @@ def test_openapi_documents_the_catalog_gating_type(client):
     row = spec['components']['schemas']['AdminCatalog']['properties']['conversations']['items']
     assert 'gatingType' in row['required']
     assert row['properties']['gatingType']['enum'] == ['invite_only', 'voucher', 'wiki_based', None]
+
+
+def test_setup_validates_before_creation_and_defaults_are_server_controlled(admin_client):
+    url = '/api/v1/admin/conversations'
+    for invalid in ({'homeWiki': 'elsewhere'}, {'homeWiki': []}, {'homeLanguage': ''},
+                    {'homeLanguage': 'bad tag'}, {'argumentTarget': True}, {'argumentTarget': 0},
+                    {'argumentTarget': 1001}, {'wikiOptions': []}):
+        assert admin_client.post(url, json=_creation_body(**invalid)).status_code == 400
+    result = admin_client.post(url, json=_creation_body(
+        homeLanguage='nl', homeWiki='metawiki', argumentTarget=5,
+    ))
+    assert result.status_code == 201
+    saved = Conversation.query.filter_by(slug='new-catalog-conversation').one()
+    assert saved.language == 'nl'
+    assert saved.reminder_wiki == 'metawiki'
+    assert saved.recommended_quantities['argument_target'] == 5
