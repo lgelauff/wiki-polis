@@ -204,7 +204,8 @@ def test_polis_returns_only_deliberate_counts_per_round(polis_tables):
 def _publish(conv, selection, *, publication='final', listed=True):
     row = {'statementId': selection.polis_statement_id, 'featuredStatementId': selection.id,
            'statement': 'Do not echo this wording'}
-    report = {'publication': publication, 'resultsAvailable': True, 'statements': [row]}
+    report = {'publication': publication, 'resultsAvailable': True, 'statements': [row],
+              'moderation': {'excludedParticipants': 0}}
     db.session.add(PublishedReport(conversation_id=conv.id, full_payload=report,
                                    public_payload=report if listed else {**report, 'statements': []}))
     db.session.commit()
@@ -313,6 +314,7 @@ def test_recognition_is_explicit_scoped_rechecked_and_revocable(
     db.session.add_all(cards)
     db.session.flush()
     payload = {'publication': 'final', 'resultsAvailable': True,
+               'moderation': {'excludedParticipants': 0},
                'statements': [{'statementId': card.polis_statement_id,
                                'featuredStatementId': card.id, 'statement': f'Archived {i}'}
                               for i, card in enumerate(cards)]}
@@ -350,6 +352,24 @@ def test_recognition_is_explicit_scoped_rechecked_and_revocable(
         assert result.headers['Cache-Control'] == 'no-store'
         assert result.get_json() == {'data': {'title': conversation.title,
             'username': participant.mw_username, 'statement': 'Archived 0'}}
+        # A visitor using a code elsewhere can open this public credit without
+        # switching accounts, but the author's controls remain private.
+        other = Conversation(title='Codes', slug='other-room', polis_id='other-room')
+        db.session.add(other)
+        db.session.flush()
+        visitor_account = Participant(xid=_xid(71), account_kind=ACCOUNT_KIND_VOUCHER,
+                                      conversation_id=other.id)
+        db.session.add(visitor_account)
+        db.session.commit()
+        code_reader = app.test_client()
+        with code_reader.session_transaction() as session:
+            session['xid'] = visitor_account.xid
+        assert code_reader.get(link).status_code == 404
+        assert code_reader.get(link, headers={'X-Recognition-Link': token}).get_json() == result.get_json()
+        assert code_reader.get(url).status_code == 403
+        assert code_reader.put(url, json=body).status_code == 403
+        with code_reader.session_transaction() as session:
+            assert session['xid'] == visitor_account.xid
         revoke = {'action': 'revoke', 'selectionId': item['selectionId']}
         assert admin_client.put(url, json=revoke).status_code == 200
         assert read().status_code == 200
@@ -373,3 +393,57 @@ def test_recognition_is_explicit_scoped_rechecked_and_revocable(
         assert auth_client.put(url, json=revoke).status_code == 200
         assert RecognitionLink.query.count() == 0
         assert read().status_code == 404
+
+
+@pytest.mark.parametrize('source', ['explore', 'informed', 'full', 'public', 'missing', 'invalid'])
+def test_unavailable_report_hides_recognition_but_keeps_revocation(
+    app, auth_client, participant, conversation, source,
+):
+    from db import RecognitionLink
+
+    app.config['PARTICIAPI_SUB_SECRET'] = 'bound'
+    conversation.active = False
+    conversation.closed_at = datetime(2026, 1, 1)
+    _join(participant, conversation, 'private-otter', 9)
+    card = FeaturedStatement(conversation=conversation, polis_statement_id=9, confirmed_by_admin=True)
+    db.session.add(card)
+    db.session.flush()
+    _publish(conversation, card)
+    report = PublishedReport.query.one()
+    # A withheld count on an older public version is permitted with a verified full copy.
+    report.public_payload = {**report.public_payload, 'moderation': {'excludedParticipants': None}}
+    db.session.commit()
+    url = f'{URL}/{conversation.slug}/recognition'
+    link = '/api/v1/recognition'
+    visitor = app.test_client()
+    with patch('app.PolisServerClient.get_own_featured_matches',
+               return_value={(conversation.polis_id, 9)}) as matches:
+        item, = auth_client.get(url).get_json()['data']['items']
+        body = dict(action='share', selectionId=card.id, preview=item['preview'], confirmDisclosure=True)
+        assert auth_client.put(url, json=body).status_code == 200
+        headers = {'X-Recognition-Link': RecognitionLink.query.one().token}
+        assert visitor.get(link, headers=headers).status_code == 200
+        if source == 'explore':
+            conversation.report_filter_snapshot = {'explore_filter': {'excluded_pids': [1]}}
+        elif source == 'informed':
+            conversation.report_filter_snapshot = {'excluded_pids': [2]}
+        elif source == 'public':
+            report.public_payload = {**report.public_payload, 'moderation': {'excludedParticipants': 2}}
+        elif source == 'missing':
+            report.full_payload = {}
+        else:
+            report.full_payload = {'moderation': {'excludedParticipants': 1 if source == 'full' else False}}
+        db.session.commit()
+        matches.reset_mock()
+        assert visitor.get(link, headers=headers).status_code == 404
+        assert auth_client.put(url, json=body).status_code == 409
+        assert auth_client.get(url).get_json()['data']['items'] == [
+            {'selectionId': card.id, 'shared': True},
+        ]
+        consultation, = auth_client.get(URL).get_json()['data']['consultations']
+        assert 'statementFeatured' not in consultation
+        assert consultation['recognitionSlug'] == conversation.slug
+        assert auth_client.put(url, json={'action': 'revoke', 'selectionId': card.id}).status_code == 200
+        assert RecognitionLink.query.count() == 0
+        assert visitor.get(link, headers=headers).status_code == 404
+        matches.assert_not_called()
