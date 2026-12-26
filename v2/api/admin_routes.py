@@ -47,6 +47,7 @@ from services.admin_featured import (
     FeaturedSourceUnavailable, FeaturedStatementIsMeta, FeaturedStatementNotFound,
     LastFeaturedSelectionProtected,
 )
+from services.admin_labels import DuplicateLabel, InvalidLabel, SharingUnconfirmed, all_labels
 from services.admin_catalog import (
     ConversationCreationSaveFailed, ConversationCreationUpstreamFailed,
     ConversationSlugConflict, DUPLICATE_STATEMENT_CHOICES, DuplicateSeedStatementsUnavailable,
@@ -108,6 +109,7 @@ def register_admin_routes(
     error_response: Callable,
     limiter,
     resolve_admin_catalog: Callable[[], dict],
+    require_admin_labels: Callable,
     resolve_admin_home: Callable[[], dict],
     create_admin_conversation: Callable[[dict], dict],
     grant_global_admin: Callable[[dict], dict],
@@ -201,6 +203,41 @@ def register_admin_routes(
     @bp.get('/admin')
     def get_admin_catalog():
         return _no_store(jsonify({'data': resolve_admin_catalog()}))
+
+    @bp.get('/admin/labels')
+    def get_admin_labels():
+        require_admin_labels()
+        return _no_store(jsonify({'data': {'labels': all_labels()}}))
+
+    def _label_change(command, status=200):
+        # Check the role before reading the body or looking up any label or conversation.
+        commands = require_admin_labels()
+        try:
+            label_id = command(commands)
+        except InvalidLabel:
+            return error_response('validation_failed', 'Check the label fields.', 400)
+        except DuplicateLabel:
+            return error_response('duplicate_label', 'That name is already in use.', 409)
+        except SharingUnconfirmed:
+            return error_response('confirm_sharing', 'Confirm sharing this label.', 409)
+        return _no_store(jsonify({'data': {'labelId': label_id, 'catalog': resolve_admin_catalog()}})), status
+
+    @bp.post('/admin/labels')
+    def post_admin_label():
+        return _label_change(lambda commands: commands.save(request.get_json(silent=True)), 201)
+
+    @bp.put('/admin/labels/<int:label_id>')
+    def put_admin_label(label_id: int):
+        return _label_change(lambda commands: commands.save(request.get_json(silent=True), label_id))
+
+    @bp.delete('/admin/labels/<int:label_id>')
+    def delete_admin_label(label_id: int):
+        return _label_change(lambda commands: commands.delete(label_id))
+
+    @bp.put('/admin/conversations/<int:conversation_id>/labels')
+    def put_admin_conversation_labels(conversation_id: int):
+        return _label_change(lambda commands: commands.replace(
+            conversation_id, request.get_json(silent=True)))
 
     @bp.get('/admin/home')
     def get_admin_home():

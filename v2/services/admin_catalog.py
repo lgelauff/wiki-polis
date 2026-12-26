@@ -25,7 +25,7 @@ def conversation_status(conversation) -> str:
 def build_admin_catalog(
     *, conversations, global_admins, phase_routes: dict,
     managed_creation: bool, self_link: str, conversation_link, configured_admins=(),
-    actor_id: int | None = None,
+    actor_id: int | None = None, labels: list, labels_by_id: dict,
 ) -> dict:
     """The site admin dashboard's data.
 
@@ -48,7 +48,9 @@ def build_admin_catalog(
     configured = list(dict.fromkeys(name for name in configured_admins if name))
 
     return {
+        'labels': labels,
         'conversations': [{
+            **labels_by_id[row.id],
             'id': row.id,
             'slug': row.slug,
             'title': row.title,
@@ -104,7 +106,7 @@ def home_conversations_to_count(roles) -> list:
 
 def build_admin_home(
     *, roles, open_flags: dict, pending_statements: dict, site_admin: bool, self_link: str,
-    conversation_link, site_admin_link: str,
+    conversation_link, site_admin_link: str, labels_by_id: dict,
 ) -> dict:
     """The Admin home (#538): the consultations the caller holds a role in, and nothing else.
 
@@ -129,6 +131,7 @@ def build_admin_home(
     )
     return {
         'conversations': [{
+            **labels_by_id[conversation.id],
             'id': conversation.id,
             'title': conversation.title,
             'role': _HOME_ROLE_LABELS[role],

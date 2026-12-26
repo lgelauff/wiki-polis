@@ -19,7 +19,7 @@ def build_admin_lifecycle(
     transition: dict | None, schedule: dict, counts: dict,
     publication_readiness: dict, statistics: dict,
     identity_reveal: dict | None, phase6_setup: dict | None,
-    can_organize: bool, can_administer: bool, links: dict,
+    can_organize: bool, can_administer: bool, links: dict, labels: dict,
 ) -> dict:
     if conversation.closed_at:
         status = 'closed'
@@ -74,6 +74,7 @@ def build_admin_lifecycle(
         }
 
     return {
+        **labels,
         'conversation': {
             'id': conversation.id,
             'slug': conversation.slug,
