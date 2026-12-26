@@ -35,7 +35,7 @@ def test_deploy_script_prunes_refs_and_has_no_obsolete_component_warning():
 
 def test_deploy_script_gives_the_spa_build_pod_enough_memory():
     source = DEPLOY_SCRIPT.read_text(encoding='utf-8')
-    assert '--mem 2Gi node20 shell' in source
+    assert '--mem 2Gi node22 shell' in source
 
 
 def test_deploy_script_restarts_itself_once_when_the_checkout_changed_it():
@@ -346,8 +346,6 @@ def test_deploy_script_builds_the_spa_with_build_spa_sh_on_both_paths():
     assert 'bash ~/wiki-polis/v2/bin/build-spa.sh' in source
     assert '"$HOME/wiki-polis/v2/bin/build-spa.sh"' in source
     assert 'npm ci' not in source.replace('`npm ci`', '')
-    # node20 stays until a node22 Toolforge image is confirmed (#536 part a).
-    assert '--mem 2Gi node20 shell' in source
 
 
 # --- A whole deploy.sh run against fakes (no network, no Toolforge, no real pip) ---
