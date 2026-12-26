@@ -141,6 +141,12 @@ function ConversationChips({conversation}: {conversation: ConversationCard}) {
   return chips.length > 0 ? <div className="conv-chips">{chips}</div> : null;
 }
 
+// A missing catalogue returns a bare message key. Keep each destination
+// distinguishable by its visible title even in that fallback state.
+function withTitle(title: string, label: string) {
+  return label.includes(title) ? label : title;
+}
+
 type JoinedState = 'needs_attention' | 'caught_up' | 'inactive' | 'archived';
 
 /** Each combination is one message so translators can move the action,
@@ -188,7 +194,7 @@ function JoinedSection({
               <div className="conv-card-main">
                 <div className="conv-card-left conv-card-left--col">
                   <div className="conv-card-title-row">
-                    <h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={joinedAriaLabel(msg, conversation, state)}>{conversation.title}</InternalLink></h3>
+                    <h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={withTitle(conversation.title, joinedAriaLabel(msg, conversation, state))}>{conversation.title}</InternalLink></h3>
                     {conversation.pseudonym && <span className="conv-card-badge" aria-hidden="true">{conversation.pseudonym}</span>}
                     {state === 'caught_up' && <span className="conv-card-badge conv-card-badge--muted">{msg('home-card-badge-caught-up')}</span>}
                     {state === 'inactive' && <span className="conv-card-badge conv-card-badge--muted">{conversation.status === 'paused' ? msg('home-card-badge-paused') : msg('home-card-badge-waiting')}</span>}
@@ -256,7 +262,7 @@ function AvailableSection({
             <div className="conv-card conv-card--phase conv-card--outputs">
               <div className="conv-card-main">
                 <div className="conv-card-left conv-card-left--col">
-                  <div className="conv-card-title-row"><h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={msg('home-card-join-aria', conversation.title)}>{conversation.title}</InternalLink></h3></div>
+                  <div className="conv-card-title-row"><h3 className="conv-card-title"><InternalLink href={conversation.links.self} aria-label={withTitle(conversation.title, msg('home-card-join-aria', conversation.title))}>{conversation.title}</InternalLink></h3></div>
                   <InputTimeline phases={conversation.phases} />
                 </div>
                 <span className="conv-card-action" aria-hidden="true">{msg('home-action-join')}</span>
@@ -289,11 +295,11 @@ function ModeratingSection({conversations}: {conversations: ConversationCard[]})
             <div className="conv-card conv-card--split">
               <div className="conv-card-left">
                 <span className={`conv-dot ${conversation.status === 'archived' ? 'conv-dot--closed' : 'conv-dot--active'}`} aria-hidden="true" />
-                <h3 className="conv-card-title-wrap"><InternalLink href={conversation.links.self} className="conv-card-title" aria-label={msg('home-card-view-aria', conversation.title)}>{conversation.title}</InternalLink></h3>
+                <h3 className="conv-card-title-wrap"><InternalLink href={conversation.links.self} className="conv-card-title" aria-label={withTitle(conversation.title, msg('home-card-view-aria', conversation.title))}>{conversation.title}</InternalLink></h3>
                 {conversation.status === 'archived' && <span className="conv-card-badge">{msg('home-card-badge-closed')}</span>}
               </div>
               <span className="conv-card-divider" aria-hidden="true" />
-              <InternalLink href={conversation.links.admin} className="admin-action-btn" aria-label={msg('home-card-admin-aria', conversation.title)}>{msg('home-action-admin')}</InternalLink>
+              <InternalLink href={conversation.links.admin} className="admin-action-btn" aria-label={withTitle(conversation.title, msg('home-card-admin-aria', conversation.title))}>{msg('home-action-admin')}</InternalLink>
             </div>
           </li>)}
         </ul>
@@ -340,7 +346,7 @@ function AnonymousLane({
         </div>
         <ul className="conv-list">
           {conversations.map((conversation) => <li key={conversation.slug}>
-            <InternalLink href={conversation.links.self} className="conv-card" aria-label={msg('home-card-view-aria', conversation.title)}>
+            <InternalLink href={conversation.links.self} className="conv-card" aria-label={withTitle(conversation.title, msg('home-card-view-aria', conversation.title))}>
               <div className="conv-card-left">
                 <span className="conv-dot conv-dot--available" aria-hidden="true" />
                 <h3 className="conv-card-title">{conversation.title}</h3>
