@@ -76,3 +76,18 @@ test.each([
   renderAt(route);
   expectConductLink((await screen.findByRole('heading', {name: heading})).parentElement!);
 });
+
+test('the draft separates planned retention, report history and revocable sharing', async () => {
+  renderAt('/privacy');
+  const retention = await screen.findByText(/37 days after the final report is first published/);
+  expect(retention).toHaveTextContent('The link is currently kept.');
+  expect(retention).toHaveTextContent('current 60-day period');
+  const history = screen.getByText(/earlier dated versions remain available/);
+  expect(history).toHaveTextContent('Only organizers and site administrators');
+  expect(history).toHaveTextContent('Stored copies omit your personal answer markers');
+  const link = screen.getByText(/create an unlisted link/);
+  expect(link).toHaveTextContent('You must confirm each action');
+  expect(link).toHaveTextContent('Copies others made may remain.');
+  expect(screen.getByText(/The separate link to a featured statement can be revoked/))
+    .toHaveTextContent('that choice is permanent');
+});
