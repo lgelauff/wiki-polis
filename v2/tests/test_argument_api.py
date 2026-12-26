@@ -420,23 +420,6 @@ def test_content_flag_api_requires_explanation_for_other(
     assert ContentFlag.query.count() == 0
 
 
-def test_content_flag_api_validates_statement_target(
-    auth_client, participant,
-):
-    _argument_fixture(participant)
-    with patch('app._statement_text_map', return_value={73: 'Known statement'}):
-        response = auth_client.post(
-            '/api/v1/conversations/argument-api/flags',
-            json={
-                'contentType': 'statement', 'targetId': 73,
-                'category': 'privacy',
-            },
-        )
-
-    assert response.status_code == 201
-    assert ContentFlag.query.one().statement_tid == 73
-
-
 def test_unclear_statement_flag_does_not_depend_on_or_change_a_vote(auth_client, participant):
     from db import StatementPassSignal
 
@@ -469,3 +452,20 @@ def test_unclear_statement_reason_cannot_flag_an_argument(auth_client, participa
     )
     assert response.status_code == 400
     assert ContentFlag.query.count() == 0
+
+
+def test_content_flag_api_validates_statement_target(
+    auth_client, participant,
+):
+    _argument_fixture(participant)
+    with patch('app._statement_text_map', return_value={73: 'Known statement'}):
+        response = auth_client.post(
+            '/api/v1/conversations/argument-api/flags',
+            json={
+                'contentType': 'statement', 'targetId': 73,
+                'category': 'privacy',
+            },
+        )
+
+    assert response.status_code == 201
+    assert ContentFlag.query.one().statement_tid == 73
