@@ -895,20 +895,30 @@ succeeded, that repeated visits reuse the verdict, and that eligible accounts ar
 checked again on the next UTC day. If production has no evidence yet, defer the
 migration. A successful test on an empty database only verifies the schema change.
 
-Use read-only queries on the intended database. These checks return no account
-identifiers, policy names or individual decisions.
+Run the read-only preflight from the reviewed checkout **before** upgrading,
+on a Python 3.13 Toolforge job or debug shell for the intended tool with its
+`DATABASE_URL` injected. Check the target privately first, particularly if
+the web worker reads a separate mounted database secret. Do not copy
+credentials to the command line.
 
-```sql
-SELECT COUNT(checked_at) AS completed_checks, MAX(checked_at) AS latest_check
-FROM eligibility_verdicts
-WHERE verdict IN ('eligible', 'not_eligible', 'indeterminate');
-
-SELECT COUNT(*) AS legacy_rows
-FROM participations
-WHERE eligibility_status IS NOT NULL
-   OR eligibility_checked_at IS NOT NULL
-   OR eligibility_detail IS NOT NULL;
+```bash
+cd ~/wiki-polis/v2
+~/www/python/venv/bin/python -m tools.eligibility_preflight
 ```
+
+The command opens a read-only transaction on ToolsDB without starting Flask.
+For local testing it also accepts an absolute URL for an existing SQLite file
+and opens it read-only. It prints only the number of legacy rows with data
+and the number of stored verdicts with a valid answer and check timestamp.
+One verdict can represent many live checks. See
+[measuring canivote replies](guide_logging.md#measuring-inconclusive-canivote-replies-409)
+for the actual call counts.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Legacy fields are empty and at least one completed verdict exists. Production verification and a backup are still required. |
+| 1 | Stop. Legacy fields contain data or there is no evidence of a completed verdict. |
+| 2 | Stop. Check configuration, permissions and the expected pre-upgrade schema, including whether this revision already ran. |
 
 If `legacy_rows` is nonzero, stop. The upgrade refuses to remove any of the three
 fields, including when a JSON field contains a stored `null`. Have the data owner
