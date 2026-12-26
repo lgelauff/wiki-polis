@@ -176,6 +176,14 @@ After every vote, a three-card triad appears below the statement. The three opti
 2. **Move on** — proceed immediately to the next statement.
 3. **Propose a new statement** — open a blank composer to submit an entirely new statement. Subject to unlock condition and per-participant quota (see below). May move to a different location in a future iteration.
 
+#### Explore packs
+
+Each ten first responses form a pack. A pass counts. An automatic vote on a statement you wrote does not. The order follows the statements you actually answered, including any switch between mixed and grouped order. When there are no more cards, a shorter pack finishes too. Later arrivals start a fresh pack.
+
+At each checkpoint you can continue, finish the deck or review those responses. The review is read-only. You can still change an answer from the card or “Your responses”. Your answer keeps its original place in its pack. Intermediate results let you compare each pack with others once Explore voting ends, under the [results access rules](spec_results-access.md). Both views require a trusted participant binding and access to Polis Postgres.
+
+The audit trail records when a participant completes a pack (`explore.pack_completed`, with its starting offset and size), first reviews it (`explore.pack_review`) and first opens its comparison (`explore.pack_results`). Each event identifies the consultation, participant and pack number. The answers and their order remain in Polis.
+
 #### Propose new statement — unlock and quota rules
 
 "Propose a new statement" is locked until the participant has seen enough of the existing statement pool. The unlock threshold is:

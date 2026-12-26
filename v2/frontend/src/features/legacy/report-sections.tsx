@@ -11,9 +11,12 @@ import {listOf} from './conversation-read-pages';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
 import {ReportExplanation} from './report-explanation';
 import {FlowCard, SMALL_MOVE} from './report-flows';
-import {percentMidpoint, rankClearMajority, voteBarWidths} from './statement-rankings';
+import {percentMidpoint, rankClearMajority} from './statement-rankings';
+import {LegacyVoteBar} from './vote-bar';
 import {wordDiff} from './text-diff';
 import {statementNumber} from '../../statement-number';
+
+export {LegacyVoteBar};
 
 type Report = components['schemas']['ResultsReport'];
 type Statement = components['schemas']['ResultsStatement'];
@@ -125,35 +128,6 @@ function ShiftNumber({statement}: {statement: Statement}) {
     <span aria-hidden="true">{formatSignedCount(locale, shift)}</span>
     <span className="sr-only">{label}</span>
   </span>;
-}
-
-/** A tally as the server sends it: withheld below `floor` responses, and without counts in
- *  the public view (#233). Percentages are whole numbers, rounded by the server; in a
- *  report preview they are bands, and the bar is drawn from their middles. Inside the
- *  bar only the larger of agree and disagree is labelled; the line under it gives all three. */
-export function LegacyVoteBar({tally, floor}: {tally: Tally; floor: number}) {
-  const {percentages, counts} = tally;
-  const msg = useMessage();
-  const percentage = useReportedPercentFormat();
-  const participantCount = useParticipantCountFormat();
-  if (!percentages) return <span className="p6-bar-label muted">{msg('results-tally-few', floor)}</span>;
-  const widths = voteBarWidths(percentages);
-  const [agree, pass, disagree] = [percentage(percentages.agree), percentage(percentages.pass), percentage(percentages.disagree)];
-  // Before the final report a preview carries the number of responses as a range.
-  const label = !counts ? msg('report-bar-shares-no-count', agree, disagree, pass)
-    : typeof counts.voters === 'number' ? msg('report-bar-shares', agree, disagree, pass, counts.voters)
-    : msg('report-bar-shares-range', agree, disagree, pass, participantCount(counts.voters));
-  const title = msg('report-bar-title', agree, disagree, pass);
-  const larger = widths.agree >= widths.disagree ? 'agree' : 'disagree';
-  const inside = (side: 'agree' | 'disagree') => side === larger && widths[side] >= 12 ? (side === 'agree' ? agree : disagree) : null;
-  return <>
-    <div className="p6-vote-bar" title={title}>
-      <div className="p6-bar-agree" style={{width: `${widths.agree}%`}}><span aria-hidden="true">{inside('agree')}</span></div>
-      <div className="p6-bar-pass" style={{width: `${widths.pass}%`}} />
-      <div className="p6-bar-disagree" style={{width: `${widths.disagree}%`}}><span aria-hidden="true">{inside('disagree')}</span></div>
-    </div>
-    <span className="p6-bar-label">{label}</span>
-  </>;
 }
 
 /** The phases that ran, as pills in route order, each with its dates and the counts that

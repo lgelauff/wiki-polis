@@ -215,6 +215,7 @@ ROUTE_ACCESS = {
     ('GET', f'{_PART}/identity-reveal'): PARTICIPANT,
     ('POST', f'{_PART}/identity-reveal'): PARTICIPANT,
     ('GET', f'{_PART}/explore'): PARTICIPANT,
+    ('POST', f'{_PART}/explore/packs'): PARTICIPANT,
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): PARTICIPANT,
     ('POST', f'{_PART}/statements'): PARTICIPANT,
     ('POST', f'{_PART}/statement-checks/<criterion>'): PARTICIPANT,
@@ -238,6 +239,7 @@ ACCESS_LOST_READS = frozenset({
     ('GET', f'{_PART}/outputs/<output_key>'),
     ('GET', f'{_PART}/identity-reveal'),
     ('GET', f'{_PART}/explore'),
+    ('POST', f'{_PART}/explore/packs'),  # A read. POST records the first opening.
     ('GET', f'{_PART}/arguments'),
     ('GET', f'{_PART}/informed-voting'),
 })
@@ -312,6 +314,7 @@ BODIES = {
     ('POST', f'{_PART}/flags'): {'contentType': 'statement', 'targetId': 1, 'category': 'other'},
     ('PUT', f'{_PART}/statements/<int:statement_id>/vote'): {'choice': 'agree'},
     ('POST', f'{_PART}/statements'): {'text': 'A statement.'},
+    ('POST', f'{_PART}/explore/packs'): {'number': 1, 'compare': False},
     ('POST', f'{_PART}/statement-checks/<criterion>'): {'text': 'A statement.'},
 }
 # Writes that take no body.

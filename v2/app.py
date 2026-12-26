@@ -54,7 +54,7 @@ from polis_admin import (PolisParticipantClient, PolisParticipantError,
                          polis_server_config_error)
 from http_pool import session as polis_http
 from seed_csv import (MAX_ROWS, MAX_TEXT_CHARS, strip_formula_prefixes)
-from services import similar_statements, statement_checks
+from services import explore_packs, similar_statements, statement_checks
 from services import moderation_log
 from services.featured_visibility import visible_featured
 from services.featured_correction import (
@@ -3523,6 +3523,12 @@ def _explore_api_payload(slug: str, include_answers: bool = False) -> dict:
         _save_explore_gateway_state(conv, gateway, states)
 
 
+def _pack_review_available() -> bool:
+    # Without a trusted binding there is no safe way to read a person's answers.
+    return bool(current_app.config.get('PARTICIAPI_SUB_SECRET')
+                and current_app.config.get('POLIS_DATABASE_URL'))
+
+
 def _explore_vote_api_payload(
     slug: str, statement_id: int, choice: str, pass_reason: str | None,
 ) -> dict:
@@ -3530,8 +3536,11 @@ def _explore_vote_api_payload(
     require_practice_consent(conv, participation)
     gateway, states = _explore_gateway(conv, participant)
     try:
-        statements, _ = gateway.read(conv.polis_id)
+        statements, upstream = gateway.read(conv.polis_id)
         known_ids = {item['id'] for item in normalise_statements(statements)}
+        voted = {int(tid) for tid in upstream.get('votes', [])}
+        authored = {int(tid) for tid in upstream.get('statements', [])}
+        first_answer = statement_id not in voted | authored
         if statement_id not in known_ids:
             abort(404, description='Statement not found in this conversation.')
         gateway.vote(conv.polis_id, statement_id, POLIS_VALUES[choice])
@@ -3542,10 +3551,18 @@ def _explore_vote_api_payload(
             choice=choice,
             pass_reason=pass_reason,
         )
+        pack = None
+        if first_answer:
+            pack = explore_packs.complete(
+                participation, previous=len(voted - authored),
+                remaining=len(known_ids - voted - authored - {statement_id}),
+            )
         _touch_last_engagement(participation)
         db.session.commit()
-        _remember_explore_answer(conv, statement_id)
+        if first_answer:
+            _remember_explore_answer(conv, statement_id)
         return {
+            **({'pack': {**pack, 'reviewable': _pack_review_available()}} if pack else {}),
             'statementId': statement_id,
             'choice': choice,
             'passReason': stored_pass_reason,
@@ -4654,15 +4671,49 @@ def _build_results_report_payload(
     )
 
 
-def _intermediate_results_api_payload(slug: str) -> dict:
+def _require_intermediate_results_context(slug: str):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
     _check_conversation_access(conv, participant, allow_access_lost_read=True)
-    _require_results_participation(conv, participant)
+    participation = _require_results_participation(conv, participant)
     if not _intermediate_results_available(conv, _report_phase_timeline(conv)):
         abort(409, description='Intermediate results are available from the end of Explore until close.')
+    return conv, participant, participation
+
+
+def _explore_pack_api_payload(slug: str, number: int, compare: bool) -> dict:
+    # #568 supersedes #505's original live results. The only path to a tally
+    # requires the same ended round and joined reader as Intermediate results.
+    if compare:
+        conv, participant, participation = _require_intermediate_results_context(slug)
+    else:
+        conv, participant, participation = _require_explore_api_context(
+            slug, allow_banned_read=True, allow_access_lost_read=True,
+        )
+    pack = explore_packs.completed_pack(participation, number)
+    if pack is None:
+        abort(404, description='Pack not found.')
+    client = _polis_server_client()
+    rows = client.get_own_explore_pack(
+        conv.polis_id, _progress_subject(participant, conv), **pack,
+    )
+    if rows is None:
+        abort(503, description='Your answers are temporarily unavailable.')
+    counts = None
+    if compare:
+        tids = [row['tid'] for row in rows if not row['is_meta']]
+        counts = client.get_round_vote_counts(conv.polis_id, tids)
+        if counts is None:
+            abort(503, description='Results are temporarily unavailable.')
+    review = explore_packs.review(rows, corrections(db.session, conv.id), counts=counts)
+    explore_packs.opened(participation, number, compare=compare)
+    return review
+
+
+def _intermediate_results_api_payload(slug: str) -> dict:
+    conv, _, participation = _require_intermediate_results_context(slug)
     results, polis_stats = _load_intermediate_results(conv)
-    return build_intermediate_results(
+    data = build_intermediate_results(
         conversation=conv,
         results=results,
         polis_stats=polis_stats,
@@ -4670,6 +4721,9 @@ def _intermediate_results_api_payload(slug: str) -> dict:
         conversation_link=_path_conversation(slug),
         about_link=_path_conversation(slug, page='about'),
     )
+    if _pack_review_available():
+        data['packs'] = explore_packs.completed_numbers(participation)
+    return data
 
 
 def _argument_mapping_api_payload(slug: str) -> dict:
@@ -9573,6 +9627,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         access_code_entry_limits=_access_code_entry_limits,
         resolve_pseudonym_suggestions=_pseudonym_suggestions_api_payload,
         resolve_explore_state=_explore_api_payload,
+        open_explore_pack=_explore_pack_api_payload,
         resolve_argument_mapping=_argument_mapping_api_payload,
         resolve_informed_voting=_informed_voting_api_payload,
         submit_informed_vote=_informed_vote_api_payload,

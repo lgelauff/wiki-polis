@@ -106,3 +106,32 @@ test('every percentage is a band, written by one message with both edges', async
     expect(node).not.toHaveAttribute('aria-label');
   }
 });
+
+test('completed packs open on demand with banded comparisons and the reporting floor', async () => {
+  const opens: unknown[] = [];
+  server.use(http.post(new URL('/api/v1/conversations/community-strategy/explore/packs', globalThis.location.origin).toString(),
+    async ({request}) => {
+      opens.push(await request.json());
+      return HttpResponse.json({data: {floor: 10, answers: [
+        {text: 'One', choice: 'agree', tally: {
+          belowFloor: false, counts: {agree: null, pass: null, disagree: null, voters: {lower: 10, upper: 14}},
+          percentages: {agree: {lower: 50, upper: 60}, pass: {lower: 30, upper: 40}, disagree: {lower: 10, upper: 20}},
+        }},
+        {text: 'Two', choice: 'pass', tally: {belowFloor: true, percentages: null, counts: null}},
+        {text: 'Three', choice: 'disagree'},
+      ]}});
+    }));
+  renderAsQqx();
+  renderResults(results({packs: [1, 2]}));
+  await openResultsTab('(conv-tab-results)');
+  const second = await screen.findByRole('button', {name: '(conv-pack-number: 2)'});
+  expect(opens).toEqual([]);
+  fireEvent.click(second);
+  const table = await screen.findByRole('table', {name: '(conv-pack-number: 2)'});
+  expect(opens).toEqual([{number: 2, compare: true}]);
+  expect(table).toHaveTextContent('(conv-pack-everyone)');
+  expect(table).toHaveTextContent('(report-bar-shares-range: (results-percent-band: 50%, 60%)');
+  expect(table).toHaveTextContent('(results-tally-few: 10)');
+  expect(table).toHaveTextContent('(conv-pack-meta)');
+  expect(table.querySelector('button')).toBeNull();
+});

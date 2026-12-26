@@ -12,6 +12,7 @@ import {
   sessionQuery,
 } from '../../api/queries';
 import {NavigationRedirect} from './external-redirect';
+import {PackCheckpoint} from './explore-packs';
 import {ExploreAnswerReview, VoteChoices, voteErrorCopy} from './explore-answers';
 import {LegacyArgumentMappingPanel} from './argument-mapping-panel';
 import {LegacyInformedVotingPanel} from './informed-voting-panel';
@@ -374,8 +375,9 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
  *  middle one filled and focused. Before the first vote there is no row. When every
  *  statement is answered, only Propose is left. The side buttons carry their full names
  *  and wrap inside the button on a narrow phone. */
-function NextStepRow({allDone, thresholdUnlocked, closed, canPropose, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
+function NextStepRow({allDone, nextLabel, thresholdUnlocked, closed, canPropose, votesUntilUnlock, canSuggest, onSuggest, onNext, onNew}: {
   allDone: boolean;
+  nextLabel: string;
   thresholdUnlocked: boolean;
   /** The organizer closed new statements by hand (#304 part a); rewording stays open. */
   closed: boolean;
@@ -404,7 +406,7 @@ function NextStepRow({allDone, thresholdUnlocked, closed, canPropose, votesUntil
           <span>{msg('conv-triad-suggest-title')}</span>
         </button>}
         {!allDone && <button type="button" className="v2-next-btn v2-next-btn--primary" id="triad-next" aria-disabled={!onNext} onClick={onNext}>
-          <span>{msg('conv-triad-next-title')}</span>
+          <span>{nextLabel}</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
         </button>}
         {canPropose
@@ -427,6 +429,9 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   const order = useHelpPreference('groupRewordings', csrfToken);
   const original = data.currentStatement?.originalStatement;
   const [storedReceipt, setReceipt] = useState<components['schemas']['ExploreVoteReceipt'] | null>(null);
+  // The checkpoint belongs to this card even after correcting a misclick.
+  const [pack, setPack] = useState<components['schemas']['ExplorePack']>();
+  const [reviewingPack, setReviewingPack] = useState(false);
   const [recordedVoteFor, setRecordedVoteFor] = useState<number | null>(null);
   const [composer, setComposer] = useState<ComposerMode>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -462,6 +467,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     onSuccess: (nextReceipt) => {
       voteGuard.current.shownAt = null;
       setReceipt(nextReceipt);
+      if (nextReceipt.pack) setPack(nextReceipt.pack);
       setRecordedVoteFor(nextReceipt.statementId);
     },
   });
@@ -505,6 +511,8 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
     setComposer(null);
     setSubmitted(false);
     setRecordedVoteFor(null);
+    setPack(undefined);
+    setReviewingPack(false);
   }
   const allDone = data.progress.allDone && receipt === null;
   const completed = Math.min(
@@ -532,15 +540,19 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
   // left, the focus goes to what is left in the row: Propose, or the text that says why it is
   // locked, rather than falling to the page when Next statement goes away.
   useEffect(() => {
-    if (composer || submitted) return;
+    if (composer || submitted || pack) return;
     if (receipt) {
       document.getElementById('triad-next')?.focus();
     } else if (allDone && movedOn.current) {
       movedOn.current = false;
       (document.getElementById('triad-newstmt') ?? document.getElementById('triad-newstmt-locked'))?.focus();
     }
-  }, [allDone, composer, receipt, submitted]);
+  }, [allDone, composer, pack, receipt, submitted]);
   const rowShown = !composer && !submitted && (receipt !== null || allDone);
+  const checkpoint = receipt && rowShown ? pack : undefined;
+  const reading = Boolean(checkpoint && reviewingPack);
+  const nextLabel = !checkpoint ? msg('conv-triad-next-title')
+    : checkpoint.next ? msg('conv-pack-next', checkpoint.next) : msg('conv-pack-finish');
   return (
     <div className="voting-col">
       <div id="particiapi-client" aria-busy={loadingNext}>
@@ -549,7 +561,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
           {original !== undefined && <>{msg('conv-vote-rewording')}. </>}
           {data.currentStatement?.text}
         </p>
-        {!allDone && data.currentStatement && (
+        {!reading && !allDone && data.currentStatement && (
           <StatementCard text={data.currentStatement.text} isMeta={data.currentStatement.isMeta}
             flag={<LegacyContentFlag slug={slug} target={{contentType: 'statement', targetId: data.currentStatement.id}} csrfToken={csrfToken} corner />}>
             {/* The response takes the vote buttons' place (#503), which keep their height
@@ -576,13 +588,17 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
           </StatementCard>
         )}
 
-        {rowShown && <HelpCard feature={tip} csrfToken={csrfToken}
+        {checkpoint && <PackCheckpoint slug={slug} csrfToken={csrfToken} pack={checkpoint}
+          reviewing={reading} onReview={setReviewingPack} />}
+        {reading && <button type="button" className="propose-next-btn" disabled={loadingNext || order.saving}
+          onClick={next}>{nextLabel}</button>}
+        {rowShown && !reading && <HelpCard feature={checkpoint ? undefined : tip} csrfToken={csrfToken}
           pointer={allDone ? 'middle' : tip === 'proposeTip' ? 'end' : tip === 'rewordTip' ? 'start' : 'middle'}>
-          <NextStepRow allDone={allDone} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed}
+          <NextStepRow allDone={allDone} nextLabel={nextLabel} thresholdUnlocked={thresholdUnlocked} closed={data.newStatement.closed}
             canPropose={canPropose} votesUntilUnlock={votesUntilUnlock} canSuggest={canSuggest}
             onSuggest={() => setComposer('suggest')} onNext={order.saving ? undefined : () => void next()} onNew={() => setComposer('new')} />
         </HelpCard>}
-        {rowShown && receipt && !accessLost && (
+        {rowShown && !reading && receipt && !accessLost && (
           <UnclearStatementFlag key={receipt.statementId} slug={slug} statementId={receipt.statementId}
             csrfToken={csrfToken} disabled={loadingNext} />
         )}
@@ -609,7 +625,7 @@ function ExplorePanel({slug, csrfToken, accessLost}: {slug: string; csrfToken: s
         {vote.error && <div id="conv-error" role="alert"><p className="muted">{voteErrorCopy(msg, vote.error)}</p></div>}
         {nextFailed !== false && <div id="conv-next-error" role="alert"><p className="muted">{maintenanceCopy(msg, nextFailed) ?? msg('conv-unavailable-body')}</p></div>}
       </div>
-      {data.progress.completed > 0 && (
+      {!reading && data.progress.completed > 0 && (
         <ExploreAnswerReview key={statementId ?? 'done'} slug={slug} csrfToken={csrfToken}
           currentId={statementId} canChange={!accessLost && data.capabilities.vote}
           busy={loadingNext || vote.isPending} />
@@ -689,7 +705,7 @@ function WorkspaceBody({data, csrfToken, routeTab}: {data: Workspace; csrfToken:
         <>
           {data.practiceConsent && <PracticeConsent slug={data.slug} prompt={data.practiceConsent} csrfToken={csrfToken} />}
           {data.tabs.length > 1 && <div className="tab-bar" role="tablist" onKeyDown={keyDown}>{data.tabs.map((tab, index) => <button key={tab.key} ref={(element) => { tabRefs.current[index] = element; }} id={`tab-btn-${tab.key}`} className={`tab-btn${activeTab === tab.key ? ' tab-btn--active' : ''}`} role="tab" data-tab={`tab-${tab.key}`} aria-controls={`tab-${tab.key}`} aria-selected={activeTab === tab.key} tabIndex={activeTab === tab.key ? 0 : -1} onClick={() => setActiveTab(tab.key)}><TabSymbol tab={tab.key} />{tabLabel(msg, tab.key, tab.label)}</button>)}</div>}
-          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
+          {data.tabs.map((tab) => <div key={tab.key} id={`tab-${tab.key}`} className={`tab-panel${tab.key === 'arguments' ? ' arguments-tab' : ''}${activeTab === tab.key ? ' tab-panel--active' : ' tab-panel--hidden'}`} role="tabpanel" aria-labelledby={`tab-btn-${tab.key}`}>{activeTab === tab.key && (tab.key === 'vote' ? <ExplorePanel slug={data.slug} csrfToken={csrfToken} accessLost={Boolean(data.accessLost)} /> : tab.key === 'results' ? <LegacyIntermediateResultsPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'arguments' ? <LegacyArgumentMappingPanel slug={data.slug} csrfToken={csrfToken} /> : tab.key === 'informed-voting' ? <LegacyInformedVotingPanel workspace={data} csrfToken={csrfToken} /> : tab.key === 'p6-results' ? <LegacyPreliminaryResultsPanel slug={data.slug} /> : <div className="landing-section"><p className="muted">{tabLabel(msg, tab.key, tab.label)}</p></div>)}</div>)}
         </>
       )}
       {data.outroHtml && <div className="outro-text" dangerouslySetInnerHTML={{__html: data.outroHtml}} />}
