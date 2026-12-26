@@ -5,8 +5,8 @@ from collections.abc import Callable
 
 from sqlalchemy.orm import joinedload
 
-from db import Argument, FeaturedStatement, Participation, db
 from services.featured_visibility import visible_featured
+from db import Argument, FeaturedStatement, Participation, db
 
 
 # Polis stores an agree as -1 and a disagree as 1 (a pass is 0). Any other value is
