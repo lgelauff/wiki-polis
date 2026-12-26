@@ -9357,6 +9357,24 @@ def create_app(test_config: dict | None = None) -> Flask:
             raise click.ClickException(str(exc)) from exc
         click.echo(f'{wiki}: ' + ('approved' if reminder_wikis.is_approved(wiki) else 'disabled'))
 
+    @app.cli.command('identity-continuity')
+    @click.pass_context
+    def identity_continuity_cmd(ctx):
+        """Check existing legacy and proposed subject bindings. Counts only, no writes."""
+        from services.identity_continuity import continuity_inventory
+
+        if not app.config.get('PARTICIAPI_SUB_SECRET'):
+            raise click.ClickException('Trusted subject binding is not configured.')
+        try:
+            counts = continuity_inventory(
+                polis=_polis_server_client(), derive=_derive_xid, subject=_conversation_subject)
+        except Exception:
+            # Even driver and validation exceptions can contain bound identifiers.
+            raise click.ClickException('Continuity check unavailable. No counts returned.') from None
+        click.echo(json.dumps(counts, sort_keys=True))
+        if counts['blockers']:
+            ctx.exit(1)
+
     @app.cli.command('identity-inventory')
     @click.option('--days', type=click.IntRange(1, 36500), required=True,
                   help='Count links for consultations closed at least this many days ago.')

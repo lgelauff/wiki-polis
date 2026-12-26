@@ -453,6 +453,39 @@ _OWN_ROUNDS_SQL = """
     )
 """
 
+# Continuity preflight (#96). Never request a session, create a uid, or send
+# a uid/pid across the database boundary. Keep repeats in the input distinct.
+_CONTINUITY_SQL = """
+    WITH req AS (
+        SELECT * FROM UNNEST(%s::text[], %s::text[], %s::text[])
+        WITH ORDINALITY AS r(zinvite, previous, proposed, n)
+    ), bindings AS (
+        SELECT u.subject, u.uid FROM particiapi_users u
+        JOIN particiapi_issuers i ON i.issid = u.issid AND i.issuer = %s
+    ), checked AS (
+        SELECT r.n, CASE
+            WHEN COUNT(DISTINCT z.zid) <> 1 THEN 'ambiguous_round'
+            WHEN COUNT(old.uid) = 0 THEN 'missing_current'
+            WHEN COUNT(proposed.uid) = 0 THEN 'missing_alias'
+            WHEN COUNT(DISTINCT old.uid) <> 1 OR COUNT(DISTINCT proposed.uid) <> 1
+                OR MIN(old.uid) <> MIN(proposed.uid) THEN 'conflicting_identity'
+            WHEN COUNT(other.uid) > 0 THEN 'conflicting_identity'
+            WHEN COUNT(p.pid) = 0 THEN 'missing_participant'
+            WHEN COUNT(p.pid) <> 1 THEN 'ambiguous_binding'
+            ELSE 'verified'
+        END AS status
+        FROM req r
+        LEFT JOIN zinvites z ON z.zinvite = r.zinvite
+        LEFT JOIN bindings old ON old.subject = r.previous
+        LEFT JOIN bindings proposed ON proposed.subject = r.proposed
+        LEFT JOIN bindings other ON other.uid = old.uid AND other.subject NOT IN (r.previous, r.proposed)
+        LEFT JOIN participants p ON p.zid = z.zid AND p.uid = old.uid
+        GROUP BY r.n
+    )
+    SELECT status, COUNT(*) FROM checked GROUP BY status
+"""
+
+
 # A reaction is a deliberate response, including a pass. Ignore automatic
 # author votes. Replacements count once. No choice or participant id is read
 # into the application, only a count per requested round.
@@ -1735,6 +1768,27 @@ class PolisServerClient:
         counts: dict[int, dict[tuple[int, int], int]] = {}
         for p6_tid, explore_vote, informed_vote, people in rows:
             counts.setdefault(int(p6_tid), {})[(int(explore_vote), int(informed_vote))] = int(people)
+        return counts
+
+    def check_identity_continuity(self, pairs: list[tuple[str, str, str]]) -> dict[str, int] | None:
+        """Check already provisioned subjects using the same issuer as live reads."""
+        if (not self._db_url or not pairs
+                or any(not _SAFE_ZINVITE.fullmatch(z or '') or not old or not new or old == new
+                       for z, old, new in pairs)):
+            return None
+        rows = self._pg_query(
+            _CONTINUITY_SQL, (*map(list, zip(*pairs)), PARTICIAPI_ISSUER),
+            'identity_continuity', timeout_ms=10000, log_error_text=False,
+        )
+        if not rows:
+            return None
+        counts = dict(rows)
+        allowed = {'ambiguous_round', 'missing_current', 'missing_alias', 'conflicting_identity',
+                   'missing_participant', 'ambiguous_binding', 'verified'}
+        if (len(rows) != len(counts) or counts.keys() - allowed
+                or any(type(n) is not int or n <= 0 for n in counts.values())
+                or sum(counts.values()) != len(pairs)):
+            return None
         return counts
 
     def get_own_featured_rounds(
