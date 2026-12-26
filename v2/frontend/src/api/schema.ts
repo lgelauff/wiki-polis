@@ -3867,6 +3867,12 @@ export interface components {
             packs?: number[];
             consensus: components["schemas"]["IntermediateResultPosition"][];
             groups: components["schemas"]["IntermediateResultGroup"][];
+            /** @description Examples of opposite representative answers to the same statement in the published positions. Group numbers start at one and refer to this response only. */
+            breakingPoints: {
+                statement: string;
+                agreeGroup: number;
+                disagreeGroup: number;
+            }[];
             links: components["schemas"]["IntermediateResultsLinks"];
         };
         IntermediateResultPosition: {

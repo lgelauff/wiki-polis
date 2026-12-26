@@ -602,6 +602,7 @@ export const handlers = [
       state: 'ready',
       participantCount: 12,
       smallSample: true,
+      breakingPoints: [],
       consensus: [
         {choice: 'agree', statement: 'Shared maintenance matters.', percentage: {lower: 80, upper: 90}},
         {choice: 'disagree', statement: 'Centralize every budget.', percentage: {lower: 60, upper: 70}},

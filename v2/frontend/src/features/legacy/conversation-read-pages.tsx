@@ -8,7 +8,9 @@ import {
   conversationAboutQuery,
   conversationOutputQuery,
   moderationLogQuery,
+  sessionQuery,
 } from '../../api/queries';
+import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
 import {ResultsAccessBoundary} from '../results/results-access-boundary';
 import {InternalLink} from '../../internal-link';
@@ -228,14 +230,23 @@ function ModerationLog({slug}: {slug: string}) {
 }
 
 export function ConversationOutputPage() {
-  const msg = useMessage();
   const params = useParams();
   const slug = requiredParam('slug', params.slug);
   const key = outputKey(params.outputKey);
-  const {data} = useSuspenseQuery(conversationOutputQuery(slug, key));
+  return <ResultsAccessBoundary slug={slug} key={slug + '/' + key} conflict="join">
+    <ConversationOutput slug={slug} outputKey={key} />
+  </ResultsAccessBoundary>;
+}
+
+function ConversationOutput({slug, outputKey}: {slug: string; outputKey: OutputKey}) {
+  const msg = useMessage();
+  const {data} = useSuspenseQuery(conversationOutputQuery(slug, outputKey));
+  const {data: session} = useSuspenseQuery(sessionQuery());
   const output = data.output;
 
-  return (
+  // The detail endpoint returns 409 when the reader has not joined. Once
+  // admitted, a 409 fetching results means the round has closed meanwhile.
+  return <ResultsAccessBoundary slug={slug} conflict="intermediate">
     <LegacyShell
       title={msg('output-doc-title', outputLabel(msg, output.key, output.label), data.title)}
       headerCrumb={(
@@ -272,23 +283,26 @@ export function ConversationOutputPage() {
         </div>
 
         <div className="report-section">
-          <OutputBody slug={data.slug} output={output} />
+          <OutputBody slug={data.slug} output={output} csrfToken={session.csrfToken} />
         </div>
       </div>
     </LegacyShell>
-  );
+  </ResultsAccessBoundary>;
 }
 
-function OutputBody({slug, output}: {
+function OutputBody({slug, output, csrfToken}: {
+  csrfToken: string;
   slug: string;
   output: components['schemas']['ConversationOutputDetail'];
 }) {
   const msg = useMessage();
-  if (output.key === 'initial-clustering') return <>
-    <h2 className="report-section-heading">{msg('output-initial-clustering-heading')}</h2>
-    <p className="muted">{msg('output-initial-clustering-body')}</p>
-    <p className="report-placeholder"><em>{msg('output-initial-clustering-note')}</em></p>
-  </>;
+  if (output.key === 'initial-clustering') {
+    const heading = msg('output-initial-clustering-heading');
+    return output.ready ? <LegacyIntermediateResultsPanel slug={slug} heading={heading} csrfToken={csrfToken} /> : <>
+      <h2 className="report-section-heading">{heading}</h2>
+      <p className="report-placeholder"><em>{outputPending(msg, output.key, output.pending)}</em></p>
+    </>;
+  }
   if (output.key === 'argument-map') return <>
     <h2 className="report-section-heading">{msg('output-argument-map-heading')}</h2>
     <p className="muted">{msg('output-argument-map-body')}</p>

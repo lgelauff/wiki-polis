@@ -3413,7 +3413,7 @@
       },
       "IntermediateResults": {
         "type": "object",
-        "required": ["slug", "title", "state", "participantCount", "smallSample", "consensus", "groups", "links"],
+        "required": ["slug", "title", "state", "participantCount", "smallSample", "consensus", "groups", "breakingPoints", "links"],
         "additionalProperties": false,
         "properties": {
           "slug": {"type": "string"},
@@ -3424,6 +3424,20 @@
           "packs": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the caller's completed Explore packs, when review is available."},
           "consensus": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultPosition"}},
           "groups": {"type": "array", "items": {"$ref": "#/components/schemas/IntermediateResultGroup"}},
+          "breakingPoints": {
+            "type": "array",
+            "description": "Examples of opposite representative answers to the same statement in the published positions. Group numbers start at one and refer to this response only.",
+            "items": {
+              "type": "object",
+              "required": ["statement", "agreeGroup", "disagreeGroup"],
+              "additionalProperties": false,
+              "properties": {
+                "statement": {"type": "string"},
+                "agreeGroup": {"type": "integer", "minimum": 1},
+                "disagreeGroup": {"type": "integer", "minimum": 1}
+              }
+            }
+          },
           "links": {"$ref": "#/components/schemas/IntermediateResultsLinks"}
         }
       },

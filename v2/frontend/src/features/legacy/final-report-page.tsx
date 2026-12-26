@@ -13,6 +13,7 @@ import {useDateFormat} from '../../i18n/dates';
 import {formatCount, useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
 import {outputMethod, outputPhase, phaseLabel} from '../../i18n/server-labels';
 import {listOf} from './conversation-read-pages';
+import {GroupProfile} from './group-profile';
 import {ResultsAnswerPairs} from './results-answer-tables';
 import {SMALL_MOVE} from './report-flows';
 import {ReportFamilies} from './report-families';
@@ -122,7 +123,6 @@ function OpinionGroups({groups, heading, preview, id}: {
   groups: Report['opinionGroups']; heading: string; preview: boolean; id?: string;
 }) {
   const msg = useMessage();
-  const percentage = useReportedPercentFormat();
   const formatCount = useParticipantCountFormat();
   if (groups.length === 0) return null;
   return <div>
@@ -138,11 +138,7 @@ function OpinionGroups({groups, heading, preview, id}: {
             : msg('results-participant-range', formatCount(group.memberCount))}
         </span>}
       </p>
-      {group.positions.map((position, index) => <div className="results-row" key={`${position.choice}-${index}`}>
-        <span className={`results-badge results-${position.choice}`}>{position.choice === 'agree' ? msg('report-badge-agree') : msg('report-badge-disagree')}</span>
-        {position.percentage !== null && <span className="results-pct">{percentage(position.percentage)}</span>}
-        <span className="results-text">{msg('conv-results-quoted', position.statement)}</span>
-      </div>)}
+      {!group.belowFloor && <GroupProfile positions={group.positions} />}
     </div>)}
   </div>;
 }
@@ -183,7 +179,7 @@ function MetaStatements({report}: {report: Report}) {
   if (statements.length === 0) return null;
   return <div className="report-section">
     <h2 className="report-section-heading">{msg('report-meta-heading')}</h2>
-    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-intro')}</p>
+    <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('report-meta-excluded', statements.length)}</p>
     {statements.map((item, index) => <div className="report-stmt-row" key={index}>
       <p className="report-stmt-text"><StatementLine statement={{originalStatement: null, ...item}} /></p>
       <CorrectedNote statement={{originalStatement: null, ...item}} />
