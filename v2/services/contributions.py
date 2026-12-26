@@ -1,6 +1,7 @@
 """Private participation counts (#483). No cross-consultation profile is saved."""
 
 from collections import Counter
+from copy import deepcopy
 
 from db import (Argument, CommandReceipt, FeaturedStatement, Participant, Participation,
                 PublishedReport, db)
@@ -23,10 +24,10 @@ def _arguments(participant_id, ids):
     )
 
 
-def _submissions(participant_id, joined):
+def _submissions(participant_id, participations):
     """The quota ledger holds originals. Add completed rewordings without
     reading draft text. Statement ids are local to the Explore round."""
-    authored = {conv.id: set(part.new_stmt_ids or []) for part, conv in joined}
+    authored = {part.conversation_id: set(part.new_stmt_ids or []) for part in participations}
     rewordings = (
         db.session.query(CommandReceipt.conversation_id,
                          CommandReceipt.response['statementId'].as_integer())
@@ -124,7 +125,7 @@ def own_contributions(participant: Participant, *, polis, subject, phases, link)
     conversations = [conv for _, conv in joined]
     ids = [conv.id for conv in conversations]
     arguments = _arguments(participant.id, ids)
-    authored = _submissions(participant.id, joined)
+    authored = _submissions(participant.id, (part for part, _ in joined))
     rounds, subjects = _rounds_and_subjects(participant, conversations, subject)
     reactions = _reactions(polis, rounds, subjects)
     featured = _featured(polis, conversations, subjects, authored)
@@ -140,3 +141,48 @@ def own_contributions(participant: Participant, *, polis, subject, phases, link)
             'arguments': arguments.get(conv.id, 0),
         },
     } for conv in conversations]}
+
+
+def mark_report_contributions(payload: dict, participation: Participation, *, built_at=None) -> None:
+    """Mark only the signed-in reader's published numbers, on a private copy (#730).
+
+    A report holds argument text in ranked order, without ids. Match an author's
+    existing argument to a unique entry on the same side of the same selection.
+    If the published copy or the source has duplicate text, omit that mark.
+    """
+    if (payload.get('publication') != 'final' or not payload.get('resultsAvailable')
+            or (payload.get('moderation') or {}).get('excludedParticipants') != 0):
+        return
+    cid = participation.conversation_id
+    submitted = _submissions(participation.participant_id, [participation])[cid]
+    if submitted and payload.get('statementFamilies'):
+        # The live report may reuse the aggregate family tree across readers.
+        payload['statementFamilies'] = deepcopy(payload['statementFamilies'])
+        for family in payload['statementFamilies']['list']:
+            for wording in family['wordings']:
+                if not wording['seed'] and wording['number'] in submitted:
+                    wording['viewerSubmitted'] = True
+    argued = {}
+    for item in payload['statements']:
+        if item.get('statementId') in submitted:
+            item['viewerSubmitted'] = True
+        if item.get('featuredStatementId') is not None and any((item.get('arguments') or {}).values()):
+            argued[item['featuredStatementId']] = item
+    if not argued:
+        return
+    rows = (db.session.query(FeaturedStatement.id, FeaturedStatement.polis_statement_id,
+                             Argument.side, Argument.body, Argument.hidden, Argument.created_at,
+                             (Argument.proposer_pseudonym == participation.pseudonym))
+            .join(Argument, Argument.featured_statement_id == FeaturedStatement.id)
+            .filter(FeaturedStatement.conversation_id == cid, FeaturedStatement.id.in_(argued))
+            .all())
+    duplicates = Counter((fid, side, body) for fid, _, side, body, *_ in rows)
+    for fid, tid, side, body, hidden, created_at, mine in rows:
+        item = argued[fid]
+        if (not mine or hidden or tid != item.get('statementId') or duplicates[fid, side, body] != 1
+                or (built_at is not None and (not created_at or created_at > built_at))):
+            continue
+        column = 'for' if side == 'pro' else 'against'
+        texts = item['arguments'][column]
+        if texts.count(body) == 1:
+            item.setdefault('viewerArguments', {})[column] = texts.index(body)

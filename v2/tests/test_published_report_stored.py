@@ -436,3 +436,71 @@ def test_anonymous_report_is_the_public_view_even_for_staff_and_joined_readers(
             assert 'no-store' in response.headers['Cache-Control']
         assert 'regenerate' in _report(admin_client)['links']
         assert _report(joined)['viewer']['pseudonym'] == 'blue heron'
+
+
+def test_personal_numbers_are_limited_to_the_joined_readers_current_html(
+    app, admin_client, conversation, participant,
+):
+    from db import Argument, FeaturedStatement
+    _publish(admin_client, conversation)
+    selection = FeaturedStatement.query.filter_by(polis_statement_id=1).one()
+    joined = Participation(conversation=conversation, participant=participant,
+                           pseudonym='blue heron', new_stmt_ids=[1])
+    other = Argument(featured_statement=selection, body='Other argument', side='pro')
+    mine = Argument(featured_statement=selection, body='My argument', side='pro',
+                    proposer_pseudonym=joined.pseudonym)
+    against = Argument(featured_statement=selection, body='Same wording', side='con',
+                       proposer_pseudonym=joined.pseudonym)
+    duplicate = Argument(featured_statement=selection, body='Same wording', side='con')
+    db.session.add_all([joined, other, mine, against, duplicate])
+    db.session.commit()
+    with _polis():
+        assert admin_client.post(REGENERATE).status_code == 200
+    reader = app.test_client()
+    login(reader, 'testuser')
+
+    def check_personal():
+        report = _report(reader)
+        first, second = report['statements']
+        assert first['viewerSubmitted'] is True
+        assert 'viewerSubmitted' not in second
+        assert first['arguments']['for'] == ['Other argument', 'My argument']
+        # The unambiguous entry only. Same text on the same side is insufficient.
+        assert first['viewerArguments'] == {'for': 1}
+        assert 'viewerArguments' not in second
+        assert 'blue heron' not in str(report['statements'])
+
+    def unmarked(report):
+        assert 'viewerArguments' not in str(report)
+        assert 'viewerSubmitted' not in str(report)
+
+    check_personal()
+    current = PublishedReport.query.order_by(PublishedReport.id.desc()).first()
+    unmarked(current.full_payload)
+    unmarked(current.public_payload)
+    unmarked(_report(admin_client))
+    unmarked(_report(app.test_client()))
+    for suffix in ('?anon=1', f'/versions/{current.id}'):
+        g.pop('participant', None)
+        response = reader.get(RESULTS + suffix)
+        assert response.status_code == 200
+        unmarked(response.get_json()['data'])
+
+    # The published ranking is immutable. A changed or hidden source gets no mark.
+    mine.hidden = True
+    db.session.commit()
+    assert 'viewerArguments' not in _report(reader)['statements'][0]
+    mine.hidden = False
+    mine.body = 'Changed elsewhere'
+    db.session.commit()
+    assert 'viewerArguments' not in _report(reader)['statements'][0]
+    mine.body = 'My argument'
+    PublishedReport.query.delete()
+    db.session.commit()
+    shared = {'list': [{'wordings': [{'number': 1, 'seed': False}, {'number': 2, 'seed': False}]}]}
+    with patch('app._report_statement_families', return_value=shared):
+        check_personal()
+        first, second = _report(reader)['statementFamilies']['list'][0]['wordings']
+        assert first['viewerSubmitted'] is True and 'viewerSubmitted' not in second
+        unmarked(shared)
+        unmarked(_report(admin_client))

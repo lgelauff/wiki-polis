@@ -60,6 +60,12 @@ consultation retains its phase history.
 
 Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10. From the Report phase on, the results mark a joined participant's own answers on the figures that participant may already see. The answers are read from the Polis database for that one request, by the participant's own subject for the consultation, and go into that response only: not into a cache shared between readers, the server-side session, a log, an audit entry or a stored report. A role alone gives no marks: an organizer or moderator who did not join, the site-admin preview and signed-out readers see the same figures without them. When the answers cannot be read, the results show without marks. While the report leaves any participant out of its figures (moderation), nobody gets marks: the app cannot tell from the excluded Polis participant numbers whether the reader is one of them, and a mark would sit on figures that do not count them. Opinion groups are not part of this view.
 
+## Private marks on the published report (#730)
+
+The current report marks a joined reader’s own submissions by their Explore statement numbers, including completed rewordings. An argument gets a mark at its rank only when the author, consultation, statement, side and text match a single published entry. Duplicate text, hidden arguments and arguments added since the stored version get no mark. The marks are added to the reader’s own copy after the server selects the report. The saved personal HTML contains those marks. Anonymous reports, earlier versions, the published copies, the argument download and previews have none.
+
+The share matching the reader’s response is highlighted only on a card that shows that share. The Explore response comes from the existing personal comparison when both answers are available. An outlined band identifies the reader’s move only on a visible flow. Group labels describe aggregate response patterns. They never assign the reader to a group.
+
 ## Tables that cross two answers
 
 Decided in [#229](https://github.com/lgelauff/wiki-polis/issues/229) on 2026-12-10.

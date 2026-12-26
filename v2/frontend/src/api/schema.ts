@@ -4422,6 +4422,8 @@ export interface components {
                 wordings: {
                     /** @description The Explore statement number. */
                     number: number;
+                    /** @description Only present for the reader's own wording in a private final report. */
+                    viewerSubmitted?: boolean;
                     /** @description The latest wording: a statement the organizers corrected (#600) shows its correction. */
                     statement: string;
                     /** @description A corrected statement's round-1 wording (#600); null when not corrected. */
@@ -4540,6 +4542,13 @@ export interface components {
              * @enum {string|null}
              */
             viewerChoice: "agree" | "pass" | "disagree" | null;
+            /** @description Only present for the reader's own statement in a private final report. */
+            viewerSubmitted?: boolean;
+            /** @description Zero-based positions of the reader's own arguments within the published lists. Private final report only. Omitted for uncertain matches. */
+            viewerArguments?: {
+                for?: number;
+                against?: number;
+            };
             /**
              * @description Not used: always null. Opinion groups are not part of the personal view.
              * @enum {string|null}
