@@ -368,7 +368,7 @@ def _statement_url(conversation, tid=11):
     return f'/api/v1/admin/conversations/{conversation.id}/statements/{tid}/text'
 
 
-@pytest.mark.parametrize('status', ['pending', 'hidden', 'absent', 'unavailable'])
+@pytest.mark.parametrize('status', ['pending', 'hidden', 'conflicting', 'absent', 'unavailable'])
 @pytest.mark.parametrize('featured_path', [False, True])
 def test_both_routes_recheck_approval_on_save(
     admin_client, conversation, selection, status, featured_path,
@@ -376,6 +376,8 @@ def test_both_routes_recheck_approval_on_save(
     url = _url(conversation, selection) if featured_path else _statement_url(conversation)
     row = {'tid': 11, 'txt': ROUND_1[11]}
     rows = ([row] if status == 'pending' else [], [], [row] if status == 'hidden' else [])
+    if status == 'conflicting':
+        rows = ([], [row], [row])
     if status == 'unavailable':
         rows = None
     with patch('app.PolisServerClient.get_statements', return_value=rows), \

@@ -5,17 +5,14 @@ import {useMutation, useQueryClient, useSuspenseQuery} from '@tanstack/react-que
 import type {components} from '../../api/schema';
 import {ApiContractError} from '../../api/client';
 import {
-  adminFeaturedWorkspaceQuery,
   adminLifecycleQuery,
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
-  argumentMappingQuery,
-  informedVotingQuery,
   postAdminSeedStatement,
   postAdminStatementImport,
   putAdminStatementMeta,
-  resultsReportQuery,
 } from '../../api/queries';
+import {refreshContent} from './refresh-content';
 import {useMessage, type Message} from '../../i18n/messages';
 import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
 import {AdminShell} from './admin-shell';
@@ -380,12 +377,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
   function moveStatement(statement: Statement, status: Status) {
     queryClient.setQueryData<Workspace>(options.queryKey, moveInWorkspace(statement, status));
     setToast(null);
-    // Clear the previous selection and results before returning to these screens.
-    const {slug} = data.conversation;
-    for (const {queryKey} of [
-      adminFeaturedWorkspaceQuery(conversationId), argumentMappingQuery(slug),
-      informedVotingQuery(slug), resultsReportQuery(slug),
-    ]) queryClient.removeQueries({queryKey, type: 'inactive'});
+    refreshContent(queryClient, conversationId, data.conversation.slug, {updatedStatements: true});
     // The row leaves the list when the switch is on another position; focus goes to the next
     // row and the result is said, every time, through the shell's live region.
     if (status !== LIST[position]) rowRemoved(statement.id);
@@ -403,6 +395,7 @@ export function AdminStatementsPage({conversationId, csrfToken}: {
         hidden: mark(workspace.statements.hidden),
       }};
     });
+    refreshContent(queryClient, conversationId, data.conversation.slug, {updatedStatements: true});
     setToast(null);
     announcer.announce(meta ? msg('flash-meta-marked', displayStatementNumber(statement.id)) : msg('flash-meta-unmarked', displayStatementNumber(statement.id)));
   }

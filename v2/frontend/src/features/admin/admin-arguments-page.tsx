@@ -3,6 +3,7 @@ import {useCallback, useMemo, useState} from 'react';
 import {useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 
 import {adminFeaturedWorkspaceQuery, adminLifecycleQuery, adminSettingsQuery} from '../../api/queries';
+import {refreshContent} from './refresh-content';
 import {useMessage} from '../../i18n/messages';
 import {displayStatementNumber} from '../../statement-number';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
@@ -98,7 +99,7 @@ export function AdminArgumentsPage({conversationId, csrfToken}: {
             <div className="admin-row__sub">
               <span className="admin-row__id">#{argument.id}</span>{' '}
               <ArgumentLine argument={argument} conversationId={conversationId} csrfToken={csrfToken}
-                refresh={() => void client.invalidateQueries({queryKey: query.queryKey})}
+                refresh={() => refreshContent(client, conversationId, lifecycle.conversation.slug)}
                 showError={(message) => setToast({id: Date.now(), category: 'error', message})} />
               {hint && <p className="admin-row__note">{msg('admin-argument-similar', hint)}</p>}
             </div>

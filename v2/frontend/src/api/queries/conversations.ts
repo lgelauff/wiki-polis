@@ -37,12 +37,13 @@ export const conversationWorkspaceQuery = (slug: string) => queryOptions({
 
 export const moderationLogQuery = (slug: string) => queryOptions({
   queryKey: ['moderation-log', slug],
-  queryFn: async () => (
+  queryFn: async ({signal}) => (
     await requireApiData(api.GET('/conversations/{slug}/moderation-log', {
-      params: {path: {slug}},
+      signal, cache: 'no-store', params: {path: {slug}},
     }))
   ).data,
-  staleTime: 15_000,
+  gcTime: 0,
+  staleTime: 0,
 });
 
 export const conversationOutputQuery = (
@@ -50,12 +51,13 @@ export const conversationOutputQuery = (
   outputKey: components['schemas']['ConversationOutputDetail']['key'],
 ) => queryOptions({
   queryKey: ['conversation-output', slug, outputKey],
-  queryFn: async () => (
+  queryFn: async ({signal}) => (
     await requireApiData(api.GET('/conversations/{slug}/outputs/{outputKey}', {
-      params: {path: {slug, outputKey}},
+      signal, cache: 'no-store', params: {path: {slug, outputKey}},
     }))
   ).data,
-  staleTime: 15_000,
+  gcTime: 0,
+  staleTime: 0,
 });
 
 export async function submitConsultationRequest(

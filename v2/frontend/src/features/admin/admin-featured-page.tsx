@@ -10,6 +10,7 @@ import {
   deleteAdminFeaturedSelection,
   putAdminFeaturedStatement,
 } from '../../api/queries';
+import {refreshContent} from './refresh-content';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useStatementCorrection} from './statement-correction';
 import {usePercentFormat} from '../../i18n/numbers';
@@ -237,7 +238,7 @@ export function AdminFeaturedPage({conversationId, csrfToken}: {
   const dismissToast = useCallback(() => setToast(null), []);
   const manualErrorId = useId();
   function refresh() {
-    void queryClient.invalidateQueries({queryKey: options.queryKey});
+    refreshContent(queryClient, conversationId, lifecycle.conversation.slug);
   }
   function showError(message: string) {
     setToast({id: Date.now(), category: 'error', message});

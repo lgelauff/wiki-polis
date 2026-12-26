@@ -8,6 +8,7 @@ import {
   adminSettingsQuery,
   adminStatementWorkspaceQuery,
 } from '../../api/queries';
+import {refreshContent} from './refresh-content';
 import {useMessage, type Message} from '../../i18n/messages';
 import {type BasedOnEntry, flatEntries, sortByFamily} from './admin-based-on';
 import {AdminShell} from './admin-shell';
@@ -167,6 +168,7 @@ export function AdminModerationQueuePage({conversationId, csrfToken}: {
     // The receipt names the new state, so the row moves between the lists rather than
     // refetching: the queue keeps its scroll position and its sort while a moderator works.
     queryClient.setQueryData<Workspace>(options.queryKey, moveInWorkspace(statement, status));
+    refreshContent(queryClient, conversationId, data.conversation.slug, {updatedStatements: true});
   }
 
 

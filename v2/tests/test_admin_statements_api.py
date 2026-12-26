@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from db import AdminRole, AuditEvent, FeaturedStatement, db
+from db import AdminRole, AuditEvent, FeaturedStatement, StatementRevision, db
 from polis_admin import POLIS_NOT_CONFIGURED_MESSAGE, PolisServerError
 from tests.conftest import login
 
@@ -343,6 +343,30 @@ def test_seed_import_sanitizes_deduplicates_and_reports_counts(
         operation='statement.seed_import', conversation_id=conversation.id,
     ).one()
     assert event.detail['imported'] == 2
+
+
+def test_import_and_derivation_use_the_corrected_wording(admin_client, conversation):
+    server, participant = _upstream()
+    server.add_seed.return_value = (42, True)
+    db.session.add(StatementRevision(conversation_id=conversation.id, polis_statement_id=12,
+                                     old_text='Approved seed', new_text='Latest wording'))
+    db.session.commit()
+    base = f'/api/v1/admin/conversations/{conversation.id}'
+    with (
+        patch('app._polis_server_client', return_value=server),
+        patch('app.PolisParticipantClient', return_value=participant),
+        patch('app.record_statement_provenance', return_value=object()) as provenance,
+    ):
+        response = admin_client.post(base + '/statement-imports',
+                                     json={'statements': ['Approved seed', 'Latest wording']})
+        assert response.get_json()['data']['outcome']['skippedExisting'] == 2
+        server.bulk_add_seeds.assert_not_called()
+        response = admin_client.post(base + '/statements',
+                                     json={'text': 'Variant', 'derivedFromId': 12})
+        assert response.status_code == 201
+    provenance.assert_called_once_with(
+        conversation.id, 42, 12, parent_text='Latest wording', new_text='Variant',
+    )
 
 
 def test_single_seed_supports_plain_and_correction_provenance(

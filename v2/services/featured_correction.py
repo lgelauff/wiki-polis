@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from db import FeaturedStatement, StatementRevision
+from services.featured_visibility import verified_approved
 from services.text_rules import clean_text
 
 
@@ -71,7 +72,7 @@ def approved_texts(rows) -> dict[int, str]:
     if not isinstance(rows, tuple) or len(rows) != 3:
         raise CorrectionNoOriginal()
     return {int(row['tid']): readable_original(row.get('txt') or row.get('text'))
-            for row in rows[1]}
+            for row in verified_approved(rows)}
 
 
 def correct_statement(
