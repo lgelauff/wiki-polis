@@ -86,20 +86,20 @@ export function WritingTipsButton({tips}: {tips: WritingTipsState}) {
 
 /** After a pause in writing, one quiet line that offers the tips, once (owner B9-1). It
  *  opens the same pop-up as "Writing tips". Nothing here takes the focus. */
-export function WritingTipsNudge({text, tips}: {text: string; tips: WritingTipsState}) {
+export function WritingTipsNudge({text, tips, paused = false}: {text: string; tips: WritingTipsState; paused?: boolean}) {
   const msg = useMessage();
   const [nudge, setNudge] = useState<'waiting' | 'shown' | 'done'>('waiting');
 
   // Restarted by every change to the text: a pause, not the time since opening.
   useEffect(() => {
-    if (tips.open || nudge !== 'waiting') return undefined;
+    if (paused || tips.open || nudge !== 'waiting') return undefined;
     const timer = setTimeout(() => setNudge('shown'), NUDGE_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [tips.open, nudge, text]);
+  }, [paused, tips.open, nudge, text]);
   // Opened some other way: the offer is no longer needed.
   useEffect(() => { if (tips.open) setNudge((state) => (state === 'shown' ? 'done' : state)); }, [tips.open]);
 
-  const shown = nudge === 'shown' && !tips.open;
+  const shown = !paused && nudge === 'shown' && !tips.open;
   return (
     // The sentence alone is in the always-present polite region, so it is announced once
     // when it appears, without the buttons.

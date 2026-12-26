@@ -37,15 +37,13 @@ import {useDateFormat} from '../../i18n/dates';
 import {UnclearStatementFlag} from './unclear-statement-flag';
 import {LoginPrompt} from './login-prompt';
 import {isMaintenance, maintenanceCopy} from '../../maintenance';
-import {countCharacters, fitsLimit} from '../../text-rules';
+import {statementLength, StatementCounter} from './statement-length';
 
 type Workspace = components['schemas']['ConversationWorkspace'];
 type WorkspaceTab = components['schemas']['ConversationWorkspaceTab']['key'];
 type Explore = components['schemas']['ExploreState'];
 type VoteChoice = components['schemas']['ExploreVoteRequest']['choice'];
 type ComposerMode = 'suggest' | 'new' | null;
-/** The most characters a statement may have; the server refuses a longer one. */
-const STATEMENT_MAX_CHARACTERS = 280;
 type InviteOnlyDetails = {
   title: string;
   slug?: string;
@@ -315,15 +313,16 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
   // Text over the limit is kept as typed, never cut (#558): the counter says how much to
   // remove and Submit waits until it fits. The server's 1–280 check stays the backstop.
   const countId = suggest ? 'composer-suggest-count' : 'composer-newstmt-count';
-  const characters = countCharacters(text);
-  const overLimit = Math.max(0, characters - STATEMENT_MAX_CHARACTERS);
-  // Within 280 but over the hidden storage caps (long emoji sequences): the server refuses it.
-  const fits = fitsLimit(text, STATEMENT_MAX_CHARACTERS);
-  const tooBig = !fits && overLimit === 0 && characters > 0;
-  // While the Check step (or the far-rewording question) shows, the box is read-only and
-  // points at it, which says why.
+  const length = statementLength(text);
+  const readOnly = checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording;
   const stepId = suggest ? 'composer-suggest-step' : 'composer-newstmt-step';
-  const describedBy = [helperId, (overLimit > 0 || tooBig) && countId, checks.step !== null && stepId, mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
+  const describedBy = [helperId, length.invalid && countId, (checks.step || farRewording) && stepId,
+    mutation.error && !farRewording && errorId].filter(Boolean).join(' ');
+  function resumeEditing() {
+    mutation.reset();
+    checks.reset();
+    textareaRef.current?.focus();
+  }
   return (
     <div id={suggest ? 'composer-suggest' : 'composer-newstmt'} className="v2-composer">
       <div className="v2-composer-header">
@@ -338,25 +337,32 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
             <FeatureToggle icon="check" name={msg('conv-check-preference')} preference={checkPreference} />
           )}
           <FeatureToggle name={msg('conv-writing-tips')} preference={preference} />
-          <span className="propose-charcount" id={countId}>{overLimit > 0 ? msg('conv-composer-over-limit', overLimit) : tooBig ? msg('conv-composer-too-big') : msg('conv-composer-charcount', characters)}</span>
         </div>
       </div>
       {(preference.saveFailed || checkPreference.saveFailed) && <p role="alert" className="error">{msg('conv-feature-save-failed')}</p>}
-      {preference.enabled && <WritingTipsNudge text={text} tips={tips} />}
-      <textarea ref={textareaRef} readOnly={checks.step !== null || checks.running || mutation.isPending || unknownOutcome || farRewording} className="v2-composer-textarea" aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy} aria-invalid={textRejected || overLimit > 0 || tooBig || undefined} placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')} value={text} onChange={(event) => setText(event.target.value)} onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+      <textarea ref={textareaRef} readOnly={readOnly} className="v2-composer-textarea"
+        aria-labelledby={suggest ? 'composer-suggest-title' : 'composer-newstmt-title'} aria-describedby={describedBy}
+        aria-invalid={textRejected || length.invalid || undefined}
+        placeholder={suggest ? msg('conv-suggest-placeholder') : msg('conv-newstmt-placeholder')}
+        value={text} onChange={(event) => setText(event.target.value)}
+        onFocus={(event) => { if (suggest) event.currentTarget.select(); }} autoFocus />
+      <div className="statement-feedback">
+        {preference.enabled && <WritingTipsNudge text={text} tips={tips} paused={readOnly} />}
+        <StatementCounter length={length} id={countId} />
+      </div>
       <div className="v2-composer-footer">
         <span className="v2-composer-hint">{suggest ? msg('conv-suggest-hint') : msg('conv-newstmt-hint')}</span>
         <div className="v2-composer-btns">
           <button type="button" className="btn-small btn-muted" onClick={onCancel}>{msg('common-cancel')}</button>
-          {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
+          {checks.step === null && !farRewording && <button type="button" className="propose-submit-btn" disabled={checks.running || mutation.isPending || !length.fits || (suggest && text.trim() === original.trim())} onClick={() => { void submit(); }}>{checks.running ? msg('conv-check-running') : msg('conv-composer-submit-first')}</button>}
           {/* The button's own text changes too; this says it to a screen reader. */}
           <span className="sr-only" role="status">{checks.running ? msg('conv-check-running') : ''}</span>
         </div>
       </div>
       {checks.step !== null && !farRewording && (
         <CheckStep id={stepId} findings={checks.step} submitting={mutation.isPending} tips={preference.enabled ? tips : null}
-          onUse={(suggestion) => { setText(suggestion); mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
-          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }}
+          onUse={(suggestion) => { setText(suggestion); resumeEditing(); }}
+          onEdit={resumeEditing}
           onSubmit={() => mutation.mutate('as-typed')} />
       )}
       {farRewording && (
@@ -364,7 +370,7 @@ function Composer({mode, data, newStatementUnlocked, slug, csrfToken, onCancel, 
           canSubmitAsNew={newStatementUnlocked && data.newStatement.remaining > 0}
           onConfirm={() => mutation.mutate('confirmed')}
           onSubmitAsNew={() => mutation.mutate('as-new')}
-          onEdit={() => { mutation.reset(); checks.reset(); textareaRef.current?.focus(); }} />
+          onEdit={resumeEditing} />
       )}
       {mutation.error && !farRewording && <p className="error" id={errorId} role="alert">{accessLostRefusalCopy(msg, mutation.error) ?? statementErrorCopy(msg, mutation.error)}</p>}
     </div>
