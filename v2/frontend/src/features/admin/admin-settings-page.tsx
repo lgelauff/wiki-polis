@@ -13,6 +13,7 @@ import {
   putAdminSettings,
   putAdminStatementModerationPolicy,
 } from '../../api/queries';
+import {ExportConfiguration} from './round-configuration';
 import {ConsultationSetup, setupFields, type Setup} from './consultation-setup';
 import {AdminComing} from './admin-coming';
 import {InternalLink} from '../../internal-link';
@@ -760,6 +761,7 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               </>}
               <ConsultationSetup options={data.conversation.wikiOptions} disabled={!canEdit}
                 wikiLocked={data.conversation.homeWikiLocked ?? false} value={{...data.conversation, ...draft}} onChange={edit} />
+              {canEdit && <ExportConfiguration conversationId={conversationId} />}
               {/* Admin-written texts meant for publication are CC0, like participants'
                   contributions; the deed link is built as on the join screen. */}
               <p className="settings-hint" dangerouslySetInnerHTML={richHtml(msg('admin-settings-basics-licence', '<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">' + `${escapeHtml(msg('accept-licence-link'))}<span class="sr-only"> ${escapeHtml(msg('common-opens-in-new-tab'))}</span></a>`))} />

@@ -16,6 +16,7 @@ import {AdminReminderTest} from './admin-reminder-test';
 import {AdminShell} from './admin-shell';
 import {LegacyToast, type LegacyToastMessage} from '../legacy/legacy-toast';
 import {InternalLink} from '../../internal-link';
+import {ImportConfiguration} from './round-configuration';
 import {ConsultationSetup, setupFields} from './consultation-setup';
 import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {accessKindLabel, refusedFields} from '../../i18n/server-labels';
@@ -179,7 +180,7 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
       roles: duplicate.roles,
     }} : draft, csrfToken),
     onSuccess: (result) => {
-      const failed = result.duplicate?.seedStatements?.failed ?? 0;
+      const failed = result.duplicate?.seedStatements?.failed ?? result.importedSeeds?.failed ?? 0;
       if (failed > 0) {
         // The copy exists: the form is cleared, so a second Create cannot send it again,
         // and the list shows the new row.
@@ -355,7 +356,22 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         <details className="admin-form admin-fold" open={newOpen} ref={newFormRef}
           onToggle={(event) => setNewOpen(event.currentTarget.open)}>
           <summary><h2>{msg('admin-new-conv-heading')}</h2></summary>
+          {!duplicate && !draft.round && <ImportConfiguration catalog={data} onLoad={(config) => {
+            setDraft({...emptyConversation, ...config, accessPolicy: 'invite_only'});
+            setCreateError(null);
+            setCreatedLink(null);
+          }} />}
           <form onSubmit={submitConversation}>
+            {draft.round && <>
+              <p>{msg('admin-config-review', draft.round.seedStatements.length, draft.round.recommendationTier)}</p>
+              <ol>{draft.round.seedStatements.map((row, i) => <li key={i}>
+                {row.text}{row.meta && ' (' + msg('admin-config-meta') + ')'}
+              </li>)}</ol>
+              <button type="button" className="admin-row__text-button" onClick={cancelDuplicate}>{msg('common-cancel')}</button>
+            </>}
+            {data.creation.mode === 'manual_polis_id' && <label className="admin-field">{msg('admin-config-polis-id')}
+              <input required value={draft.polisId ?? ''} onChange={(event) => setDraft({...draft, polisId: event.target.value})} />
+            </label>}
             {duplicate && <p className="settings-hint">
               {msg('admin-duplicate-of', duplicate.sourceTitle)}{' '}
               <button type="button" className="admin-row__text-button" onClick={cancelDuplicate}>{msg('common-cancel')}</button>

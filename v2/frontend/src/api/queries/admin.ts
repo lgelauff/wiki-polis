@@ -430,6 +430,13 @@ export async function createAdminPublication(
   }))).data;
 }
 
+export async function exportConfiguration(conversationId: number) {
+  return (await requireApiData(api.GET(
+    '/admin/conversations/{conversationId}/configuration',
+    {params: {path: {conversationId}}},
+  ))).data;
+}
+
 export const adminSettingsQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-settings', conversationId],
   queryFn: async () => (await requireApiData(api.GET(

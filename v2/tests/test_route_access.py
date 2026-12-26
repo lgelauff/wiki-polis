@@ -160,6 +160,7 @@ ROUTE_ACCESS = {
     ('POST', f'{_CONV}/access-code-withdrawals'): ORGANIZER,
     ('POST', f'{_CONV}/participants/<int:participant_id>/access-withdrawal'): ORGANIZER,
     ('POST', f'{_CONV}/phase6-initialization'): ORGANIZER,
+    ('GET', f'{_CONV}/configuration'): ORGANIZER,
     ('GET', f'{_CONV}/settings'): MODERATOR,
     ('GET', f'{_CONV}/roles'): MODERATOR,
     ('GET', f'{_CONV}/participants'): MODERATOR,

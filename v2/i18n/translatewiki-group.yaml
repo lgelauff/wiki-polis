@@ -91,6 +91,8 @@ TAGS:
     - admin-access-policy-unlisted
     - admin-access-practice
     - admin-access-started-confirm
+    - admin-argument-target
+    - admin-argument-target-help
     - admin-based-on-original-elsewhere
     - admin-btn-create-conv
     - admin-btn-duplicate
@@ -132,6 +134,14 @@ TAGS:
     - admin-common-policy-invited
     - admin-common-policy-open
     - admin-common-policy-practice
+    - admin-config-export
+    - admin-config-help
+    - admin-config-import
+    - admin-config-invalid
+    - admin-config-manual
+    - admin-config-meta
+    - admin-config-polis-id
+    - admin-config-review
     - admin-content-empty
     - admin-content-no-match
     - admin-content-search-aria
@@ -154,7 +164,10 @@ TAGS:
     - admin-globals-heading
     - admin-home-empty
     - admin-home-heading
+    - admin-home-language
+    - admin-home-language-help
     - admin-home-pending-count
+    - admin-home-wiki
     - admin-invitations-added
     - admin-invitations-list-heading
     - admin-invitations-not-signed-in
@@ -367,6 +380,9 @@ TAGS:
     - admin-th-status
     - admin-th-title
     - admin-th-username
+    - admin-wiki-approved
+    - admin-wiki-locked
+    - admin-wiki-unapproved
     - adminconv-activity-admin
     - adminconv-activity-advance
     - adminconv-activity-archive
