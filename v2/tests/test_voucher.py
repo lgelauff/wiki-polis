@@ -1356,3 +1356,46 @@ def test_oauth_never_replaces_a_voucher_account_without_a_logout(app, client, vo
     assert client.post('/logout', data={'next': '/c/other?uselang=en'}).location == '/c/other?uselang=en'
     assert client.get('/api/v1/session').get_json()['data']['logoutNotice'] == 'voucher'
     assert client.get('/login').location.startswith('https://meta.wikimedia.org/')
+
+
+def test_private_destination_is_never_named_before_logout(client, voucher_conv):
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    xid = _session_xid(client)
+    other = Conversation(slug='private', title='Private board', intro_text='Private text',
+                         polis_id='private001', access_policy='invite_only',
+                         gated=True, gating_type='invite_only', active=True)
+    db.session.add(other)
+    db.session.commit()
+
+    for path in ('admin/home', 'conversations/private/about', 'conversations/private/workspace',
+                 'conversations/private/participation-entry', 'conversations/private/results'):
+        response = client.get('/api/v1/' + path)
+        assert (response.status_code, _refusal(response)) == (403, 'logout_required')
+        assert 'Private board' not in response.text and 'Private text' not in response.text
+        assert _session_xid(client) == xid
+
+    # After close, the title is public but the description is still restricted.
+    other.active = False
+    other.closed_at = datetime.now(timezone.utc)
+    db.session.commit()
+    about = client.get('/api/v1/conversations/private/about').get_json()['data']
+    assert about['title'] == other.title
+    assert about['descriptionHtml'] is None
+    assert _session_xid(client) == xid
+
+
+def test_confirmed_logout_drops_code_and_returns_to_normal_login(client, voucher_conv):
+    _make_voucher(voucher_conv)
+    _redeem(client, voucher_conv)
+    other = Conversation(slug='other', title='Public', polis_id='public001',
+                         access_policy='public', active=True)
+    db.session.add(other)
+    db.session.commit()
+    target = '/api/v1/conversations/other/workspace'
+    assert _refusal(client.get(target)) == 'logout_required'
+    logout = client.post('/logout', data={'next': '/c/other?v=SECRET&uselang=en&v=MORE'})
+    assert logout.location == '/c/other?uselang=en'
+    assert _session_xid(client) is None
+    assert client.get('/api/v1/session').get_json()['data']['logoutNotice'] == 'voucher'
+    assert _refusal(client.get(target)) == 'unauthorized'

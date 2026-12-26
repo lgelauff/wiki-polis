@@ -1,15 +1,41 @@
 import {Component, type ReactNode} from 'react';
-import {useSuspenseQuery} from '@tanstack/react-query';
+import {useQuery, useSuspenseQuery} from '@tanstack/react-query';
 import {Navigate, parsePath, useLocation} from 'react-router-dom';
 
 import {requiresLogout} from '../../api/client';
 import {isCanonicalClientPath} from '../../client-routes';
-import {sessionQuery} from '../../api/queries';
+import {conversationAboutQuery, sessionQuery} from '../../api/queries';
 import {InternalLink} from '../../internal-link';
 import {useMessage} from '../../i18n/messages';
 import {returnPath} from '../../login-href';
 import {LegacyShell} from './legacy-shell';
 import {useFocusOnArrival} from './login-prompt';
+
+/** Name the destination from a fresh public About response only. Never reuse
+ *  data from a previous identity or a refusal's details. A refused About page
+ *  already answered the question, so don't request it a second time. */
+function useDestinationTitle(pathname: string, ownSlug?: string) {
+  const msg = useMessage();
+  const slug = pathname.match(/^\/(?:c|accept)\/([a-z0-9-]+)(?:\/|$)/)?.[1] ?? '';
+  const about = useQuery({
+    ...conversationAboutQuery(slug),
+    queryKey: ['logout-choice-about', slug],
+    enabled: Boolean(slug && slug !== ownSlug && !pathname.endsWith('/about')),
+    retry: false,
+    throwOnError: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  if (pathname === '/demo') return msg('conv-demo-label');
+  if (pathname === '/admin' || pathname === '/site-admin' || pathname.startsWith('/admin/')) {
+    return msg('logout-choice-admin');
+  }
+  if (pathname === '/reminders') return msg('reminder-settings-heading');
+  if (slug && about.isSuccess && about.isFetchedAfterMount && about.data.slug === slug) {
+    return about.data.title;
+  }
+  return null;
+}
 
 /** Shown to a single-consultation (voucher) account in place of a page that needs another
  *  kind of login (#514). Nothing happens without a click: "Log out and continue" posts to
@@ -23,17 +49,20 @@ export function LogoutChoice({next, notice}: {next?: string; notice?: string}) {
   const {data: session} = useSuspenseQuery(sessionQuery());
   const heading = useFocusOnArrival<HTMLHeadingElement>();
   const own = session.voucherConsultation ?? null;
+  const destination = next ?? returnPath(location);
+  const title = useDestinationTitle(parsePath(destination).pathname ?? '', own?.slug);
   const ownHref = own ? `/c/${encodeURIComponent(own.slug)}` : '/consultations';
   return (
     <LegacyShell title={msg('logout-choice-heading')}>
       <div className="container" style={{maxWidth: 700, paddingTop: '3rem'}}>
         <h1 ref={heading} tabIndex={-1} style={{fontSize: 24, fontWeight: 600, color: 'var(--ink)', margin: '0 0 .75rem'}}>{msg('logout-choice-heading')}</h1>
+        {title && <p aria-live="polite"><strong>{title}</strong></p>}
         <p style={{color: 'var(--body)', fontSize: 15, lineHeight: 1.6, margin: 0, maxWidth: 520}}>{msg('logout-choice-body')}</p>
         {notice && <p>{notice}</p>}
         <p>{msg('logout-notice-voucher')}</p>
         <form method="post" action={session.links.logout} style={{margin: '18px 0 1.5rem'}}>
           <input type="hidden" name="csrf_token" value={session.csrfToken} />
-          <input type="hidden" name="next" value={next ?? returnPath(location)} />
+          <input type="hidden" name="next" value={destination} />
           <button type="submit" className="btn-primary">{msg('logout-choice-confirm')}</button>
         </form>
         <InternalLink href={ownHref} style={{fontSize: 13, color: 'var(--muted)', textDecoration: 'none'}}>
