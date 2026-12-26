@@ -1001,7 +1001,7 @@ test('stays usable when the message catalogue is unavailable', async () => {
 });
 
 test('renders preliminary results from the message catalogue, not from source literals', async () => {
-  // The decisive i18n test: serve deliberately different English for two keys. If the
+  // The decisive i18n test: serve deliberately different English for the report keys. If the
   // component were still holding literals, these assertions could not pass.
   server.use(
     http.get(
@@ -1009,6 +1009,8 @@ test('renders preliminary results from the message catalogue, not from source li
       () => HttpResponse.json({
         ...testMessages,
         'conv-preliminary-results-intro': 'CATALOGUE SINGLE-ROUND INTRO',
+        'report-response-floor': 'CATALOGUE MINIMUM $1',
+        'conv-preliminary-methodology': 'CATALOGUE BANDS',
         'report-clear-majority': 'CATALOGUE CLEAR MAJORITY',
         'report-most-divisive': 'CATALOGUE CONTENTION',
         'report-bar-shares-no-count': '$1 in favour, $2 against and $3 abstaining',
@@ -1069,7 +1071,11 @@ test('renders preliminary results from the message catalogue, not from source li
   // Section headings and the single-round explanation resolve through the catalogue.
   expect(await screen.findByRole('heading', {name: 'CATALOGUE CLEAR MAJORITY'})).toBeVisible();
   expect(screen.getByRole('heading', {name: 'CATALOGUE CONTENTION'})).toBeVisible();
-  expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO')).toBeVisible();
+  expect(screen.getByText('CATALOGUE SINGLE-ROUND INTRO CATALOGUE MINIMUM 10')).toBeVisible();
+  const methodology = screen.getByText('CATALOGUE BANDS');
+  expect(methodology).not.toBeVisible();
+  fireEvent.click(screen.getByRole('heading', {name: 'Methodology'}).closest('summary')!);
+  expect(methodology).toBeVisible();
   // $1/$2 substitution, and the original English is gone
   expect(screen.getAllByText('70% UP TO 80% in favour, 10% UP TO 20% against and 20% UP TO 30% abstaining')).toHaveLength(2);
   expect(document.body.textContent).not.toContain(' agree · ');
@@ -1089,10 +1095,15 @@ test('renders the legacy final report from the typed results contract', async ()
   expect(await screen.findByRole('heading', {name: 'Community strategy'})).toBeVisible();
   expect(screen.getByText('Final')).toBeVisible();
   expect(screen.getByText('Final · published on 1 Jul 2026')).toBeVisible();
-  // The server's tested shift sits on the statement's card, beside each round's bar.
-  expect(screen.getAllByText('+10')[0]).toBeVisible();
-  expect(screen.getAllByTitle('Agree 60% · No opinion 15% · Disagree 25%').length).toBeGreaterThan(0);
-  expect(screen.getAllByTitle('Agree 70% · No opinion 20% · Disagree 10%').length).toBeGreaterThan(0);
+  // This statement is in neither ranked list. The reading guide uses its actual
+  // shift and both rounds' bars to illustrate a statement card.
+  const examples = screen.getByRole('heading', {name: 'Reading the figures'}).closest('summary')!;
+  const guide = within(examples.closest('details')!);
+  expect(guide.getByText('+10')).not.toBeVisible();
+  fireEvent.click(examples);
+  expect(guide.getByText('+10')).toBeVisible();
+  expect(guide.getByTitle('Agree 60% · No opinion 15% · Disagree 25%')).toBeVisible();
+  expect(guide.getByTitle('Agree 70% · No opinion 20% · Disagree 10%')).toBeVisible();
   expect(screen.getByRole('heading', {name: /^Opinion groups/})).toBeVisible();
   expect(screen.getByText(/recorded under pseudonym/)).toHaveTextContent('quiet-otter');
 });
