@@ -8,11 +8,11 @@ type Feature = components['schemas']['FeaturePreferenceRequest']['feature'];
 
 /** Use the account's stored setting or the server default (#677). Waiting on a preference
  *  never blocks the frame itself. Only change the display once the server confirms the save. */
-export function useFeaturePreference(feature: Feature, csrfToken: string) {
+export function useFeaturePreference(feature: Feature, csrfToken: string, available = true) {
   const client = useQueryClient();
   const options = featurePreferencesQuery();
-  const read = useQuery(options);
-  const preference = read.data?.[feature];
+  const read = useQuery({...options, enabled: available});
+  const preference = available ? read.data?.[feature] : undefined;
   const enabled = preference?.choice ?? preference?.default;
   const save = useMutation({
     mutationFn: (next: boolean) => putFeaturePreference({feature, enabled: next}, csrfToken),
@@ -25,7 +25,7 @@ export function useFeaturePreference(feature: Feature, csrfToken: string) {
     enabled,
     saving: save.isPending,
     saveFailed: save.isError,
-    readFailed: read.isError,
+    readFailed: available && read.isError,
     retry: () => { void read.refetch(); },
     toggle: () => { if (!save.isPending && enabled !== undefined) save.mutate(!enabled); },
   };

@@ -720,6 +720,22 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
 
 const PREFERENCES_URL = new URL('/api/v1/feature-preferences', globalThis.location.origin).toString();
 
+test.each([
+  {practiceConsent: {messageKey: 'accept-consent'}},
+  {accessLost: {gatingType: 'invite_only', reason: 'access-invite-required', requestText: null}},
+] as const)('no order preference is loaded or offered before consent or after access loss (%o)', async (gate) => {
+  let reads = 0;
+  server.use(http.get(PREFERENCES_URL, () => {
+    reads += 1;
+    return HttpResponse.json({data: {groupRewordings: {default: false, choice: null}}});
+  }));
+  serve({...workspace, ...gate});
+  renderWorkspace('qqx');
+  await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: FIRST_RENDER_WAIT});
+  expect(screen.queryByRole('switch', {name: '(conv-group-rewordings)'})).toBeNull();
+  expect(reads).toBe(0);
+});
+
 test('grouping rewordings takes effect on Next and lets readers disclose the original', async () => {
   serve(workspace);
   const writes: unknown[] = [];
