@@ -2090,8 +2090,8 @@ export interface components {
                 grantOrganizer: boolean;
             };
             round?: components["schemas"]["RoundTemplate"];
-            homeLanguage?: string;
-            homeWiki?: string;
+            homeLanguage: string;
+            homeWiki: string;
             argumentTarget?: number | null;
             slug: string;
             title: string;

@@ -267,6 +267,7 @@ BODIES = {
     ('PUT', f'{_ADMIN}/consultation-requests/<int:request_id>'): {'action': 'decline', 'reason': ''},
     ('POST', f'{_ADMIN}/conversations'): {
         'slug': 'new-conv', 'title': 'New', 'introMarkdown': '', 'outroMarkdown': '',
+        'homeWiki': 'metawiki', 'homeLanguage': 'en',
         'accessPolicy': 'public', 'phaseRoute': 'default_7', 'eligibilityEventId': '',
         'eligibilityLabel': '', 'polisId': None,
     },

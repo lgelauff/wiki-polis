@@ -14,7 +14,7 @@ def wiki_options():
 
 
 def valid_setup(body):
-    """Missing fields preserve older clients. Never accept a caller's approval status."""
+    """Validate supplied values. A settings edit can leave either field unchanged."""
     if 'homeWiki' in body:
         wiki = body['homeWiki']
         if not isinstance(wiki, str) or not reminder_wikis.is_known_wiki(wiki):

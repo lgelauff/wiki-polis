@@ -13,6 +13,7 @@ def _creation_body(**overrides):
         'introMarkdown': 'Introduction',
         'outroMarkdown': '',
         'accessPolicy': 'public',
+        'homeWiki': 'metawiki', 'homeLanguage': 'en',
         'phaseRoute': 'default_7',
         'eligibilityEventId': '',
         'eligibilityLabel': '',
@@ -431,6 +432,10 @@ def test_openapi_documents_the_catalog_gating_type(client):
 
 def test_setup_validates_before_creation_and_defaults_are_server_controlled(admin_client):
     url = '/api/v1/admin/conversations'
+    for field in ('homeWiki', 'homeLanguage'):
+        missing = _creation_body()
+        del missing[field]
+        assert admin_client.post(url, json=missing).status_code == 400
     for invalid in ({'homeWiki': 'elsewhere'}, {'homeWiki': []}, {'homeLanguage': ''},
                     {'homeLanguage': 'bad tag'}, {'argumentTarget': True}, {'argumentTarget': 0},
                     {'argumentTarget': 1001}, {'wikiOptions': []}):

@@ -1,8 +1,8 @@
 import type {components} from '../../api/schema';
 import {useMessage} from '../../i18n/messages';
 
-export type Setup = Pick<components['schemas']['AdminConversationCreateRequest'],
-  'homeLanguage' | 'homeWiki' | 'argumentTarget'>;
+export type Setup = Partial<Pick<components['schemas']['AdminConversationCreateRequest'],
+  'homeLanguage' | 'homeWiki' | 'argumentTarget'>>;
 
 export function setupFields({homeWiki, homeLanguage, argumentTarget}: Setup): Setup {
   return {

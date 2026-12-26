@@ -262,6 +262,7 @@ def register_admin_routes(
         }
         # ``duplicate`` (#408) is optional: present, the new consultation copies a source.
         if (not isinstance(body, dict)
+                or not {'homeWiki', 'homeLanguage'} <= set(body)
                 or set(body) - SETUP_FIELDS - {'duplicate', 'round', 'approval'} != required
                 or ('approval' in body and (
                     not isinstance(body['approval'], dict)
