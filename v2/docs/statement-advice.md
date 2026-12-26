@@ -50,3 +50,34 @@ Three flags were false positives from the scope vocabulary. The authors retained
 | D-11 | The trade-off applied even when readers never visited Wikipedia. | Allow “never” in an explicit “even if” or “even when” condition. |
 
 The rules recognize limited English patterns. Each exception applies to the matched word alone. Other absolute claims in the same statement can still trigger advice. This sample measures the first pass only and does not establish accuracy on new consultations.
+
+## Reviewing paused checks locally
+
+From `v2`, run `python -m tools.compare_title_rules` with JSON lines on standard
+input. Each record contains `language`, `text`, and optionally a boolean
+`logged_title`. On the 18 authored examples in `tests/test_statement_advisor.py`,
+the old rule flagged all 18. The current rule flags the eight titles and leaves the
+ten ordinary claims alone. This is a regression check on those examples only.
+
+To compare all five paused rules, use `python -m tools.compare_title_rules --paused`
+with `language`, `text` and the logged `would_notice` list of rule names. Use `[]`
+for a logged dash. Skip missing log entries and cases where the original submitted
+wording cannot be recovered. The tool reports agreement and disagreement counts
+per rule, skipping unsupported languages. It cannot change which checks are active.
+
+Only an authorized operator working locally with submitted statements and their
+matching log entries can perform a historical comparison. Remove identifiers before
+supplying records. Keep participant text out of shell arguments, commits and reports.
+Changes in flag counts alone do not measure correctness. The participant rules remain
+paused until the owner reviews false positives and missed cases.
+
+## Offline form trial
+
+`python -m tools.statement_form_trial` takes no draft input. It routes 14 authored
+examples in English, Dutch and French. Six get a direct rule tip. The rest illustrate
+the positive model question with uncertain verb cues as context. For a local check
+of recorded answers, pipe a JSON object such as `{"en3":"yes","nl3":"unsure"}`
+to `python -m tools.statement_form_trial --answers`. The output separates yes, no,
+unsure, and missing or unusable answers. Only a clear “no” would warrant a tip.
+The trial makes no requests, changes no participant behavior and provides no
+evidence of model accuracy.
