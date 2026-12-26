@@ -11,21 +11,22 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
 * `test_signed_in_routes_are_the_two_known_ones` fixes the SIGNED_IN set at the two routes
   it has today; a new SIGNED_IN route fails until the owner decides.
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
-  What it checks differs per half:
+  Access-code accounts outside their own consultation get 403 ``logout_required``
+  (#514), including the two SIGNED_IN routes. Other callers follow these rules.
 
   - Admin routes are called on consultation A by eight callers: signed out, practice
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
     ``unauthorized`` or 403 ``forbidden``, as the rule says.
   - The three own-account routes (OWN_ACCOUNT) are called like participant routes:
-    signed out, a practice session and an access-code account are refused (401, 403
+    signed out and practice sessions are refused (401 and 403
     ``forbidden``), and the joined participant is let through on A. That another person's
     settings are never found is in tests/test_reminder_settings.py, and that "check
     again" acts on the caller's own pause only is in tests/test_reminder_mail_check.py.
   - Participant routes are called on gated consultation G (access-code gate) by the
     callers who may not enter it: signed out, practice session, logged in without a
     role, access-code account of B, site admin. The two SIGNED_IN routes are called on
-    G by the signed-out caller only. A refusal must be exactly 401
+    G by the signed-out caller and access-code account. A refusal must be exactly 401
     ``unauthorized`` or 403 ``access_required``. On public consultation A, one allowed
     caller per rule and a practice session are called.
 
@@ -37,7 +38,7 @@ Not covered: the participation, phase and ban parts of the participant guard; an
 existing participation on a gated consultation without access, except on the wiki-based
 consultation W (see below); gate types other than the access code and wiki-based; object ids from another consultation (every ``<int:...>`` id is 1);
 moderators and organizers on participant routes; the dev-only, PUBLIC and
-LOGIN_REQUIRED routes (placed, not called); signed-in callers on the two SIGNED_IN routes
+LOGIN_REQUIRED routes (placed, not called); Wikimedia callers on the two SIGNED_IN routes
 of G; a new PUBLIC or LOGIN_REQUIRED route outside ``/api/`` (placed, not called); CSRF
 and rate limiting (off in the test app).
 
@@ -326,6 +327,7 @@ ALLOW = 'allow'
 UNAUTHORIZED = (401, 'unauthorized')
 FORBIDDEN = (403, 'forbidden')
 ACCESS_REQUIRED = (403, 'access_required')
+LOGOUT_REQUIRED = (403, 'logout_required')
 
 # Admin routes are called on consultation A, where the moderator and organizer hold
 # their role; `ORGANIZER_OTHER` organizes consultation B and `CODE_OTHER` belongs to B.
@@ -343,12 +345,12 @@ _ADMIN_EXPECTED = {
 # as answered today; open question (#551).
 _PARTICIPANT_REFUSED = {
     PARTICIPANT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
-                  CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
-    SIGNED_IN: {SIGNED_OUT: UNAUTHORIZED},
+                  CODE_OTHER: LOGOUT_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
+    SIGNED_IN: {SIGNED_OUT: UNAUTHORIZED, CODE_OTHER: LOGOUT_REQUIRED},
     READER: {SIGNED_OUT: ACCESS_REQUIRED, PRACTICE: ACCESS_REQUIRED, NO_ROLE: ACCESS_REQUIRED,
-             CODE_OTHER: ACCESS_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
+             CODE_OTHER: LOGOUT_REQUIRED, AS_SITE_ADMIN: ACCESS_REQUIRED},
     # An access-code or practice account gets no reminders, so it has no settings.
-    OWN_ACCOUNT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: FORBIDDEN, CODE_OTHER: FORBIDDEN},
+    OWN_ACCOUNT: {SIGNED_OUT: UNAUTHORIZED, PRACTICE: FORBIDDEN, CODE_OTHER: LOGOUT_REQUIRED},
 }
 _PARTICIPANT_ALLOWED = {PARTICIPANT: JOINED, SIGNED_IN: NO_ROLE, READER: SIGNED_OUT,
                         OWN_ACCOUNT: JOINED}
@@ -545,7 +547,7 @@ def _expectations(key, world):
         for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER, ORGANIZER_OTHER,
                        AS_MODERATOR, AS_ORGANIZER, AS_SITE_ADMIN):
             expected = {SIGNED_OUT: UNAUTHORIZED, PRACTICE: UNAUTHORIZED,
-                        NO_ROLE: FORBIDDEN, CODE_OTHER: FORBIDDEN,
+                        NO_ROLE: FORBIDDEN, CODE_OTHER: LOGOUT_REQUIRED,
                         AS_SITE_ADMIN: ALLOW, **_ADMIN_EXPECTED[rule]}[caller]
             calls.append((caller, world['a'], expected))
     else:

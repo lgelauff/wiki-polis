@@ -366,7 +366,7 @@ def test_an_access_code_account_is_refused(app, client, no_wiki):
         sess['xid'] = code.xid
     response = client.post(CHECK)
     assert response.status_code == 403
-    assert response.get_json()['error']['code'] == 'forbidden'
+    assert response.get_json()['error']['code'] == 'logout_required'
     assert _state(code).paused_at == PAUSED_AT
 
 

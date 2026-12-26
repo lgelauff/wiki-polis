@@ -437,9 +437,9 @@ export function ConversationLanePage({space}: {space: ConversationSpace}) {
           </div>
           <ModeratingSection conversations={groups.moderating} />
           {/* A single-consultation (access-code) account is listed only its own consultation
-              (#405 part a): the way to more is another login, which replaces this one. */}
+              (#405 part a). Keep that account until they explicitly log out (#514). */}
           {session.state === 'voucher' && <p className="muted" style={{fontSize: 13, marginTop: '1.5rem'}}>
-            <InternalLink href={login}>{msg('home-single-account-login-more')}</InternalLink>
+            <InternalLink href="/switch-account">{msg('home-single-account-login-more')}</InternalLink>
           </p>}
         </>}
       </div>

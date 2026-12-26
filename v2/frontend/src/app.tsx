@@ -4,6 +4,7 @@ import {MessageProvider} from './i18n/messages';
 import {Navigate, Route, Routes, useLocation} from 'react-router-dom';
 
 import {ForkPage} from './features/legacy/public-pages';
+import {LogoutRequiredBoundary, SwitchAccountPage} from './features/legacy/logout-choice';
 import {LogoutNoticeProvider} from './features/legacy/logout-notice';
 import {ConversationLanePage} from './features/legacy/conversation-lane-page';
 import {ConversationWorkspacePage} from './features/legacy/conversation-workspace-page';
@@ -81,8 +82,9 @@ function DeferredRoutes() {
   const location = useLocation();
   const deferredLocation = useDeferredValue(location);
 
-  return (
+  const routes = (
     <Routes location={deferredLocation}>
+      <Route path="/switch-account" element={<SwitchAccountPage />} />
       <Route path="/" element={<ForkPage />} />
       <Route path="/demo" element={<ConversationLanePage space="demo" />} />
       <Route path="/consultations" element={<ConversationLanePage space="real" />} />
@@ -164,6 +166,7 @@ function DeferredRoutes() {
       <Route path="*" element={<UnmatchedRoute />} />
     </Routes>
   );
+  return <LogoutRequiredBoundary locationKey={deferredLocation.key}>{routes}</LogoutRequiredBoundary>;
 }
 
 /** Messages that render before <MessageProvider> exists.

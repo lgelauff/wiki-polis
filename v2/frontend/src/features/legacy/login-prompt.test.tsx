@@ -1,5 +1,5 @@
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, expect, test, vi, type MockInstance} from 'vitest';
@@ -162,6 +162,7 @@ async function expectLogoutChoice(path: string) {
   const heading = await screen.findByRole('heading', {level: 1, name: testMessages['logout-choice-heading']!});
   expect(heading).toHaveFocus();
   expect(screen.getByText(testMessages['logout-choice-body']!)).toBeVisible();
+  expect(screen.getByText(testMessages['logout-notice-voucher']!)).toBeVisible();
   const confirm = screen.getByRole('button', {name: testMessages['logout-choice-confirm']!});
   const form = confirm.closest('form')!;
   expect(form).toHaveAttribute('method', 'post');
@@ -183,6 +184,41 @@ test('a voucher account on another consultation\'s username linking is asked to 
   renderAt('/c/community-strategy/reveal?uselang=en&v=X7F3K9M2ABCD');
   await expectLogoutChoice('/c/community-strategy/reveal?uselang=en');
   expect(screen.queryByText(/Secret board election/)).toBeNull();
+});
+
+test.each([
+  ['/demo', '/api/v1/conversations'],
+  ['/admin', '/api/v1/admin/home'],
+  ['/c/community-strategy', '/api/v1/conversations/community-strategy/workspace'],
+  ['/accept/community-strategy', '/api/v1/conversations/community-strategy/participation-entry'],
+  ['/c/community-strategy/about', '/api/v1/conversations/community-strategy/about'],
+  ['/c/community-strategy/report', '/api/v1/conversations/community-strategy/results'],
+])('the server asks for logout on %s and the visitor can go back', async (path, endpoint) => {
+  serveSession('voucher', own);
+  let calls = 0;
+  server.use(http.get(url(endpoint), () => {
+    calls++;
+    return HttpResponse.json({error: {code: 'logout_required', message: 'Refused.'}}, {status: 403});
+  }));
+  renderAt(path);
+  await expectLogoutChoice(path);
+  expect(calls).toBe(1);
+  // A second protected request should not be needed to leave the choice.
+  server.use(http.get(url('/api/v1/conversations/library-hours/workspace'), () => HttpResponse.json({
+    error: {code: 'not_found', message: 'Missing.'},
+  }, {status: 404})));
+  fireEvent.click(screen.getByRole('link', {name: testMessages['logout-choice-back']!.replace('$1', own.title)}));
+  expect(await screen.findByRole('heading', {name: testMessages['errorpage-404-title']!})).toBeVisible();
+  expect(screen.getByTestId('router-location')).toHaveTextContent('/c/library-hours');
+});
+
+test.each([
+  ['/c/other?v=SECRET&uselang=en', '/c/other?uselang=en'],
+  ['//elsewhere.invalid/action', '/consultations'],
+])('the account switch keeps a safe destination for %s', async (target, expected) => {
+  serveSession('voucher', own);
+  renderAt(`/switch-account?next=${encodeURIComponent(target)}`);
+  await expectLogoutChoice(expected);
 });
 
 test('the log-out-first page names no title of the page tried, even a public one', async () => {

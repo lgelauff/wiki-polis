@@ -246,7 +246,7 @@ def create_api_v1_blueprint(
                 # everyone else sees the notice where a page or a write is refused.
                 'maintenance': maintenance.is_on(),
                 'csrfToken': generate_csrf(),
-                'developerLogins': resolve_developer_logins(),
+                'developerLogins': [] if state == 'voucher' else resolve_developer_logins(),
                 'gitVersion': resolve_git_version(),
                 # What the language switcher offers. Server config, so the SPA cannot derive
                 # it; `current` is what this request negotiated, which is also what the shell

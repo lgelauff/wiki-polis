@@ -1,6 +1,6 @@
 import {MutationCache, QueryCache, QueryClient} from '@tanstack/react-query';
 
-import {ApiContractError} from './api/client';
+import {ApiContractError, requiresLogout} from './api/client';
 import {isMaintenance, MAINTENANCE_RECHECK_MS} from './maintenance';
 
 /** The server logs a single-consultation (voucher) account out where it finds that the
@@ -23,7 +23,7 @@ export function createQueryClient(): QueryClient {
   const onError = (error: unknown) => {
     // A maintenance refusal (#619) also re-reads the session, so its `maintenance` flag (and a
     // site admin's banner) catches up without waiting for the session to go stale.
-    if (endsTheSession(error) || isMaintenance(error)) {
+    if (endsTheSession(error) || isMaintenance(error) || requiresLogout(error)) {
       void client.invalidateQueries({queryKey: ['session']});
     }
     // A write refused for the missing consent tick (#518): re-read the workspace, so a tab
@@ -42,8 +42,13 @@ export function createQueryClient(): QueryClient {
       if (losesAccess(error)) void client.invalidateQueries({queryKey: ['conversation-workspace']});
     }}),
     defaultOptions: {
+      // A server-side account change can surface on a read or a write. Let
+      // the shared logout choice replace the page in either case (#514).
+      mutations: {throwOnError: requiresLogout},
       queries: {
+        throwOnError: requiresLogout,
         retry: (failureCount, error) => {
+          if (requiresLogout(error)) return false;
           if ('code' in error && typeof error.code === 'string') {
             return !['unauthorized', 'forbidden', 'invite_only', 'access_required', 'not_found',
               'maintenance', 'pseudonyms_unavailable'].includes(error.code)

@@ -440,6 +440,51 @@ def _without_voucher_code(path: str) -> str:
     return parts._replace(query=urlencode(pairs)).geturl()
 
 
+def _protect_voucher_account():
+    """Require an explicit logout before using a different identity (#514).
+
+    Run before dispatch, including on GETs that otherwise create a practice
+    guest or start OAuth. The code-entry API has its own confirmation step.
+    Unrelated public reads stay available on the same terms as signed out.
+    """
+    login = request.endpoint in {'login', 'oauth_callback', 'dev_login', 'dev_fake_login'}
+    if not login and request.blueprint != 'api_v1':
+        return None
+    if not session.get('xid') or session.get('username') or _is_demo_session():
+        return None
+    if request.endpoint in {
+        'api_v1.get_session', 'api_v1.openapi_spec', 'api_v1.get_messages',
+        'api_v1.get_access_code_page', 'api_v1.enter_access_code_route',
+    }:
+        return None
+    account = _signed_in_voucher_account()
+    if account is None:
+        return None
+    if login:
+        # Never pass OAuth parameters, login tokens or voucher codes along.
+        target = _safe_redirect(request.args.get('next', ''), '/consultations')
+        return redirect('/switch-account?' + urlencode({'next': _without_voucher_code(target)}))
+    if request.endpoint == 'api_v1.get_conversation_lane' and request.args.get('space') != 'demo':
+        return None
+    slug = (request.view_args or {}).get('slug')
+    if slug and request.path.startswith('/api/v1/conversations/') and request.endpoint not in {
+        'api_v1.get_identity_reveal', 'api_v1.create_identity_reveal',
+        'api_v1.create_results_report_regeneration', 'api_v1.get_results_report_version',
+    }:
+        conversation = Conversation.query.filter_by(slug=slug).first_or_404()
+        if conversation.id == account.conversation_id:
+            return None
+        if request.endpoint == 'api_v1.get_conversation_about' and (
+                conversation.closed_at or not is_gated_conversation(conversation)):
+            return None
+        if conversation.closed_at and request.endpoint in {
+            'api_v1.get_results_report', 'api_v1.get_moderation_log',
+        }:
+            return None
+    return error_response(
+        'logout_required', 'Log out of the single-consultation account to continue.', 403)
+
+
 def _voucher_identity_conflict(conv, target) -> str | None:
     """How the identity already in this session relates to the voucher entry.
 
@@ -2659,6 +2704,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/',
     r'/demo',
     r'/consultations',
+    r'/switch-account',
     r'/help/statements',
     r'/help/arguments',
     r'/privacy',
@@ -2870,6 +2916,10 @@ def _conversation_about_model(conv: Conversation, participant: Participant | Non
 def _conversation_about_api_payload(slug: str) -> dict:
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
+    # Read another consultation's public introduction exactly as a visitor.
+    if (participant is not None and participant.account_kind == ACCOUNT_KIND_VOUCHER
+            and participant.conversation_id != conv.id):
+        participant = None
     access = _conversation_access_decision(conv, participant)
     # A participant who lost access reads the introduction, phase and dates (#405 part c).
     readable = access.allowed or _access_lost_read_allowed(access, participant)
@@ -9047,6 +9097,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             body.headers.update(headers)
             return body, status
         return render_error_page(503), 503, headers
+
+    app.before_request(_protect_voucher_account)
 
     @app.before_request
     def _serve_canonical_spa_request():
