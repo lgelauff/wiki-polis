@@ -166,16 +166,12 @@ function InviteOnlyPage({details}: {details: InviteOnlyDetails}) {
   );
 }
 
-function shortTitle(value: string) {
-  return value.length > 40 ? `${value.slice(0, 39)}…` : value;
-}
-
 function ConversationCrumb({data}: {data: Workspace}) {
   const msg = useMessage();
   return (
     <nav className="header-crumb" aria-label={msg('conv-crumb-aria')}>
       <span className="header-crumb-sep">/</span>
-      <span>{shortTitle(data.title)}</span>
+      <span>{data.title}</span>
       <InternalLink className="header-manage-link" href={data.links.about}>{msg('conv-crumb-about')}</InternalLink>
       {data.capabilities.moderate && data.links.manage && (
         <InternalLink className="header-manage-link" href={data.links.manage}>{msg('conv-crumb-manage')}</InternalLink>
