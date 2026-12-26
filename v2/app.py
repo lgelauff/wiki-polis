@@ -184,6 +184,7 @@ from services.reminder_batch import (BatchBusy, ReminderNotFound, StaffRunRemind
                                      UnknownReminderWiki, email_cap_from)
 from services.reminders import (can_send_reminders, over_unanswered_threshold,
                                 unanswered_threshold_from)
+from services import feature_preferences
 from services import reminder_mail_check, reminder_mail_state, reminder_settings
 from services.reminder_talk_check import (WINDOW_HOURS as TALK_CHECK_WINDOW_HOURS,
                                           default_client_for as talk_check_client_for,
@@ -3042,6 +3043,22 @@ def _identity_reveal_api_payload(slug: str) -> dict:
     return _identity_reveal_dto(
         *_identity_reveal_api_context(slug, allow_access_lost_read=True),
     )
+
+
+def _feature_preferences_actor() -> Participant:
+    """Any account, including an access code or practice guest, may set its own UI choices."""
+    participant = _current_participant()
+    if participant is None:
+        abort(401)
+    return participant
+
+
+def _feature_preferences_api_payload() -> dict:
+    return feature_preferences.read(_feature_preferences_actor())
+
+
+def _set_feature_preference_api_payload(feature: str, enabled: bool) -> dict:
+    return feature_preferences.set_preference(_feature_preferences_actor(), feature, enabled)
 
 
 # ── A person's own reminder settings (#576 part b) ────────────────────────────
@@ -9174,6 +9191,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_conversation_output=_conversation_output_api_payload,
         resolve_identity_reveal=_identity_reveal_api_payload,
         reveal_identity=_reveal_identity_api_payload,
+        resolve_feature_preferences=_feature_preferences_api_payload,
+        set_feature_preference=_set_feature_preference_api_payload,
         resolve_reminder_settings=_reminder_settings_api_payload,
         set_reminder_settings=_set_reminder_settings_api_payload,
         check_reminder_mail=_reminder_mail_check_api_payload,

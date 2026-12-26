@@ -39,6 +39,12 @@
 - `is_demo` marks synthetic, session-scoped participants auto-created for `demo`
   access-policy conversations (see `ACCESS_POLICIES`) — no real Wikimedia account behind them.
 
+### `feature_preferences` — optional interface features (#677)
+`participant_id` FK→participants (CASCADE) · `feature` str(64) · `enabled` bool.
+The primary key is (`participant_id`, `feature`). Only explicit choices have a row.
+`services/feature_preferences.py` defines the supported features and their defaults.
+No participation, pseudonym, opinion or draft is recorded here.
+
 ### `conversations`
 `id` PK · `slug` unique · `polis_id` unique (Polis zinvite) · `title` · `language`
 str(10)='en' (BCP-47) · `intro_text` / `outro_text` (Markdown, nullable; rendered and cleaned when read, #631) ·

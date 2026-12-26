@@ -13,6 +13,8 @@ from `docs/route_authorization_matrix.md` and checked against the code. Four tes
 * `test_restricted_route_answers_each_caller_by_its_rule` calls every restricted route.
   What it checks differs per half:
 
+  - Feature preference routes allow a Wikimedia account, practice session or access-code
+    account and refuse signed-out callers (401).
   - Admin routes are called on consultation A by eight callers: signed out, practice
     session, logged in without a role, access-code account of B, organizer of B,
     moderator of A, organizer of A, site admin. A refusal must be exactly 401
@@ -80,6 +82,7 @@ PARTICIPANT = 'participant'        # signed in, and the consultation's access po
 SIGNED_IN = 'signed in'            # signed in; access is reported in the answer, not refused
 READER = 'reader'                  # the consultation's access policy; no sign-in needed
 LOGIN_REQUIRED = 'login required'  # `@login_required` (non-API)
+FEATURE_PREFERENCES = 'feature preferences'  # any account, its own settings only
 OWN_ACCOUNT = 'own account'        # signed in with a Wikimedia account; own rows only
 
 _ADMIN = '/api/v1/admin'
@@ -170,6 +173,9 @@ ROUTE_ACCESS = {
     ('DELETE', f'{_CONV}/featured-arguments/<int:argument_id>'): MODERATOR,
     ('GET', f'{_CONV}/flags'): MODERATOR,
     ('PUT', f'{_CONV}/flags/<int:flag_id>/resolution'): MODERATOR,
+
+    ('GET', '/api/v1/feature-preferences'): FEATURE_PREFERENCES,
+    ('PUT', '/api/v1/feature-preferences'): FEATURE_PREFERENCES,
 
     # A person's own reminder settings (#576 part b): no consultation access rule, since
     # the routes only ever find the caller's own participations (tests/test_reminder_settings.py).
@@ -284,6 +290,7 @@ BODIES = {
     ('PUT', f'{_CONV}/schedule'): {'scheduledAt': None, 'frozen': False},
     ('POST', f'{_CONV}/publication'): {'confirmedPreconditionIds': []},
     ('POST', f'{_PART}/identity-reveal'): {'confirm': True},
+    ('PUT', '/api/v1/feature-preferences'): {'feature': 'writingTips', 'enabled': False},
     ('PUT', '/api/v1/reminder-settings/<slug>'): {'settings': {
         channel: {'phase_opened': False, 'phase_closing': False, 'results': False,
                   'unanswered': False}
@@ -539,6 +546,9 @@ def _expectations(key, world):
     """(caller, consultation, expected) for every call this route gets."""
     rule = ROUTE_ACCESS[key]
     calls = []
+    if rule == FEATURE_PREFERENCES:
+        return [(caller, world['a'], UNAUTHORIZED if caller == SIGNED_OUT else ALLOW)
+                for caller in (SIGNED_OUT, PRACTICE, NO_ROLE, CODE_OTHER)]
     # A site-admin act on a participant-facing path (#759, report regeneration) is
     # called as the admin routes are.
     if key[1].startswith(_ADMIN) or rule == SITE_ADMIN:

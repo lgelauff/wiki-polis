@@ -29,7 +29,7 @@ three kinds of thing, and only two of them carry an authorization decision:
    and the `spa_shell` view. The shell is **public** —
    it is one static document with no user data in it. The `before_request` hook touches
    `request.host` on purpose, so `TRUSTED_HOSTS` validation still applies.
-2. **The JSON API.** All 90 `/api/v1/*` routes. This is where authorization actually
+2. **The JSON API.** All 92 `/api/v1/*` routes. This is where authorization actually
    happens. `v2/api/v1.py` and `v2/api/admin_routes.py` are **thin adapters**: they
    validate the request body and translate exceptions into the error envelope, and they
    contain no authorization logic at all. Every decision is made by the app-layer
@@ -129,7 +129,21 @@ on those routes — send a schema-valid body when sweeping.
 
 The public bootstrap routes — `/api/v1/session`, `/api/v1/i18n/<locale>`,
 `/api/v1/openapi.json` — are listed under "Public routes" below, with the two access-code
-routes. 24 + 3 + 2 (public) + 3 (own account) + 58 (admin) = the 90 `/api/v1/*` routes.
+routes. 24 + 3 + 2 (public) + 3 (own account) + 2 (feature preferences) + 58 (admin) = the 92 `/api/v1/*` routes.
+
+---
+
+## Optional features — `/api/v1/feature-preferences`
+
+Both routes use only the current session's account (#677). A Wikimedia account carries
+choices across consultations. Access codes and practice guests each have their own account.
+No participant identifier, consultation, pseudonym or draft is accepted or returned.
+The routes send `Cache-Control: no-store` and the write requires a CSRF token.
+
+| Route | Method | Class | Authorization | Enforced by |
+|---|---|---|---|---|
+| `/api/v1/feature-preferences` | GET | feature preferences | Any signed-in account, including practice and access codes. Signed out gets 401. Rate-limited 120/min | `_feature_preferences_actor` → `feature_preferences.read` |
+| `/api/v1/feature-preferences` | PUT | feature preferences | Same as GET. Sets one known feature to true or false. Rate-limited 30/min | `_feature_preferences_actor` → `feature_preferences.set_preference` |
 
 ---
 
@@ -353,6 +367,9 @@ routes are gone. They were removed with the Jinja frontend (ADR 0004, #351).
 gives every route the app registers one access rule. A route the app registers that the
 table does not place fails the suite, and so does a row for a route the app no longer has.
 Every restricted route is then called; what is checked differs per half.
+
+**Optional feature routes** are called signed out (401) and with a Wikimedia, access-code
+or practice account (allowed). `tests/test_feature_preferences.py` checks isolation.
 
 **Admin routes** (`/api/v1/admin/...`) are called on consultation A by eight callers:
 signed out, a practice session, logged in without a role, an access-code account of

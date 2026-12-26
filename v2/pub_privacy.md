@@ -17,6 +17,7 @@ we collect, how your participation is kept private, and how long we keep it.
 - The opinions you submit — your votes, and any statements or arguments. We call these collectively your *opinions* below.
 - If you flag a statement or argument for the moderators: which one, the reason you chose, any note you add, and that the flag came from you. Moderators see the flag and its note, not who sent it. We keep a record of actions taken on the site.
 - When you tick the consent box: when you ticked it, and which wording you agreed to.
+- When you turn an optional feature such as writing tips on or off, we save that setting with your account. It follows your Wikimedia account across consultations and devices. An access code keeps its own settings for its consultation. Practice settings belong to the practice guest.
 - A notification preference, if you set one (see *Email and notifications*). The two options are wiki-mail and a message on your Wikimedia talk page.
 
 We never see or store your email address.

@@ -37,6 +37,7 @@ from services.argument_commands import (
 )
 from services.content_flags import InvalidFlag, valid_flag_category
 from services.text_rules import clean_text, fits
+from services.feature_preferences import DEFAULTS as FEATURE_DEFAULTS
 from services.identity_reveal import RevealUnavailable
 from services.reminders import REMINDER_TYPES
 from services.access import AccessRequired
@@ -106,6 +107,8 @@ def create_api_v1_blueprint(
     resolve_conversation_output: Callable[[str, str], dict],
     resolve_identity_reveal: Callable[[str], dict],
     reveal_identity: Callable[[str], tuple[dict, int]],
+    resolve_feature_preferences: Callable[[], dict],
+    set_feature_preference: Callable[[str, bool], dict],
     resolve_reminder_settings: Callable[[], dict],
     set_reminder_settings: Callable[[str, dict], dict],
     check_reminder_mail: Callable[[], dict],
@@ -427,6 +430,23 @@ def create_api_v1_blueprint(
                 details={'state': exc.state},
             )
         return _no_store(jsonify({'data': data})), status
+
+    @bp.get('/feature-preferences')
+    @limiter.limit('120 per minute')
+    def get_feature_preferences():
+        return _no_store(jsonify({'data': resolve_feature_preferences()}))
+
+    @bp.put('/feature-preferences')
+    @limiter.limit('30 per minute')
+    def put_feature_preferences():
+        body = request.get_json(silent=True)
+        if not (isinstance(body, dict) and set(body) == {'feature', 'enabled'}
+                and isinstance(body['feature'], str) and body['feature'] in FEATURE_DEFAULTS
+                and isinstance(body['enabled'], bool)):
+            return error_response(
+                'validation_failed', 'Give a known feature and true or false for enabled.', 400,
+            )
+        return _no_store(jsonify({'data': set_feature_preference(body['feature'], body['enabled'])}))
 
     # A person's own reminder settings (#576 part b). Not under /conversations/<slug>:
     # the page lists every consultation the caller joined, and both routes work on the

@@ -76,7 +76,7 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
   id: string;
   findings: Finding[];
   submitting: boolean;
-  tips: WritingTipsState;
+  tips: WritingTipsState | null;
   onUse: (suggestion: string) => void;
   onEdit: () => void;
   onSubmit: () => void;
@@ -94,7 +94,7 @@ export function CheckStep({id, findings, submitting, tips, onUse, onEdit, onSubm
             <span id={`${ids}-${finding.criterion}`}>
               {finding.existing ? <SimilarStatement existing={finding.existing} /> : msg(MESSAGES[finding.criterion])}
             </span>
-            {index === findings.length - 1 && !finding.existing && <>{' '}<OpenTips tips={tips} /></>}
+            {index === findings.length - 1 && !finding.existing && tips && <>{' '}<OpenTips tips={tips} /></>}
             {finding.suggestion !== null && <>
               <p className="statement-check-suggestion">
                 {msg('conv-check-suggestion')} <q><bdi>{finding.suggestion}</bdi></q>

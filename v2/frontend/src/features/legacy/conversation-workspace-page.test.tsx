@@ -718,6 +718,61 @@ test('"Keep editing" keeps the text and gives the box back', async () => {
   await waitFor(() => expect(field).toHaveFocus());
 });
 
+const PREFERENCES_URL = new URL('/api/v1/feature-preferences', globalThis.location.origin).toString();
+
+test('the writing tips switch keeps the draft and checks intact and sends only the chosen setting', async () => {
+  const calls: unknown[] = [];
+  server.use(http.put(PREFERENCES_URL, async ({request}) => {
+    const body = await request.json() as {enabled: boolean};
+    calls.push({body, token: request.headers.get('X-CSRFToken')});
+    return HttpResponse.json({data: {writingTips: {default: true, choice: body.enabled}}});
+  }));
+  const {field, heading, posted} = await openCheckStep({neutral: {noticed: true}});
+  const toggle = await screen.findByRole('switch', {name: '(conv-writing-tips)', checked: true});
+  expect(toggle).toHaveTextContent('(conv-feature-on: (conv-writing-tips))');
+  expect(screen.getAllByRole('button', {name: '(conv-writing-tips)'})).toHaveLength(2);
+  toggle.focus();
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveTextContent('(conv-feature-off: (conv-writing-tips))');
+  expect(screen.queryByRole('button', {name: '(conv-writing-tips)'})).toBeNull();
+  expect(field).toHaveValue('Label: meetings should be shorter');
+  expect(heading).toHaveTextContent('(conv-check-neutral)');
+  expect(screen.getByRole('button', {name: '(conv-composer-submit)'})).toBeEnabled();
+
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle).toBeChecked());
+  expect(screen.getAllByRole('button', {name: '(conv-writing-tips)'})).toHaveLength(2);
+  expect(calls).toEqual([false, true].map((enabled) => ({
+    body: {feature: 'writingTips', enabled}, token: 'test-csrf-token',
+  })));
+  expect(posted).toEqual([]);
+});
+
+test('the rewording box respects a stored opt-out and a failed save leaves the switch off', async () => {
+  serve(workspace);
+  server.use(
+    http.get(PREFERENCES_URL, () => HttpResponse.json({data: {writingTips: {default: true, choice: false}}})),
+    http.put(PREFERENCES_URL, () => HttpResponse.json({error: {code: 'rate_limited', message: 'x'}}, {status: 429})),
+  );
+  renderWorkspace('qqx');
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-vote-pass)'}, {timeout: FIRST_RENDER_WAIT}));
+  expect(screen.queryByRole('switch')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', {name: '(conv-triad-suggest-title)'}));
+  const toggle = await screen.findByRole('switch', {name: '(conv-writing-tips)', checked: false});
+  const field = screen.getByRole('textbox', {name: '(conv-triad-suggest-title)'});
+  fireEvent.change(field, {target: {value: 'Keep my work'}});
+  fireEvent.click(toggle);
+
+  expect(await screen.findByText('(conv-feature-save-failed)')).toHaveAttribute('role', 'alert');
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByRole('button', {name: '(conv-writing-tips)'})).toBeNull();
+  expect(field).toHaveValue('Keep my work');
+  expect(screen.getByRole('button', {name: '(conv-composer-submit-first)'})).toBeEnabled();
+});
+
 /** A rewording far from its original (#469, owner B9-4): a question, not a refusal. */
 async function openFarRewordingQuestion(remaining = 3, unlocked = true) {
   const posted: {body: Record<string, unknown>; key: string | null}[] = [];

@@ -401,6 +401,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feature-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read defaults and explicit choices for this account's optional features */
+        get: operations["getFeaturePreferences"];
+        /** Set one optional feature for the current account */
+        put: operations["putFeaturePreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reminder-settings": {
         parameters: {
             query?: never;
@@ -1827,6 +1845,21 @@ export interface components {
             slug: string;
             title: string;
             settings: components["schemas"]["ReminderSettings"];
+        };
+        FeaturePreferenceRequest: {
+            /** @enum {string} */
+            feature: "writingTips";
+            enabled: boolean;
+        };
+        FeaturePreference: {
+            default: boolean;
+            /** @description Null means the account follows the feature default. */
+            choice: boolean | null;
+        };
+        FeaturePreferencesResponse: {
+            data: {
+                writingTips: components["schemas"]["FeaturePreference"];
+            };
         };
         ReminderSettingsResponse: {
             data: {
@@ -5590,6 +5623,95 @@ export interface operations {
             };
             /** @description Participation required */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getFeaturePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeaturePreferencesResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putFeaturePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeaturePreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's preferences after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeaturePreferencesResponse"];
+                };
+            };
+            /** @description Invalid feature or enabled value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

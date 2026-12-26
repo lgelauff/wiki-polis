@@ -1338,6 +1338,52 @@ h3.conv-card-title-wrap {
   margin-bottom: 12px;
 }
 
+.v2-composer-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 40%;
+}
+.v2-composer-tools .propose-charcount {
+  white-space: normal;
+  text-align: end;
+}
+
+/* Optional features (#677). Keep the tap target larger than the quiet symbol. */
+.feature-toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.feature-toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.feature-toggle-label {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  inset-inline-end: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(16rem, 65vw);
+  padding: 4px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.feature-toggle:hover .feature-toggle-label,
+.feature-toggle:focus .feature-toggle-label { display: block; }
+
 .v2-composer-title {
   font-size: 15px;
   font-weight: 600;
