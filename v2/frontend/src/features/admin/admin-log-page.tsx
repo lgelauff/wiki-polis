@@ -3,6 +3,7 @@ import {useSuspenseQuery} from '@tanstack/react-query';
 
 import {adminAuditQuery, adminLifecycleQuery, adminSettingsQuery, type AuditFilters} from '../../api/queries';
 import type {components} from '../../api/schema';
+import {InternalLink} from '../../internal-link';
 import {type Message, useMessage} from '../../i18n/messages';
 import {moderationAction, phaseLabel, routeLabel} from '../../i18n/server-labels';
 import {displayStatementNumber} from '../../statement-number';
@@ -54,6 +55,14 @@ export function AdminLogPage({conversationId}: {conversationId: number}) {
       <h1>{msg('admin-log-heading')}</h1>
       <p>{msg('admin-log-intro')}</p>
       {data.limited && <p>{msg('admin-log-site-admin')}</p>}
+      <details>
+        <summary>{msg('admin-log-transparency')}</summary>
+        <p>{msg('admin-log-publication')}</p>
+        <p>{msg('admin-log-content')}</p>
+        <p>{msg('admin-log-code-privacy')}</p>
+        {(!data.limited || data.categories.includes('moderation')) &&
+          <InternalLink href={`/c/${lifecycle.conversation.slug}/log`}>{msg('conv-moderation-log')}</InternalLink>}
+      </details>
       <div className="admin-toolbar">
         <label className="admin-sort">{msg('admin-log-category')}
           <select value={filters.category ?? ''} onChange={(event) => {

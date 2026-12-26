@@ -266,8 +266,6 @@ TAGS:
     - admin-log-action-access-code-generate
     - admin-log-action-access-code-import
     - admin-log-action-access-code-withdraw-batch
-    - admin-log-action-access-code-withdraw-code
-    - admin-log-action-access-code-withdraw-participant
     - admin-log-action-argument-delete
     - admin-log-action-argument-moderate
     - admin-log-action-content-flag-resolve
@@ -327,6 +325,8 @@ TAGS:
     - admin-log-category-phases
     - admin-log-category-roles
     - admin-log-category-settings
+    - admin-log-code-privacy
+    - admin-log-content
     - admin-log-csv
     - admin-log-empty
     - admin-log-export
@@ -358,6 +358,8 @@ TAGS:
     - admin-log-target-voucher-batch
     - admin-log-title
     - admin-log-transparency
+    - admin-participants-batch-totals
+    - admin-participants-codes-private
     - admin-participants-joined
     - admin-proposal-block
     - admin-proposal-confirm

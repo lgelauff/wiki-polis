@@ -7,7 +7,7 @@ import {
   adminSettingsQuery,
 } from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
-import {Membership} from './admin-membership';
+import {CodeMembershipNotice, Membership} from './admin-membership';
 import {AdminShell} from './admin-shell';
 import {AdminTime} from './admin-time';
 import {PersonAccessControl} from './admin-person-access';
@@ -40,6 +40,7 @@ export function AdminModerationPeoplePage({conversationId, csrfToken}: {
         <AdminTabStrip label={msg('admin-shell-moderation')}
           tabs={moderationTabs(conversationId, msg)} current="people" />
 
+        {settings.conversation.gatingType === 'voucher' && <CodeMembershipNotice conversationId={conversationId} />}
         {data.participants.length ? (
           <ul className="admin-rows">
             {data.participants.map((participant) => (
