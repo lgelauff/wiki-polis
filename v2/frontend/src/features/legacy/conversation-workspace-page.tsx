@@ -1,4 +1,3 @@
-import {TabSymbol} from './phase-symbol';
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react';
 import {useMutation, useQuery, useQueryClient, useSuspenseQuery} from '@tanstack/react-query';
 import {useLocation, useParams} from 'react-router-dom';
@@ -18,6 +17,7 @@ import {LegacyInformedVotingPanel} from './informed-voting-panel';
 import {LegacyPreliminaryResultsPanel} from './preliminary-results-panel';
 import {LegacyIntermediateResultsPanel} from './intermediate-results-panel';
 import {LegacyShell} from './legacy-shell';
+import {TabSymbol} from './phase-symbol';
 import {CheckStep, FarRewordingQuestion, useStatementChecks} from './statement-check-step';
 import {InternalLink} from '../../internal-link';
 import {LegacyContentFlag} from './legacy-content-flag';
