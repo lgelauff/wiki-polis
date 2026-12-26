@@ -152,7 +152,7 @@ with CPython 3.12.14, SQLite in memory and identical built assets, after
 a warm-up. Every run used a fresh interpreter. No Toolforge timings are
 implied.
 
-| Step (ms) | Before (`fb57ca3b`) | After (`86ddeae4`) |
+| Step (ms) | Local baseline | Web-only startup |
 | --- | ---: | ---: |
 | WSGI import including app setup | 1136 | 944 |
 | CPU used during that import | 1031 | 901 |
