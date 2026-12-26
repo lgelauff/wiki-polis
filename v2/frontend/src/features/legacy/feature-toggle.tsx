@@ -36,8 +36,9 @@ export function useFeaturePreference(feature: Feature | undefined, csrfToken: st
 
 /** Put this switch at the end of the frame header. The name stays fixed for assistive
  *  technology, which announces the state via aria-checked. */
-export function FeatureToggle({name, preference, icon = 'eye'}: {
+export function FeatureToggle({name, preference, icon = 'eye', disabled = false}: {
   icon?: 'eye' | 'check';
+  disabled?: boolean;
   name: string;
   preference: ReturnType<typeof useFeaturePreference>;
 }) {
@@ -50,7 +51,7 @@ export function FeatureToggle({name, preference, icon = 'eye'}: {
   }
   return (
     <button type="button" className="feature-toggle" role="switch" aria-label={name}
-      aria-checked={enabled} aria-disabled={saving} onClick={toggle}>
+      aria-checked={enabled} aria-disabled={saving || disabled} onClick={disabled ? undefined : toggle}>
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {icon === 'check' ? <path d="M4 13l5 5L20 6" /> : <>

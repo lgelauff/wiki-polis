@@ -1891,7 +1891,7 @@ export interface components {
         };
         FeaturePreferenceRequest: {
             /** @enum {string} */
-            feature: "writingTips" | "statementChecks" | "nextStatementTip" | "rewordTip" | "proposeTip" | "argumentsTip" | "reportTip";
+            feature: "writingTips" | "groupRewordings" | "statementChecks" | "nextStatementTip" | "rewordTip" | "proposeTip" | "argumentsTip" | "reportTip";
             enabled: boolean;
         };
         FeaturePreference: {
@@ -1902,6 +1902,7 @@ export interface components {
         FeaturePreferencesResponse: {
             data: {
                 writingTips: components["schemas"]["FeaturePreference"];
+                groupRewordings: components["schemas"]["FeaturePreference"];
                 statementChecks: components["schemas"]["FeaturePreference"];
                 nextStatementTip: components["schemas"]["FeaturePreference"];
                 rewordTip: components["schemas"]["FeaturePreference"];
@@ -3611,6 +3612,8 @@ export interface components {
         ExploreStatement: {
             id: number;
             text: string;
+            /** @description Only for a rewording in grouped order. Text of the original, or null if unavailable in the visible deck. */
+            originalStatement?: string | null;
             isMeta: boolean;
             isSeed: boolean;
         };
