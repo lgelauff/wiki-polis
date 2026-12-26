@@ -1,9 +1,11 @@
+import {useRef} from 'react';
 import {useSuspenseQuery} from '@tanstack/react-query';
 
 import type {components} from '../../api/schema';
 import {resultsReportQuery} from '../../api/queries';
 import {useMessage, type Message} from '../../i18n/messages';
 import {useParticipantCountFormat, useReportedPercentFormat} from '../../i18n/numbers';
+import {ReportExplanation, useExpandOnPrint} from './report-explanation';
 import {ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
@@ -44,13 +46,15 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
   const {data} = useSuspenseQuery(resultsReportQuery(slug));
   const msg = useMessage();
   const formatCount = useParticipantCountFormat();
+  const panel = useRef<HTMLDivElement>(null);
+  useExpandOnPrint(panel);
   const {divisive} = rankOpinionStatements(data.statements, 'informed');
   const clearMajority = rankClearMajority(data.statements);
   const clearMajorityRule = useClearMajorityRule(data.publication);
   const hasRankedResults = clearMajority.length > 0 || divisive.length > 0;
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);
-  return <div className="landing-section results-section">
+  return <div ref={panel} className="landing-section results-section">
     <div className="results-block p6-results-block">
       <div className="p6-results-header">
         <p className="results-label">{msg('conv-tab-preliminary')}</p>
@@ -59,8 +63,10 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
           ? msg('conv-participant-count', data.participation.informedRound)
           : msg('results-participant-range', formatCount(data.participation.informedRound))}</span>}
       </div>
-      <p className="muted" style={{fontSize: 13, marginBottom: '1rem'}}>{msg('conv-preliminary-results-intro')}</p>
-      <p className="muted" style={{fontSize: 13}}>{msg('conv-preliminary-methodology')}</p>
+      <p className="muted report-rule">
+        {msg('conv-preliminary-results-intro')}{' '}
+        {hasRankedResults && msg('report-response-floor', data.dataAvailability.responseFloor)}
+      </p>
       {!data.dataAvailability.detailedCounts ? (
         <p className="muted" style={{fontSize: 13}}>{msg('conv-p6-counts-unavailable')}</p>
       ) : !hasRankedResults ? (
@@ -69,6 +75,9 @@ export function LegacyPreliminaryResultsPanel({slug}: {slug: string}) {
           : msg('conv-preliminary-no-votes')}</p>
       ) : (
         <>
+          <ReportExplanation heading={msg('report-methodology-heading')}>
+            <p className="muted report-rule">{msg('conv-preliminary-methodology')}</p>
+          </ReportExplanation>
           {clearMajority.length > 0 && <section className="report-section">
             <h3 className="report-section-sub-heading">{msg('report-clear-majority')}</h3>
             <p className="muted" style={{fontSize: 13, marginBottom: '.75rem'}}>{clearMajorityRule}</p>

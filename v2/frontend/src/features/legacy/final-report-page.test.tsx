@@ -1,12 +1,13 @@
 import {Suspense} from 'react';
 import {QueryClientProvider} from '@tanstack/react-query';
-import {render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {FinalReportLegacyPage} from './final-report-page';
+import {reportHtml} from './report-snapshot';
 import {formatDate} from '../../i18n/dates';
 import {MessageProvider} from '../../i18n/messages';
 import {createQueryClient} from '../../query-client';
@@ -42,7 +43,8 @@ const reportFixture: components['schemas']['ResultsReport'] = {
     originalStatement: null,
     initial: {counts: {agree: 12, pass: 3, disagree: 5, voters: 20}, percentages: {agree: 60, pass: 15, disagree: 25}, belowFloor: false},
     informed: {counts: {agree: 14, pass: 4, disagree: 2, voters: 20}, percentages: {agree: 70, pass: 20, disagree: 10}, belowFloor: false},
-    number: 14, agreementShift: 10, clearMajority: null,
+    // The informed 70% qualifies. Exercise the visible result, independent of the folded example.
+    number: 14, agreementShift: 10, clearMajority: {round: 'informed', side: 'for'},
     viewerChoice: null,
     viewerGroupChoice: null,
     viewerMatchesGroup: null,
@@ -687,4 +689,49 @@ test('under qqx, the open question on confidence intervals is in the preview onl
   const preview = renderReport(previewFixture, 'qqx');
   await screen.findByRole('heading', {name: '(report-methodology-heading)'}, {timeout: 5000});
   expect(preview.container.querySelector('#methodology')!.textContent).toContain('(report-methodology-delta-placeholder)');
+});
+
+test('the response minimum and results stay visible while the examples and methodology open independently', async () => {
+  renderAsQqx();
+  renderReport({...reportFixture, dataAvailability: {...reportFixture.dataAvailability, responseFloor: 12}}, 'qqx');
+  expect(await screen.findByText('(report-response-floor: 12)')).toBeVisible();
+  expect(screen.getByRole('heading', {name: '(report-hl-heading)'})).toBeVisible();
+  expect(screen.getByText('(report-legend-heading)')).toBeVisible();
+  expect(screen.getByText('(report-participation-heading)')).toBeVisible();
+  const examples = screen.getByText('(report-examples-heading)').closest('summary')!;
+  const method = screen.getByText('(report-methodology-heading)').closest('summary')!;
+  const card = screen.getByText('(report-example-card-body)');
+  const sources = screen.getByText('(report-methodology-aggregate-sources)');
+  expect(card).not.toBeVisible();
+  expect(sources).not.toBeVisible();
+  fireEvent.click(examples);
+  expect(card).toBeVisible();
+  expect(sources).not.toBeVisible();
+  fireEvent.click(method);
+  expect(sources).toBeVisible();
+  fireEvent.click(examples);
+  expect(card).not.toBeVisible();
+  expect(sources).toBeVisible();
+});
+
+test('saved HTML and browser printing open all explanations and preserve the reader’s choices', async () => {
+  renderReport();
+  const reading = (await screen.findByText(testMessages['report-examples-heading']!)).closest('details')!;
+  const method = document.querySelector<HTMLDetailsElement>('#methodology')!;
+  reading.open = true;
+  const root = document.querySelector<HTMLElement>('.report-page')!;
+  const html = reportHtml(root, {title: reportFixture.title, note: 'Source'});
+  const saved = new DOMParser().parseFromString(html, 'text/html');
+  expect(saved.querySelectorAll('details.report-explanation[open]')).toHaveLength(2);
+  expect(saved.querySelector('#methodology')!.textContent).toContain(testMessages['report-methodology-disclosure']!);
+  expect(saved.querySelector('.report-example')!.textContent).toContain(testMessages['report-example-card-body']!);
+  expect(method.open).toBe(false);
+  const browser = globalThis as unknown as Window;
+  fireEvent(browser, new Event('beforeprint'));
+  fireEvent(browser, new Event('beforeprint'));
+  expect(method.open).toBe(true);
+  expect(reading.open).toBe(true);
+  fireEvent(browser, new Event('afterprint'));
+  expect(method.open).toBe(false);
+  expect(reading.open).toBe(true);
 });
