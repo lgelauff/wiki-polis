@@ -27,16 +27,15 @@ this file does not restate it beyond the few words a reason needs.
   endpoint has its own budget; spending one never spends another
   (`tests/test_api_rate_limits.py::test_each_endpoint_gets_its_own_budget`).
 - **Who a bucket belongs to.** On Toolforge the key is the signed-in account (xid), or the
-  server-side browser session before login; never an address, because Toolforge's
+  browser's random CSRF secret before login (falling back to the session ID). Toolforge's
   forwarding headers do not identify a visitor. Elsewhere it is the client address (the
   first `access_route` entry when `TRUST_PROXY_HEADERS` is on). The key is always a keyed
   hash. So on the deployed site, authenticated routes are **already** keyed per
   participant, not per IP.
-  Before login the key is the session, and a client that drops its session cookie gets a
-  new session, so a fresh bucket, on every request. Anonymous per-route limits (for example
-  `GET /api/v1/conversations`, 120 per minute) therefore hold only for clients that keep
-  their cookie. Signed-in limits key on the account and hold whatever the client does with
-  its cookie.
+  Before login a client that drops its cookies gets a fresh bucket on every request.
+  Anonymous per-route limits (for example `GET /api/v1/conversations`, 120 per minute)
+  therefore hold only for clients that keep their cookie. Signed-in limits key on the
+  account and hold whatever the client does with its cookie.
 - **Storage.** Redis in production (`RATELIMIT_STORAGE_URI`, Toolforge `TOOL_REDIS_URI`);
   production refuses to start without it.
 - **Breach.** A breach on `/api/v1` answers 429 with the JSON error envelope
@@ -74,7 +73,7 @@ about; the five such gaps found in part a (R1 to R5) are decided and built, see 
 | GET | `/api/v1/session` | no limit, because every SPA page load calls it, and during maintenance every open tab rechecks it every 30 s; it reads the session and a few local rows, with no upstream call | local |
 | GET | `/api/v1/openapi.json` | no limit, because it returns a JSON document already held in memory | none |
 | GET | `/api/v1/i18n/<locale>` | limit: 120 per minute | local catalogue |
-| GET | `/api/v1/conversations` | limit: 120 per minute | public; writes the browser session (`session['space']`, from the `?space` parameter, real or demo); local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
+| GET | `/api/v1/conversations` | limit: 120 per minute | public; remembers the real or practice lane in a signed cookie for anonymous visitors and in the server session for participants; local queries over every listed consultation, plus one Polis Postgres query for a signed-in participant with a consultation in its statement phase |
 
 ## Own account — `/api/v1/reminder-settings` and `/api/v1/reminder-mail-check`
 
