@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
 
+import {ApiContractError} from '../../api/client';
 import type {components} from '../../api/schema';
 import {exportConfiguration} from '../../api/queries';
 import {useMessage} from '../../i18n/messages';
@@ -22,7 +23,8 @@ export function ExportConfiguration({conversationId}: {conversationId: number}) 
     <button type="button" className="admin-button" disabled={download.isPending}
       onClick={() => download.mutate()}>{msg('admin-config-export')}</button>
     <p className="settings-hint">{msg('admin-config-help')}</p>
-    {download.isError && <p role="alert">{msg('adminconv-command-failed')}</p>}
+    {download.isError && <p role="alert">{msg(download.error instanceof ApiContractError
+      && download.error.code === 'incompatible_configuration' ? 'admin-config-limit' : 'adminconv-command-failed')}</p>}
   </>;
 }
 

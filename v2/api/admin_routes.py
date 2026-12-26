@@ -55,7 +55,7 @@ from services.admin_catalog import (
     GlobalAdminParticipantNotFound,
     GlobalAdminAlreadyConfigured, GlobalAdminConfiguredProtected, GlobalAdminSelfRevoke,
 )
-from services.round_configuration import valid_round
+from services.round_configuration import IncompatibleConfiguration, valid_round
 from services.consultation_setup import SETUP_FIELDS, valid_setup
 from services.admin_settings import (
     AccessSettingsLocked, DemoSwitchForbidden, InvalidAccessSettings,
@@ -757,6 +757,11 @@ def register_admin_routes(
     def get_admin_configuration(conversation_id: int):
         try:
             data = resolve_admin_configuration(conversation_id)
+        except IncompatibleConfiguration:
+            return error_response(
+                'incompatible_configuration',
+                'The saved setup exceeds the limits of the portable format.', 422,
+            )
         except DuplicateSeedStatementsUnavailable:
             return error_response(
                 'seed_statements_unavailable',
