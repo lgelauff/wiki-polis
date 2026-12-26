@@ -11,6 +11,8 @@ import {
   postGlobalAdminGrant,
   putGlobalAdmin,
 } from '../../api/queries';
+import {LabelManager, LabelPicker} from './admin-label-controls';
+import {ConsultationLabels, useLabelFilter} from './consultation-labels';
 import {AdminComing} from './admin-coming';
 import {AdminReminderTest} from './admin-reminder-test';
 import {AdminShell} from './admin-shell';
@@ -72,17 +74,22 @@ function siteAdminRefusal(msg: Message, error: Error): string | null {
 }
 
 /** One row: title, who gets in, where it stands, and the three ways into it. */
-function ConversationRow({conversation, onDuplicate}: {
+function ConversationRow({conversation, onDuplicate, catalog, csrfToken, filter}: {
   conversation: Row; onDuplicate: (row: Row) => void;
+  catalog: Catalog; csrfToken: string; filter: (key: string) => void;
 }) {
   const msg = useMessage();
   return (
-    <tr>
-      <td><InternalLink href={conversation.links.participant}>{conversation.title}</InternalLink></td>
+    <tr className="consultation-row">
+      <td>
+        <InternalLink href={conversation.links.participant}>{conversation.title}</InternalLink>
+        <ConsultationLabels row={conversation} filter={filter} />
+      </td>
       <td>{accessKindLabel(msg, conversation.accessPolicy, conversation.gatingType)}</td>
       {/* The status is a word, not a badge: plain text in the spec's words. */}
       <td>{statusLabel(msg, conversation.status)}</td>
       <td>
+        <LabelPicker row={conversation} catalog={catalog} csrfToken={csrfToken} />
         <InternalLink href={conversation.links.manage} className="admin-row__link">
           {msg('admin-btn-manage')}
         </InternalLink>
@@ -125,7 +132,7 @@ function Group({label, count, children}: {label: string; count: number; children
     <details className="admin-group">
       <summary>{label}{' '}<span className="admin-count">({count})</span></summary>
       <div className="admin-table-wrap">
-        <table className="admin-table">
+        <table className="admin-table consultation-table">
           <ColumnHeads />
           <tbody>{children}</tbody>
         </table>
@@ -308,12 +315,15 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
     grant.mutate();
   }
 
-  const practice = data.conversations.filter((row) => row.accessPolicy === 'demo');
-  const archived = data.conversations.filter(
+  const {filtered, filter, bar} = useLabelFilter(data.conversations);
+  const renderRow = (conversation: Row) => <ConversationRow key={conversation.id} conversation={conversation}
+    catalog={data} csrfToken={csrfToken} filter={filter} onDuplicate={(row) => { void startDuplicate(row); }} />;
+  const practice = filtered.filter((row) => row.accessPolicy === 'demo');
+  const archived = filtered.filter(
     (row) => row.accessPolicy !== 'demo' && row.status === 'archived',
   );
   const adminCount = data.configuredAdmins.length + data.globalAdmins.length;
-  const consultations = data.conversations.filter(
+  const consultations = filtered.filter(
     (row) => row.accessPolicy !== 'demo' && row.status !== 'archived',
   );
 
@@ -327,29 +337,24 @@ export function AdminCatalogPage({csrfToken}: {csrfToken: string}) {
         <h1>{msg('admin-site-dashboard')}</h1>
 
         <h2 id="admin-convs-heading">{msg('admin-convs-heading')}</h2>
-        {/* The table scrolls inside its own box when its columns cannot shrink to the
-            screen (320px), so the page itself never scrolls sideways. */}
+        {bar}
         <div className="admin-table-wrap">
-          <table className="admin-table" aria-labelledby="admin-convs-heading">
+          <table className="admin-table consultation-table" aria-labelledby="admin-convs-heading">
             <ColumnHeads />
-            <tbody>{consultations.map((conversation) => (
-              <ConversationRow key={conversation.id} conversation={conversation} onDuplicate={(row) => { void startDuplicate(row); }} />
-            ))}</tbody>
+            <tbody>{consultations.map(renderRow)}</tbody>
           </table>
         </div>
 
         {practice.length > 0 && <Group label={msg('base-mode-demo')} count={practice.length}>
-          {practice.map((conversation) => (
-            <ConversationRow key={conversation.id} conversation={conversation} onDuplicate={(row) => { void startDuplicate(row); }} />
-          ))}
+          {practice.map(renderRow)}
         </Group>}
 
         {archived.length > 0 && <Group label={msg('admin-site-group-other')} count={archived.length}>
-          {archived.map((conversation) => (
-            <ConversationRow key={conversation.id} conversation={conversation} onDuplicate={(row) => { void startDuplicate(row); }} />
-          ))}
+          {archived.map(renderRow)}
         </Group>}
 
+
+        <LabelManager catalog={data} csrfToken={csrfToken} />
 
         {/* Folded by default (owner, 2026-10-09): creating a consultation is rare, the list is what a
             site admin comes for. It stays open once opened, so an error after Create stays in view. */}

@@ -20,6 +20,7 @@ const CATALOG_URL = new URL('/api/v1/admin', globalThis.location.origin).toStrin
 
 function row(id: number, overrides: Partial<Row> = {}): Row {
   return {
+    labels: [], automaticLabels: {phases: [], sizes: null},
     id, slug: `consultation-${id}`, title: `Consultation ${id}`,
     accessPolicy: 'public', gatingType: null, status: 'active', createdAt: '2026-08-01T10:00:00Z',
     links: {participant: `/c/consultation-${id}`, manage: `/admin/conversations/${id}`},
@@ -91,7 +92,7 @@ test('the page is the site admin dashboard, with the columns it decides on', asy
 
   // Three main rows: the archived one is not among them, and neither is the practice one.
   const rows = within(table).getAllByRole('row').slice(1);
-  expect(rows.map((item) => item.querySelector('td')?.textContent))
+  expect(rows.map((item) => item.querySelector('td a')?.textContent))
     .toEqual(['Consultation 1', 'Consultation 2', 'Consultation 3']);
 });
 

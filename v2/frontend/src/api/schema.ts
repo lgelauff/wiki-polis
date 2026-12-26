@@ -58,6 +58,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all labels */
+        get: operations["getAdminLabels"];
+        put?: never;
+        /** Create a label, optionally applying it */
+        post: operations["postAdminLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/labels/{labelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                labelId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a label */
+        put: operations["putAdminLabel"];
+        post?: never;
+        /** Remove a label from all consultations and delete it */
+        delete: operations["deleteAdminLabel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/conversations/{conversationId}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace manual labels on a consultation */
+        put: operations["putAdminConversationLabels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/home": {
         parameters: {
             query?: never;
@@ -1762,6 +1819,64 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ConsultationLabel: {
+            id: number;
+            name: string;
+            /** @enum {string} */
+            kind: "shared" | "site_admin";
+            /** @enum {string} */
+            colour: "blue" | "green" | "purple" | "orange" | "red" | "teal" | "pink" | "indigo" | "lime" | "brown" | "gold" | "cyan";
+            description: string;
+        };
+        AutomaticLabels: {
+            phases: ("submission" | "argument_mapping" | "informed_voting")[];
+            /** @description Highest threshold per group, null below ten. No snapshot means counts unavailable. */
+            sizes: {
+                /** @enum {integer|null} */
+                participants: 10 | 20 | 50 | 100 | 250 | 500 | 1000 | null;
+                /** @enum {integer|null} */
+                statements: 10 | 20 | 50 | 100 | 250 | 500 | 1000 | null;
+                /** @enum {integer|null} */
+                responses: 10 | 20 | 50 | 100 | 250 | 500 | 1000 | 2500 | 10000 | null;
+                /** Format: date-time */
+                takenAt: string;
+            } | null;
+        };
+        AdminLabelsResponse: {
+            data: {
+                labels: components["schemas"]["ConsultationLabel"][];
+            };
+        };
+        AdminLabelCreate: {
+            name: string;
+            /** @enum {string} */
+            kind: "shared" | "site_admin";
+            /** @enum {string} */
+            colour: "blue" | "green" | "purple" | "orange" | "red" | "teal" | "pink" | "indigo" | "lime" | "brown" | "gold" | "cyan";
+            description?: string;
+            /** @description Apply the new label in the same transaction. */
+            conversationId?: number;
+        };
+        AdminLabelUpdate: {
+            name: string;
+            /** @enum {string} */
+            kind: "shared" | "site_admin";
+            /** @enum {string} */
+            colour: "blue" | "green" | "purple" | "orange" | "red" | "teal" | "pink" | "indigo" | "lime" | "brown" | "gold" | "cyan";
+            description?: string;
+            /** @description Required and true when making a site-admin label shared. */
+            shareConfirmed?: boolean;
+        };
+        AdminLabelSet: {
+            labelIds: number[];
+        };
+        AdminLabelChangeResponse: {
+            data: {
+                /** @description Id on creation or update. */
+                labelId: number | null;
+                catalog: components["schemas"]["AdminCatalog"];
+            };
+        };
         AdminCatalogResponse: {
             data: components["schemas"]["AdminCatalog"];
         };
@@ -1770,6 +1885,7 @@ export interface components {
                 id: string;
                 approved: boolean;
             }[];
+            labels: components["schemas"]["ConsultationLabel"][];
             conversations: {
                 id: number;
                 slug: string;
@@ -1786,6 +1902,8 @@ export interface components {
                     participant: string;
                     manage: string;
                 };
+                labels: components["schemas"]["ConsultationLabel"][];
+                automaticLabels: components["schemas"]["AutomaticLabels"];
             }[];
             /** @description Site admins set in the server configuration (usernames); the app cannot remove them. A username here is not repeated in globalAdmins: an app grant for a configured username is shown once, as configured, and cannot be removed in the app; once the username is taken out of the server configuration, that grant is listed in globalAdmins again and can be removed. */
             configuredAdmins: string[];
@@ -1827,6 +1945,8 @@ export interface components {
                 links: {
                     overview: string;
                 };
+                labels: components["schemas"]["ConsultationLabel"][];
+                automaticLabels: components["schemas"]["AutomaticLabels"];
             }[];
             links: {
                 self: string;
@@ -2797,6 +2917,8 @@ export interface components {
             lifecycle: components["schemas"]["AdminLifecycle"];
         };
         AdminLifecycle: {
+            labels: components["schemas"]["ConsultationLabel"][];
+            automaticLabels: components["schemas"]["AutomaticLabels"];
             conversation: components["schemas"]["AdminLifecycleConversation"];
             operator: {
                 roleLabel: string;
@@ -4725,6 +4847,295 @@ export interface operations {
             };
             /** @description Global admin permission required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Labels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelsResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postAdminLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLabelCreate"];
+            };
+        };
+        responses: {
+            /** @description Updated catalog */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Invalid fields or unknown label in set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Duplicate name or unconfirmed sharing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                labelId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLabelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Invalid fields or unknown label in set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Duplicate name or unconfirmed sharing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAdminLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                labelId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putAdminConversationLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLabelSet"];
+            };
+        };
+        responses: {
+            /** @description Updated catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLabelChangeResponse"];
+                };
+            };
+            /** @description Invalid fields or unknown label in set */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Site admin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Label or consultation missing */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

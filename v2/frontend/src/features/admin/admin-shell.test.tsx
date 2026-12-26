@@ -22,6 +22,7 @@ const SESSION_URL = new URL('/api/v1/session', globalThis.location.origin).toStr
  *  handed the lifecycle DTO directly, so this file never boots the page: the assertions
  *  below are about the frame, not about what is inside it. */
 const lifecycle: Lifecycle = {
+  labels: [], automaticLabels: {phases: [], sizes: null},
   conversation: {id: 7, slug: 'community-strategy', title: 'Community strategy', accessPolicy: 'public', status: 'active', publication: 'not_applicable', closedAt: null, identityReveal: null},
   operator: {roleLabel: 'Global admin'},
   phase: {linear: true, currentIndex: 0, activeKeys: ['preparation'], steps: [

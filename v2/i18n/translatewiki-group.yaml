@@ -185,6 +185,52 @@ TAGS:
     - admin-label-short-title
     - admin-label-slug
     - admin-label-title
+    - admin-labels-active
+    - admin-labels-applied
+    - admin-labels-automatic
+    - admin-labels-blue
+    - admin-labels-brown
+    - admin-labels-clear
+    - admin-labels-colour
+    - admin-labels-create-private
+    - admin-labels-create-shared
+    - admin-labels-cyan
+    - admin-labels-delete
+    - admin-labels-delete-confirm
+    - admin-labels-description
+    - admin-labels-duplicate
+    - admin-labels-empty
+    - admin-labels-filter-by
+    - admin-labels-filtering
+    - admin-labels-gold
+    - admin-labels-green
+    - admin-labels-heading
+    - admin-labels-indigo
+    - admin-labels-informed
+    - admin-labels-kind
+    - admin-labels-lime
+    - admin-labels-name
+    - admin-labels-name-kind
+    - admin-labels-orange
+    - admin-labels-participants
+    - admin-labels-participants-help
+    - admin-labels-phase-help
+    - admin-labels-pink
+    - admin-labels-private
+    - admin-labels-purple
+    - admin-labels-red
+    - admin-labels-removed
+    - admin-labels-responses
+    - admin-labels-responses-help
+    - admin-labels-search
+    - admin-labels-share-confirm
+    - admin-labels-shared
+    - admin-labels-site-admin
+    - admin-labels-snapshot
+    - admin-labels-statements
+    - admin-labels-statements-help
+    - admin-labels-teal
+    - admin-labels-unavailable
     - admin-label-wm-username
     - admin-log-action-access-code-generate
     - admin-log-action-access-code-import

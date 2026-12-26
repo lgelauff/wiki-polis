@@ -11,6 +11,7 @@ import {roleLabel} from '../../i18n/server-labels';
 import {MaintenanceBanner} from '../../maintenance';
 import {AnnounceProvider, AnnouncerRegions, useAnnouncer, type Announcer} from './admin-announcer';
 import {ConsultationSwitcher} from './consultation-switcher';
+import {ConsultationLabels} from './consultation-labels';
 import './console.css';
 
 type Lifecycle = components['schemas']['AdminLifecycle'];
@@ -245,6 +246,7 @@ export function AdminShell({announcer, children, data, gatingType, home, section
             ))}
           </ol>
         </nav>
+        {data && <ConsultationLabels row={data} />}
         <div className="admin-shell__tools">
           <LanguageSwitcher locales={session.locales} active={activeLocale} msg={msg} />
           <div className="admin-shell__switch" role="group" aria-label={msg('admin-shell-switch-aria')}>

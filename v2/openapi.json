@@ -42,6 +42,48 @@
         "403": {"description": "Global admin permission required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
       }}
     },
+    "/admin/labels": {
+      "get": {"operationId": "getAdminLabels", "summary": "List all labels", "responses": {
+        "200": {"description": "Labels", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelsResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }},
+      "post": {"operationId": "postAdminLabel", "summary": "Create a label, optionally applying it", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelCreate"}}}}, "responses": {
+        "201": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "400": {"description": "Invalid fields or unknown label in set", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Duplicate name or unconfirmed sharing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/labels/{labelId}": {
+      "parameters": [{"name": "labelId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 2147483647}}],
+      "put": {"operationId": "putAdminLabel", "summary": "Update a label", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelUpdate"}}}}, "responses": {
+        "200": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "400": {"description": "Invalid fields or unknown label in set", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "409": {"description": "Duplicate name or unconfirmed sharing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }},
+      "delete": {"operationId": "deleteAdminLabel", "summary": "Remove a label from all consultations and delete it", "responses": {
+        "200": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
+    "/admin/conversations/{conversationId}/labels": {
+      "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 2147483647}}],
+      "put": {"operationId": "putAdminConversationLabels", "summary": "Replace manual labels on a consultation", "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelSet"}}}}, "responses": {
+        "200": {"description": "Updated catalog", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminLabelChangeResponse"}}}},
+        "400": {"description": "Invalid fields or unknown label in set", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "401": {"description": "Sign-in required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "403": {"description": "Site admin required", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+        "404": {"description": "Label or consultation missing", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+      }}
+    },
     "/admin/home": {
       "get": {"operationId": "getAdminHome", "summary": "Return the consultations the caller holds a role in, for the Admin home", "responses": {
         "200": {"description": "Admin home", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminHomeResponse"}}}},
@@ -1705,9 +1747,17 @@
       "ModerationUnavailable": {"description": "Statement moderation data is temporarily unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
     },
     "schemas": {
+      "ConsultationLabel": {"type": "object", "required": ["id", "name", "kind", "colour", "description"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "name": {"type": "string", "minLength": 1, "maxLength": 50}, "kind": {"type": "string", "enum": ["shared", "site_admin"]}, "colour": {"type": "string", "enum": ["blue", "green", "purple", "orange", "red", "teal", "pink", "indigo", "lime", "brown", "gold", "cyan"]}, "description": {"type": "string", "maxLength": 255}}},
+      "AutomaticLabels": {"type": "object", "required": ["phases", "sizes"], "additionalProperties": false, "properties": {"phases": {"type": "array", "items": {"type": "string", "enum": ["submission", "argument_mapping", "informed_voting"]}}, "sizes": {"oneOf": [{"type": "object", "required": ["participants", "statements", "responses", "takenAt"], "additionalProperties": false, "properties": {"participants": {"type": ["integer", "null"], "enum": [10, 20, 50, 100, 250, 500, 1000, null]}, "statements": {"type": ["integer", "null"], "enum": [10, 20, 50, 100, 250, 500, 1000, null]}, "responses": {"type": ["integer", "null"], "enum": [10, 20, 50, 100, 250, 500, 1000, 2500, 10000, null]}, "takenAt": {"type": "string", "format": "date-time"}}}, {"type": "null"}], "description": "Highest threshold per group, null below ten. No snapshot means counts unavailable."}}},
+      "AdminLabelsResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["labels"], "additionalProperties": false, "properties": {"labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}}}}},
+      "AdminLabelCreate": {"type": "object", "required": ["name", "kind", "colour"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 50}, "kind": {"type": "string", "enum": ["shared", "site_admin"]}, "colour": {"type": "string", "enum": ["blue", "green", "purple", "orange", "red", "teal", "pink", "indigo", "lime", "brown", "gold", "cyan"]}, "description": {"type": "string", "maxLength": 255}, "conversationId": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Apply the new label in the same transaction."}}},
+      "AdminLabelUpdate": {"type": "object", "required": ["name", "kind", "colour"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 50}, "kind": {"type": "string", "enum": ["shared", "site_admin"]}, "colour": {"type": "string", "enum": ["blue", "green", "purple", "orange", "red", "teal", "pink", "indigo", "lime", "brown", "gold", "cyan"]}, "description": {"type": "string", "maxLength": 255}, "shareConfirmed": {"type": "boolean", "description": "Required and true when making a site-admin label shared."}}},
+      "AdminLabelSet": {"type": "object", "required": ["labelIds"], "additionalProperties": false, "properties": {"labelIds": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "uniqueItems": true}}},
+      "AdminLabelChangeResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"type": "object", "required": ["labelId", "catalog"], "additionalProperties": false, "properties": {"labelId": {"type": ["integer", "null"], "description": "Id on creation or update."}, "catalog": {"$ref": "#/components/schemas/AdminCatalog"}}}}},
       "AdminCatalogResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminCatalog"}}},
-      "AdminCatalog": {"type": "object", "required": ["conversations", "configuredAdmins", "globalAdmins", "phaseRoutes", "creation", "links"], "additionalProperties": false, "properties": {"wikiOptions": {"type": "array", "items": {"type": "object", "required": ["id", "approved"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "approved": {"type": "boolean"}}}},
-        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "slug", "title", "accessPolicy", "gatingType", "status", "createdAt", "links"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "createdAt": {"type": ["string", "null"], "format": "date-time"}, "links": {"type": "object", "required": ["participant", "manage"], "additionalProperties": false, "properties": {"participant": {"type": "string"}, "manage": {"type": "string"}}}}}},
+      "AdminCatalog": {"type": "object", "required": ["labels", "conversations", "configuredAdmins", "globalAdmins", "phaseRoutes", "creation", "links"], "additionalProperties": false, "properties": {"wikiOptions": {"type": "array", "items": {"type": "object", "required": ["id", "approved"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "approved": {"type": "boolean"}}}},
+        "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}},
+        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "slug", "title", "accessPolicy", "gatingType", "status", "createdAt", "links", "labels", "automaticLabels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "slug": {"type": "string"}, "title": {"type": "string"}, "accessPolicy": {"type": "string", "enum": ["public", "invite_only", "demo"]}, "gatingType": {"type": ["string", "null"], "enum": ["invite_only", "voucher", "wiki_based", null]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "createdAt": {"type": ["string", "null"], "format": "date-time"}, "links": {"type": "object", "required": ["participant", "manage"], "additionalProperties": false, "properties": {"participant": {"type": "string"}, "manage": {"type": "string"}}}, "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}, "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"}}}},
         "configuredAdmins": {"type": "array", "items": {"type": "string"}, "description": "Site admins set in the server configuration (usernames); the app cannot remove them. A username here is not repeated in globalAdmins: an app grant for a configured username is shown once, as configured, and cannot be removed in the app; once the username is taken out of the server configuration, that grant is listed in globalAdmins again and can be removed."},
         "globalAdmins": {"type": "array", "items": {"type": "object", "required": ["participantId", "username", "self"], "additionalProperties": false, "properties": {"participantId": {"type": "integer", "minimum": 1}, "username": {"type": "string"}, "self": {"type": "boolean", "description": "True on the caller's own row (matched by participant id); the caller cannot remove their own site admin access."}}}},
         "phaseRoutes": {"type": "array", "items": {"type": "object", "required": ["key", "label", "description"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "label": {"type": "string"}, "description": {"type": "string"}}}},
@@ -1716,7 +1766,7 @@
       }},
       "AdminHomeResponse": {"type": "object", "required": ["data"], "additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/AdminHome"}}},
       "AdminHome": {"type": "object", "required": ["conversations", "links"], "additionalProperties": false, "properties": {
-        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "title", "role", "status", "openFlags", "pendingStatements", "links"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "role": {"type": "string", "enum": ["Organizer", "Moderator"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "links": {"type": "object", "required": ["overview"], "additionalProperties": false, "properties": {"overview": {"type": "string"}}}}}},
+        "conversations": {"type": "array", "items": {"type": "object", "required": ["id", "title", "role", "status", "openFlags", "pendingStatements", "links", "labels", "automaticLabels"], "additionalProperties": false, "properties": {"id": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "role": {"type": "string", "enum": ["Organizer", "Moderator"]}, "status": {"type": "string", "enum": ["active", "paused", "archived", "closed"]}, "openFlags": {"type": "integer", "minimum": 0}, "pendingStatements": {"type": ["integer", "null"], "minimum": 0, "description": "Statements awaiting moderation; null when the voting service's database is unavailable or the consultation is closed or archived (not asked)."}, "links": {"type": "object", "required": ["overview"], "additionalProperties": false, "properties": {"overview": {"type": "string"}}}, "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}}, "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"}}}},
         "links": {"type": "object", "required": ["self", "siteAdminDashboard"], "additionalProperties": false, "properties": {"self": {"type": "string"}, "siteAdminDashboard": {"type": ["string", "null"]}}}
       }},
       "RoundTemplate": {"type": "object", "required": ["version", "shortTitle", "recommendationTier", "seedStatements"], "additionalProperties": false, "properties": {"version": {"type": "integer", "enum": [1]}, "shortTitle": {"type": "string", "maxLength": 40}, "recommendationTier": {"type": "string", "enum": ["simple", "medium", "complex"]}, "seedStatements": {"type": "array", "items": {"type": "object", "required": ["text", "meta"], "additionalProperties": false, "properties": {"text": {"type": "string"}, "meta": {"type": "boolean"}}}}}},
@@ -1984,8 +2034,10 @@
         }
       },
       "AdminLifecycle": {
-        "type": "object", "required": ["conversation", "operator", "phase", "schedule", "publicationReadiness", "statistics", "counts", "capabilities", "links"], "additionalProperties": false,
+        "type": "object", "required": ["labels", "automaticLabels", "conversation", "operator", "phase", "schedule", "publicationReadiness", "statistics", "counts", "capabilities", "links"], "additionalProperties": false,
         "properties": {
+          "labels": {"type": "array", "items": {"$ref": "#/components/schemas/ConsultationLabel"}},
+          "automaticLabels": {"$ref": "#/components/schemas/AutomaticLabels"},
           "conversation": {"$ref": "#/components/schemas/AdminLifecycleConversation"},
           "operator": {"type": "object", "required": ["roleLabel"], "additionalProperties": false, "properties": {"roleLabel": {"type": "string"}}},
           "phase": {"type": "object", "required": ["linear", "currentIndex", "activeKeys", "steps", "transition", "phase6Setup", "advancedControls"], "additionalProperties": false, "properties": {

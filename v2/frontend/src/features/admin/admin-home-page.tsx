@@ -5,6 +5,7 @@ import {adminHomeQuery} from '../../api/queries';
 import {InternalLink} from '../../internal-link';
 import {useMessage, type Message} from '../../i18n/messages';
 import {roleLabel} from '../../i18n/server-labels';
+import {ConsultationLabels, useLabelFilter} from './consultation-labels';
 import {AdminShell} from './admin-shell';
 
 type Row = components['schemas']['AdminHome']['conversations'][number];
@@ -36,17 +37,20 @@ export function AdminHomePage() {
   const msg = useMessage();
   const {data} = useSuspenseQuery(adminHomeQuery());
   const heading = msg('admin-home-heading');
+  const {filtered, filter, bar} = useLabelFilter(data.conversations);
 
   return (
     <AdminShell site={heading} home title={`${heading} — Proto`}>
       <div className="admin-page">
         <h1>{heading}</h1>
+        {bar}
         {data.conversations.length ? (
           <ul className="admin-rows">
-            {data.conversations.map((row) => (
+            {filtered.map((row) => (
               <li className="admin-row" key={row.id}>
                 <div className="admin-row__text">
                   <InternalLink href={row.links.overview}>{row.title}</InternalLink>
+                  <ConsultationLabels row={row} filter={filter} />
                 </div>
                 <div className="admin-row__counts">
                   {roleLabel(msg, row.role)}

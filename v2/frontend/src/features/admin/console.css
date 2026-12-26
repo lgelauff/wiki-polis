@@ -1683,3 +1683,164 @@
   margin: 0;
   color: var(--shell-danger);
 }
+
+/* Private consultation labels (#499, #500). Shape and line style carry the kind
+   in high contrast mode too. Only the picker has a panel. */
+.admin-shell .consultation-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-block: .25rem;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .consultation-labels:empty {
+  display: none;
+}
+
+.admin-shell .consultation-label {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: .25rem;
+  box-sizing: border-box;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  max-inline-size: 100%;
+  padding: .125rem .5rem;
+  border: 1px solid;
+  border-radius: 2rem;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--shell-ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  background: var(--shell-surface);
+}
+
+.admin-shell .consultation-label svg {
+  flex: none;
+}
+
+.admin-shell button.consultation-label {
+  cursor: pointer;
+}
+
+.admin-shell button.consultation-label:hover {
+  text-decoration: underline;
+}
+
+.admin-shell .consultation-label--site_admin {
+  border-radius: 0;
+  border-width: 2px;
+}
+
+.admin-shell .consultation-label--automatic {
+  border: 1px dashed #62676d;
+  background: #edf0f2;
+}
+
+.admin-shell .label-picker {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+
+.admin-shell .label-picker:has(.label-picker__panel) {
+  display: block;
+}
+
+.admin-shell .label-picker__panel {
+  box-sizing: border-box;
+  inline-size: min(16rem, 100%);
+  padding: .5rem;
+  border: 1px solid var(--shell-line);
+  border-radius: .25rem;
+}
+
+.admin-shell .label-picker input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.admin-shell .label-picker [role="menu"] {
+  max-block-size: 16rem;
+  overflow-y: auto;
+  padding: .25rem;
+}
+
+.admin-shell .label-picker [role^="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  inline-size: 100%;
+  min-block-size: 2rem;
+  padding: .25rem;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: start;
+  color: var(--accent);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .label-picker [role^="menuitem"]:hover {
+  background: var(--shell-sunken);
+}
+
+.admin-shell .label-picker__check {
+  flex: 0 0 1rem;
+  block-size: 1rem;
+  border: 1px solid;
+  text-align: center;
+  line-height: 1;
+}
+
+.admin-shell .label-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  grid-column: 1 / -1;
+}
+
+.admin-shell .label-editor .admin-field {
+  min-inline-size: 0;
+  flex: 1 1 10rem;
+}
+
+/* Stack a consultation's title and controls at phone widths. Keep the table
+   headings available to assistive technology. */
+@media (max-width: 719px) {
+  .admin-shell .consultation-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
+
+  .admin-shell .admin-page .consultation-table,
+  .admin-shell .consultation-table tbody,
+  .admin-shell .consultation-row {
+    display: block;
+    min-inline-size: 0;
+  }
+
+  .admin-shell .admin-page .consultation-row td {
+    display: block;
+    overflow-wrap: anywhere;
+    padding: .25rem;
+    border-block-end: 0;
+  }
+
+  .admin-shell .consultation-row {
+    border-block-end: 1px solid var(--shell-line);
+    padding-block: .5rem;
+  }
+}
