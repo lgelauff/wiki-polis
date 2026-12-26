@@ -882,6 +882,42 @@ There are two ways to run Alembic migrations. **The supported path is `bash ~/wi
 
 The underlying constraint: `toolforge envvars` (including `DATABASE_URL`) are injected into the webservice pod, not into bastion sessions, **and** the app's production startup runs checks (TRUSTED_HOSTS, distributed rate-limit storage) that also depend on pod-only values. So a bare `flask db upgrade` on the bastion fails twice over — first on `DATABASE_URL`, then on those startup checks.
 
+### Eligibility preflight for #406
+
+Before merging or deploying revision `ab406e3c991d`, verify the change introduced by
+`e2f3a4b5c6d7` in production. The application must already use the per-account,
+per-policy `eligibility_verdicts` table. Confirm that real wiki-based checks have
+succeeded, that repeated visits reuse the verdict, and that eligible accounts are
+checked again on the next UTC day. If production has no evidence yet, defer the
+migration. A successful test on an empty database only verifies the schema change.
+
+Use read-only queries on the intended database. These checks return no account
+identifiers, policy names or individual decisions.
+
+```sql
+SELECT COUNT(checked_at) AS completed_checks, MAX(checked_at) AS latest_check
+FROM eligibility_verdicts
+WHERE verdict IN ('eligible', 'not_eligible', 'indeterminate');
+
+SELECT COUNT(*) AS legacy_rows
+FROM participations
+WHERE eligibility_status IS NOT NULL
+   OR eligibility_checked_at IS NOT NULL
+   OR eligibility_detail IS NOT NULL;
+```
+
+If `legacy_rows` is nonzero, stop. The upgrade refuses to remove any of the three
+fields, including when a JSON field contains a stored `null`. Have the data owner
+review retention and any necessary archival before rescheduling. An old join-time
+decision may concern a different policy. Copying it into the current verdict table
+could change access.
+
+Before upgrading, verify the backup and ensure no old application or background
+worker is using these fields. Keep old processes stopped during the upgrade.
+Check the deployed revision and a wiki-based join afterwards. To roll back the
+application, downgrade the database to `ab287f1a900d` first. The downgrade adds
+back the empty nullable fields and leaves the current verdicts intact.
+
 ### `deploy.sh --migrate` and `MIGRATION_MODE`
 
 `deploy.sh --migrate` runs the migration from the bastion by:
@@ -918,7 +954,7 @@ The chain is linear except for one fork: rows 25 and 26 both descend from row 24
 | 9 | `e3f4a5b6c7d8` | Adds `statement_provenance` and `statement_similarity_scores` tables for derivative-statement tracking (#143). |
 | 10 | `4b6c7d8e9f01` | Adds `participants.xid_key_version` (legacy plain-sha256 vs. HMAC-keyed xid) (#96). |
 | 11 | `5c7d8e9f0123` | Adds `arguments.proposer_pseudonym`, backfills it, and drops `arguments.proposer_id` (#113). |
-| 12 | `6d8e9f012345` | Adds conversation/participation eligibility-gate columns (`eligibility_event_id`, `eligibility_label`, `eligibility_status`, `eligibility_checked_at`, `eligibility_detail`) (#146). The three `participations.eligibility_*` columns are deprecated since `e2f3a4b5c6d7` (#406): kept, no longer read or written. |
+| 12 | `6d8e9f012345` | Adds conversation/participation eligibility-gate columns (`eligibility_event_id`, `eligibility_label`, `eligibility_status`, `eligibility_checked_at`, `eligibility_detail`) (#146). Revision `e2f3a4b5c6d7` deprecated the three participation fields. Revision `ab406e3c991d` removes them after the [#406 preflight](#eligibility-preflight-for-406). |
 | 13 | `7e9f01234567` | Adds `participants.is_demo` marker (#223). |
 | 14 | `a4b5c6d7e8f9` | Adds `conversations.recommended_quantities` (JSON) (#160). |
 | 15 | `b5c6d7e8f9a0` | Adds `conversations.phase_route` (default `default_7`) (#173). |
