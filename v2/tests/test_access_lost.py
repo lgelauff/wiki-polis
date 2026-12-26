@@ -364,3 +364,21 @@ def test_a_wiki_check_that_could_not_decide_is_not_read_only(app, participant, l
     details = response.get_json()['error']['details']
     assert details['viewer'] == 'refused'
     assert details['certainty'] == 'temporary'
+
+
+def test_access_loss_keeps_previous_arguments_and_preferences_in_the_same_order(lost, participant):
+    """Stopping further action is separate from changing earlier results (#407)."""
+    from app import _attach_report_arguments
+    from db import ArgumentVote
+
+    card = lost['featured']
+    original = Argument(featured_statement_id=card.id, side='con', body='Earlier proposal',
+                        proposer_pseudonym='quiet-heron')
+    supported = lost['others'][-1]
+    db.session.add_all([original, ArgumentVote(argument=supported, participant_id=participant.id)])
+    db.session.commit()
+    report = {'statements': [{'fs_id': card.id}]}
+    _attach_report_arguments(report, per_side=1)
+    assert report['statements'][0]['arguments'] == {
+        'pro': [supported.body], 'con': [original.body],
+    }
