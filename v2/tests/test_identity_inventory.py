@@ -1,0 +1,71 @@
+"""Only aggregate counts cross the CLI boundary for #96 and #570."""
+
+from datetime import datetime, timedelta, timezone
+import json
+from unittest.mock import patch
+
+from sqlalchemy.exc import OperationalError
+
+from db import (ACCOUNT_KIND_VOUCHER, Conversation, Participant, Participation, ReminderOptIn, db)
+from services.identity_inventory import identity_inventory
+
+NOW = datetime(2026, 12, 31, 16, tzinfo=timezone.utc)
+
+
+def test_cutoff_counts_shared_identities_once_and_excludes_practice_and_codes(app, participant):
+    def join(name, age, person, *, practice=False):
+        conv = Conversation(slug=name, title=name, polis_id=name, active=age is None,
+                            access_policy='demo' if practice else 'public',
+                            closed_at=None if age is None else NOW - timedelta(days=age))
+        membership = Participation(participant=person, conversation=conv, pseudonym='alias-' + name)
+        db.session.add(membership)
+        return membership
+
+    participant.xid_key_version = 1
+    old = join('old', 181, participant)
+    join('boundary', 180, participant)
+    join('newer', 179, participant)
+    join('open', None, participant)
+    join('practice', 500, participant, practice=True)
+    join('guest', 500, Participant(xid='demo', is_demo=True, xid_key_version=1))
+    join('single', 500, Participant(xid='single', account_kind=ACCOUNT_KIND_VOUCHER))
+    db.session.flush()
+    db.session.add(ReminderOptIn(participation_id=old.id, channel='email', reminder_type='results'))
+    db.session.commit()
+
+    counts = identity_inventory(days=180, now=NOW)
+    assert counts == {
+        'legacy_accounts': 1, 'legacy_accounts_missing_wiki_id': 0, 'legacy_memberships': 4,
+        'unknown_version_accounts': 0, 'closed_consultations_with_links': 2,
+        'links_at_cutoff': 2, 'accounts_at_cutoff': 1, 'accounts_with_other_memberships': 1,
+        'eligibility_records_on_affected_accounts': 0, 'linked_opt_ins': 1, 'linked_deliveries': 0,
+    }
+    assert identity_inventory(days=37, now=NOW)['links_at_cutoff'] == 3
+    assert identity_inventory(days=180, now=NOW) == counts
+    assert Participation.query.count() == 7
+    assert ReminderOptIn.query.count() == 1
+    assert participant.xid_key_version == 1
+
+
+def test_cli_exposes_only_counts_and_has_no_write_mode(app):
+    db.session.add_all([Participant(xid='private-token', xid_key_version=1),
+                        Participant(xid='unknown-token', xid_key_version=3)])
+    db.session.commit()
+    run = app.test_cli_runner()
+    result = run.invoke(args=['identity-inventory', '--days', '37'])
+    assert result.exit_code == 0, result.output
+    counts = json.loads(result.output)
+    assert all(type(count) is int for count in counts.values())
+    assert counts['legacy_accounts_missing_wiki_id'] == counts['unknown_version_accounts'] == 1
+    assert 'token' not in result.output
+    for args in ([], ['--days', '0'], ['--days', '37', '--apply']):
+        assert run.invoke(args=['identity-inventory', *args]).exit_code == 2
+
+
+def test_cli_never_prints_a_database_error_or_partial_counts(app):
+    error = OperationalError('private database detail', {}, RuntimeError('private cause'))
+    with patch('services.identity_inventory.identity_inventory', side_effect=error):
+        result = app.test_cli_runner().invoke(args=['identity-inventory', '--days', '180'])
+    assert result.exit_code == 1
+    assert 'private' not in result.output
+    assert 'No counts returned' in result.output

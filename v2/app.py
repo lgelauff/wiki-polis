@@ -9184,6 +9184,20 @@ def create_app(test_config: dict | None = None) -> Flask:
                        else ch.encode('unicode_escape').decode('ascii')
                        for ch in text)
 
+    @app.cli.command('identity-inventory')
+    @click.option('--days', type=click.IntRange(1, 36500), required=True,
+                  help='Count links for consultations closed at least this many days ago.')
+    def identity_inventory_cmd(days):
+        """Dry run only. Count local identity records without reading credentials or changing data."""
+        from sqlalchemy.exc import SQLAlchemyError
+        from services.identity_inventory import identity_inventory
+
+        try:
+            counts = identity_inventory(days=days, now=datetime.now(timezone.utc))
+        except SQLAlchemyError:
+            raise click.ClickException('Identity inventory unavailable. No counts returned.') from None
+        click.echo(json.dumps(counts, sort_keys=True))
+
     @app.cli.command('markdown-check')
     def markdown_check_cmd():
         """Before the #631 migration: list introduction and closing texts that would change.
