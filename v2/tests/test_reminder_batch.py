@@ -157,6 +157,49 @@ def test_talk_notes_combine_per_wiki_since_each_wiki_has_its_own_talk_page(app):
     assert sorted(call['wiki'] for call in sender.calls) == ['metawiki', 'nlwiki']
 
 
+@pytest.mark.parametrize('status, reason', [
+    ('dry_run', None), ('sent', None), ('failed', 'outcome_unknown'),
+])
+def test_talk_limit_stays_on_the_recorded_wiki_after_a_move(app, status, reason):
+    person, moved = _person(), _conversation('nlwiki')
+    _join(moved, person, email=False, talk=True)
+    _remind(moved)
+    _run(Recording(lambda **kw: Outcome(status, reason=reason, sent_via=kw['wiki'])))
+
+    moved.reminder_wiki = 'metawiki'
+    db.session.commit()
+    original, new = _conversation('nlwiki'), _conversation('metawiki')
+    for conv in (original, new):
+        _join(conv, person, email=False, talk=True)
+    old_wiki, new_wiki = _remind(original), _remind(new)
+    sender = Recording()
+    _run(sender)
+    assert [call['wiki'] for call in sender.calls] == ['metawiki']
+    assert _statuses(old_wiki) == [('talk', 'not_sent_limit')]
+    assert _statuses(new_wiki) == [('talk', 'dry_run')]
+
+
+@pytest.mark.parametrize('home, target, expected', [
+    ('nlwiki', 'nlwiki', 'not_sent_limit'),
+    ('nlwiki', 'metawiki', 'dry_run'),
+    ('unknown', 'metawiki', 'not_sent_limit'),
+])
+def test_talk_claim_without_a_saved_destination_uses_the_home_wiki(app, home, target, expected):
+    person, first = _person(), _conversation(home)
+    joined = _join(first, person, email=False, talk=True)
+    prior = _remind(first)
+    prior.recorded_at = NOW
+    db.session.add(ReminderDelivery(reminder_id=prior.id, participation_id=joined.id,
+                                    channel='talk', claimed_at=NOW))
+    db.session.commit()
+
+    second = _conversation(target)
+    _join(second, person, email=False, talk=True)
+    later = _remind(second)
+    _run(reminder_id=later.id)
+    assert _statuses(later) == [('talk', expected)]
+
+
 def test_the_wiki_mail_cap_goes_least_recently_mailed_first(app):
     conv = _conversation()
     mailed_before, never_a, never_b = _person(), _person(), _person()
