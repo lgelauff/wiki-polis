@@ -12,6 +12,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from db import REMINDER_CHANNELS, SHORT_TITLE_MAX
 
+from services.admin_audit import InvalidAuditFilter
 from services.invites import (
     InvitationsClosed, InvitationsNotInEffect, InviteBatchSaveError,
 )
@@ -139,6 +140,7 @@ def register_admin_routes(
     resolve_admin_lifecycle: Callable[[int], dict],
     resolve_admin_activity: Callable[[int], dict],
     resolve_admin_configuration: Callable[[int], dict],
+    resolve_admin_audit: Callable[[int, str | None, str | None, str | None], dict],
     resolve_admin_settings: Callable[[int], dict],
     update_admin_settings: Callable[[int, dict], dict],
     resolve_admin_eligibility_policies: Callable[[], dict],
@@ -655,6 +657,18 @@ def register_admin_routes(
         return _no_store(jsonify({
             'data': resolve_admin_roles(conversation_id),
         }))
+
+    @bp.get('/admin/conversations/<int:conversation_id>/audit')
+    @limiter.limit('60 per minute')
+    def get_admin_audit(conversation_id: int):
+        try:
+            data = resolve_admin_audit(
+                conversation_id, request.args.get('category'), request.args.get('actor'),
+                request.args.get('page'),
+            )
+        except InvalidAuditFilter:
+            return error_response('invalid_filter', 'Invalid log filter or page.', 400)
+        return _no_store(jsonify({'data': data}))
 
     @bp.get('/admin/conversations/<int:conversation_id>/activity')
     @limiter.limit('60 per minute')

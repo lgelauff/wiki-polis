@@ -10,6 +10,7 @@ import {AdminCatalogPage} from './admin-catalog-page';
 import {AdminHomePage} from './admin-home-page';
 import {AdminFeaturedPage} from './admin-featured-page';
 import {AdminInvitationsPage} from './admin-invitations-page';
+import {AdminLogPage} from './admin-log-page';
 import {AdminLifecyclePage} from './admin-lifecycle-page';
 import {AdminModerationFlagsPage} from './admin-moderation-flags-page';
 import {AdminModerationPeoplePage} from './admin-moderation-people-page';
@@ -75,6 +76,7 @@ function Protected({children}: {children: ReactNode}) {
 type AdminRouteKind =
   | 'catalog'
   | 'home'
+  | 'log'
   | 'lifecycle'
   | 'moderation-featured'
   | 'moderation-flags'
@@ -98,6 +100,8 @@ function AdminRouteContent({kind}: {kind: AdminRouteKind}) {
 
   const conversationId = requiredConversationId(rawConversationId);
   switch (kind) {
+    case 'log':
+      return <AdminLogPage key={conversationId} conversationId={conversationId} />;
     case 'lifecycle':
       return <AdminLifecyclePage conversationId={conversationId} csrfToken={session.csrfToken} />;
     case 'settings-basics':
@@ -137,6 +141,7 @@ function AdminRoute({kind}: {kind: AdminRouteKind}) {
 export const AdminCatalogRoute = () => <AdminRoute kind="catalog" />;
 /** `/admin`: Admin home (#538), for everyone with a role and for site admins. */
 export const AdminHomeRoute = () => <AdminRoute kind="home" />;
+export const AdminLogRoute = () => <AdminRoute kind="log" />;
 export const AdminLifecycleRoute = () => <AdminRoute kind="lifecycle" />;
 export const AdminSettingsBasicsRoute = () => <AdminRoute kind="settings-basics" />;
 export const AdminSettingsAccessRoute = () => <AdminRoute kind="settings-access" />;

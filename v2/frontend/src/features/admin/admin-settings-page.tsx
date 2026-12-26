@@ -802,6 +802,11 @@ export function AdminSettingsPage({conversationId, csrfToken, tab = 'basics'}: {
               strict={strictModeration} onChange={(strict) => edit({strictModeration: strict})}
               closed={newStatementsClosed}
               onClosedChange={(closed) => edit({newStatementsClosed: closed})} />
+            <section aria-labelledby="settings-transparency">
+              <h2 id="settings-transparency">{msg('admin-log-transparency')}</h2>
+              <p>{msg('admin-log-publication')}</p>
+              <InternalLink href={`/c/${lifecycle.conversation.slug}/log`}>{msg('conv-moderation-log')}</InternalLink>
+            </section>
             <RemindersSection canEdit={canEdit} value={reminderChannels}
               onChange={(channels) => edit({reminderChannels: channels})} />
           </> : <section aria-label={msg('admin-access-heading')}>

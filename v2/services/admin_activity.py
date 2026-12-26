@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func
 
 from db import AuditEvent, Participant, Participation, Reminder, ReminderDelivery, db
+from services.admin_audit import actor_kind, staff_events
 
 
 _EVENTS = {
@@ -39,15 +40,7 @@ def _event(at, kind, actor, actor_kind, phases=()):
 
 
 def _events(conversation_id, phase_keys):
-    # Only operations performed by staff or the scheduler. In particular,
-    # never join a participant's submission or vote to their account name.
-    changes = (
-        db.session.query(AuditEvent, Participant.mw_username)
-        .outerjoin(Participant, AuditEvent.actor_participant_id == Participant.id)
-        .filter(AuditEvent.conversation_id == conversation_id,
-                AuditEvent.operation.in_(tuple(_EVENTS)))
-        .order_by(AuditEvent.ts, AuditEvent.id)
-    )
+    changes = staff_events(conversation_id, _EVENTS).order_by(AuditEvent.ts, AuditEvent.id)
     for event, actor in changes:
         kind = _EVENTS[event.operation]
         if event.outcome != ('blocked' if kind == 'blocked' else 'ok'):
@@ -64,10 +57,7 @@ def _events(conversation_id, phase_keys):
                 kind = 'resume'
         if kind == 'schedule' and detail.get('frozen'):
             kind = 'freeze'
-        origin = 'site_admin' if detail.get('actor_kind') == 'env_admin' else 'unknown'
-        if kind in ('automatic', 'blocked'):
-            actor, origin = None, 'system'
-        yield _event(event.ts, kind, actor, origin, phases)
+        yield _event(event.ts, kind, actor, actor_kind(event, actor), phases)
 
     # A queue entry or dry run is not a send. Show the first recorded success
     # per participant batch. Delivery times can be removed by retention.

@@ -331,6 +331,23 @@ export async function postUpdatesDownload(
   return {blob, filename: named?.[1] ?? (file === 'csv' ? 'updates-agreed.csv' : 'updates-talk-pages.txt')};
 }
 
+export type AuditFilters = {
+  category?: components['schemas']['AuditCategory'];
+  actor?: number;
+  page: number;
+};
+
+export const adminAuditQuery = (conversationId: number, query: AuditFilters) => queryOptions({
+  queryKey: ['admin-audit', conversationId, query],
+  queryFn: async () => (
+    await requireApiData(api.GET('/admin/conversations/{conversationId}/audit', {
+      params: {path: {conversationId}, query},
+    }))
+  ).data,
+  gcTime: 0,
+  retry: false,
+});
+
 export const adminActivityQuery = (conversationId: number) => queryOptions({
   queryKey: ['admin-lifecycle', conversationId, 'activity'],
   queryFn: async () => (

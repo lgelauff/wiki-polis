@@ -169,6 +169,7 @@ from services.admin_catalog import (
     DuplicateSeedStatementsUnavailable, duplicate_fields, duplicate_statements,
 )
 from services.admin_activity import build_activity
+from services.admin_audit import build_audit
 from services.admin_lifecycle import (
     ScheduleInPast,
     advance_conversation_phase, build_admin_lifecycle, initialize_phase6,
@@ -2658,22 +2659,19 @@ def _can_moderate(conversation, participant: 'Participant | None' = None) -> boo
         return True
     if participant is None:
         participant = _current_participant()
-    if participant is None:
-        return False
-    return AdminRole.query.filter(
-        AdminRole.participant_id == participant.id,
-        AdminRole.conversation_id == conversation.id,
-    ).first() is not None
+    return _holds_conversation_role(conversation, participant)
 
 
-def _holds_conversation_role(conversation, participant: 'Participant | None') -> bool:
-    """An AdminRole (moderator or organizer) on this consultation; no site-admin shortcut."""
+def _holds_conversation_role(conversation, participant: 'Participant | None', *, role=None) -> bool:
+    """An AdminRole on this consultation, without a site-admin shortcut."""
     if participant is None:
         return False
-    return AdminRole.query.filter(
-        AdminRole.participant_id == participant.id,
-        AdminRole.conversation_id == conversation.id,
-    ).first() is not None
+    roles = AdminRole.query.filter_by(
+        participant_id=participant.id, conversation_id=conversation.id,
+    )
+    if role:
+        roles = roles.filter_by(role=role)
+    return roles.first() is not None
 
 
 def _can_organize(conversation, participant: 'Participant | None' = None) -> bool:
@@ -2681,13 +2679,7 @@ def _can_organize(conversation, participant: 'Participant | None' = None) -> boo
         return True
     if participant is None:
         participant = _current_participant()
-    if participant is None:
-        return False
-    return AdminRole.query.filter_by(
-        participant_id=participant.id,
-        conversation_id=conversation.id,
-        role='organizer',
-    ).first() is not None
+    return _holds_conversation_role(conversation, participant, role='organizer')
 
 
 def _conversation_role_label(conversation, participant: 'Participant | None' = None) -> str:
@@ -2810,6 +2802,7 @@ _SPA_ROUTE_PATTERNS: tuple[str, ...] = (
     r'/admin',
     r'/site-admin',
     r'/admin/conversations/\d+',
+    r'/admin/conversations/\d+/log',
     r'/admin/conversations/\d+/settings',
     r'/admin/conversations/\d+/settings/basics',
     r'/admin/conversations/\d+/settings/access',
@@ -6382,6 +6375,15 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     )
 
 
+def _admin_audit_api_payload(conv_id: int, category, actor, page) -> dict:
+    conv = _require_organizer_for_conv(conv_id)
+    viewer = _current_participant()
+    # Site-wide privileges alone do not open the private moderation log.
+    organizer = _holds_conversation_role(conv, viewer, role='organizer')
+    return build_audit(conv, organizer=organizer, category=category, actor=actor, page=page,
+                       phase_keys=_PHASE_BY_KEY, route_keys=PHASE_ROUTES)
+
+
 def _admin_activity_api_payload(conv_id: int) -> dict:
     """Load history only on the Overview, never on every admin page (#768)."""
     conv = _require_organizer_for_conv(conv_id)
@@ -9673,6 +9675,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         resolve_admin_lifecycle=_admin_lifecycle_api_payload,
         resolve_admin_activity=_admin_activity_api_payload,
         resolve_admin_configuration=_admin_configuration_api_payload,
+        resolve_admin_audit=_admin_audit_api_payload,
         resolve_admin_settings=_admin_settings_api_payload,
         update_admin_settings=_update_admin_settings_api_payload,
         resolve_admin_eligibility_policies=_admin_eligibility_policies_api_payload,

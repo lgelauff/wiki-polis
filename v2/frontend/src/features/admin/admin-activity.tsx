@@ -7,6 +7,7 @@ import {useDateFormat} from '../../i18n/dates';
 import {useLocale, useMessage} from '../../i18n/messages';
 import {formatCount} from '../../i18n/numbers';
 import {phaseLabel} from '../../i18n/server-labels';
+import {actorLabel} from './admin-actor';
 import {AdminTime} from './admin-time';
 
 type Activity = components['schemas']['AdminActivity'];
@@ -74,10 +75,7 @@ function EventMarker({position, events}: Marker) {
           {events.map((event, index) => <li key={index}>
             <strong>{msg(eventLabel[event.kind])}</strong>
             {event.phases.length > 0 && <> · {event.phases.map((key) => phaseLabel(msg, key)).join(' · ')}</>}
-            <div><AdminTime value={event.at} moment /> · <bdi>{event.actor ?? msg(
-              event.actorKind === 'system' ? 'adminconv-activity-system' :
-              event.actorKind === 'site_admin' ? 'adminconv-activity-admin' : 'adminconv-activity-unknown',
-            )}</bdi></div>
+            <div><AdminTime value={event.at} moment /> · <bdi>{actorLabel(msg, event)}</bdi></div>
           </li>)}
         </ol>
       </div>

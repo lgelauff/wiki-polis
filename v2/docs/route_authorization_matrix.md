@@ -202,6 +202,7 @@ responses, opinion breakdowns, join times or reminder recipients.
 
 | Route | Method | Class | Authorization | Enforced by |
 |---|---|---|---|---|
+| `/api/v1/admin/conversations/<int:conversation_id>/audit` | GET | organizer | consultation **organizer** or global admin. Without a local organizer role, only settings, roles, access and phases, plus separately filtered public moderation after close. | `_admin_audit_api_payload` (app.py) |
 | `/api/v1/admin/conversations/<int:conversation_id>/activity` | GET | organizer | conversation **organizer** or global admin | `_admin_activity_api_payload` (app.py) |
 
 One row carries a clarification a table of routes cannot know: role *grant* is
@@ -315,7 +316,7 @@ Anchored with `fullmatch`, so nothing else 404s into the shell.
 /help  /help/participation  /help/phases  /help/reports  /help/organizing  /help/moderating
 /c/<slug>/outputs/<output_key>  /c/<slug>/report  /c/<slug>/reveal  /c/<slug>/v
 /admin  /site-admin  /admin/conversations/<int:conversation_id>
-.../settings  .../settings/basics  .../settings/access  .../settings/invitations
+.../log  .../settings  .../settings/basics  .../settings/access  .../settings/invitations
 .../settings/vouchers  .../settings/roles  .../termination  .../report-preview
 .../statements  .../featured  .../participants  .../content  .../content/statements
 .../content/participants  .../flags  .../moderation  .../moderation/queue
