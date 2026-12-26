@@ -32,7 +32,7 @@ Inside the shell, use a temporary venv. The sample stays in memory by default.
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
   python3 -m venv "$work/venv"
-  "$work/venv/bin/python" -m pip install --no-cache-dir weasyprint==69.0 pypdf==6.21.4
+  "$work/venv/bin/python" -m pip install --no-cache-dir -r "$HOME/wiki-polis/v2/requirements-report-pdf.txt"
   "$work/venv/bin/python" -I "$probe"
 )
 ```
@@ -99,9 +99,11 @@ REPORT_PDF_TEST_PYTHON="$HOME/pdf-venv/bin/python" \
   .venv/bin/python -m pytest -q tests/test_report_pdf.py
 ```
 
-Check that the real renderer test runs without a skip. The optional bundle is
+Check that the real renderer test runs without a skip. CI performs this check
+in a separate Python environment. The production frontend build also compiles
+the offline report template, so the deploy job updates both together. The bundle is
 under `frontend/dist/report/`, outside the public web root. Build it from the
-same revision as the app after every frontend change. It uses the frontend's
+same revision as the app when rebuilding it separately. It uses the frontend's
 installed runtime packages. Keep those, the bundle and both executables readable
 to the rendering process. Verify the configured HTTPS `OAUTH_REDIRECT_URI`
 origin, available fonts, database packet size, and resource limits before enabling
