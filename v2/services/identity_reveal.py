@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from db import Conversation, Participation, db
+from services.identity import has_wikimedia_identity
 
 REVEAL_COOLDOWN_DAYS = 30
 REVEAL_WINDOW_DAYS = 30
@@ -78,16 +79,18 @@ def reveal_identity(
     *,
     conversation: Conversation,
     participation: Participation,
-    wikimedia_username: str,
     now: datetime | None = None,
 ) -> RevealResult:
     """Permanently publish the participant's identity, safely replaying success."""
     locked = (
         Participation.query
-        .filter_by(id=participation.id)
+        .filter_by(id=participation.id, conversation_id=conversation.id)
+        .populate_existing()  # Refresh the row read before waiting for a concurrent reveal.
         .with_for_update()
         .one()
     )
+    if not has_wikimedia_identity(locked.participant):
+        raise RevealUnavailable('no_wikimedia_identity')
     if locked.public_username is not None:
         return RevealResult(participation=locked, created=False)
 
@@ -96,7 +99,7 @@ def reveal_identity(
     if state != 'open':
         raise RevealUnavailable(state)
 
-    locked.public_username = wikimedia_username
+    locked.public_username = locked.participant.mw_username
     locked.revealed_at = now or datetime.now(timezone.utc)
     db.session.commit()
     return RevealResult(participation=locked, created=True)

@@ -408,7 +408,7 @@ def create_api_v1_blueprint(
     @limiter.limit('5 per minute')
     def create_identity_reveal(slug: str):
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or body != {'confirm': True}:
+        if not isinstance(body, dict) or len(body) != 1 or body.get('confirm') is not True:
             return error_response(
                 'validation_failed',
                 'Explicitly confirm the irreversible identity link.',

@@ -3,7 +3,10 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from db import Participation, db
+import pytest
+
+from db import Participant, Participation, db
+from services.identity import create_voucher_participant
 
 
 def _join_closed(participant, conversation, *, days_ago: int = 45):
@@ -90,14 +93,15 @@ def test_identity_reveal_command_rejects_closed_window_with_typed_state(
     assert participation.public_username is None
 
 
+@pytest.mark.parametrize('confirmation', [False, 1, 1.0, 'true', None])
 def test_identity_reveal_requires_explicit_true_confirmation(
-    auth_client, participant, conversation,
+    auth_client, participant, conversation, confirmation,
 ):
     participation = _join_closed(participant, conversation)
 
     response = auth_client.post(
         '/api/v1/conversations/test-conv/identity-reveal',
-        json={'confirm': False},
+        json={'confirm': confirmation},
     )
 
     assert response.status_code == 400
@@ -138,3 +142,29 @@ def test_openapi_documents_identity_reveal_read_and_idempotent_command(client):
     assert spec['components']['schemas']['CreateIdentityRevealRequest'][
         'properties'
     ]['confirm']['const'] is True
+
+
+@pytest.mark.parametrize('practice', [False, True], ids=['access-code', 'practice'])
+def test_non_wikimedia_accounts_have_no_reveal_action(client, conversation, practice):
+    if practice:
+        conversation.access_policy = 'demo'
+        person = Participant(is_demo=True, mw_username='Demo-guest-example', xid='d' * 64)
+    else:
+        person = create_voucher_participant(conversation_id=conversation.id, xid='v' * 64)
+    db.session.add(person)
+    db.session.commit()
+    membership = _join_closed(person, conversation)
+    with client.session_transaction() as session:
+        session['xid'] = person.xid
+        if practice:
+            session['demo_conversation_id'] = conversation.id
+
+    base = f'/api/v1/conversations/{conversation.slug}'
+    workspace = client.get(f'{base}/workspace')
+    assert workspace.status_code == 200
+    assert workspace.get_json()['data']['reveal'] is None
+    assert client.get(f'{base}/identity-reveal').status_code == 409
+    assert client.post(f'{base}/identity-reveal', json={'confirm': True}).status_code == 409
+    db.session.refresh(membership)
+    assert membership.public_username is None
+    assert membership.revealed_at is None

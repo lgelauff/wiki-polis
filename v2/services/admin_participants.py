@@ -23,6 +23,13 @@ def _utc_iso(value) -> str | None:
     return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
+# Keep the roster API's integer contract. A moderator-only row names a Participation,
+# never a Participant: account ids also appear next to names in the roles API. Tag
+# membership keys outside the 32-bit account id range so a stale tab after a role
+# change cannot inadvertently ban a different person. Both fit exactly in JS numbers.
+_MEMBERSHIP_TAG = 1 << 32
+
+
 def is_code_account(participant: Participant, conversation_id: int) -> bool:
     """Whether *participant* is the single-consultation account of an access code of
     this conversation."""
@@ -169,7 +176,8 @@ class AdminParticipantRow:
     def _base_api(self, *, include_username: bool, can_withdraw_access: bool) -> dict:
         progress = self.statement_progress
         return {
-            'participantId': self.participant.id,
+            'participantId': (self.participant.id if include_username
+                              else _MEMBERSHIP_TAG + self.participation.id),
             # Null for a moderator-only viewer: moderators know people by the pseudonym
             # they take part under, never by their Wikimedia account (owner decision,
             # 2026-10-08). Organizers and site admins keep the username.
@@ -413,7 +421,7 @@ def withdraw_participant_access(
 
 @dataclass(frozen=True)
 class ParticipantAccessResult:
-    participant_id: int
+    roster_key: int
     banned: bool
     changed: bool
     changed_at: datetime | None
@@ -421,22 +429,24 @@ class ParticipantAccessResult:
 
 
 def set_participant_access(
-    *, conversation: Conversation, participant_id: int, banned: bool,
-    summary: str | None, actor: Participant | None, audit,
+    *, conversation: Conversation, roster_key: int, banned: bool,
+    summary: str | None, actor: Participant | None, audit, by_account: bool,
 ) -> ParticipantAccessResult:
-    """Replace one participant's ban state, safely replaying identical requests."""
+    """Resolve the same roster key the caller can see, then replace the ban state."""
+    target = roster_key if by_account else roster_key - _MEMBERSHIP_TAG
+    if not 0 < target < _MEMBERSHIP_TAG:
+        raise ParticipantNotInConversation()
+    key = Participation.participant_id if by_account else Participation.id
     participation = (
         Participation.query
-        .filter_by(
-            conversation_id=conversation.id,
-            participant_id=participant_id,
-        )
+        .filter(Participation.conversation_id == conversation.id, key == target)
         .with_for_update()
         .first()
     )
     if participation is None:
         raise ParticipantNotInConversation()
 
+    participant_id = participation.participant_id
     active_ban = ConversationBan.query.filter_by(
         conversation_id=conversation.id,
         participant_id=participant_id,
@@ -483,7 +493,7 @@ def set_participant_access(
     if not changed and active_ban is not None:
         changed_at = active_ban.created_at
     return ParticipantAccessResult(
-        participant_id=participant_id,
+        roster_key=roster_key,
         banned=banned,
         changed=changed,
         changed_at=changed_at,

@@ -1027,6 +1027,7 @@
         },
         {
           "name": "participantId",
+          "description": "Use the key returned by this conversation’s participant roster for the current viewer.",
           "in": "path",
           "required": true,
           "schema": {"type": "integer", "minimum": 1}
@@ -2170,7 +2171,7 @@
         "required": ["participantId", "username", "pseudonym", "statementProgress", "arguments", "lastEngagementAt", "canWithdrawAccess", "access"],
         "additionalProperties": false,
         "properties": {
-          "participantId": {"type": "integer", "minimum": 1},
+          "participantId": {"type": "integer", "minimum": 1, "description": "Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account."},
           "canWithdrawAccess": {"type": "boolean", "description": "Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch."},
           "username": {"type": ["string", "null"], "description": "The Wikimedia username; null when the viewer moderates but does not organize the consultation, who sees the pseudonym only."},
           "pseudonym": {"type": "string"},
@@ -2252,7 +2253,7 @@
         "required": ["participantId", "banned", "changed", "changedAt", "summary", "links"],
         "additionalProperties": false,
         "properties": {
-          "participantId": {"type": "integer", "minimum": 1},
+          "participantId": {"type": "integer", "minimum": 1, "description": "Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account."},
           "banned": {"type": "boolean"},
           "changed": {"type": "boolean"},
           "changedAt": {"type": ["string", "null"], "format": "date-time"},

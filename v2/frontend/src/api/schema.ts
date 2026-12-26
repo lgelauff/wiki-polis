@@ -896,6 +896,7 @@ export interface paths {
             header?: never;
             path: {
                 conversationId: number;
+                /** @description Use the key returned by this conversation’s participant roster for the current viewer. */
                 participantId: number;
             };
             cookie?: never;
@@ -2998,6 +2999,7 @@ export interface components {
             };
         };
         AdminParticipant: {
+            /** @description Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account. */
             participantId: number;
             /** @description Whether the viewer may withdraw the access code this account joined with: an organizer or site admin, for an account that joined with a code. It says nothing about the code: it stays true after the code is withdrawn, and the roster never names a code or its batch. */
             canWithdrawAccess: boolean;
@@ -3047,6 +3049,7 @@ export interface components {
             data: components["schemas"]["AdminParticipantAccessReceipt"];
         };
         AdminParticipantAccessReceipt: {
+            /** @description Use the key from this conversation’s current participant roster. For moderator-only viewers it identifies the membership, never the account. */
             participantId: number;
             banned: boolean;
             changed: boolean;
@@ -7237,6 +7240,7 @@ export interface operations {
             header?: never;
             path: {
                 conversationId: number;
+                /** @description Use the key returned by this conversation’s participant roster for the current viewer. */
                 participantId: number;
             };
             cookie?: never;

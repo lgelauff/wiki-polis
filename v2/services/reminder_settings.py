@@ -19,9 +19,10 @@ from collections.abc import Iterable
 from sqlalchemy.exc import IntegrityError
 
 from db import (
-    ACCOUNT_KIND_WIKIMEDIA, Conversation, Participant, Participation, REMINDER_CHANNELS,
+    Conversation, Participant, Participation, REMINDER_CHANNELS,
     ReminderOptIn, db,
 )
+from services.identity import has_wikimedia_identity
 from services.reminders import JOIN_TICK_TYPES, REMINDER_TYPES
 
 Settings = dict[str, dict[str, bool]]     # channel -> message type -> on
@@ -31,8 +32,7 @@ PRACTICE = 'demo'                         # Conversation.access_policy of a prac
 def can_get_reminders(participant: Participant) -> bool:
     """Only a Wikimedia account gets reminders: an access-code or practice account has
     no wiki-mail and no talk page (the same rule as ``reminders.recipients``)."""
-    return (participant.account_kind == ACCOUNT_KIND_WIKIMEDIA
-            and bool(participant.mw_username) and not participant.is_demo)
+    return has_wikimedia_identity(participant)
 
 
 def opt_in(participation: Participation, channels: Iterable[str]) -> None:

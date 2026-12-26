@@ -8,7 +8,8 @@ Organizers and site admins keep the username, as they had on main.
 import json
 from datetime import datetime, timezone
 
-from db import AdminRole, Participant, Participation, db
+from db import (AdminRole, AuditEvent, Conversation, ConversationBan, Participant,
+                Participation, db)
 from tests.conftest import _xid, login
 
 
@@ -80,3 +81,53 @@ def test_openapi_says_the_username_may_be_withheld(client):
     username = spec['components']['schemas']['AdminParticipant']['properties']['username']
 
     assert username['type'] == ['string', 'null']
+
+
+def test_moderator_actions_use_membership_keys_not_account_ids(client, conversation):
+    """The role list also exposes account ids. They cannot join names to this roster."""
+    other = Conversation(slug='elsewhere', title='Elsewhere', polis_id='other12345')
+    db.session.add(other)
+    target = _person(70004, 'Role holder', conversation, 'juniper-moth')
+    viewer = _person(70005, 'Moderator', conversation, 'blue-heron')
+    db.session.add(Participation(conversation_id=other.id, participant_id=target.id,
+                                 pseudonym='maple-bee'))
+    for conv in (conversation, other):
+        for person in (target, viewer):
+            db.session.add(AdminRole(conversation_id=conv.id, participant_id=person.id,
+                                     role='moderator'))
+    db.session.commit()
+    login(client, viewer.mw_username)
+
+    def roster_key(conv, pseudonym):
+        url = f'/api/v1/admin/conversations/{conv.id}/participants'
+        rows = client.get(url).get_json()['data']['participants']
+        return next(row['participantId'] for row in rows if row['pseudonym'] == pseudonym)
+
+    base = f'/api/v1/admin/conversations/{conversation.id}'
+    roles = client.get(f'{base}/roles').get_json()['data']['assignments']
+    assert any(row['username'] == target.mw_username and row['participantId'] == target.id
+               for row in roles)
+    key = roster_key(conversation, 'juniper-moth')
+    other_key = roster_key(other, 'maple-bee')
+    assert key != other_key
+    assert key not in {row['participantId'] for row in roles}
+
+    def change(handle, banned):
+        return client.put(f'{base}/participants/{handle}/access', json={'banned': banned})
+
+    for wrong in (target.id, other_key):
+        assert change(wrong, True).status_code == 404
+    assert ConversationBan.query.count() == 0
+    for banned, changed in ((True, True), (True, False), (False, True)):
+        receipt = change(key, banned).get_json()['data']
+        assert receipt['participantId'] == key
+        assert receipt['changed'] is changed
+    assert ConversationBan.query.one().participant_id == target.id
+    assert [row.target_id for row in AuditEvent.query.all()] == [str(target.id)] * 2
+
+    # A cached moderator key must not target an account after promotion.
+    db.session.add(AdminRole(conversation_id=conversation.id, participant_id=viewer.id,
+                             role='organizer'))
+    db.session.commit()
+    assert roster_key(conversation, 'juniper-moth') == target.id
+    assert change(key, True).status_code == 404

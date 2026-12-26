@@ -12,6 +12,12 @@ from db import (
 )
 
 
+def has_wikimedia_identity(participant: Participant) -> bool:
+    """A synthetic practice name and an access-code account have no wiki identity."""
+    return (participant.account_kind == ACCOUNT_KIND_WIKIMEDIA
+            and bool(participant.mw_username) and not participant.is_demo)
+
+
 def reconcile_participant_login(
     existing: Participant | None,
     *,

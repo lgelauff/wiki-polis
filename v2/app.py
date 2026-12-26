@@ -69,7 +69,7 @@ from api.v1 import (
     register_api_error_handlers,
 )
 from services.identity import (
-    create_voucher_participant, reconcile_participant_login,
+    create_voucher_participant, has_wikimedia_identity, reconcile_participant_login,
 )
 from services.access import (
     AccessRequired, check_access, conversation_gating_type, is_gated_conversation,
@@ -2717,7 +2717,7 @@ def _conversation_lane_api_payload(demo: bool) -> dict:
         global_admin=_is_global_admin(participant),
         active_phases=_active_phases,
         output_items=_output_items,
-        reveal_context=_reveal_context,
+        reveal_context=_viewer_reveal_context,
         polis_client=_polis_server_client(),
         participant_subject=_progress_subject,
         joining_open=_joining_open,
@@ -2803,7 +2803,7 @@ def _conversation_workspace_api_payload(slug: str) -> dict:
     if can_moderate:
         links['manage'] = _path_admin_conversation(conv.id)
 
-    reveal = _reveal_context(conv, participation) if participation else None
+    reveal = _viewer_reveal_context(conv, participation) if participation else None
     return build_conversation_workspace(
         conversation=conv,
         participation=participation,
@@ -2969,6 +2969,13 @@ def _conversation_output_api_payload(slug: str, output_key: str) -> dict:
     }
 
 
+def _viewer_reveal_context(conv, participation):
+    """Keep the general dates, but offer no reveal to guests or code accounts."""
+    if participation is not None and not has_wikimedia_identity(participation.participant):
+        return None
+    return _reveal_context(conv, participation)
+
+
 def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = False):
     conv = Conversation.query.filter_by(slug=slug).first_or_404()
     participant = _current_participant()
@@ -2982,13 +2989,15 @@ def _identity_reveal_api_context(slug: str, *, allow_access_lost_read: bool = Fa
     ).first()
     if participation is None:
         abort(409, description='Join this conversation before managing identity reveal.')
+    if not has_wikimedia_identity(participant):
+        abort(409, description='Identity reveal requires a Wikimedia account.')
     if not conv.closed_at:
         abort(409, description='Identity reveal is available only after closure.')
     return conv, participant, participation
 
 
 def _identity_reveal_dto(conv, participant, participation) -> dict:
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
 
     def utc_iso(value):
         aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -3104,7 +3113,6 @@ def _reveal_identity_api_payload(slug: str) -> tuple[dict, int]:
     result = reveal_identity_command(
         conversation=conv,
         participation=participation,
-        wikimedia_username=participant.mw_username,
     )
     return (
         _identity_reveal_dto(conv, participant, result.participation),
@@ -4092,7 +4100,7 @@ def _results_report_api_payload(slug: str) -> dict:
         participation = _require_results_participation(conv, participant)
         if not _preliminary_results_available(conv, phases):
             abort(409, description='Results are available after informed voting ends.')
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
     payload = _build_results_report_payload(
         conv, participant=participant, participation=participation,
         can_organize=_can_organize(conv, participant), phases=phases,
@@ -4209,7 +4217,7 @@ def _stored_report_payload(conv, stored: PublishedReport, participant, participa
             )
             if marked.get('personal_lens_available'):
                 mark_own_answers(payload, {row['fs_id']: row for row in marked['statements']})
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
     payload['viewer'] = {
         'participating': participation is not None,
         'pseudonym': participation.pseudonym if participation else None,
@@ -4409,7 +4417,7 @@ def _build_results_report_payload(
     output_context = next(
         item for item in _output_items(conv) if item['key'] == output_key
     )
-    reveal = _reveal_context(conv, participation)
+    reveal = _viewer_reveal_context(conv, participation)
     return build_results_report(
         conversation=conv,
         phase6_results=results,
@@ -5025,7 +5033,8 @@ def _set_admin_participant_access_api_payload(
     try:
         result = set_participant_access(
             conversation=conv,
-            participant_id=participant_id,
+            roster_key=participant_id,
+            by_account=_can_organize(conv),
             banned=body['banned'],
             summary=body.get('summary'),
             actor=_current_participant(),
@@ -5041,7 +5050,7 @@ def _set_admin_participant_access_api_payload(
         return aware.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
 
     return {
-        'participantId': result.participant_id,
+        'participantId': result.roster_key,
         'banned': result.banned,
         'changed': result.changed,
         'changedAt': utc_iso(result.changed_at),
