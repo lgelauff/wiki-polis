@@ -38,6 +38,10 @@ def test_cutoff_counts_shared_identities_once_and_excludes_practice_and_codes(ap
         'legacy_accounts': 1, 'legacy_accounts_missing_wiki_id': 0, 'legacy_memberships': 4,
         'unknown_version_accounts': 0, 'closed_consultations_with_links': 2,
         'links_at_cutoff': 2, 'accounts_at_cutoff': 1, 'accounts_with_other_memberships': 1,
+        'mail_states_on_affected_accounts': 0, 'links_before_reveal_expiry': 0,
+        'links_with_public_username': 0, 'linked_recognition_grants': 0,
+        'linked_command_receipts': 0, 'linked_content_flags': 0, 'linked_pass_signals': 0,
+        'linked_argument_choices': 0, 'linked_argument_side_states': 0,
         'eligibility_records_on_affected_accounts': 0, 'linked_opt_ins': 1, 'linked_deliveries': 0,
     }
     assert identity_inventory(days=37, now=NOW)['links_at_cutoff'] == 3
@@ -69,3 +73,33 @@ def test_cli_never_prints_a_database_error_or_partial_counts(app):
     assert result.exit_code == 1
     assert 'private' not in result.output
     assert 'No counts returned' in result.output
+
+
+def test_day_37_reports_conflicts_and_only_the_matching_memberships(app, participant):
+    from db import Argument, ArgumentVote, FeaturedStatement, RecognitionLink, StatementPassSignal
+
+    participant_id = participant.id
+    for day in (36, 37, 59, 60):
+        name = f'round{day}'
+        conv = Conversation(slug=name, title=name, polis_id=name, active=False,
+                            access_policy='public', closed_at=NOW - timedelta(days=day))
+        part = Participation(participant=participant, conversation=conv, pseudonym='alias-' + name,
+                             public_username='Somebody' if day in (36, 37) else None)
+        card = FeaturedStatement(conversation=conv, polis_statement_id=1)
+        argument = Argument(featured_statement=card, body='A proposal', side='pro')
+        db.session.add_all([part, ArgumentVote(argument=argument, participant_id=participant_id)])
+        db.session.flush()
+        db.session.add_all([
+            RecognitionLink(participation_id=part.id, selection_id=card.id, token=name, preview=name),
+            StatementPassSignal(participant_id=participant_id, conversation_id=conv.id,
+                                statement_id=1, reason='unsure'),
+        ])
+    db.session.commit()
+    counts = identity_inventory(days=37, now=NOW)
+    assert counts['links_at_cutoff'] == 3
+    assert counts['links_before_reveal_expiry'] == 2
+    assert counts['links_with_public_username'] == 1
+    assert counts['linked_recognition_grants'] == 3
+    assert counts['linked_argument_choices'] == counts['linked_pass_signals'] == 3
+    assert counts['accounts_with_other_memberships'] == 1
+    assert RecognitionLink.query.count() == ArgumentVote.query.count() == 4
