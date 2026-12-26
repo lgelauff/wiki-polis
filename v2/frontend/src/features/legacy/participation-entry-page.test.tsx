@@ -1,7 +1,7 @@
 import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter, useLocation} from 'react-router-dom';
 import {expect, test} from 'vitest';
 
 import type {components} from '../../api/schema';
@@ -15,10 +15,13 @@ type JoinEntry = components['schemas']['JoinParticipationEntry'];
 
 const url = (path: string) => new URL(path, globalThis.location.origin).toString();
 const ENTRY_URL = url('/api/v1/conversations/community-strategy/participation-entry');
+const SUGGESTIONS_URL = url('/api/v1/conversations/community-strategy/pseudonym-suggestions');
 const PARTICIPATION_URL = url('/api/v1/conversations/community-strategy/participation');
 const I18N_URL = url('/api/v1/i18n/:locale');
 
 const TITLE = 'Community strategy';
+const INVITES = '/admin/conversations/7/invites';
+const NEW_NAME = 'swift-hare';
 const PSEUDONYM = 'quiet-otter';
 const DESCRIPTION = 'Shape the next chapter together.';
 
@@ -26,11 +29,17 @@ const DESCRIPTION = 'Shape the next chapter together.';
  *  sink. Rendered as text it is harmless; rendered as markup it is an element. */
 const HOSTILE = '<img src=x onerror="alert(1)">';
 
+function RouterLocation() {
+  const {pathname, search} = useLocation();
+  return <span hidden data-testid="router-location">{pathname}{search}</span>;
+}
+
 /** Renders the join screen through the app router with the test catalogue. */
 function renderJoin() {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={['/accept/community-strategy']}>
+        <RouterLocation />
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -50,6 +59,23 @@ function serveJoinEntry(overrides: Partial<JoinEntry> = {}, conversation: Partia
   }})));
 }
 
+type Refusal = components['schemas']['InviteDeniedParticipationEntry'];
+
+function refusalEntry({state = 'invite_denied', canModerate = false, ...rest}: Partial<Refusal> = {}): Refusal {
+  return {
+    state, viewer: state === 'access_lost' ? 'access_lost' : 'refused',
+    certainty: 'known', reason: 'access-invite-required',
+    conversation: {id: 7, slug: 'community-strategy', title: TITLE},
+    canModerate, sharedResults: [],
+    links: {home: '/consultations', manageInvites: canModerate ? INVITES : null},
+    ...rest,
+  };
+}
+
+function serveRefusal(overrides?: Partial<Refusal>) {
+  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: refusalEntry(overrides)})));
+}
+
 /** Resolves once the join form is on screen. Named by element id rather than by copy,
  *  because several tests below serve a catalogue whose values are not the shipped English. */
 function joinForm() {
@@ -67,15 +93,19 @@ async function submitJoin() {
   fireEvent.click(document.getElementById('submit-btn')!);
 }
 
-test('an unticked consent box sends no join, and a ticked one sends the tick (#341)', async () => {
-  const bodies: unknown[] = [];
+test.each([
+  {notifyEmail: true, notifyTalkPage: false},
+  {notifyEmail: false, notifyTalkPage: true},
+])('joining requires consent and sends the chosen name, CSRF and notifications %j (#341, #417)', async ({notifyEmail, notifyTalkPage}) => {
+  const sent: {body: unknown; csrf: string | null}[] = [];
+  const destination = '/c/community-strategy?joined=yes';
   serveJoinEntry();
   server.use(http.post(PARTICIPATION_URL, async ({request}) => {
-    bodies.push(await request.json());
+    sent.push({body: await request.json(), csrf: request.headers.get('X-CSRFToken')});
     return HttpResponse.json({data: {
-      pseudonym: PSEUDONYM,
-      notifications: {email: false, talkPage: false},
-      links: {conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
+      pseudonym: 'bright-fox',
+      notifications: {email: notifyEmail, talkPage: notifyTalkPage},
+      links: {conversation: destination, about: '/c/community-strategy/about'},
     }}, {status: 201});
   }));
   renderJoin();
@@ -84,14 +114,106 @@ test('an unticked consent box sends no join, and a ticked one sends the tick (#3
   expect(form).not.toHaveAttribute('novalidate');
 
   fireEvent.click(document.getElementById('submit-btn')!);
-  // Give a request that should not exist the chance to arrive before asserting its absence.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(bodies).toHaveLength(0);
+  // A second assertion below checks that the only request sent included the tick.
+  expect(document.getElementById('consent-check')).toBeInvalid();
+  expect(sent).toHaveLength(0);
 
-  fireEvent.click(document.getElementById('consent-check')!);
-  fireEvent.click(document.getElementById('submit-btn')!);
-  await waitFor(() => expect(bodies).toHaveLength(1));
-  expect(bodies[0]).toMatchObject({consent: true, pseudonym: PSEUDONYM});
+  fireEvent.click(screen.getByRole('radio', {name: 'bright-fox'}));
+  if (notifyEmail) fireEvent.click(screen.getByRole('checkbox', {name: testMessages['accept-notify-email']!}));
+  if (notifyTalkPage) fireEvent.click(screen.getByRole('checkbox', {name: testMessages['accept-notify-talk']!}));
+  await submitJoin();
+  await waitFor(() => expect(screen.getByTestId('router-location').textContent).toBe(destination));
+  expect(sent).toEqual([{
+    body: {consent: true, pseudonym: 'bright-fox', notifyEmail, notifyTalkPage},
+    csrf: 'test-csrf-token',
+  }]);
+});
+
+test('the entry redirect follows the destination returned by the server', async () => {
+  const href = '/c/community-strategy?returning=yes';
+  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {state: 'redirect', reason: 'already_participating', href}})));
+  renderJoin();
+  await waitFor(() => expect(screen.getByTestId('router-location').textContent).toBe(href));
+  expect(screen.queryByRole('form')).toBeNull();
+});
+
+test('the join page displays the formatted introduction, title and return link', async () => {
+  serveJoinEntry({links: {home: '/consultations', conversation: '/c/community-strategy'}},
+    {descriptionHtml: '<p>Read the <em>introduction</em>.</p>'});
+  renderJoin();
+  await joinForm();
+  expect(document.title).toBe('Proto');
+  expect(screen.getByText('introduction', {selector: 'em'})).toBeVisible();
+  expect(screen.getByRole('link', {name: testMessages['accept-not-now']!})).toHaveAttribute('href', '/consultations');
+});
+
+function suggestions() {
+  return HttpResponse.json({data: {pseudonyms: [NEW_NAME, 'still-wolf', 'shy-mouse', 'alert-bird', 'blue-frog']}});
+}
+
+test('selecting and rerolling names updates the submit label and the live announcement', async () => {
+  renderAsQqx();
+  // Hold the response until the loading state has been observed, even on a fast runner.
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => { finish = resolve; });
+  server.use(http.get(SUGGESTIONS_URL, async () => {
+    await ready;
+    return suggestions();
+  }));
+  renderJoin();
+  const form = within(await joinForm());
+  const status = form.getByRole('status');
+  const reroll = form.getByRole('button', {name: '(accept-reroll-aria)'});
+  fireEvent.click(form.getByRole('radio', {name: 'bright-fox'}));
+  expect(status).toHaveTextContent('(accept-js-selected: bright-fox)');
+  expect(form.getByRole('button', {name: /bright-fox/})).toBeEnabled();
+
+  fireEvent.click(reroll);
+  await waitFor(() => expect(status).toHaveTextContent('(accept-js-generating)'));
+  expect(reroll).toBeDisabled();
+  expect(reroll).toHaveTextContent('(accept-reroll-loading)');
+  finish();
+
+  expect(await form.findByRole('radio', {name: NEW_NAME})).toBeChecked();
+  expect(form.queryByRole('radio', {name: 'bright-fox'})).toBeNull();
+  expect(status).toHaveTextContent(`(accept-js-regenerated: ${NEW_NAME})`);
+  expect(form.getByRole('button', {name: new RegExp(NEW_NAME)})).toBeEnabled();
+  expect(reroll).toBeEnabled();
+});
+
+test('a failed reroll announces the failure and keeps the selected name', async () => {
+  renderAsQqx();
+  server.use(http.get(SUGGESTIONS_URL, () => HttpResponse.json(
+    {error: {code: 'pseudonyms_unavailable', message: 'Unavailable.'}}, {status: 503})));
+  renderJoin();
+  const form = within(await joinForm());
+  const chosen = form.getByRole('radio', {name: 'bright-fox'});
+  const reroll = form.getByRole('button', {name: '(accept-reroll-aria)'});
+  fireEvent.click(chosen);
+  fireEvent.click(reroll);
+  await waitFor(() => expect(form.getByRole('status')).toHaveTextContent('(accept-js-error)'));
+  expect(chosen).toBeChecked();
+  expect(reroll).toBeEnabled();
+});
+
+test('a taken name gets fresh suggestions and clears consent and both notification choices', async () => {
+  renderAsQqx();
+  server.use(
+    http.post(PARTICIPATION_URL, () => HttpResponse.json(
+      {error: {code: 'pseudonym_unavailable', message: 'Already taken.'}}, {status: 409})),
+    http.get(SUGGESTIONS_URL, suggestions),
+  );
+  renderJoin();
+  const form = within(await joinForm());
+  for (const name of ['(accept-notify-email)', '(accept-notify-talk)']) {
+    fireEvent.click(form.getByRole('checkbox', {name}));
+  }
+  await submitJoin();
+  expect(await form.findByRole('alert')).toHaveTextContent('(accept-js-taken)');
+  expect(await form.findByRole('radio', {name: NEW_NAME})).toBeChecked();
+  for (const name of ['(accept-notify-email)', '(accept-notify-talk)', '(accept-consent)']) {
+    expect(form.getByRole('checkbox', {name})).not.toBeChecked();
+  }
 });
 
 test('the join screen renders its copy from the catalogue', async () => {
@@ -156,15 +278,7 @@ test('the privacy block and the consent label render the keys they are wired to'
 });
 
 test('the invite-only page names the consultation inside one sentence', async () => {
-  server.use(http.get(
-    ENTRY_URL,
-    () => HttpResponse.json({data: {
-      state: 'invite_denied', viewer: 'refused', certainty: 'known', reason: 'access-invite-required',
-      conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-      canModerate: false,
-      links: {home: '/', manageInvites: null},
-    }}),
-  ));
+  serveRefusal();
   renderJoin();
   // Catches the organizer's title going missing from the sentence, e.g. $1 not being passed.
   expect(await screen.findByText(new RegExp(TITLE))).toBeVisible();
@@ -207,6 +321,7 @@ test.each([
   ['validation_failed', 400, 'accept-err-join'],
   ['conflict', 409, 'accept-err-join'],
   ['rate_limited', 429, 'accept-err-join'],
+  ['unknown_error', 500, 'accept-err-join'],
   // The join's second look at the access check: the general line while the entry page is
   // read again (here it still answers with the form).
   ['eligibility_denied', 403, 'accept-err-join'],
@@ -250,12 +365,7 @@ test('without a confirmed email the note keeps its link inside the sentence', as
 });
 
 test('a hostile consultation title stays text on the invite-only page', async () => {
-  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
-    state: 'invite_denied', viewer: 'refused', certainty: 'known', reason: 'access-invite-required',
-    conversation: {id: 7, slug: 'community-strategy', title: HOSTILE},
-    canModerate: false,
-    links: {home: '/', manageInvites: null},
-  }})));
+  serveRefusal({conversation: {id: 7, slug: 'community-strategy', title: HOSTILE}});
   renderJoin();
   const body = await screen.findByText(/restricted to invited participants/);
 
@@ -304,13 +414,7 @@ test.each([
   'a %s refusal (%s, %s) says why, in the catalogue',
   async (state, reason, certainty, heading, moderatorNote) => {
     renderAsQqx();
-    server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
-      state, reason, certainty,
-      viewer: state === 'access_lost' ? 'access_lost' : 'refused',
-      conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-      canModerate: true,
-      links: {home: '/', manageInvites: '/admin/conversations/7/invites'},
-    }})));
+    serveRefusal({state, reason, certainty, canModerate: true});
     renderJoin();
 
     // Catches every refusal reading as a missing invitation: someone whose wiki-based access
@@ -319,7 +423,16 @@ test.each([
     expect(untranslatedCopy([document.querySelector('.container')], [TITLE])).toEqual([]);
     // The note sends an organizer to the invite list, which only helps when an invitation is
     // what is missing.
-    expect(screen.queryByText('(forbidden-invite-mod-lead)') !== null).toBe(moderatorNote);
+    expect(screen.getByRole('link', {name: '(forbidden-invite-back-home)'})).toHaveAttribute('href', '/consultations');
+    const manage = screen.queryByRole('link', {name: '(forbidden-invite-mod-link)'});
+    if (moderatorNote) {
+      expect(screen.getByText('(forbidden-invite-mod-lead)')).toBeVisible();
+      expect(screen.getByText(/forbidden-invite-mod-body/)).toBeVisible();
+      expect(manage).toHaveAttribute('href', INVITES);
+    } else {
+      expect(screen.queryByText('(forbidden-invite-mod-lead)')).toBeNull();
+      expect(manage).toBeNull();
+    }
   },
 );
 
@@ -333,12 +446,7 @@ test.each([
   'a wiki-based refusal (%s, %s) replaces the pseudonym form',
   async (reason, certainty, heading) => {
     renderAsQqx();
-    server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
-      state: 'invite_denied', viewer: 'refused', reason, certainty,
-      conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-      canModerate: false,
-      links: {home: '/', manageInvites: null},
-    }})));
+    serveRefusal({reason, certainty});
     renderJoin();
 
     await screen.findByRole('heading', {name: `(${heading})`});
@@ -350,12 +458,7 @@ test.each([
 
 test('under qqx, nothing on the invite-only page is English', async () => {
   renderAsQqx();
-  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
-    state: 'invite_denied', viewer: 'refused', certainty: 'known', reason: 'access-invite-required',
-    conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-    canModerate: true,
-    links: {home: '/', manageInvites: '/admin/conversations/7/invites'},
-  }})));
+  serveRefusal({canModerate: true});
   renderJoin();
   await screen.findByRole('heading', {name: '(forbidden-invite-heading)'});
 
@@ -503,10 +606,7 @@ test.each([
     http.get(ENTRY_URL, () => {
       reads.push(refused);
       return HttpResponse.json({data: refused ? {
-        state: 'invite_denied', viewer: 'refused', reason: 'access-wiki-ineligible', certainty: 'known',
-        conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-        sharedResults: [], canModerate: false,
-        links: {home: '/', manageInvites: null},
+        ...refusalEntry({reason: 'access-wiki-ineligible'}),
         eligibility: {outcome: 'not_eligible', rules: [JOIN_REFUSAL_RULE], retryAt: null, checksAgain: true},
       } : {
         state: 'join',
@@ -552,10 +652,7 @@ function serveWikiRefusal(eligibility: Record<string, unknown>, overrides: Recor
   server.use(http.get(ENTRY_URL, ({request}) => {
     requests.push(request.url);
     return HttpResponse.json({data: {
-      state: 'invite_denied', viewer: 'refused', reason: 'access-wiki-ineligible', certainty: 'known',
-      conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-      canModerate: false,
-      links: {home: '/', manageInvites: null},
+      ...refusalEntry({reason: 'access-wiki-ineligible'}),
       eligibility: {rules: null, retryAt: null, checksAgain: true, ...eligibility},
       ...overrides,
     }});
@@ -702,12 +799,7 @@ test.each([
 
 test('when no check can run, the entry page says so and offers nothing to try (S10)', async () => {
   renderAsQqx();
-  server.use(http.get(ENTRY_URL, () => HttpResponse.json({data: {
-    state: 'invite_denied', viewer: 'refused', reason: 'access-check-not-running', certainty: 'temporary',
-    conversation: {id: 7, slug: 'community-strategy', title: TITLE},
-    sharedResults: [], canModerate: false,
-    links: {home: '/', manageInvites: null},
-  }})));
+  serveRefusal({reason: 'access-check-not-running', certainty: 'temporary'});
   renderJoin();
 
   await screen.findByRole('heading', {name: '(forbidden-unconfirmed-heading)'});
