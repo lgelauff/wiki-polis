@@ -870,6 +870,18 @@ is present because a jobs restart silently succeeds when the job does not exist.
 After cutover use `toolforge jobs show webservice` and `toolforge jobs logs webservice`
 to check status and logs. Interactive setup still uses the legacy debug shell.
 
+### Node 22 build image
+
+WMCS added the `node22` image on 2026-11-04
+([T443499](https://phabricator.wikimedia.org/T443499)) and decides which 22.x it has. The Node
+security release of 2026-10-20 fixed 22.23.4. To see the version, open the shell with
+`toolforge webservice --backend=kubernetes node22 shell`, run `node --version` in it, then `exit`.
+The job is build-only: it starts no server process and handles no user input. CI builds and tests
+with the exact patched Node 24.22.1.
+
+The build needs Node 22.12.0 or later (vite's `engines` range). The strictest 22.x range in the lock
+file is 22.22.2 (jsdom, tests only); on an older 22.x, `npm ci` warns about it but does not stop.
+
 ### Buildservice status
 
 Toolforge buildservice has been evaluated but is **not** the default deploy path. The
@@ -1117,7 +1129,7 @@ export DATABASE_URL
 | `pip install` breaks uWSGI | Always install inside `toolforge webservice python3.13 shell` |
 | OAuth callback fails silently | `uwsgi.ini` must have `[uwsgi]` section header + `buffer-size = 65536`; without the header uWSGI ignores the file |
 | `webservice restart` fails | Must run from `~`, not from inside the repo |
-| Frontend build dies with "JavaScript heap out of memory" in the `node20` shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
+| Frontend build dies with "JavaScript heap out of memory" in the Node shell pod | The default pod is too small for the SPA build; `deploy.sh` asks for `--mem 2Gi`. If a deploy stopped there, rerun the build by hand with the same flag, then `toolforge jobs load ~/wiki-polis/jobs.yaml` and restart the webservice |
 | A change to `deploy.sh` itself had no effect on the deploy that brought it | bash keeps reading the copy of the script it started with. `deploy.sh` now notices when the checkout changed it and restarts itself once (`DEPLOY_REEXEC=1`), pinned to the same revision with `--expect` |
 | `error: Your local changes to the following files would be overwritten by checkout: v2/frontend/src/api/schema.ts` | The frontend build regenerates that tracked file in place (`api:generate`). `deploy.sh` now restores it before switching revisions. Any other file named in that message is a local edit: commit, stash or discard it by hand, then deploy again |
 | No SQLite CLI on Toolforge | Use `python3 -c 'import sqlite3; ...'` if needed |
