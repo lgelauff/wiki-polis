@@ -433,7 +433,7 @@ test('a list without the default policy leaves the picker empty', async () => {
   // The list is there -- "no eligibility check" and the two other policies are offered --
   // and none of them was chosen.
   fireEvent.click(box);
-  expect(await screen.findAllByRole('option')).toHaveLength(1 + (testPolicies.length - 1));
+  expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(1 + (testPolicies.length - 1));
   expect(box).toHaveValue('');
   await saveNarrowing(sent);
 
