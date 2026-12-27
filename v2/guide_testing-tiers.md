@@ -107,8 +107,9 @@ broken for everyone (see `guide_runbook.md` → *Migration fails with "Duplicate
   - **The signed staging dev-login** for the built-in test users `dev-user-1`, `dev-user-2` and
     `dev-user-3`. They have no Wikimedia account, so a session as one of them reaches nothing
     outside staging. See `guide_runbook.md` → *Logging in to staging* for the link recipe. The
-    user generates and opens the link; an agent never sees the token or the link, and never
-    asks for it in chat.
+    user generates the link. The user may paste it in the chat, and the agent may then open it,
+    as long as it is for staging. The agent does not repeat the link or the token, and does not
+    put them in a file, a commit or GitHub.
 
 ### Test identities and roles (standard for every staging check)
 

@@ -492,8 +492,9 @@ Or print one ready login link without the secret ever appearing on screen or in 
 STAGING_DEV_TOKEN=$(toolforge envvars show STAGING_DEV_TOKEN | tail -1 | awk '{print $NF}') python3 -c 'import hmac,hashlib,os;print("https://wiki-polis-dev.toolforge.org/dev/login/dev-user-3?token="+hmac.new(os.environ["STAGING_DEV_TOKEN"].encode(),b"dev-user-3",hashlib.sha256).hexdigest())'
 ```
 
-The link works as a password for that test user: open it yourself, and don't paste it into a
-chat or an issue. To check that the route is switched on without a token, request
+The link works as a password for that test user, on staging only. You may paste it into the chat
+with your own agent, which can then open it; don't put it in an issue, a pull request or any
+other public place. To check that the route is switched on without a token, request
 `/dev/login/dev-user-1?token=x`: 403 means it is on (wrong token), 404 means it is off.
 For role checks see `guide_testing-tiers.md` → *Test identities and roles*.
 
