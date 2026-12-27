@@ -77,12 +77,12 @@ test('the preliminary results with lowered minimums say so', async () => {
 test('the intermediate results with lowered minimums say so', async () => {
   const data: components['schemas']['IntermediateResults'] = {
     slug: 'community-strategy', title: 'Community strategy', state: 'ready', participantCount: {lower: 0, upper: 4},
-    smallSample: true, consensus: [], groups: [], lowerMinimums: LOWERED,
+    smallSample: true, consensus: [], groups: [], breakingPoints: [], lowerMinimums: LOWERED,
     links: {self: '/api/v1/conversations/community-strategy/intermediate-results', conversation: '/c/community-strategy', about: '/c/community-strategy/about'},
   };
   server.use(http.get(new URL('/api/v1/conversations/community-strategy/intermediate-results', globalThis.location.origin).toString(),
     () => HttpResponse.json({data})));
-  wrap(<LegacyIntermediateResultsPanel slug="community-strategy" />);
+  wrap(<LegacyIntermediateResultsPanel csrfToken="test" slug="community-strategy" />);
   expect(bannerOf(await screen.findAllByRole('note', {}, {timeout: 5000}))).toBeDefined();
 });
 
