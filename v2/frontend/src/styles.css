@@ -13,9 +13,9 @@
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
-/* Leave printing and forced colours to the browser. */
-@media screen and (prefers-color-scheme: dark) and (forced-colors: none) {
-  :root {
+/* static/theme.js sets data-theme. Leave printing and forced colours to the browser. */
+@media screen and (forced-colors: none) {
+  :root[data-theme="dark"] {
     --paper: #10141c;
     --rule: #858fa0;
     --civic: #a2c6ff;

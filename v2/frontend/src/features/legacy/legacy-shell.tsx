@@ -9,6 +9,7 @@ import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {LogoutNotice} from './logout-notice';
 import {MaintenanceBanner} from '../../maintenance';
+import {ThemeMenu} from '../../theme-menu';
 
 type HeaderMode = 'fork' | 'demo' | 'real' | 'conversation-demo' | 'conversation-real' | 'plain';
 
@@ -196,6 +197,7 @@ export function LegacyShell({
               </div>
             )}
             <LanguageSwitcher locales={session.locales} active={activeLocale} msg={msg} />
+            <ThemeMenu className="lang-select" />
             {authenticated && session.capabilities.administerSite && (
               <InternalLink href="/admin" className="header-admin-link">{msg('base-admin-link')}</InternalLink>
             )}
