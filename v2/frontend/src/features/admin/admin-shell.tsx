@@ -9,6 +9,7 @@ import {useLocale, useMessage, type Message} from '../../i18n/messages';
 import {escapeHtml, richHtml} from '../../i18n/rich-html';
 import {roleLabel} from '../../i18n/server-labels';
 import {MaintenanceBanner} from '../../maintenance';
+import {ThemeMenu} from '../../theme-menu';
 import {AnnounceProvider, AnnouncerRegions, useAnnouncer, type Announcer} from './admin-announcer';
 import {ConsultationSwitcher} from './consultation-switcher';
 import {ConsultationLabels} from './consultation-labels';
@@ -249,6 +250,7 @@ export function AdminShell({announcer, children, data, gatingType, home, section
         {data && <ConsultationLabels row={data} />}
         <div className="admin-shell__tools">
           <LanguageSwitcher locales={session.locales} active={activeLocale} msg={msg} />
+          <ThemeMenu className="admin-shell__lang-select" />
           <div className="admin-shell__switch" role="group" aria-label={msg('admin-shell-switch-aria')}>
             {/* At site level the participant side is the list of consultations. */}
             <InternalLink href={data ? data.links.participantView : '/consultations'} className="admin-shell__switch-option">

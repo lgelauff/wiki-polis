@@ -1,4 +1,4 @@
-"""Both parts of the SPA cascade should follow the system theme (#721)."""
+"""Both parts of the SPA cascade should follow the chosen theme (#721)."""
 
 from pathlib import Path
 
@@ -17,11 +17,12 @@ def _theme():
             if rule.type != 'at-rule' or rule.lower_at_keyword != 'media':
                 continue
             media = tinycss2.serialize(rule.prelude)
-            if 'prefers-color-scheme: dark' not in media:
+            assert 'prefers-color-scheme' not in media, 'static/theme.js reads the device setting'
+            if 'forced-colors: none' not in media:
                 continue
-            assert 'screen' in media and 'forced-colors: none' in media
+            assert 'screen' in media
             for root in tinycss2.parse_rule_list(rule.content):
-                if root.type != 'qualified-rule' or tinycss2.serialize(root.prelude).strip() != ':root':
+                if root.type != 'qualified-rule' or tinycss2.serialize(root.prelude).strip() != ':root[data-theme="dark"]':
                     continue
                 for item in tinycss2.parse_declaration_list(root.content):
                     if item.type == 'declaration':

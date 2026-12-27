@@ -21,6 +21,14 @@ def test_spa_preloads_route_specific_admin_styles():
     assert 'rel="preload" href="/static/redesign.css" as="style"' in document
 
 
+def test_the_theme_is_set_before_anything_is_drawn():
+    head = SPA_DOCUMENT.read_text(encoding='utf-8').split('</head>')[0]
+
+    # Not a module, async or defer: those run after the first paint and flash the wrong theme.
+    assert '<script src="/static/theme.js"></script>' in head
+    assert head.index('theme.js') < head.index('stylesheet')
+
+
 def test_react_owned_forms_do_not_fall_back_to_legacy_posts():
     server_form_sources = []
     for source in SPA_SOURCE.rglob('*.tsx'):
