@@ -70,7 +70,7 @@ def _comparable(payload):
 @pytest.mark.parametrize('route, flag, early, featured', [
     ('default_7', 'phase_personal_results', 'short_results', True),
     ('no_informed_vote', 'phase_public_results', None, True),
-    # Nothing featured: the report still lists the approved statements (#760). Published
+    # Nothing featured: the report still lists the approved statements (#760). Ended
     # early from Cleanup: from Featured selection that needs a confirmed featured statement
     # (owner, 2026-12-21, #738).
     ('default_7', 'phase_cleanup', 'no_informed_vote', False),
@@ -82,9 +82,17 @@ def test_the_final_preview_is_the_report_publish_then_publishes(
     with _polis():
         preview = admin_client.get(_url(conversation, early))
         assert preview.status_code == 200, preview.get_json()
+        if early:
+            # No early publish (owner, 2026-12-24): End participation takes the shorter
+            # route to Report (#770), then the team publishes there.
+            ended = admin_client.post(
+                f'/api/v1/admin/conversations/{conversation.id}/participation-end',
+                json={'phaseRoute': early},
+            )
+            assert ended.status_code == 200, ended.get_json()
         published = admin_client.post(
             f'/api/v1/admin/conversations/{conversation.id}/publication',
-            json={'confirmedPreconditionIds': CONFIRMED, **({'phaseRoute': early} if early else {})},
+            json={'confirmedPreconditionIds': CONFIRMED},
         )
         assert published.status_code == 201, published.get_json()
         report = admin_client.get('/api/v1/conversations/test-conv/results').get_json()['data']

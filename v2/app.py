@@ -177,7 +177,7 @@ from services.admin_tasks import build_tasks
 from services.admin_lifecycle import (
     ScheduleInPast,
     advance_conversation_phase, build_admin_lifecycle, initialize_phase6,
-    publish_final_report, set_advanced_phases, set_conversation_archived,
+    end_participation_early, publish_final_report, set_advanced_phases, set_conversation_archived,
     set_conversation_paused,
     set_phase_schedule,
 )
@@ -1525,13 +1525,13 @@ def _in_cleanup_window(conv) -> bool:
     )
 
 
-# Publishing early takes a shorter route (#738): from Featured selection the short route,
-# from Cleanup the route without an informed vote. Never a longer one.
+# Ending participation early takes a shorter route (#738, #770): from Featured selection the
+# short route, from Cleanup the route without an informed vote. Never a longer one.
 _EARLY_CLOSE_ROUTES = {'featured_selection': 'short_results', 'cleanup': 'no_informed_vote'}
 
 
 def _early_close_route(conv) -> str | None:
-    """The shorter route that publishing now would set, or None where it is not offered."""
+    """The shorter route that End participation would set now, or None where it is not offered."""
     if not conv.active or conv.closed_at or not _is_linear_phase_state(conv):
         return None
     stage = _phase_sequence_for(conv)[_current_stage_index(conv)]
@@ -1543,9 +1543,9 @@ def _early_close_route(conv) -> str | None:
 
 
 def _early_close_featured_unconfirmed(conv) -> bool:
-    """Whether publishing early is blocked because no featured statement is confirmed.
+    """Whether ending participation early is blocked because no featured statement is confirmed.
 
-    Owner, 2026-12-21 (#738): publishing early from Featured selection needs the
+    Owner, 2026-12-21 (#738): ending participation early from Featured selection needs the
     featured statements confirmed, the machine check the guided move out of Featured
     selection makes (``has_confirmed_featured``). From Cleanup that move is behind us.
     """
@@ -6446,7 +6446,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
     sequence = _phase_sequence_for(conv)
     active = _active_phases(conv)
     early_route = _early_close_route(conv)
-    # Publishing early leaves the informed vote out, so it needs no Phase 6 round.
+    # Ending participation early leaves the informed vote out, so it needs no Phase 6 round.
     phase6_required = _route_has_phase(conv, 'informed_voting') and early_route is None
     phase6_ready = bool(conv.phase6_polis_conversation_id) or not phase6_required
     client = _polis_server_client()
@@ -6561,7 +6561,7 @@ def _admin_lifecycle_api_payload(conv_id: int) -> dict:
                 {'id': key, 'label': label, 'met': None, 'note': None}
                 for key, label in _PUBLICATION_READINESS
             ] + ([{
-                # Publishing early from Featured selection: the guided move's check (#738).
+                # Ending participation early from Featured selection: the guided move's check (#738).
                 'id': 'all_featured',
                 'label': i18n.resolve('precond-all_featured'),
                 'met': confirmed_featured_count > 0,
@@ -7587,8 +7587,9 @@ def _set_admin_phases_api_payload(conv_id: int, body: dict) -> dict:
 
 
 def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
-    # Publishing, early or at the end, is the organizers' (and site admins') (owner,
-    # 2026-12-20); a moderator gets nothing.
+    # Publishing is the organizers' (and site admins') (owner, 2026-12-20); a moderator
+    # gets nothing. Only from the Report window: there is no early publish (owner,
+    # 2026-12-24); End participation takes the shorter route to Report first (#770).
     conv = _require_organizer_for_conv(conv_id)
     # Hold the conversation row for the whole publication, as Move on and the scheduled
     # job do (#762), and re-read it: every check below must see the state under the lock,
@@ -7606,11 +7607,6 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         session=db.session,
         invalidate_results=_refresh_phase_counts,
         audit=record_audit,
-        requested_route=body.get('phaseRoute'),
-        early_route=_early_close_route(conv),
-        featured_unconfirmed=_early_close_featured_unconfirmed(conv),
-        shorten_route=_shorten_route_to_report,
-        sync_visibility=_sync_vis_type,
     )
     # Store the report as published (#759). Publication is done and stays done: a copy
     # that cannot be made now leaves the report computed live, and a site admin's
@@ -7621,6 +7617,31 @@ def _publish_admin_report_api_payload(conv_id: int, body: dict) -> dict:
         db.session.rollback()
         current_app.logger.exception(
             'Could not store the published report of conversation %s', conv.id)
+    return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
+
+
+def _end_admin_participation_api_payload(conv_id: int, body: dict) -> dict:
+    """End participation early (#770): take the shorter route and move to its Report phase.
+
+    Nothing is published: the team reviews in the Report window and publishes from there
+    (owner, 2026-12-23). Organizers and site admins, as for Publish. The row is locked and
+    re-read first, as Publish does (#762).
+    """
+    conv = _require_organizer_for_conv(conv_id)
+    conv = Conversation.query.filter_by(id=conv.id).populate_existing().with_for_update().one()
+    end_participation_early(
+        conversation=conv,
+        requested_route=body['phaseRoute'],
+        early_route=_early_close_route(conv),
+        featured_unconfirmed=_early_close_featured_unconfirmed(conv),
+        expected_source=body.get('sourcePhase'),
+        current_source=_phase_sequence_for(conv)[_current_stage_index(conv)]['key'],
+        shorten_route=_shorten_route_to_report,
+        session=db.session,
+        invalidate_results=_refresh_phase_counts,
+        audit=record_audit,
+        sync_visibility=_sync_vis_type,
+    )
     return {'lifecycle': _admin_lifecycle_api_payload(conv.id)}
 
 
@@ -7643,12 +7664,11 @@ def _admin_report_preview_api_payload(
     they may publish (owner, 2026-12-20). The preview is built as a non-participant sees
     the report: no personal vote overlay and no identity-reveal callout.
 
-    With ``route``, the shorter route that publishing early would set (#738), the preview
+    With ``route``, the shorter route that End participation would set (#738, #770), the preview
     is built as on that route. The route is swapped on the loaded object only, never
     marked as changed, so nothing can write it; it is put back before the audit row.
     Only the route is swapped, not the phase flags: the preview's timeline shows the
-    Report phase as not started yet, while every figure is as publishing early would
-    show it.
+    Report phase as not started yet, while every figure is as after End participation.
 
     With ``mode='final'`` it is the final report preview (#738, owner Q60): the report
     exactly as Publish would publish it now, built by ``_final_report_preview`` and
@@ -7672,7 +7692,7 @@ def _admin_report_preview_api_payload(
     if conv.closed_at:
         raise ReportPublished(_path_conversation(conv.slug, page='report'))
     if route is not None and route != _early_close_route(conv):
-        abort(409, description='This route is not available for publishing early.')
+        abort(409, description='This route is not the one End participation offers now.')
     if view == 'participant':
         payload, results_available = _participant_report_preview(conv, final=mode == 'final')
     elif mode == 'final':
@@ -7733,7 +7753,7 @@ def _participant_report_preview(conv, *, final: bool) -> tuple[dict, bool]:
 def _final_report_preview(
     conv, route: str | None, *, participant_view: bool = False,
 ) -> tuple[dict, bool]:
-    """The report as Publish would publish it now, on ``route`` when publishing early.
+    """The report as Publish would publish it now, on ``route`` after End participation.
 
     The publish steps (``_shorten_route_to_report``, ``_publish_final_report``) run on the
     loaded object only. Every attribute they change is then set as its committed value,
@@ -10098,6 +10118,7 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
         set_admin_schedule=_set_admin_schedule_api_payload,
         set_admin_phases=_set_admin_phases_api_payload,
         publish_admin_report=_publish_admin_report_api_payload,
+        end_admin_participation=_end_admin_participation_api_payload,
         resolve_admin_report_preview=_admin_report_preview_api_payload,
         submit_argument=_submit_argument_api_payload,
         skip_argument=_skip_argument_api_payload,

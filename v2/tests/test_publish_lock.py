@@ -95,22 +95,22 @@ def test_publish_locks_the_consultation_row_with_a_plain_for_update(admin_client
     assert locks and 'FOR UPDATE' in locks[0] and 'SKIP LOCKED' not in locks[0]
 
 
-def test_a_schedule_that_fired_after_the_first_read_stops_publish_with_a_conflict(
+def test_a_phase_change_after_the_first_read_stops_publish_with_a_conflict(
     admin_client, conversation,
 ):
-    """The page showed Cleanup; the job moved on to Informed vote before Publish locked."""
-    _in_cleanup(conversation)
+    """The page showed Report; someone moved the consultation back to Cleanup before
+    Publish locked. The re-read under the lock sees it: a conflict, nothing published."""
+    _in_report(conversation)
 
-    with _after_first_read(phase_cleanup=False, phase_informed_voting=True):
-        response = _post(admin_client, conversation,
-                         phaseRoute='no_informed_vote', sourcePhase='cleanup')
+    with _after_first_read(phase_public_results=False, phase_cleanup=True):
+        response = _post(admin_client, conversation, sourcePhase='public_results')
 
     assert response.status_code == 409
     assert response.get_json()['error']['code'] == 'transition_conflict'
     db.session.expire_all()
     conv = db.session.get(Conversation, conversation.id)
-    assert conv.phase_route == 'default_7'
-    assert conv.phase_informed_voting is True and conv.phase_cleanup is False
+    assert conv.phase_route == 'no_informed_vote'
+    assert conv.phase_cleanup is True and conv.phase_public_results is False
     assert conv.closed_at is None and conv.active is True
     assert _operations() == []
 
@@ -118,17 +118,17 @@ def test_a_schedule_that_fired_after_the_first_read_stops_publish_with_a_conflic
 def test_a_client_without_the_source_phase_is_still_stopped_by_the_lock(
     admin_client, conversation,
 ):
-    """BC: an old page sends no sourcePhase; the re-read still refuses the stale early route."""
-    _in_cleanup(conversation)
+    """BC: an old page sends no sourcePhase; the re-read finds the Report window closed."""
+    _in_report(conversation)
 
-    with _after_first_read(phase_cleanup=False, phase_informed_voting=True):
-        response = _post(admin_client, conversation, phaseRoute='no_informed_vote')
+    with _after_first_read(phase_public_results=False, phase_cleanup=True):
+        response = _post(admin_client, conversation)
 
     assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'publication_unavailable'
     db.session.expire_all()
     conv = db.session.get(Conversation, conversation.id)
-    assert conv.phase_route == 'default_7'
-    assert conv.phase_informed_voting is True
+    assert conv.phase_cleanup is True
     assert conv.closed_at is None
     assert _operations() == []
 
@@ -157,16 +157,18 @@ def test_a_page_that_shows_the_current_phase_publishes(admin_client, conversatio
     assert conversation.closed_at is not None
 
 
-def test_publishing_early_with_the_shown_phase_publishes(admin_client, conversation):
+def test_publishing_from_cleanup_with_the_shown_phase_is_refused(admin_client, conversation):
+    """Owner, 2026-12-24: only from Report, even when the page's phase is current."""
     _in_cleanup(conversation)
 
-    response = _post(admin_client, conversation,
-                     phaseRoute='no_informed_vote', sourcePhase='cleanup')
+    response = _post(admin_client, conversation, sourcePhase='cleanup')
 
-    assert response.status_code == 201
+    assert response.status_code == 409
+    assert response.get_json()['error']['code'] == 'publication_unavailable'
     db.session.refresh(conversation)
-    assert conversation.phase_route == 'no_informed_vote'
-    assert conversation.closed_at is not None
+    assert conversation.phase_route == 'default_7'
+    assert conversation.closed_at is None
+    assert _operations() == []
 
 
 @pytest.mark.parametrize('value', ['', 7, None])
@@ -181,13 +183,12 @@ def test_a_source_phase_that_is_no_key_is_refused(admin_client, conversation, va
 
 def test_a_scheduled_run_after_publish_skips_and_writes_no_fire_row(admin_client, conversation):
     """Publish came first: the job, holding the lock after it, finds nothing to do."""
-    _in_cleanup(conversation)
+    _in_report(conversation)
     conversation.scheduled_transition_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     conversation.scheduled_transition_target = 'informed_voting'
     db.session.commit()
 
-    response = _post(admin_client, conversation,
-                     phaseRoute='no_informed_vote', sourcePhase='cleanup')
+    response = _post(admin_client, conversation, sourcePhase='public_results')
     assert response.status_code == 201
 
     with patch('app.PolisServerClient.set_vis_type', return_value=True):
