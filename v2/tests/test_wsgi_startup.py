@@ -43,3 +43,20 @@ assert default.test_cli_runner().invoke(args=['db', 'heads']).exit_code == 0
 def test_wsgi_rejects_missing_production_configuration_before_serving():
     result = _run('import wsgi', debug=False)
     assert result.returncode != 0 and 'TRUSTED_HOSTS' in result.stderr
+
+
+def test_toolforge_webservice_finds_the_app_in_the_module_dict():
+    """uWSGI loads v2/app.py by path and looks ``app`` up in the module's dict, so a lazy
+    module attribute alone leaves the site answering 500 to every request."""
+    result = _run("""
+import importlib.util, os, sys
+os.chdir('v2')
+sys.path.insert(0, '.')
+spec = importlib.util.spec_from_file_location('uwsgi_file_app', 'app.py')
+module = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+app = vars(module)['app']
+assert app.test_client().get('/api/v1/session').status_code == 200
+assert 'flask_migrate' not in sys.modules
+""")
+    assert result.returncode == 0, result.stderr

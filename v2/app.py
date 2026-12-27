@@ -10377,6 +10377,12 @@ def __getattr__(name):
     return default
 
 
+# The Toolforge Python webservice loads this file itself, as a module named
+# ``uwsgi_file_<path>``, and reads ``app`` from the module's dict. That never calls
+# ``__getattr__``, so the web application is created here, as the root wsgi.py does.
+if __name__.startswith('uwsgi_file_'):
+    app = create_app(web_only=True)
+
 if __name__ == '__main__':
     app = create_app()
     app.run(host='127.0.0.1', debug=app.debug)
