@@ -853,8 +853,10 @@ for the Python webservice restart. No manual npm or partial-deployment recovery 
 end of life since April 2026. Toolforge only offers the runtimes WMCS ships; on 2026-12-25 Wikitech
 listed no node24. Check on the bastion with `toolforge jobs images`.
 
-The Node security release of 2026-10-20 fixed 22.23.4. WMCS decides which 22.x the image has; see it with
-`toolforge webservice --backend=kubernetes node22 shell -- node --version`.
+The Node security release of 2026-10-20 fixed 22.23.4. WMCS decides which 22.x the image has. To see it, open
+the shell with `toolforge webservice --backend=kubernetes node22 shell`, run `node --version` in it, then
+`exit`. Adding `-- node --version` to the first command does not work: Toolforge reads `--version` as its
+own option and stops with "unrecognized arguments".
 
 The exposure is limited because the shell is **build-only**: it runs `v2/bin/build-spa.sh`
 (`npm ci` unless the lock file is unchanged, then `npm run build`) with the tool's home mounted, and exits. It starts no server
