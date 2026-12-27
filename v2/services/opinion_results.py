@@ -62,11 +62,11 @@ def _group_views(math, texts, *, preview, intermediate):
     """Yield each permitted group and its positions keyed by internal statement id."""
     if math is None:
         return
-    minimum = reporting_rules.MIN_GROUP_MEMBERS
+    minimum = reporting_rules.min_group_members()
     if not preview and any(group.member_count < minimum for group in math.groups):
         # Exact sizes of the remaining groups and the round total could reveal a small group.
         return
-    if intermediate and math.participant_count < reporting_rules.MIN_INTERMEDIATE_PARTICIPANTS:
+    if intermediate and math.participant_count < reporting_rules.min_intermediate_participants():
         return
     for index, group in enumerate(math.groups, start=1):
         below_floor = group.member_count < minimum

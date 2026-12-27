@@ -11,6 +11,7 @@ import {ResultsAnswerPairs} from './results-answer-tables';
 import {ResultsSupportLine} from './results-support-line';
 import {rankClearMajority, rankOpinionStatements, voteBarWidths} from './statement-rankings';
 import {ClearMajorityMark, useClearMajorityRule} from './clear-majority-mark';
+import {TestMinimumsBanner} from './report-sections';
 
 type Statement = components['schemas']['ResultsStatement'];
 type Tally = components['schemas']['VoteTally'];
@@ -61,6 +62,7 @@ export function PreliminaryResults({data}: {data: components['schemas']['Results
   // Responses exist but every statement is still below the floor: say so, not "no votes".
   const allBelowFloor = data.statements.some((statement) => statement.informed?.belowFloor);
   return <div ref={panel} className="landing-section results-section">
+    <TestMinimumsBanner lowered={data.dataAvailability.lowerMinimums} />
     <div className="results-block p6-results-block">
       <div className="p6-results-header">
         {/* Preliminary results cover only the informed round (#568, #727). */}
