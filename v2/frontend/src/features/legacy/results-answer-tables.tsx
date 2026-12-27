@@ -76,6 +76,27 @@ function useBaseText() {
     : msg('results-participant-range', formatCount(base));
 }
 
+/** The pair a reader without own answers opens on: the shown pair whose quadrants are
+ *  closest to a quarter each, ties by the lower ids, as the server picks it for such a
+ *  reader (answer_views.build_answer_pairs). Reads the exact counts, or the percentages
+ *  where there are none. Null when no pair is shown. */
+export function evenestPair(view: NonNullable<Report['answerPairs']>) {
+  let best: {a: number; b: number; distance: number; base: number} | null = null;
+  for (const pair of view.pairs) {
+    const cells = (pair.quadrants.counts ?? pair.quadrants.percentages)?.flat();
+    if (pair.quadrants.belowFloor || !cells) continue;
+    const numbers = cells.map((cell) => typeof cell === 'number' ? cell : (cell.lower + cell.upper) / 2);
+    const base = numbers.reduce((sum, cell) => sum + cell, 0);
+    if (base <= 0) continue;
+    // The distance from a quarter each is distance / (4 * base); compared crosswise, so
+    // whole counts compare exactly.
+    const distance = numbers.reduce((sum, cell) => sum + Math.abs(4 * cell - base), 0);
+    const order = best === null ? -1 : distance * best.base - best.distance * base || pair.a - best.a || pair.b - best.b;
+    if (order < 0) best = {a: pair.a, b: pair.b, distance, base};
+  }
+  return best && {a: best.a, b: best.b};
+}
+
 /** Two featured statements against each other in the informed opinion round (#229). The
  *  server sends this only where the consultation is large enough; the viewer's own cell
  *  comes from their own answers on the statement rows, when the server sent those.
@@ -92,8 +113,13 @@ export function ResultsAnswerPairs({report, headingLevel, landscape = false}: {r
   const divisive = landscape ? mostDivisive(report).flatMap((statement) => statement.featuredStatementId ?? []) : [];
   const split = divisive.length > 1 && offered.has(`${divisive[0]}:${divisive[1]}`) ? {a: divisive[0]!, b: divisive[1]!} : null;
   const first = split ?? view?.default ?? view?.pairs[0] ?? null;
-  const [rows, setRows] = useState<number | null>(first?.a ?? null);
-  const [columns, setColumns] = useState<number | null>(first?.b ?? null);
+  // Until the reader picks a pair the view follows `first`, so a report drawn again
+  // without the reader's own answers (#327) also opens on its own default.
+  const [picked, setPicked] = useState<{rows: number; columns: number} | null>(null);
+  const rows = picked?.rows ?? first?.a ?? null;
+  const columns = picked?.columns ?? first?.b ?? null;
+  const setRows = (value: number) => setPicked({rows: value, columns: columns!});
+  const setColumns = (value: number) => setPicked({rows: rows!, columns: value});
   const [withPass, setWithPass] = useState(false);
   if (!view || rows === null || columns === null) return null;
   const ids = new Set(view.pairs.flatMap((pair) => [pair.a, pair.b]));
