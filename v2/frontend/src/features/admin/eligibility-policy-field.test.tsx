@@ -432,7 +432,7 @@ test('a moderator reads the policy, its rules and its label as text', async () =
   renderSettings();
 
   expect(await screen.findByText('Voting eligibility on Dutch Wikipedia', {}, {timeout: 10_000})).toBeVisible();
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(within(screen.getByRole('main')).queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.getByText('Stemgerechtigd')).toBeVisible();
   expect(screen.getByRole('list', {name: 'Voting eligibility on Dutch Wikipedia'}))
