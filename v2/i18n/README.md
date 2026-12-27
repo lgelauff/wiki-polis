@@ -203,9 +203,8 @@ Audited clean — none of these is wrapped in `msg()`:
 - derived-statement provenance data (TIDs, similarity scores)
 
 Also left as data by design: **enum/config identifiers** shown verbatim (`public`,
-`invite_only`, `demo`, phase-route keys), env-var names (`POLIS_DATABASE_URL`), and the Polis
-web component (`particiapp-web-components.js`, vendored at deploy) which carries its own English
-— a separate upstream i18n concern.
+`invite_only`, `demo`, phase-route keys), env-var names (`POLIS_DATABASE_URL`), and the texts of
+the voting service itself.
 
 ### Interface strings defined in Python data structures
 

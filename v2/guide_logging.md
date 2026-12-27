@@ -141,10 +141,17 @@ Admin/moderation **write** actions are recorded in the append-only `audit_events
   one place a name-resolvable id is deliberately retained long-term.
 
 Canonical operation names (keep stable; add here when you add a route):
-`conversation.create|edit|pause|close`, `phase.set`, `phase.advance`, `phase6.init`,
+`conversation.create|duplicate|settings.update|pause|close|archive|reopen|delete`,
+`conversation.new_statements_closed.set`, `conversation.reminder_channels.set`,
+`recommendations.set`, `phase.set`, `phase.advance`, `phase.route.shorten`,
+`phase.schedule.set|cancel|abort|fire`, `phase6.init`, `report.preview|regenerate`,
 `global_admin.grant|revoke`, `role.grant|revoke`, `invite.add|remove`,
-`statement.moderate|seed|seed_import`, `strict_moderation.set`,
-`featured.confirm|add|remove`, `argument.delete`, `updates.download` (a site admin
+`access_code.generate|import|withdraw_batch|withdraw_code|withdraw_participant`,
+`participant.ban|unban`, `content_flag.create|resolve`,
+`statement.moderate|seed|seed_import|meta|creation_moderation`,
+`statement.moderation_policy.set`, `statement.moderation.baseline`,
+`featured.select|correct|remove`, `argument.moderate|delete`,
+`reminder.test|talk_check|staff_dry_run|staff_send|participant_queue|participant_run`, `updates.download` (a site admin
 downloaded who agreed to updates, #323: `target_id` is the file kind, `detail` holds counts).
 
 ## Adding a log statement — checklist

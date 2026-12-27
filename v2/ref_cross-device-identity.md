@@ -3,6 +3,13 @@
 How a logged-in Wikimedia user keeps **one stable Polis participant** across devices,
 browsers, and sessions — and why it didn't before.
 
+> **Reading this now (2026-12-21):** the sections up to "Session expiry" record the fix of
+> June 2026. Since then the browser proxy (`_proxy_to_particiapi`, `/proxy/particiapi/…`,
+> `/c/<slug>/proxy/particiapi/…`) has been removed. Flask now binds the identity itself, in
+> `ExploreGateway` (`services/explore.py`), with the same headers and the same per-conversation
+> subject. The xid is no longer `sha256(mw_user_id)` but a keyed HMAC for new accounts
+> (see [`ref_data-model.md`](ref_data-model.md)).
+
 ## The bug (found 2026-06-23, on production)
 
 Particiapi identifies a participant by the per-browser `pa_session` cookie. The Flask

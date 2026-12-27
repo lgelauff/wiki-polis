@@ -6,7 +6,9 @@
 > and a site admin without a role in a local build of that commit, on a consultation with
 > access by access code and one with an invitation list.
 > The signed-out sentence under **Roles** was updated afterwards, for the 401 on every admin
-> API call (2026-10-09); that is checked by the test suite, not yet in a browser.
+> API call (2026-10-09); that is checked by the test suite, not yet in a browser. The rows for
+> the report preview, reminders, the updates download and correcting a featured statement were
+> added on 2026-12-21 from the code, not checked in a browser.
 
 The branch adds the dashboard, task list, consultation switcher, argument list and log
 described below. These entries follow the route definitions and automated tests.
@@ -65,7 +67,7 @@ role.
 | | Roles | `…/settings/roles` | the list | the list | the list, and change roles |
 | Moderation | Queue | `…/moderation` → `…/moderation/queue` | check how long items have waited, approve or hide them | as organizer | as organizer |
 | | Flags | `…/moderation/flags` | mark as handled, with a note | mark as handled, with a note | as organizer |
-| | Featured | `…/moderation/featured` | add by statement number, remove; hide, unhide or delete arguments | the same | as organizer |
+| | Featured | `…/moderation/featured` | add by statement number, remove; correct the text between the voting rounds; hide, unhide or delete arguments | the same, without correcting the text | as organizer |
 | | People | `…/moderation/people` (pseudonyms only) | block, unblock | block, unblock | as organizer |
 | Content | Statements | `…/content` → `…/content/statements` | approve, hide, back to unmoderated; add and import seed statements (before any phase is open, and while statement submission is open) | the same | as organizer |
 | | Arguments | `…/content/arguments` | search, compare possible duplicates, choose which copy to keep visible and moderate individual arguments | as organizer | as organizer |

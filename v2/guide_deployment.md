@@ -337,9 +337,10 @@ A successful response returns JSON with a `uid`. Store the email and password in
 
 ### Embedding sidecar (optional, for semantic similarity)
 
-The semantic-similarity sidecar runs on the VPS as a separate container and is consumed
-by future Flask statement-submission code. It is intentionally not a Toolforge
-dependency.
+The semantic-similarity sidecar runs on the VPS as a separate container. The Flask app
+uses it for one thing: scoring how close a rewording is to its original. It is optional and
+intentionally not a Toolforge dependency: without it the app uses a simpler built-in score.
+The check for similar existing statements never uses the sidecar.
 
 ```bash
 cd ~/wiki-polis/v2/embedding_sidecar
@@ -347,9 +348,14 @@ docker-compose -f docker-compose.embedding.yaml up -d --build
 curl -fsS http://127.0.0.1:8015/health
 ```
 
-Expose it only on loopback or the private Docker/VPS network. When the Flask integration
-lands, set `EMBEDDING_SIDECAR_URL` to the internal URL (for example
-`http://<vps-private-ip>:8015` if Toolforge must reach it over the private network).
+Expose it only on loopback or the private Docker/VPS network. To use it, set
+`STATEMENT_SIMILARITY_URL` on Toolforge to the full address of its similarity endpoint,
+for example `http://<vps-private-ip>:8015/similarity`. The compose file publishes the port on
+loopback only. For Toolforge to reach it, change `127.0.0.1:8015:8015` to
+`<vps-private-ip>:8015:8015` in `docker-compose.embedding.yaml`, recreate the container, and
+allow the port only from Toolforge. Once the address is set, every submitted rewording is sent
+to the sidecar; participants are asked to confirm one only when
+`STATEMENT_DERIVATIVE_MIN_SIMILARITY` is set too (see the variables below).
 The HTTP contract is documented in `embedding_sidecar/README.md`.
 
 ### Backups
@@ -885,8 +891,8 @@ file is 22.22.2 (jsdom, tests only); on an older 22.x, `npm ci` warns about it b
 ### Buildservice status
 
 Toolforge buildservice has been evaluated but is **not** the default deploy path. The
-repo still contains legacy top-level Flask files while the live app is under `v2/`, so a
-root buildpack/Procfile migration could accidentally build the wrong app. Use the
+live app is under `v2/`, not at the repository root, so a build must be given that folder
+explicitly. Use the
 current `python3.13` webservice flow until a staging pilot with an explicit `v2/`
 Dockerfile/build context passes. See `ops/toolforge-buildservice.md`.
 
@@ -955,7 +961,7 @@ app. No per-secret calls, value parsing, or exports on the bastion are needed.
 
 Selected historical revisions follow in chronological order. Use `flask --app app db heads` in the reviewed checkout for the current target. Run `flask --app app db upgrade` to apply everything up to the head — you do not apply these individually.
 
-The chain is linear except for one fork: rows 25 and 26 both descend from row 24 (`a8b9c0d1e2f3`) and were developed in parallel, and row 27 is a merge revision (empty `upgrade()`/`downgrade()`) whose `down_revision` is the tuple of both. Alembic applies 25 and 26 in either order; `db upgrade` handles this automatically. Issue numbers come from each migration's docstring; where the docstring has none, the PR that merged it is given instead.
+The chain is linear except for one fork (rows 29 onwards are linear again): rows 25 and 26 both descend from row 24 (`a8b9c0d1e2f3`) and were developed in parallel, and row 27 is a merge revision (empty `upgrade()`/`downgrade()`) whose `down_revision` is the tuple of both. Alembic applies 25 and 26 in either order; `db upgrade` handles this automatically. Issue numbers come from each migration's docstring; where the docstring has none, the PR that merged it is given instead.
 
 | Order | Revision | Description |
 |---|---|---|
@@ -1057,6 +1063,11 @@ tail -50 /data/project/wiki-polis/uwsgi.log | grep -v lseek
 ```
 
 ### If something goes wrong — rollback
+
+**A downgrade can delete data.** From the current head, one step drops `published_reports`: all
+stored reports and their earlier versions. Read the migration's docstring first and dump the
+tables it touches. Often rolling back only the code is enough; the docstring says when the
+downgrade is needed too.
 
 To undo the last migration:
 

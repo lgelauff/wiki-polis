@@ -92,7 +92,11 @@ export function PrivacyPage() {
           <p>
             A figure based on fewer than 10 responses is left out. Opinion groups from the Explore round are shown before
             close only if at least 25 people took part and every group has at least 10 people. The organizer decides when
-            results open and publishes the final report, which closes the consultation; nobody can join after that.
+            results open and publishes the final report, which closes the consultation; nobody can join after that. The
+            published report is stored as it was at that moment. The stored copy holds totals and the texts shown in the
+            report, including the statements and arguments participants wrote, but not usernames or individual votes. If
+            a site administrator later has the report made again, the
+            earlier versions are kept, and only site administrators can read them.
           </p>
           <p>Proto stores a public copy and a more detailed organizer copy of the report at publication. If a site administrator regenerates the report, earlier dated versions remain available. Anyone can read the public versions. Only organizers and site administrators can read the detailed earlier versions. Stored copies omit your personal answer markers, pseudonym and choice about showing your name.</p>
           <p>When statement checks are on, submitting a draft sends it to this site for advice before it is added. Proto does not log the draft or send it to a third party for these checks. Check for identifying details yourself before submitting.</p>
