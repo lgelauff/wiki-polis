@@ -2012,6 +2012,7 @@ export interface components {
         };
         AdminLabelSet: {
             labelIds: number[];
+            expectedLabelIds: number[];
         };
         AdminLabelChangeResponse: {
             data: {
@@ -5457,6 +5458,15 @@ export interface operations {
             };
             /** @description Label or consultation missing */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Labels changed since the consultation was loaded */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

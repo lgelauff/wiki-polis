@@ -185,6 +185,19 @@ test('opening the anonymous version fetches a separate public copy and hides the
   expect(screen.getByRole('button', {name: message('report-download-html')})).toBeVisible();
 });
 
+test('PDFs warn only when the stored report uses lowered test thresholds', async () => {
+  const {renderPublication} = await import('./report-publication');
+  const render = (dataAvailability: typeof report.dataAvailability) => renderPublication({
+    report: {...report, dataAvailability}, locale: 'en', catalogue: testMessages,
+    builtAt: report.closedAt!, online: 'https://example.invalid/report',
+  }, '');
+  const lowered = {...report.dataAvailability, lowerMinimums: {
+    responses: 3, groupMembers: 3, smallCount: 1, intermediateParticipants: 3, ownResponses: 3,
+  }};
+  expect(render(lowered)).toContain(message('report-pdf-test-minimums'));
+  expect(render(report.dataAvailability)).not.toContain(message('report-pdf-test-minimums'));
+});
+
 test('the public PDF template keeps the HTML sections, all folds, and no reader actions', async () => {
   const {renderPublication} = await import('./report-publication');
   const online = 'https://example.invalid/c/community-strategy/report?version=3&anon=1';
