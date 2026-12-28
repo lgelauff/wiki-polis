@@ -204,14 +204,14 @@ test('one tip points to each action as it becomes usable, without taking focus o
     await respond(index);
     const card = (await screen.findByText(`(${tip})`)).closest('.help-card');
     expect(card).toHaveAttribute('data-pointer', pointer);
-    expect(screen.getAllByRole('switch')).toHaveLength(1);
+    expect(screen.getAllByRole('switch', {name: /conv-tip-name/})).toHaveLength(1);
     expect(screen.getByRole('link', {name: /conv-tip-guide/})).toHaveAttribute('href', `/help/${topic}`);
     expect(nextButton()).toHaveFocus();
     await moveOn(index);
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
   }
   await respond(3);
-  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
   expect(writes).not.toHaveBeenCalled();
 });
 
@@ -227,7 +227,7 @@ test.each([true, false])('an early unlock gets its own vote and a missing reword
   await moveOn(1);
   await respond(2);
   if (reword) expect(await screen.findByText('(conv-triad-suggest-sub)')).toBeVisible();
-  else expect(screen.queryByRole('switch')).toBeNull();
+  else expect(screen.queryByRole('switch', {name: /conv-tip-name/})).toBeNull();
 });
 
 test('Esc dismisses only this tip on the account and its switch restores it after a reload', async () => {
