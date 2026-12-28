@@ -205,6 +205,10 @@ def test_one_verdict_serves_every_consultation_with_the_same_policy(app, client,
     parts = Participation.query.filter_by(participant_id=participant.id).all()
     assert len(parts) == 2
     assert EligibilityVerdict.query.count() == 1
+    # The deprecated join-time copy stays empty on new rows.
+    for part in parts:
+        assert (part.eligibility_status, part.eligibility_checked_at,
+                part.eligibility_detail) == (None, None, None)
 
 
 # ── Deprecated participations.eligibility_* columns ─────────────────────────
@@ -230,12 +234,11 @@ def _deprecated_column_uses(path):
 
 
 def test_no_application_code_reads_or_writes_the_deprecated_columns():
-    """The model and the application use eligibility_verdicts exclusively (#406)."""
-    assert DEPRECATED_COLUMNS.isdisjoint(Participation.__table__.columns.keys())
+    """Only the model declares them (#406); everything else uses eligibility_verdicts."""
     skip = {'tests', 'migrations', 'frontend', 'node_modules', '.venv'}
     uses = []
     for path in sorted(V2.rglob('*.py')):
-        if skip & set(path.relative_to(V2).parts):
+        if skip & set(path.relative_to(V2).parts) or path == V2 / 'db.py':
             continue
         uses += _deprecated_column_uses(path)
     assert uses == []

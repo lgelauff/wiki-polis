@@ -3629,6 +3629,9 @@ def _explore_vote_api_payload(
     require_practice_consent(conv, participation)
     gateway, states = _explore_gateway(conv, participant)
     try:
+        # Serialize this participant's votes before reading the upstream count.
+        # Otherwise two tabs can both see eight answers and miss the tenth.
+        Participation.query.filter_by(id=participation.id).with_for_update().one()
         statements, upstream = gateway.read(conv.polis_id)
         known_ids = {item['id'] for item in normalise_statements(statements)}
         voted = {int(tid) for tid in upstream.get('votes', [])}
@@ -9262,7 +9265,14 @@ def create_app(test_config: dict | None = None, *, web_only: bool = False) -> Fl
                    .filter(Conversation.closed_at.isnot(None), PublishedReportPDF.report_id.is_(None)))
         if version is not None:
             pending = pending.filter(PublishedReport.id == version)
-        ids = [row.id for row in pending.order_by(PublishedReport.id).limit(limit)]
+        attempted = PublishedReport.pdf_last_attempt_at
+        ids = [row.id for row in pending.order_by(
+            attempted.isnot(None), attempted, PublishedReport.id).limit(limit)]
+        if ids:
+            # Rotate even if a renderer hangs or the worker is interrupted.
+            PublishedReport.query.filter(PublishedReport.id.in_(ids)).update(
+                {attempted: datetime.now(timezone.utc)}, synchronize_session=False)
+            db.session.commit()
         failed = [vid for vid in ids if not _try_store_report_pdf(vid)]
         click.echo(f'{len(ids) - len(failed)} PDF(s) stored.')
         if failed:

@@ -127,6 +127,22 @@ def test_failed_render_leaves_a_retryable_version_without_unpublishing_it(
         assert PublishedReport.query.count() == 2
 
 
+def test_failed_batch_yields_to_unattempted_versions(app, admin_client, conversation):
+    _enable(app, 'job')
+    _publish(admin_client, conversation)
+    with _polis(LATER):
+        assert admin_client.post(REGENERATE).status_code == 200
+    first, second = PublishedReport.query.order_by(PublishedReport.id).all()
+    runner = app.test_cli_runner()
+    with patch('services.report_pdf.render', side_effect=[RuntimeError(), b'new', b'retry']):
+        args = ['render-report-pdfs', '--limit', '1']
+        assert runner.invoke(args=args).exit_code != 0
+        assert runner.invoke(args=args).exit_code == 0
+        assert PublishedReportPDF.query.one().report_id == second.id
+        assert runner.invoke(args=args).exit_code == 0
+        assert db.session.get(PublishedReportPDF, first.id).content == b'retry'
+
+
 def test_job_and_download_respect_closure_and_both_cohort_checks(app, admin_client, conversation):
     _enable(app, 'job')
     public = app.test_client()
@@ -191,9 +207,13 @@ def test_pdf_migration_is_additive_and_cascades():
         conn.exec_driver_sql('INSERT INTO published_reports VALUES (1), (2)')
         with Operations.context(MigrationContext.configure(conn)):
             migration.upgrade()
+            ordering = import_module('migrations.versions.dfc92a465b81_pdf_attempt_order')
+            ordering.upgrade()
+            assert conn.exec_driver_sql('SELECT pdf_last_attempt_at FROM published_reports').all() == [(None,), (None,)]
             conn.exec_driver_sql("INSERT INTO published_report_pdfs VALUES (1, X'25504446')")
             conn.exec_driver_sql('DELETE FROM published_reports WHERE id=1')
             assert conn.exec_driver_sql('SELECT count(*) FROM published_report_pdfs').scalar() == 0
+            ordering.downgrade()
             migration.downgrade()
             assert conn.exec_driver_sql('SELECT id FROM published_reports').scalar() == 2
 

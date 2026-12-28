@@ -32,9 +32,8 @@ def complete(participation: Participation, *, previous: int, remaining: int) -> 
 
     A short final pack stays closed if more statements arrive. Count from its end
     rather than the next multiple of ten. Start mid-pack for pre-upgrade voters.
-    Serialize on the participation so simultaneous retries cannot log it twice.
+    The caller locks the participation before reading the upstream votes.
     """
-    Participation.query.filter_by(id=participation.id).with_for_update().one()
     last = _events(participation, _COMPLETED).order_by(AuditEvent.id.desc()).with_for_update().first()
     start = last.detail['offset'] + last.detail['size'] if last else 0
     if previous < start:
