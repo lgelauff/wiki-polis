@@ -1250,7 +1250,8 @@ h3.conv-card-title-wrap {
 }
 .explore-pack h3 { margin: 0 0 8px; font-size: 17px; }
 .explore-pack .v2-composer-btns { flex-wrap: wrap; }
-.explore-pack-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* The margin keeps the caption's focus ring clear of the button above it. */
+.explore-pack-table { width: 100%; margin-block-start: 12px; border-collapse: collapse; table-layout: fixed; }
 .explore-pack-table caption { font-weight: 600; padding-block: 12px; }
 .explore-pack-table :is(th, td) {
   text-align: start;

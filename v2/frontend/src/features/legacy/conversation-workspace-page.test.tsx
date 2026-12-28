@@ -666,8 +666,8 @@ async function openCheckStep(answers: Record<string, {noticed: boolean; suggesti
 test('Check lists what was noticed as text, moves focus to the step and sends nothing yet', async () => {
   const {field, heading, posted} = await openCheckStep({question: {noticed: false}, neutral: {noticed: true}, label: 'fail'});
 
-  // The step moves focus in an effect after it renders, so wait for it.
-  await waitFor(() => expect(heading).toHaveFocus());
+  // The findings must have focus as soon as the controls are available.
+  expect(heading).toHaveFocus();
   // What takes the focus has a name, so a screen reader reads the findings.
   expect(heading).toHaveAccessibleName();
   const items = [...heading.querySelectorAll('.statement-check-finding')];
