@@ -3,7 +3,7 @@ import {QueryClientProvider} from '@tanstack/react-query';
 import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {http, HttpResponse} from 'msw';
 import {MemoryRouter} from 'react-router-dom';
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 
 import type {components} from '../../api/schema';
 import {App} from '../../app';
@@ -13,6 +13,13 @@ import {createQueryClient} from '../../query-client';
 import {adminCatalogFixture, testMessages} from '../../test/handlers';
 import {renderAsQqx, untranslatedCopy} from '../../test/i18n';
 import {server} from '../../test/server';
+
+// Runs when the page first asks for the editor's code.
+const editorLoaded = vi.hoisted(() => vi.fn());
+vi.mock('./markdown-text-editor', async (importOriginal) => {
+  editorLoaded();
+  return importOriginal();
+});
 
 type Row = components['schemas']['AdminCatalog']['conversations'][number];
 
@@ -335,9 +342,16 @@ test('New consultation is folded behind its heading until opened, and stays open
   const fold = heading.closest('details')!;
   expect(fold).not.toHaveAttribute('open');
   expect(within(fold).getByRole('button', {name: 'Create consultation'})).not.toBeVisible();
+  // The list must not wait for the text editors: they load once the form is opened.
+  expect(editorLoaded).not.toHaveBeenCalled();
+  expect(within(fold).queryByText('Introduction (Markdown, optional)')).toBeNull();
   fireEvent.click(heading.closest('summary')!);
   expect(fold).toHaveAttribute('open');
   expect(within(fold).getByRole('button', {name: 'Create consultation'})).toBeVisible();
+  // The other fields stay in view while the editors load.
+  expect(within(fold).getByLabelText('Title')).toBeVisible();
+  await waitFor(() => expect(within(fold).getAllByRole('tablist')).toHaveLength(2));
+  expect(editorLoaded).toHaveBeenCalled();
 });
 
 test('Site admins is one folded section: the list, then the Grant field, under one heading', async () => {
