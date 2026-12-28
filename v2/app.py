@@ -3536,6 +3536,9 @@ def _explore_vote_api_payload(
     require_practice_consent(conv, participation)
     gateway, states = _explore_gateway(conv, participant)
     try:
+        # Serialize this participant's votes before reading the upstream count.
+        # Otherwise two tabs can both see eight answers and miss the tenth.
+        Participation.query.filter_by(id=participation.id).with_for_update().one()
         statements, upstream = gateway.read(conv.polis_id)
         known_ids = {item['id'] for item in normalise_statements(statements)}
         voted = {int(tid) for tid in upstream.get('votes', [])}

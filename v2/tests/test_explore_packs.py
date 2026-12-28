@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from db import AuditEvent, CommandReceipt, db
+from db import AuditEvent, CommandReceipt, Participation, db
 from polis_admin import PolisServerClient
 from services import explore_packs
 from services.explore import ExploreGateway
@@ -17,6 +17,33 @@ _PATH = '/api/v1/conversations/test-conv'
 _PACK = _PATH + '/explore/packs'
 _COMPARE = {'number': 1, 'compare': True}
 _REVIEW = {'number': 1, 'compare': False}
+
+
+def test_vote_locks_participation_before_reading_answer_count(
+    app, auth_client, participant, conversation, monkeypatch,
+):
+    _join(participant, conversation)
+    app.config.update(PARTICIAPI_SUB_SECRET='bound')
+    order = []
+    query_type = type(Participation.query)
+    original = query_type.one
+
+    def one(query):
+        row = original(query)
+        if isinstance(row, Participation) and query.statement._for_update_arg is not None:
+            order.append('lock')
+        return row
+
+    def read(_):
+        order.append('read')
+        return {'1': {'text': 'First'}}, {'votes': []}
+
+    monkeypatch.setattr(query_type, 'one', one)
+    with (patch.object(ExploreGateway, 'read', side_effect=read),
+          patch.object(ExploreGateway, 'vote')):
+        response = auth_client.put(f'{_PATH}/statements/1/vote', json={'choice': 'agree'})
+    assert response.status_code == 200
+    assert order == ['lock', 'read']
 
 
 def test_pack_boundaries_votes_and_log(app, auth_client, participant, conversation):
